@@ -127,6 +127,21 @@ function surfaceAreaFromTriangles(pos, triangles) {
   return area;
 }
 
+function signedVolumeFromFlat(pos, triangles) {
+  let total = 0;
+  for (let i = 0; i < triangles.length; i++) {
+    const tri = triangles[i];
+    const ia = tri[0] * 4;
+    const ib = tri[1] * 4;
+    const ic = tri[2] * 4;
+    const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
+    const bx = pos[ib], by = pos[ib + 1], bz = pos[ib + 2];
+    const cx = pos[ic], cy = pos[ic + 1], cz = pos[ic + 2];
+    total += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+  }
+  return total;
+}
+
 function signedVolumeFromNodes(nodes, triangles) {
   let total = 0;
   for (const tri of triangles) {
@@ -243,12 +258,19 @@ export class PhysicsXPBDGPU {
       this.triangleItemsBuffer,
       this.hingeItemsBuffer,
       this.paramsBuffer,
+      this.hashCountsBuffer,
+      this.hashEntriesBuffer,
       this.stagingPositionBuffer,
       this.stagingVelocityBuffer,
     ]) {
       try { buffer?.destroy?.(); } catch (error) {}
     }
     this.bindGroup = null;
+    this.bindGroupA = null;
+    this.bindGroupB = null;
+    this.hashBindGroupA = null;
+    this.hashBindGroupB = null;
+    this.activeBufferIndex = 0;
   }
 
   setupPipeline() {
@@ -703,6 +725,113 @@ export class PhysicsXPBDGPU {
       }
 
       @compute @workgroup_size(64)
+      fn solveConstraints(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
+        if (isFixed(i)) {
+          nextPositions[i] = positions[i];
+          return;
+        }
+        let p = positions[i].xyz;
+        let mass = max(1.0, velocities[i].w);
+        let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
+        let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
+        let smoothMaturity = maturity * maturity * (3.0 - 2.0 * maturity);
+
+        let top0 = topologyMeta[i * 4u];
+        let edgeStart = top0.x;
+        let edgeCount = top0.y;
+        var edgeCorr = vec3f(0.0);
+        for (var k = 0u; k < edgeCount; k++) {
+          let itemIndex = edgeStart + k * 2u;
+          let edge = neighborItems[itemIndex];
+          let edgeMeta = neighborItems[itemIndex + 1u];
+          let j = edge.x;
+          let startLength = bitcast<f32>(edge.y);
+          let targetRestLength = bitcast<f32>(edgeMeta.x);
+          let matureLength = mix(startLength, targetRestLength, smoothMaturity);
+          let delta = p - positions[j].xyz;
+          let n = safeNormalize(delta, f32(i + j));
+          let dist = max(length(delta), 0.0001);
+          let tolerance = targetRestLength * 0.15;
+          let targetLength = clamp(dist, max(0.001, matureLength - tolerance), matureLength + tolerance);
+          edgeCorr += -n * (dist - targetLength) * params.edgeStrength * mobility / max(1.0, f32(edgeCount));
+        }
+
+        let triStart = top0.z;
+        let triCount = top0.w;
+        var areaCorr = vec3f(0.0);
+        for (var k = 0u; k < triCount; k++) {
+          let itemIndex = triStart + k * 2u;
+          let tri = triangleItems[itemIndex];
+          let triMeta = triangleItems[itemIndex + 1u];
+          let ia = tri.x;
+          let ib = tri.y;
+          let ic = tri.z;
+          let a = positions[ia].xyz;
+          let b = positions[ib].xyz;
+          let c = positions[ic].xyz;
+          let normalRaw = cross(b - a, c - a);
+          let previousRaw = cross(
+            previousPosition(ib) - previousPosition(ia),
+            previousPosition(ic) - previousPosition(ia)
+          );
+          let unit = safeNormalize(previousRaw, f32(ia + ib + ic));
+          let area = 0.5 * dot(normalRaw, unit);
+          var grad = vec3f(0.0);
+          if (i == ia) {
+            grad = cross(b - c, unit) * 0.5;
+          } else if (i == ib) {
+            grad = cross(c - a, unit) * 0.5;
+          } else {
+            grad = cross(a - b, unit) * 0.5;
+          }
+          let denom = max(dot(grad, grad), 0.0001);
+          let startArea = bitcast<f32>(tri.w);
+          let targetArea = bitcast<f32>(triMeta.x);
+          let areaTarget = mix(startArea, targetArea, smoothMaturity);
+          areaCorr += -grad * ((area - areaTarget) / denom) * params.areaStrength * mobility / max(1.0, f32(triCount));
+        }
+
+        let top1 = topologyMeta[i * 4u + 1u];
+        let hingeStart = top1.x;
+        let hingeCount = top1.y;
+        var hingeCorr = vec3f(0.0);
+        for (var k = 0u; k < hingeCount; k++) {
+          let itemIndex = hingeStart + k * 2u;
+          let hinge = hingeItems[itemIndex];
+          let a = u32(hinge.x + 0.5);
+          let b = u32(hinge.y + 0.5);
+          let other = select(a, b, i == a);
+          let delta = p - positions[other].xyz;
+          let n = safeNormalize(delta, f32(i + other));
+          let dist = max(length(delta), 0.0001);
+          let hingeTarget = mix(hinge.w, hinge.z, smoothMaturity);
+          hingeCorr += -n * (dist - hingeTarget) * params.hingeStrength * mobility / max(1.0, f32(hingeCount));
+        }
+
+        let totalCorr = edgeCorr + areaCorr * 0.65 + hingeCorr * 0.65;
+        let maxCorr = params.linkDistance * 0.45;
+        let corrLen = length(totalCorr);
+        let clampedCorr = select(totalCorr, totalCorr * (maxCorr / max(corrLen, 0.0001)), corrLen > maxCorr);
+        nextPositions[i] = vec4f(p + clampedCorr, 0.0);
+      }
+
+      @compute @workgroup_size(64)
+      fn finalizeVelocity(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
+        if (isFixed(i)) {
+          positions[i] = vec4f(fixedPositions[i].xyz, 1.0);
+          velocities[i] = vec4f(0.0, 0.0, 0.0, velocities[i].w);
+          return;
+        }
+        let previous = previousPosition(i);
+        let current = positions[i].xyz;
+        velocities[i] = vec4f((current - previous) * params.velocityDamping, velocities[i].w);
+      }
+
+      @compute @workgroup_size(64)
       fn commit(@builtin(global_invocation_id) id: vec3u) {
         let i = id.x;
         if (i >= params.nodeCount) { return; }
@@ -718,6 +847,145 @@ export class PhysicsXPBDGPU {
       }
     `;
 
+    const hashShader = `
+      const HASH_BUCKETS: u32 = 4096u;
+      const HASH_MASK: u32 = 4095u;
+      const HASH_SLOTS: u32 = 8u;
+
+      struct Params {
+        nodeCount: u32,
+        triangleCount: u32,
+        edgeCount: u32,
+        hingeCount: u32,
+        alpha: f32,
+        dtScale: f32,
+        linkDistance: f32,
+        edgeStrength: f32,
+        areaTarget: f32,
+        areaStrength: f32,
+        hingeStrength: f32,
+        gravityY: f32,
+        gravityBase: f32,
+        gravityMassInfluence: f32,
+        velocityDamping: f32,
+        maxVelocity: f32,
+        gravityPositionBias: f32,
+        collisionThickness: f32,
+        collisionStrength: f32,
+        angularDampingAroundRoot: f32,
+        center: vec4f,
+        restVolume: f32,
+        currentVolume: f32,
+        volumeStrength: f32,
+        liveCollisionStrength: f32,
+        solverTick: f32,
+        edgeMaturationTicks: f32,
+        growthAnchorStrength: f32,
+        growthAnchorTicks: f32,
+      }
+
+      @group(0) @binding(0) var<storage, read> positions: array<vec4f>;
+      @group(0) @binding(1) var<storage, read_write> nextPositions: array<vec4f>;
+      @group(0) @binding(2) var<storage, read> fixedPositions: array<vec4f>;
+      @group(0) @binding(3) var<storage, read> neighborItems: array<vec2u>;
+      @group(0) @binding(4) var<storage, read> topologyMeta: array<vec4u>;
+      @group(0) @binding(5) var<storage, read_write> hashCounts: array<atomic<u32>>;
+      @group(0) @binding(6) var<storage, read_write> hashEntries: array<u32>;
+      @group(0) @binding(7) var<uniform> params: Params;
+
+      fn hashCell(cx: i32, cy: i32, cz: i32) -> u32 {
+        let hx = bitcast<u32>(cx) * 73856093u;
+        let hy = bitcast<u32>(cy) * 19349663u;
+        let hz = bitcast<u32>(cz) * 83492791u;
+        return (hx ^ hy ^ hz) & HASH_MASK;
+      }
+
+      fn isDirectNeighbor(i: u32, j: u32) -> bool {
+        let top = topologyMeta[i * 4u];
+        let start = top.x;
+        let count = top.y;
+        for (var k = 0u; k < count; k++) {
+          if (neighborItems[start + k * 2u].x == j) { return true; }
+        }
+        return false;
+      }
+
+      fn safeNormalize(v: vec3f, fallbackSeed: f32) -> vec3f {
+        let len = length(v);
+        if (len > 0.00001) { return v / len; }
+        return normalize(vec3f(
+          fract(sin(fallbackSeed + 1.0) * 43758.5453) - 0.5,
+          fract(sin(fallbackSeed + 7.0) * 24634.6345) - 0.5,
+          fract(sin(fallbackSeed + 13.0) * 13421.8465) - 0.5
+        ));
+      }
+
+      @compute @workgroup_size(64)
+      fn clearHash(@builtin(global_invocation_id) id: vec3u) {
+        let h = id.x;
+        if (h >= HASH_BUCKETS) { return; }
+        atomicStore(&hashCounts[h], 0u);
+      }
+
+      @compute @workgroup_size(64)
+      fn buildHash(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
+        let cellSize = max(params.linkDistance * 0.85, max(params.collisionThickness * 1.5, 4.0));
+        let p = positions[i].xyz;
+        let cx = i32(floor(p.x / cellSize));
+        let cy = i32(floor(p.y / cellSize));
+        let cz = i32(floor(p.z / cellSize));
+        let h = hashCell(cx, cy, cz);
+        let slot = atomicAdd(&hashCounts[h], 1u);
+        if (slot < HASH_SLOTS) {
+          hashEntries[h * HASH_SLOTS + slot] = i;
+        }
+      }
+
+      @compute @workgroup_size(64)
+      fn solveSpatialRepulsion(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
+        if (fixedPositions[i].w > 0.5) {
+          nextPositions[i] = positions[i];
+          return;
+        }
+        let minDist = max(params.collisionThickness * 1.25, params.linkDistance * 0.55);
+        let cellSize = max(params.linkDistance * 0.85, max(params.collisionThickness * 1.5, 4.0));
+        let p = positions[i].xyz;
+        let cx = i32(floor(p.x / cellSize));
+        let cy = i32(floor(p.y / cellSize));
+        let cz = i32(floor(p.z / cellSize));
+        var correction = vec3f(0.0);
+        var hits = 0u;
+        for (var dx = -1; dx <= 1; dx++) {
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dz = -1; dz <= 1; dz++) {
+              let h = hashCell(cx + dx, cy + dy, cz + dz);
+              let count = min(atomicLoad(&hashCounts[h]), HASH_SLOTS);
+              let base = h * HASH_SLOTS;
+              for (var s = 0u; s < count; s++) {
+                let j = hashEntries[base + s];
+                if (j == i || j >= params.nodeCount) { continue; }
+                let delta = p - positions[j].xyz;
+                let dist2 = dot(delta, delta);
+                if (dist2 >= minDist * minDist) { continue; }
+                if (isDirectNeighbor(i, j)) { continue; }
+                let dist = sqrt(max(dist2, 0.000001));
+                let n = safeNormalize(delta, f32(i * 31u + j * 17u));
+                let push = min(params.linkDistance * 0.08, (minDist - dist) * 0.16);
+                correction += n * push;
+                hits += 1u;
+              }
+            }
+          }
+        }
+        let scaled = correction / max(1.0, f32(hits));
+        nextPositions[i] = vec4f(p + scaled, 0.0);
+      }
+    `;
+
     const module = this.device.createShaderModule({ code: shader });
     this.bindGroupLayout = this.device.createBindGroupLayout({
       entries: Array.from({ length: 9 }, (_, binding) => ({
@@ -729,13 +997,34 @@ export class PhysicsXPBDGPU {
     const layout = this.device.createPipelineLayout({ bindGroupLayouts: [this.bindGroupLayout] });
     const pipeline = (entryPoint) => this.device.createComputePipeline({ layout, compute: { module, entryPoint } });
     this.integratePipeline = pipeline('integrate');
+    this.solveConstraintsPipeline = pipeline('solveConstraints');
     this.solveEdgesPipeline = pipeline('solveEdges');
     this.solveAreasPipeline = pipeline('solveAreas');
     this.solveHingesPipeline = pipeline('solveHinges');
     this.solveVolumePipeline = pipeline('solveVolume');
     this.solveNearbyTrianglesPipeline = pipeline('solveNearbyTriangles');
     this.solveEdgeEdgesPipeline = pipeline('solveEdgeEdges');
+    this.finalizeVelocityPipeline = pipeline('finalizeVelocity');
     this.commitPipeline = pipeline('commit');
+
+    const hashModule = this.device.createShaderModule({ code: hashShader });
+    this.hashBindGroupLayout = this.device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+      ],
+    });
+    const hashLayout = this.device.createPipelineLayout({ bindGroupLayouts: [this.hashBindGroupLayout] });
+    const hashPipeline = (entryPoint) => this.device.createComputePipeline({ layout: hashLayout, compute: { module: hashModule, entryPoint } });
+    this.clearHashPipeline = hashPipeline('clearHash');
+    this.buildHashPipeline = hashPipeline('buildHash');
+    this.solveSpatialRepulsionPipeline = hashPipeline('solveSpatialRepulsion');
   }
 
   init(nodes = [], links = [], indices = []) {
@@ -752,7 +1041,11 @@ export class PhysicsXPBDGPU {
     this.triangles = nextTriangles;
     this.triangleIndexes = new Map(this.triangles.map((tri, index) => [tri, index]));
     this.hinges = this.buildHinges();
-    this.graphDistances = this.buildGraphDistances(2);
+    const cpuRepairMaxNodes = Math.max(0, Math.round(this.options.gpuCpuRepairMaxNodes ?? 128));
+    const useCpuCollisionLists = this.options.gpuSpatialHashEnabled === false
+      || nextNodeCount <= cpuRepairMaxNodes
+      || this.options.gpuReadbackShellInflationEnabled === true;
+    this.graphDistances = useCpuCollisionLists ? this.buildGraphDistances(2) : null;
     this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
     this.currentVolume = this.computeSignedVolume();
 
@@ -765,14 +1058,15 @@ export class PhysicsXPBDGPU {
 
     this.destroyBuffers();
     this.topologySignature = nextSignature;
-    this.referenceTriangles = this.buildReferenceTriangles();
+    this.referenceTriangles = useCpuCollisionLists ? this.buildReferenceTriangles() : [];
     this.restVolume = this.computeTargetVolume();
 
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
     const adjacency = this.buildAdjacency(this.links);
     const triangleIncidence = this.buildTriangleIncidence(this.triangles);
-    const triangleCollision = this.buildTriangleCollisionCandidates();
-    const edgeEdgeCollision = this.buildEdgeEdgeCollisionCandidates();
+    const emptyBuckets = () => this.flattenVec4UBuckets(Array.from({ length: this.nodeCount }, () => []));
+    const triangleCollision = useCpuCollisionLists ? this.buildTriangleCollisionCandidates() : emptyBuckets();
+    const edgeEdgeCollision = useCpuCollisionLists ? this.buildEdgeEdgeCollisionCandidates() : emptyBuckets();
     const hingeIncidence = this.buildHingeIncidence(this.hinges);
     const triangleItems = this.concatVec4U(triangleIncidence.items, triangleCollision.items, edgeEdgeCollision.items);
     const collisionOffsetBase = triangleIncidence.items.length / 4;
@@ -780,7 +1074,7 @@ export class PhysicsXPBDGPU {
     const topologyMeta = this.buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence, edgeEdgeCollision, edgeEdgeOffsetBase);
 
     this.positionBuffer = this.createStorageBuffer(positions, GPUBufferUsage.COPY_SRC);
-    this.nextPositionBuffer = this.createStorageBuffer(positions);
+    this.nextPositionBuffer = this.createStorageBuffer(positions, GPUBufferUsage.COPY_SRC);
     this.velocityBuffer = this.createStorageBuffer(velocities, GPUBufferUsage.COPY_SRC);
     this.fixedPositionBuffer = this.createStorageBuffer(fixedPositions);
     this.neighborItemsBuffer = this.createStorageBuffer(adjacency.items);
@@ -788,14 +1082,20 @@ export class PhysicsXPBDGPU {
     this.triangleItemsBuffer = this.createStorageBuffer(triangleItems);
     this.hingeItemsBuffer = this.createStorageBuffer(hingeIncidence.items);
     this.paramsBuffer = this.device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.hashCountsBuffer = this.device.createBuffer({
+      size: 4096 * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    this.hashEntriesBuffer = this.device.createBuffer({
+      size: 4096 * 8 * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
     this.stagingPositionBuffer = this.device.createBuffer({
       size: Math.max(16, this.nodeCount * 16),
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
-    this.stagingVelocityBuffer = this.device.createBuffer({
-      size: Math.max(16, this.nodeCount * 16),
-      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-    });
+    this.stagingVelocityBuffer = null;
+    this.activeBufferIndex = 0;
     this.createBindGroup();
     if (!hadBuffers) this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
     this.tickCount = 0;
@@ -1386,11 +1686,11 @@ export class PhysicsXPBDGPU {
   }
 
   createBindGroup() {
-    this.bindGroup = this.device.createBindGroup({
+    const makeGroup = (posBuf, nextPosBuf) => this.device.createBindGroup({
       layout: this.bindGroupLayout,
       entries: [
-        this.positionBuffer,
-        this.nextPositionBuffer,
+        posBuf,
+        nextPosBuf,
         this.velocityBuffer,
         this.fixedPositionBuffer,
         this.neighborItemsBuffer,
@@ -1400,6 +1700,36 @@ export class PhysicsXPBDGPU {
         this.paramsBuffer,
       ].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
+    const makeHashGroup = (posBuf, nextPosBuf) => this.device.createBindGroup({
+      layout: this.hashBindGroupLayout,
+      entries: [
+        posBuf,
+        nextPosBuf,
+        this.fixedPositionBuffer,
+        this.neighborItemsBuffer,
+        this.topologyMetaBuffer,
+        this.hashCountsBuffer,
+        this.hashEntriesBuffer,
+        this.paramsBuffer,
+      ].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+    this.bindGroupA = makeGroup(this.positionBuffer, this.nextPositionBuffer);
+    this.bindGroupB = makeGroup(this.nextPositionBuffer, this.positionBuffer);
+    this.hashBindGroupA = makeHashGroup(this.positionBuffer, this.nextPositionBuffer);
+    this.hashBindGroupB = makeHashGroup(this.nextPositionBuffer, this.positionBuffer);
+    this.bindGroup = this.bindGroupA;
+  }
+
+  activeBindGroup() {
+    return this.activeBufferIndex === 0 ? this.bindGroupA : this.bindGroupB;
+  }
+
+  activeHashBindGroup() {
+    return this.activeBufferIndex === 0 ? this.hashBindGroupA : this.hashBindGroupB;
+  }
+
+  activePositionBuffer() {
+    return this.activeBufferIndex === 0 ? this.positionBuffer : this.nextPositionBuffer;
   }
 
   setAlpha(alpha, mode = 'raise') {
@@ -1476,75 +1806,113 @@ export class PhysicsXPBDGPU {
     if (!this.bindGroup || this.nodeCount === 0) return { positions: [], velocities: [], adjusted: 0 };
     const count = Math.max(1, Math.round(steps || 1));
     const workgroups = Math.ceil(this.nodeCount / 64);
+    const hashWorkgroups = 4096 / 64;
+    const iterations = Math.max(1, Math.round(this.options.iterations || 1));
     const finalEdgeIterations = Math.max(1, Math.round(this.options.finalEdgeIterations || 1));
     const collisionInterval = Math.max(1, Math.round(this.options.gpuCollisionInterval ?? this.options.collisionInterval ?? 6));
     const repairEnabled = this.options.gpuNearbyTriangleRepairEnabled === true;
     const settleAlpha = Math.max(0, finite(this.options.settledAlpha, 0));
+    const cpuRepairMaxNodes = Math.max(0, Math.round(this.options.gpuCpuRepairMaxNodes ?? 128));
+    const useCpuCollisionLists = this.options.gpuSpatialHashEnabled === false
+      || this.nodeCount <= cpuRepairMaxNodes
+      || this.options.gpuReadbackShellInflationEnabled === true;
+    const useGpuSpatialHash = this.options.gpuSpatialHashEnabled !== false && this.nodeCount > 8;
+
+    const decay = 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
+    this.tickCount += count;
+    this.alpha *= Math.pow(decay, count);
+    const activeRelaxation = this.alpha > settleAlpha;
+    this.writeParams();
+
+    const encoder = this.device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+
     for (let step = 0; step < count; step++) {
-      this.tickCount++;
-      this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
-      const activeRelaxation = this.alpha > settleAlpha;
-      const collisionDue = activeRelaxation && this.tickCount % collisionInterval === 0;
-      this.writeParams();
-      const encoder = this.device.createCommandEncoder();
-      const pass = encoder.beginComputePass();
-      pass.setBindGroup(0, this.bindGroup);
+      const collisionDue = activeRelaxation && ((this.tickCount - count + step + 1) % collisionInterval === 0);
+      pass.setBindGroup(0, this.activeBindGroup());
       pass.setPipeline(this.integratePipeline);
       pass.dispatchWorkgroups(workgroups);
-      for (let i = 0; i < Math.max(1, this.options.iterations); i++) {
-        this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
-        this.dispatchConstraint(pass, this.solveAreasPipeline, workgroups);
-        this.dispatchConstraint(pass, this.solveHingesPipeline, workgroups);
-        if (activeRelaxation && step === 0 && i === 0) {
-          this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
-        }
+
+      if (activeRelaxation && step === 0) {
+        this.dispatchPingPong(pass, this.solveVolumePipeline, workgroups);
+      }
+
+      for (let i = 0; i < iterations; i++) {
+        this.dispatchPingPong(pass, this.solveConstraintsPipeline, workgroups);
         for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
-          this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
+          this.dispatchPingPong(pass, this.solveEdgesPipeline, workgroups);
         }
       }
-      if (collisionDue && repairEnabled) {
-        this.dispatchConstraint(pass, this.solveNearbyTrianglesPipeline, workgroups);
+
+      if (collisionDue && useGpuSpatialHash) {
+        pass.setBindGroup(0, this.activeHashBindGroup());
+        pass.setPipeline(this.clearHashPipeline);
+        pass.dispatchWorkgroups(hashWorkgroups);
+        pass.setPipeline(this.buildHashPipeline);
+        pass.dispatchWorkgroups(workgroups);
+        pass.setPipeline(this.solveSpatialRepulsionPipeline);
+        pass.dispatchWorkgroups(workgroups);
+        this.activeBufferIndex ^= 1;
       }
-      if (collisionDue && this.options.gpuEdgeEdgeCollisionEnabled === true) {
-        this.dispatchConstraint(pass, this.solveEdgeEdgesPipeline, workgroups);
+
+      if (collisionDue && useCpuCollisionLists && repairEnabled) {
+        this.dispatchPingPong(pass, this.solveNearbyTrianglesPipeline, workgroups);
       }
-      pass.end();
-      this.device.queue.submit([encoder.finish()]);
+      if (collisionDue && useCpuCollisionLists && this.options.gpuEdgeEdgeCollisionEnabled === true) {
+        this.dispatchPingPong(pass, this.solveEdgeEdgesPipeline, workgroups);
+      }
+
+      pass.setBindGroup(0, this.activeBindGroup());
+      pass.setPipeline(this.finalizeVelocityPipeline);
+      pass.dispatchWorkgroups(workgroups);
     }
-    await this.device.queue.onSubmittedWorkDone();
-    return this.readState();
+
+    pass.end();
+    const byteLength = Math.max(16, this.nodeCount * 16);
+    encoder.copyBufferToBuffer(this.activePositionBuffer(), 0, this.stagingPositionBuffer, 0, byteLength);
+    this.device.queue.submit([encoder.finish()]);
+    return this.readState(true);
+  }
+
+  dispatchPingPong(pass, pipeline, workgroups) {
+    pass.setBindGroup(0, this.activeBindGroup());
+    pass.setPipeline(pipeline);
+    pass.dispatchWorkgroups(workgroups);
+    this.activeBufferIndex ^= 1;
   }
 
   dispatchConstraint(pass, pipeline, workgroups) {
-    pass.setPipeline(pipeline);
-    pass.dispatchWorkgroups(workgroups);
-    pass.setPipeline(this.commitPipeline);
-    pass.dispatchWorkgroups(workgroups);
+    this.dispatchPingPong(pass, pipeline, workgroups);
   }
 
-  async readState() {
+  async readState(copyAlreadySubmitted = false) {
     const byteLength = Math.max(16, this.nodeCount * 16);
-    const encoder = this.device.createCommandEncoder();
-    encoder.copyBufferToBuffer(this.positionBuffer, 0, this.stagingPositionBuffer, 0, byteLength);
-    encoder.copyBufferToBuffer(this.velocityBuffer, 0, this.stagingVelocityBuffer, 0, byteLength);
-    this.device.queue.submit([encoder.finish()]);
+    if (!copyAlreadySubmitted) {
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyBufferToBuffer(this.activePositionBuffer(), 0, this.stagingPositionBuffer, 0, byteLength);
+      this.device.queue.submit([encoder.finish()]);
+    }
     await this.stagingPositionBuffer.mapAsync(GPUMapMode.READ);
-    await this.stagingVelocityBuffer.mapAsync(GPUMapMode.READ);
     const pos = new Float32Array(this.stagingPositionBuffer.getMappedRange()).slice(0, this.nodeCount * 4);
-    const vel = new Float32Array(this.stagingVelocityBuffer.getMappedRange()).slice(0, this.nodeCount * 4);
     this.stagingPositionBuffer.unmap();
-    this.stagingVelocityBuffer.unmap();
+    const vel = new Float32Array(this.nodeCount * 4);
+    const damping = Math.max(0, finite(this.options.velocityDamping, 0.006));
+    const settled = this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0));
+    if (!settled) {
+      for (let i = 0; i < this.nodeCount; i++) {
+        const node = this.nodes[i];
+        if (!node) continue;
+        vel[i * 4] = (pos[i * 4] - finite(node.x)) * damping;
+        vel[i * 4 + 1] = (pos[i * 4 + 1] - finite(node.y)) * damping;
+        vel[i * 4 + 2] = (pos[i * 4 + 2] - finite(node.z)) * damping;
+      }
+    }
     this.lastReadbackRepairDisplacement = 0;
     this.readbackCount = (this.readbackCount || 0) + 1;
     const adjusted = this.shouldRunReadbackRepair()
       ? this.repairReadbackIntersections(pos, vel)
       : 0;
-    if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) {
-      for (let i = 0; i < this.nodeCount; i++) {
-        vel[i * 4] = 0;
-        vel[i * 4 + 1] = 0;
-        vel[i * 4 + 2] = 0;
-      }
+    if (settled) {
       this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
     }
     for (let i = 0; i < this.nodeCount; i++) {
@@ -1557,16 +1925,28 @@ export class PhysicsXPBDGPU {
       node.vy = vel[i * 4 + 1];
       node.vz = vel[i * 4 + 2];
     }
-    this.currentVolume = this.computeSignedVolume();
+    if (
+      this.options.gpuVolumeEnabled === true
+      && this.nodeCount <= Math.max(0, this.options.gpuVolumeMaxNodes ?? this.nodeCount)
+      && (this.nodeCount <= 256 || this.readbackCount % 4 === 0)
+    ) {
+      this.currentVolume = signedVolumeFromFlat(pos, this.triangles);
+    }
     if (adjusted > 0) {
       this.device.queue.writeBuffer(this.positionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.nextPositionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
+      this.activeBufferIndex = 0;
     }
+    const cpuRepairMaxNodes = Math.max(0, Math.round(this.options.gpuCpuRepairMaxNodes ?? 128));
+    const useCpuCollisionLists = this.options.gpuSpatialHashEnabled === false
+      || this.nodeCount <= cpuRepairMaxNodes
+      || this.options.gpuReadbackShellInflationEnabled === true;
     const collisionRefreshInterval = Math.max(1, Math.round(this.options.gpuCollisionRefreshInterval ?? 4));
     const liveCollisionMaxNodes = Math.max(0, Math.round(this.options.gpuLiveCollisionMaxNodes ?? 0));
     if (
-      this.alpha > Math.max(0, finite(this.options.settledAlpha, 0))
+      useCpuCollisionLists
+      && !settled
       && this.options.gpuNearbyTriangleRepairEnabled === true
       && this.nodeCount <= liveCollisionMaxNodes
       && this.readbackCount % collisionRefreshInterval === 0
@@ -1594,6 +1974,14 @@ export class PhysicsXPBDGPU {
   shouldRunReadbackRepair() {
     if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) return false;
     if (this.options.gpuIntersectionRepairEnabled !== true) return false;
+    const cpuRepairMaxNodes = Math.max(0, Math.round(this.options.gpuCpuRepairMaxNodes ?? 128));
+    if (
+      this.options.gpuSpatialHashEnabled !== false
+      && this.options.gpuReadbackShellInflationEnabled !== true
+      && this.nodeCount > cpuRepairMaxNodes
+    ) {
+      return false;
+    }
     const lowAlphaThreshold = Math.max(0, finite(this.options.gpuReadbackLowAlphaRepairThreshold, 0));
     const lowAlphaInterval = Math.max(1, Math.round(this.options.gpuReadbackLowAlphaRepairInterval ?? 1));
     if (lowAlphaThreshold > 0 && this.alpha < lowAlphaThreshold && (this.readbackCount || 0) % lowAlphaInterval !== 0) return false;

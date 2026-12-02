@@ -102,6 +102,7 @@ async function runLoop(loopGeneration) {
   try {
     while (!stopped && loopGeneration === generation && solver && solver.nodeCount > 0) {
       if (pendingUpdate || pendingRestart || pendingDispose) break;
+      const frameStart = performance.now();
       const state = await solver.tick(STEPS_PER_READBACK);
       if (stopped || loopGeneration !== generation) break;
       syncPreparedGraphFromReadback(state);
@@ -118,7 +119,10 @@ async function runLoop(loopGeneration) {
       };
       const transfer = [state.positionsFlat?.buffer, state.velocitiesFlat?.buffer].filter(Boolean);
       self.postMessage(message, transfer);
-      await new Promise((resolve) => setTimeout(resolve, FRAME_DELAY_MS));
+      const remaining = FRAME_DELAY_MS - (performance.now() - frameStart);
+      if (remaining > 1) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
       if (pendingUpdate || pendingRestart || pendingDispose) break;
     }
   } catch (error) {
