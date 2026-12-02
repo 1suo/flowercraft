@@ -1224,15 +1224,15 @@ export class Cell {
   quoteGrowthPayment(action = "") {
     const cost = this.getTopologyActionCost(action);
     const age = this.metrics.age || 0;
-    const growthCooldown = age < 12 ? EARLY_GROWTH_COOLDOWN_TICKS : MATURE_GROWTH_COOLDOWN_TICKS;
-    if (age < 1 || age - (this.lastGrowthAge ?? -Infinity) < growthCooldown) {
+    const growthCooldown = 4;
+    if (age < 2 || age - (this.lastGrowthAge ?? -Infinity) < growthCooldown) {
       return { cost, required: Infinity, entries: [], affordable: false, quotedAtAge: this.metrics.age };
     }
     const encoded = String(action).startsWith("R4R")
       ? String(action).slice(3).split("").map((char) => Number.parseInt(char || "0", 36) || 0)
       : [];
     const allocationHint = 1 + ((encoded[3] || 0) % 3);
-    const required = 0.015 + cost * (0.07 + allocationHint * 0.03);
+    const required = 0.2 + cost * (0.8 + allocationHint * 0.35);
     const resources = [];
     for (const [id, item] of this.chemicalContext.entries()) {
       const traits = item.chemical?.getTraitVector?.() || traitVectorFromDescriptor(item.chemical?.getDescriptor?.() || 0n);

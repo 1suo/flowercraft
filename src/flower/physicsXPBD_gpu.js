@@ -561,21 +561,6 @@ export class PhysicsXPBDGPU {
           let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
           let hingeTarget = mix(hinge.w, hinge.z, maturity * maturity * (3.0 - 2.0 * maturity));
           correction += -n * (dist - hingeTarget) * params.hingeStrength * mobility / max(1.0, f32(count));
-          let curvature = hingeMeta.z;
-          if (abs(curvature) > 0.00001) {
-            let e0 = u32(hingeMeta.x + 0.5);
-            let e1 = u32(hingeMeta.y + 0.5);
-            let pe0 = positions[e0].xyz;
-            let pe1 = positions[e1].xyz;
-            let pa = positions[a].xyz;
-            let pb = positions[b].xyz;
-            let n0 = safeNormalize(cross(pe1 - pe0, pa - pe0), f32(a + e0 + e1));
-            let n1 = safeNormalize(cross(pe0 - pe1, pb - pe1) * hingeMeta.w, f32(b + e0 + e1));
-            let nAvg = safeNormalize(n0 + n1, n0);
-            let boundedStiffness = clamp(params.hingeStrength, 0.0, 1.0);
-            let bias = clamp(curvature, -1.5, 1.5) * params.linkDistance * 0.0336 * boundedStiffness * mobility / max(1.0, f32(count));
-            correction += nAvg * bias;
-          }
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }

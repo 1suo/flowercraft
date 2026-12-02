@@ -93,8 +93,8 @@ export function computeMorphogeneticVolumeRelief(nodes = []) {
   const curvMag = Math.sqrt(sumCurv2 / n);
   const anisoMag = Math.sqrt(sumAniso2 / n);
 
-  const signal = scaleMag * 0.65 + scaleStd * 0.95 + curvMag * 0.60 + curvStd * 0.85 + anisoMag * 0.35;
-  return clamp(signal * 0.80, 0, 0.80);
+  const signal = scaleMag * 0.45 + scaleStd * 0.55 + curvMag * 0.35 + curvStd * 0.45 + anisoMag * 0.2;
+  return clamp(signal * 0.25, 0, 0.25);
 }
 
 export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = PHYSICS_CONFIG.linkDistance) {
@@ -103,7 +103,7 @@ export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = 
   const mb = readNodeMorphogenesis(nodeB);
   if (!ma.active && !mb.active) return linkDistance;
 
-  const meanRestScale = (ma.restScale + mb.restScale) * 0.5;
+  const meanRestScale = clamp((ma.restScale + mb.restScale) * 0.5, 0.75, 1.35);
   const meanAnisotropy = (ma.anisotropy + mb.anisotropy) * 0.5;
   let directionalAnisotropyFactor = 1;
 
@@ -130,11 +130,11 @@ export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = 
       }
       const cosTheta = Math.min(1, Math.abs((dx * axis.x + dy * axis.y + dz * axis.z) / edgeLength));
       const alignment = 2 * cosTheta * cosTheta - 1;
-      directionalAnisotropyFactor = clamp(1 + meanAnisotropy * 0.68 * alignment, 0.55, 1.65);
+      directionalAnisotropyFactor = clamp(1 + meanAnisotropy * 0.28 * alignment, 0.80, 1.25);
     }
   }
 
-  return linkDistance * clamp(meanRestScale * directionalAnisotropyFactor, 0.48, 1.92);
+  return linkDistance * clamp(meanRestScale * directionalAnisotropyFactor, 0.75, 1.35);
 }
 
 export function computeMorphogeneticTriangleRestArea(nodeA, nodeB, nodeC, linkDistance = PHYSICS_CONFIG.linkDistance) {
@@ -147,8 +147,8 @@ export function computeMorphogeneticTriangleRestArea(nodeA, nodeB, nodeC, linkDi
   const mc = readNodeMorphogenesis(nodeC);
   if (!ma.active && !mb.active && !mc.active) return baseArea;
 
-  const meanScale = (ma.restScale + mb.restScale + mc.restScale) / 3;
-  const areaScale = clamp(meanScale * meanScale, 0.24, 3.65);
+  const meanScale = clamp((ma.restScale + mb.restScale + mc.restScale) / 3, 0.75, 1.35);
+  const areaScale = clamp(meanScale * meanScale, 0.56, 1.82);
   return baseArea * areaScale;
 }
 
@@ -181,13 +181,13 @@ export function computeMorphogeneticHingeRest(
       curvature: 0,
     };
   }
-  const meanScale = clamp((ma.restScale + mb.restScale + m0.restScale + m1.restScale) * 0.25, 0.48, 1.92);
-  const meanCurvature = clamp((ma.curvature + mb.curvature + m0.curvature + m1.curvature) * 0.25, -1.5, 1.5);
+  const meanScale = clamp((ma.restScale + mb.restScale + m0.restScale + m1.restScale) * 0.25, 0.75, 1.35);
+  const meanCurvature = clamp((ma.curvature + mb.curvature + m0.curvature + m1.curvature) * 0.25, -1.0, 1.0);
   const absCurvature = Math.abs(meanCurvature);
   const flatDistance = linkedOpposites
     ? computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance)
     : Math.sqrt(3) * linkDistance * meanScale;
-  const modulation = clamp(1 - 0.42 * absCurvature, 0.52, 1.06);
+  const modulation = clamp(1 - 0.18 * absCurvature, 0.84, 1.02);
   return {
     restLength: flatDistance * modulation,
     curvature: meanCurvature,
@@ -637,10 +637,10 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
     maxScale = Math.max(maxScale, m.restScale);
   }
   const edgeMinLength = anyMorphogenesis
-    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength * Math.max(0.48, minScale * 0.72)
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength * Math.max(0.75, minScale * 0.88)
     : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength;
   const edgeMaxLength = anyMorphogenesis
-    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength * Math.min(1.92, maxScale * 1.35)
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength * Math.min(1.35, maxScale * 1.12)
     : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength;
 
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);

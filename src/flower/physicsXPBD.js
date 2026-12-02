@@ -1007,41 +1007,6 @@ export class PhysicsXPBD {
       );
       hinge.lambda = result.lambda;
       adjusted += result.adjusted;
-
-      if (Math.abs(hinge.curvature || 0) > 1e-6) {
-        const e0 = this.nodes[hinge.e0];
-        const e1 = this.nodes[hinge.e1];
-        if (e0 && e1) {
-          const n0Raw = cross(sub(e1, e0), sub(a, e0));
-          const n1Raw = mul(cross(sub(e0, e1), sub(b, e1)), hinge.flipSign ?? 1);
-          const nSum = add(
-            length(n0Raw) > 1e-9 ? normalize(n0Raw) : vec(0, 0, 0),
-            length(n1Raw) > 1e-9 ? normalize(n1Raw) : vec(0, 0, 0),
-          );
-          if (length(nSum) > 1e-9) {
-            const nAvg = normalize(nSum);
-            const clampedCurv = Math.max(-1.5, Math.min(1.5, hinge.curvature));
-            const boundedStiffness = Math.max(0, Math.min(1, this.options.bendingStiffness ?? 0.75));
-            const bias = clampedCurv * PHYSICS_CONFIG.linkDistance * 0.0336 * boundedStiffness;
-            const wa = inverseMass(a, this.options);
-            const wb = inverseMass(b, this.options);
-            const w0 = inverseMass(e0, this.options);
-            const w1 = inverseMass(e1, this.options);
-            const totalW = wa + wb + w0 + w1;
-            if (totalW > 1e-9) {
-              const scale = 2 / totalW;
-              for (const [node, w, sign] of [[a, wa, 1], [b, wb, 1], [e0, w0, -1], [e1, w1, -1]]) {
-                if (w <= 0) continue;
-                const shift = bias * w * scale * sign;
-                node.x += nAvg.x * shift;
-                node.y += nAvg.y * shift;
-                node.z += nAvg.z * shift;
-                adjusted++;
-              }
-            }
-          }
-        }
-      }
     }
     return adjusted;
   }
