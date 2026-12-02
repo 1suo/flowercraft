@@ -12,7 +12,7 @@ This Vitest component suite covers shared application contracts, API/store wirin
 
 ## Execution
 - `npx vitest run tests/mvp/<file>.spec.ts` runs a focused contract.
-- `npm run test:mvp` runs the complete MVP suite.
+- `npm run test:mvp` runs the complete 50-file / 332-test MVP suite, including `v2SecurityAndMorphogenesis.spec.ts` (ID-invariant GeneVM/expression, k-medoids diversity + crossover, morphogenetic XPBD tensors, `/api/bot` webhook secret checks, `AUCTION_COPY` scarcity, `commitGrowth` clamping, `bankedPollen` promotion, and `claimDailyQuest`).
 
 ## Related
 - `../e2e/README.md`

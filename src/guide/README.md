@@ -4,7 +4,7 @@
 This directory owns the Edenica Field Guide content and standalone guide entry. The guide is a mobile-first, user-facing reference for geek users who want to understand chemistry, ontogenesis, evolution, and application decisions in depth.
 
 ## Core Files
-- `content.js`: Structured guide content shared by both render surfaces. Its ontogenesis/DNA sections describe sequence-derived promoter competition, four receptor lobes, catalytic conserved chemistry, and chemical payment for accepted growth.
+- `content.js`: Structured V2 guide content shared by all render surfaces (`SocialHub.vue` `GUIDE` tab in production, dev `guide` tab, and standalone `guide.html`). Covers 64-atom conserved `fc-context-3` chemistry, cis-regulatory promoters, inherited epigenetic cell memory, anisotropic/curvature XPBD morphogenesis, Beer-Lambert chromophore optics, 2-parent cross-pollination, stride/trait-locked diversity screening, Garden pause & banked pre-mint pollen, and daily quests.
 - `GuideView.vue`: Stateless mobile-first reader UI with search, horizontal section chips, highlights, and stacked article sections.
 - `GuideTab.vue`: In-app tab wrapper using the normal Edenica app chrome.
 - `GuideApp.vue`: Standalone guide shell for separate static hosting; its header and document favicon use the canonical Edenica mark.
