@@ -31,7 +31,89 @@
         @mutation-select="handleMutationCandidateSelect"
         @open-garden="openGarden"
         @specimen-change="scheduleActiveSpecimenSave"
+        @open-partner-picker="openPartnerPicker"
+        @breeding-change="handleBreedingChange"
       />
+      <div
+        v-if="labMode === 'normal' && showAdvancedLabControls && partnerSelectableNodeIds.length > 0"
+        class="cross-pollinate-dock"
+      >
+        <button
+          type="button"
+          class="cross-pollinate-btn fc-control"
+          :class="{ active: Boolean(secondaryParentNode) }"
+          :title="secondaryParentNode ? `Cross-pollinate with G${secondaryParentNode.generation}` : 'Pick Parent B for cross-pollination'"
+          @click="openPartnerPicker"
+        >
+          <span>× {{ secondaryParentNode ? `G${secondaryParentNode.generation ?? 0} · ${String(secondaryParentNode.genotypeHex || '').slice(0, 6)}` : 'Cross-Pollinate' }}</span>
+        </button>
+        <button
+          v-if="secondaryParentNode"
+          type="button"
+          class="cross-pollinate-clear fc-icon-button"
+          aria-label="Clear cross-pollination partner"
+          title="Clear Parent B"
+          @click="clearSecondaryParent"
+        >
+          <X :size="12" aria-hidden="true" />
+        </button>
+      </div>
+      <div v-if="labMode === 'mutation'" class="breeding-bar fc-surface" role="toolbar" aria-label="Breeding controls">
+        <div class="breeding-stride" role="group" aria-label="Mutation stride">
+          <button
+            v-for="option in strideOptions"
+            :key="option.id"
+            type="button"
+            class="breeding-chip"
+            :class="{ active: flowerStore.mutationStride === option.id }"
+            :aria-pressed="flowerStore.mutationStride === option.id"
+            @click="selectMutationStride(option.id)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="breeding-chip breeding-pin"
+          :class="{ active: flowerStore.lockShape }"
+          :aria-pressed="flowerStore.lockShape"
+          title="Lock Shape"
+          @click="toggleLockShape"
+        >
+          <Lock :size="11" aria-hidden="true" />
+          <span>Shape</span>
+        </button>
+        <button
+          type="button"
+          class="breeding-chip breeding-pin"
+          :class="{ active: flowerStore.lockColor }"
+          :aria-pressed="flowerStore.lockColor"
+          title="Lock Color"
+          @click="toggleLockColor"
+        >
+          <Lock :size="11" aria-hidden="true" />
+          <span>Color</span>
+        </button>
+        <button
+          type="button"
+          class="breeding-chip breeding-partner-chip"
+          :class="{ active: Boolean(secondaryParentNode) }"
+          :title="secondaryParentNode ? `Parent B: G${secondaryParentNode.generation}` : 'Cross-Pollinate (Pick Parent B)'"
+          @click="openPartnerPicker"
+        >
+          <span>× {{ secondaryParentNode ? `G${secondaryParentNode.generation ?? 0}` : 'Cross' }}</span>
+        </button>
+        <button
+          v-if="secondaryParentNode"
+          type="button"
+          class="breeding-chip breeding-clear"
+          aria-label="Clear cross-pollination partner"
+          title="Clear Parent B"
+          @click="clearSecondaryParent"
+        >
+          <X :size="11" aria-hidden="true" />
+        </button>
+      </div>
       <PhylogeneticTree
         v-if="showLineageControls && visibleLineageNodes.length && (!hasDraft || labMode === 'new-lineage')"
         class="lineage-under-panel"
@@ -98,6 +180,17 @@
         </div>
       </div>
     </div>
+    <LineageTreeDialog
+      :open="partnerPickerOpen"
+      :nodes="storageNodes"
+      :active-path="lineageNodes"
+      :selected-node-id="flowerStore.secondaryParentNodeId"
+      :selectable-node-ids="partnerSelectableNodeIds"
+      title="Cross-Pollinate (Parent B)"
+      subtitle="Select a second specimen from your Lineage Vault"
+      @close="partnerPickerOpen = false"
+      @select="selectSecondaryParent"
+    />
     <div v-if="contextInheritancePreview" class="modal-overlay" @click.self="contextInheritancePreview = null">
       <div class="modal-content fc-dialog context-inheritance-modal">
         <div class="modal-header"><h2>Use parent chemistry?</h2><button type="button" class="fc-icon-button" aria-label="Close chemistry confirmation" @click="contextInheritancePreview = null"><X :size="18" /></button></div>
@@ -114,7 +207,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { X } from 'lucide-vue-next';
+import { Lock, X } from 'lucide-vue-next';
 import { useTonConnectUI } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore.js';
@@ -124,9 +217,9 @@ import { useUiStore } from '../../store/uiStore';
 import { usePreviewStore } from '../../store/previewStore.js';
 import { projectLabActions } from '../../contracts/actionState.js';
 import { growthRefillCost } from '../../contracts/economy.js';
-import { DeterministicRng, stableHashString } from '../../flower/determinism.js';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
+import LineageTreeDialog from './LineageTreeDialog.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
 
@@ -151,6 +244,7 @@ const actionBusy = ref(false);
 const choosingMutationId = ref('');
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
+const partnerPickerOpen = ref(false);
 const lineageOverlayCloseKey = ref(0);
 const deletionPreview = ref<any>(null);
 const deletionBusy = ref(false);
@@ -208,6 +302,19 @@ const visibleLineageNodes = computed(() => draftLineageNode.value
   ? [{ ...draftLineageNode.value, generationNum: 0 }]
   : lineageNodes.value);
 const storageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
+const secondaryParentNode = computed<any>(() => (
+  flowerStore.secondaryParentNodeId
+    ? lineageStore.nodes[flowerStore.secondaryParentNodeId] || null
+    : null
+));
+const partnerSelectableNodeIds = computed(() => storageNodes.value
+  .filter((node: any) => node.id !== activeNode.value?.id)
+  .map((node: any) => node.id));
+const strideOptions = [
+  { id: 'refine', label: 'Refine' },
+  { id: 'explore', label: 'Explore' },
+  { id: 'wild', label: 'Wild' },
+] as const;
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 const cloneContextSource = (source: any[] = []) => JSON.parse(JSON.stringify(source || []));
 const closeLineageOverlays = () => { lineageOverlayCloseKey.value += 1; };
@@ -217,10 +324,40 @@ const togglePanel = () => {
   isPanelOpen.value = !isPanelOpen.value;
   if (isPanelOpen.value) closeLineageOverlays();
 };
+const openPartnerPicker = () => {
+  closeLineageOverlays();
+  partnerPickerOpen.value = true;
+};
+const selectSecondaryParent = (node: any) => {
+  flowerStore.setSecondaryParentNodeId(node?.id || null);
+  partnerPickerOpen.value = false;
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
+const clearSecondaryParent = () => {
+  flowerStore.setSecondaryParentNodeId(null);
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
+const selectMutationStride = (stride: 'refine' | 'explore' | 'wild') => {
+  if (flowerStore.mutationStride === stride) return;
+  flowerStore.setMutationStride(stride);
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
+const toggleLockShape = () => {
+  flowerStore.setLockShape(!flowerStore.lockShape);
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
+const toggleLockColor = () => {
+  flowerStore.setLockColor(!flowerStore.lockColor);
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
+const handleBreedingChange = () => {
+  if (labMode.value === 'mutation') void createMutationDraft();
+};
 watch(() => props.active, (active) => {
   if (active) return;
   closeLineageOverlays();
   closePanel();
+  partnerPickerOpen.value = false;
   stopComparison();
   showGenotypeViewer.value = false;
   deletionPreview.value = null;
@@ -320,6 +457,9 @@ const confirmSubtreeDeletion = async () => {
     const removedIds = new Set(deletionPreview.value.nodes.map((node: any) => node.id));
     await lineageStore.deleteLocalSubtree(deletionPreview.value);
     gardenStore.forgetNodes([...removedIds]);
+    if (flowerStore.secondaryParentNodeId && removedIds.has(flowerStore.secondaryParentNodeId)) {
+      flowerStore.setSecondaryParentNodeId(null);
+    }
     deletionPreview.value = null;
     uiStore.addToast({ type: 'warning', title: 'Lineage deleted', message: `${removedIds.size} local flower${removedIds.size === 1 ? '' : 's'} removed.` });
   } catch (error) {
@@ -451,48 +591,12 @@ const summarizeMutation = (parentGeno, childGeno) => {
   return { changedGenes, totalGenes: parentGeno.genes.length, changedBases, totalBases };
 };
 
-const contextAtomMatter = (source: any[] = []) => source.reduce((sum, item) => {
-  const atomCount = Array.isArray(item?.molecule?.nodes) ? item.molecule.nodes.length : 1;
-  return sum + atomCount * Math.max(0, Number(item?.quantity ?? item?.amount) || 0);
-}, 0);
-
 const createMutatedContextSource = (index: number, genotype: any, parentNode = activeNode.value) => {
   if (!flowerStore.mutationContextEnabled) return null;
   const parentSource = parentNode?.contextSource || contextSource();
-  const source = cloneContextSource(parentSource)
-    .map((item: any) => ({
-      ...item,
-      amount: Math.max(0.000001, Number(item?.quantity ?? item?.amount) || 0),
-      quantity: Math.max(0.000001, Number(item?.quantity ?? item?.amount) || 0),
-    }))
-    .filter((item: any) => item?.molecule && item.amount > 0);
-  if (!source.length) return null;
-
-  const signature = stableHashString(JSON.stringify(source));
-  const rng = new DeterministicRng([
-    'mutation-context',
-    parentNode?.id || 'root',
-    index,
-    genotype?.toHexString?.() || '',
-    signature,
-  ].join(':'));
-  const edits = Math.min(source.length, 1 + Math.floor(rng.next() * 3));
-  for (let edit = 0; edit < edits; edit += 1) {
-    const target = source[Math.floor(rng.next() * source.length)];
-    const multiplier = 0.72 + rng.next() * 0.56;
-    target.amount = Math.max(0.000001, Number((target.amount * multiplier).toFixed(6)));
-    target.quantity = target.amount;
-  }
-
-  const totalMatter = contextAtomMatter(source);
-  if (totalMatter > 64) {
-    const scale = 64 / totalMatter;
-    source.forEach((item: any) => {
-      item.amount = Math.max(0.000001, Number((item.amount * scale).toFixed(6)));
-      item.quantity = item.amount;
-    });
-  }
-  return source;
+  return flowerStore.createMutatedContextSource(parentSource, index, {
+    seed: `${parentNode?.id || 'root'}:${genotype?.toHexString?.() || ''}`,
+  });
 };
 
 onMounted(async () => {
@@ -547,12 +651,56 @@ const createMutationCandidate = (index = 0, parentNode = activeNode.value, sourc
   };
 };
 
-const createMutationBatch = (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+const createMutationBatch = async (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
   const batchId = globalThis.crypto.randomUUID();
-  const children = Array.from(
-    { length: 8 },
-    (_, index) => createMutationCandidate(index, parentNode, sourceFlower, batchId),
-  ).filter(Boolean);
+  const settings = flowerStore.getMutationSettings(sourceFlower?.genotype?.getLinearLength?.() || 1);
+  const partnerNodeId = flowerStore.secondaryParentNodeId && flowerStore.secondaryParentNodeId !== parentNode?.id
+    ? flowerStore.secondaryParentNodeId
+    : null;
+  const screened = await flowerStore.openMutationSelection({
+    parentNode,
+    parentFlower: sourceFlower,
+    secondaryParentNode: partnerNodeId ? lineageStore.nodes[partnerNodeId] || null : null,
+    lineageNodes: lineageStore.nodes,
+    batchId,
+    count: 8,
+    createContextForIndex: (index: number) => createMutatedContextSource(index, sourceFlower?.genotype, parentNode),
+  });
+  const children = (screened.length
+    ? screened.map((entry: any, index: number) => {
+      const genotype = entry.genotype || entry.flower?.genotype || sourceFlower.genotype;
+      const contextOverrideSource = entry.contextOverrideSource || null;
+      const flower: any = entry.flower || flowerStore.createFlower(
+        genotype,
+        contextOverrideSource ? { contextSource: contextOverrideSource } : {},
+      );
+      flower.mutationParams = {
+        previewAge: flowerStore.mutationAutoGrowAge,
+        parentGeneration: Number(parentNode?.generation) || 0,
+        childGeneration: (Number(parentNode?.generation) || 0) + 1,
+        dna: genotype.toHexString().slice(0, 12),
+        contextMode: contextOverrideSource ? 'mutated' : 'inherited',
+        stride: flowerStore.mutationStride,
+        lockShape: flowerStore.lockShape,
+        lockColor: flowerStore.lockColor,
+        secondaryParentNodeId: entry.secondaryParentNodeId || partnerNodeId || null,
+        ...settings,
+        ...summarizeMutation(sourceFlower.genotype, genotype),
+      };
+      return {
+        id: `${Date.now()}-${index}-${flower.id || flower.mutationParams.dna}`,
+        batchId,
+        commitRequestId: `mutation_${globalThis.crypto.randomUUID()}`,
+        nodeId: globalThis.crypto.randomUUID(),
+        flower,
+        contextOverrideSource,
+        secondaryParentNodeId: entry.secondaryParentNodeId || partnerNodeId || null,
+      };
+    })
+    : Array.from(
+      { length: 8 },
+      (_, index) => createMutationCandidate(index, parentNode, sourceFlower, batchId),
+    ).filter(Boolean));
   const parent = createMutationParentPreview(parentNode, sourceFlower, batchId);
   return parent
     ? [...children.slice(0, 4), parent, ...children.slice(4, 8)]
@@ -587,7 +735,8 @@ const createMutationDraft = async () => {
   isPanelOpen.value = false;
   await waitForRendererContextRelease();
   if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
-  const candidates = createMutationBatch(parentNode, sourceFlower);
+  const candidates = await createMutationBatch(parentNode, sourceFlower);
+  if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
   mutationCandidates.value = candidates;
   draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
   trackMutationBatchOpened(candidates, parentNode);
@@ -655,6 +804,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
       parent: parentNode,
       flower: selection.flower,
       contextOverrideSource: selection.contextOverrideSource || null,
+      secondaryParentNodeId: selection.secondaryParentNodeId || null,
       requestId: selection.commitRequestId,
       batchId: selection.batchId,
       candidateId: selection.id,
@@ -682,7 +832,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
     const remainingSeeds = Number(mainStore.seeds.remaining) || 0;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${savedNode.generation} saved; ${remainingSeeds} seeds remain.` });
     if (remainingSeeds > 0) {
-      const candidates = createMutationBatch(persistedNode, selection.flower);
+      const candidates = await createMutationBatch(persistedNode, selection.flower);
       mutationCandidates.value = candidates;
       draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
       labMode.value = 'mutation';
@@ -1011,6 +1161,16 @@ onBeforeUnmount(() => {
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
 .lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: var(--lab-lineage-top); left: calc(.5rem + env(safe-area-inset-left)); right: calc(.5rem + env(safe-area-inset-right)); height: var(--lab-lineage-height); }
+.cross-pollinate-dock { @apply pointer-events-auto absolute z-[65] flex items-center gap-1; left: calc(var(--lab-bottom-action-edge, 1rem) + env(safe-area-inset-left)); bottom: var(--lab-stats-bottom); }
+.cross-pollinate-btn { @apply flex h-8 items-center gap-1.5 px-2.5 font-mono text-[9px] uppercase; }
+.cross-pollinate-btn.active { @apply border-pink-400/50 bg-pink-500/15 text-pink-200; }
+.cross-pollinate-clear { @apply h-8 w-8; }
+.breeding-bar { @apply pointer-events-auto absolute left-1/2 z-[75] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto px-1.5 py-1 font-mono; bottom: calc(var(--lab-bottom-action-inset, 1rem) + var(--lab-bottom-action-size, 3.5rem) + 0.35rem); }
+.breeding-stride { @apply flex shrink-0 items-center gap-0.5 rounded-md bg-black/40 p-0.5; }
+.breeding-chip { @apply flex h-7 shrink-0 items-center gap-1 rounded px-2 font-mono text-[8px] uppercase text-dark-300 transition-colors; }
+.breeding-chip.active { @apply bg-primary-500/20 text-primary-200; }
+.breeding-pin.active, .breeding-partner-chip.active { @apply bg-pink-500/20 text-pink-200; }
+.breeding-clear { @apply px-1.5 text-dark-400 hover:text-white; }
 .modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm; }
 .modal-content { @apply max-w-2xl; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }

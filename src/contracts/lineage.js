@@ -19,7 +19,13 @@ export const CONTEXT_LINK_KIND = Object.freeze({
 export const CHAIN_LINK_SOURCE = Object.freeze({
   MINT: 'mint',
   ACQUISITION: 'acquisition',
+  AUCTION_COPY: 'auction-copy',
 });
+
+/** @param {any} value */
+export function isChainLinkSource(value) {
+  return Object.values(CHAIN_LINK_SOURCE).includes(value);
+}
 
 // Tact's v5 DNA payload accepts at most 128 snake cells. Keeping canonical
 // fc01 text below 16 KB leaves headroom for the string cell layout.
@@ -90,8 +96,8 @@ export function normalizeChainLinks(value) {
       contextId,
       compositionId: linkedCompositionId,
       tonDnaId,
-      source: candidate?.source === CHAIN_LINK_SOURCE.ACQUISITION
-        ? CHAIN_LINK_SOURCE.ACQUISITION
+      source: isChainLinkSource(candidate?.source)
+        ? candidate.source
         : CHAIN_LINK_SOURCE.MINT,
       linkedAt: Math.max(0, Number(candidate?.linkedAt) || 0),
       mintedByUserId: candidate?.mintedByUserId == null ? null : String(candidate.mintedByUserId),
@@ -262,6 +268,23 @@ export function compositionChainLink(lineageObject, contextId = lineageObject?.s
 }
 
 /**
+ * @param {boolean} compositionReady
+ * @param {any} [chainLink]
+ */
+export function deriveLineagePermissions(compositionReady, chainLink = null) {
+  return Object.freeze({
+    view: compositionReady,
+    extend: compositionReady,
+    place: compositionReady,
+    mint: compositionReady && !chainLink,
+    changeContext: compositionReady,
+    updatePreview: compositionReady && !chainLink,
+    sellAccess: compositionReady && Boolean(chainLink) && chainLink.source !== CHAIN_LINK_SOURCE.AUCTION_COPY,
+    delete: false,
+  });
+}
+
+/**
  * App authorization is derived only from explicit user workspace records.
  * Canonical creator/minter metadata, Garden rows, browser keys, and Market visibility
  * are deliberately ignored.
@@ -276,6 +299,7 @@ export function lineageOwnership(node, userId, lineageObject = null, contextObje
   const contextOwned = Boolean(selectedLink && ownsContextObject(contextObject, userId, selectedLink.contextId));
   const chainLink = owned ? compositionChainLink(lineageObject) : null;
   const compositionReady = owned && contextOwned;
+  const basePermissions = deriveLineagePermissions(compositionReady, chainLink);
   return Object.freeze({
     owned,
     origin: owned ? lineageObject.origin : null,
@@ -287,13 +311,8 @@ export function lineageOwnership(node, userId, lineageObject = null, contextObje
     chainLink,
     minted: Boolean(chainLink),
     permissions: Object.freeze({
-      view: compositionReady,
-      extend: compositionReady,
-      place: compositionReady,
-      mint: compositionReady && !chainLink,
+      ...basePermissions,
       changeContext: owned,
-      updatePreview: compositionReady && !chainLink,
-      sellAccess: compositionReady && Boolean(chainLink),
       delete: owned,
     }),
   });

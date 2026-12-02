@@ -1,6 +1,10 @@
 import {
+  DAILY_QUESTS,
   POLLEN_LEAGUES,
   claimedTaskIds,
+  leagueForPollen,
+  normalizeDailyQuestState,
+  projectDailyQuests,
   projectTaskState,
 } from '../contracts/progression.js';
 import {
@@ -54,6 +58,7 @@ const validPublishedPreview = (preview) => {
 };
 const DEVELOPMENT_SESSION_VERSION = 2;
 const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v2';
+const BANKED_POLLEN_CAP = 250;
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
   let developmentClaimedTaskIds = [];
@@ -88,11 +93,19 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   const snapshot = clone(defaultSnapshot);
   const metadata = { referralLink: null };
   let dailyBonusDay = null;
+  let bankedPollen = 0;
+  let totalGrowthCells = 0;
+  let totalGardenHarvests = 0;
+  let dailyQuestState = normalizeDailyQuestState({ acceptedGenerations: 0, totalGrowthCells: 0, totalGardenHarvests: 0 }, now);
   const resetUserState = () => {
     for (const key of Object.keys(snapshot)) delete snapshot[key];
     Object.assign(snapshot, clone(defaultSnapshot));
     metadata.referralLink = null;
     dailyBonusDay = null;
+    bankedPollen = 0;
+    totalGrowthCells = 0;
+    totalGardenHarvests = 0;
+    dailyQuestState = normalizeDailyQuestState({ acceptedGenerations: 0, totalGrowthCells: 0, totalGardenHarvests: 0 }, now);
     developmentClaimedTaskIds = [];
     developmentTaskProgress = {
       maxAge: 0,
@@ -144,6 +157,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.dailyBonus.coins = ECONOMY.dailyCoins;
       snapshot.dailyBonus.claimable = dailyBonusDay !== utcDayKey(now);
     }
+    dailyQuestState = normalizeDailyQuestState({
+      acceptedGenerations: snapshot.acceptedGenerations,
+      totalGrowthCells,
+      totalGardenHarvests,
+      dailyQuestState,
+    }, now);
     if (JSON.stringify({ growth: snapshot.growth, seeds: snapshot.seeds, dailyBonus: snapshot.dailyBonus }) !== before) {
       snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
     }
@@ -182,6 +201,15 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       dailyBonusDay = typeof saved.dailyBonusDay === 'string'
         ? saved.dailyBonusDay
         : (snapshot.dailyBonus?.claimable === false ? utcDayKey(now) : null);
+      bankedPollen = Math.min(BANKED_POLLEN_CAP, Math.max(0, Math.floor(Number(saved.bankedPollen) || 0)));
+      totalGrowthCells = Math.max(0, Math.floor(Number(saved.totalGrowthCells ?? snapshot.growth?.used) || 0));
+      totalGardenHarvests = Math.max(0, Math.floor(Number(saved.totalGardenHarvests) || 0));
+      dailyQuestState = normalizeDailyQuestState({
+        acceptedGenerations: snapshot.acceptedGenerations,
+        totalGrowthCells,
+        totalGardenHarvests,
+        dailyQuestState: saved.dailyQuestState,
+      }, now);
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
       gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
@@ -228,6 +256,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         snapshot,
         metadata,
         dailyBonusDay,
+        bankedPollen,
+        totalGrowthCells,
+        totalGardenHarvests,
+        dailyQuestState,
         contexts: [...contexts],
         nodes: [...nodes],
         lineageObjects: [...lineageObjects],
@@ -256,6 +288,16 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   const acquiredNodeIds = () => [...lineageObjects.values()]
     .filter((object) => object?.origin === LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY)
     .map((object) => String(object.nodeId));
+  const projectedDailyQuests = () => projectDailyQuests({
+    acceptedGenerations: snapshot.acceptedGenerations,
+    totalGrowthCells,
+    totalGardenHarvests,
+    dailyQuestState,
+  }, now);
+  const auxState = () => ({
+    bankedPollen,
+    dailyQuests: projectedDailyQuests(),
+  });
   const userSnapshot = () => ({
     ...clone(snapshot),
     acquiredNodeIds: acquiredNodeIds(),
@@ -330,9 +372,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       ? `mint-${payload.nodeId}-${payload.contextId || ''}`
       : action === 'claimTask' && payload.taskId
         ? `task-${payload.taskId}`
-        : action === 'claimDaily'
-          ? `daily-${utcDayKey(now)}`
-          : (requestId ? String(requestId) : null);
+        : action === 'claimDailyQuest' && payload.questId
+          ? `daily-quest-${utcDayKey(now)}-${payload.questId}`
+          : action === 'claimDaily'
+            ? `daily-${utcDayKey(now)}`
+            : (requestId ? String(requestId) : null);
     if (eventKey && gameEvents.has(eventKey)) return clone(gameEvents.get(eventKey));
     const complete = (result) => {
       snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
@@ -362,6 +406,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       reservations.delete(payload.reservationId);
       snapshot.growth.reserved = Math.max(0, snapshot.growth.reserved - allowed);
       snapshot.growth.used += actualCells;
+      totalGrowthCells += actualCells;
       recalculateGrowth();
       updateTask(payload);
       return complete({ actualCells });
@@ -416,6 +461,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const discardedPollen = item.tonDnaId == null ? Math.max(0, Number(item.pendingPollen) || 0) : 0;
       if (!pollen && !seeds && !discardedPollen) throw new Error('No Garden resources are ready.');
       snapshot.pollen += pollen;
+      snapshot.league = leagueForPollen(snapshot.pollen);
       snapshot.seeds.used -= seeds;
       snapshot.seeds.remaining += seeds;
       item.pendingPollen = 0;
@@ -424,6 +470,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         item.gardenSpecimen.biology.particles = [];
         item.gardenSpecimen.biology.seeds = [];
       }
+      totalGardenHarvests += 1;
       return complete({ nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds });
     }
     if (action === 'recordMint') {
@@ -447,6 +494,26 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       ])];
       refreshTask();
       return complete({ rewardCoins });
+    }
+    if (action === 'claimDailyQuest') {
+      const questId = String(payload.questId || '');
+      const questDef = DAILY_QUESTS.find((candidate) => candidate.id === questId);
+      if (!questDef) throw new Error('Daily quest not found.');
+      const projected = projectedDailyQuests().find((candidate) => candidate.id === questId);
+      if (!projected) throw new Error('Daily quest not found.');
+      if (projected.claimed) throw new Error('Daily quest already claimed today.');
+      if (!projected.claimable) throw new Error('Daily quest is not yet complete.');
+      snapshot.coins += questDef.rewardCoins;
+      dailyQuestState = {
+        ...dailyQuestState,
+        claimedIds: [...new Set([...(dailyQuestState.claimedIds || []), questId])],
+      };
+      return complete({
+        questId,
+        rewardCoins: questDef.rewardCoins,
+        rewardPollen: 0,
+        dailyQuests: projectedDailyQuests(),
+      });
     }
     throw new Error(`Development action ${action} is unavailable.`);
   };
@@ -554,6 +621,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const candidateId = String(payload.candidateId || '');
       const nodeId = String(payload.nodeId || '');
       const parentNodeId = String(payload.parentNodeId || '');
+      const secondaryParentNodeId = payload.secondaryParentNodeId && String(payload.secondaryParentNodeId) !== parentNodeId
+        ? String(payload.secondaryParentNodeId)
+        : '';
       const genotypeHex = String(payload.genotypeHex || '');
       if (!requestId || !batchId || !candidateId || !nodeId || !parentNodeId || !genotypeHex) {
         throw new Error('The development mutation request is incomplete.');
@@ -570,6 +640,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         candidateId,
         nodeId,
         parentNodeId,
+        ...(secondaryParentNodeId ? { secondaryParentNodeId } : {}),
         genotypeHex,
         selectedContextId,
       }));
@@ -586,6 +657,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         throw new Error('The mutation node identity is already in use.');
       }
       const parent = ownedNode(parentNodeId);
+      const secondaryParent = secondaryParentNodeId ? ownedNode(secondaryParentNodeId) : null;
       if (!explicitSource && parent.object.selectedContextId !== selectedContextId) {
         throw new Error('The parent selected another context; regenerate this mutation batch.');
       }
@@ -614,11 +686,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const candidate = {
         id: nodeId,
         genotypeHex,
-        parentNodeIds: [parentNodeId],
+        parentNodeIds: secondaryParent ? [parentNodeId, secondaryParent.node.id] : [parentNodeId],
         primaryParentNodeId: parentNodeId,
         rootNodeId: parent.node.rootNodeId || parentNodeId,
         generation: Math.max(0, Number(parent.node.generation) || 0) + 1,
-        source: 'mutation',
+        source: secondaryParent ? 'crossover' : 'mutation',
         createdAt,
       };
       const object = createLineageObject({
@@ -968,11 +1040,16 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         updatedAt: Date.now(),
       });
       snapshot.walletAddress = canonicalTonAddress(payload.walletAddress) || String(payload.walletAddress || '');
+      if (bankedPollen > 0) {
+        snapshot.pollen += bankedPollen;
+        bankedPollen = 0;
+        snapshot.league = leagueForPollen(snapshot.pollen);
+      }
       const gardenItem = garden.get(nodeId);
       if (gardenItem && gardenItem.contextId === contextId) {
         Object.assign(gardenItem, { tonDnaId, chainLinkedAt: Date.now(), updatedAt: Date.now() });
       }
-      return { nodeId, contextId, compositionId: chainId, tonDnaId };
+      return { nodeId, contextId, compositionId: chainId, tonDnaId, bankedPollen };
     }
 
     if (action === 'recoverTon') {
@@ -1222,6 +1299,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       if (pollenDelta !== (payload.pollen || 0) || seedDelta !== (payload.seeds || 0) || pollenDelta > cellStepBound * 3 || seedDelta > cellStepBound) {
         throw new Error('Garden yield does not match the biological checkpoint.');
       }
+      if (item.tonDnaId == null && (payload.pollen || 0) > 0) {
+        const bankedGain = Math.floor((payload.pollen || 0) * 0.5);
+        if (bankedGain > 0) bankedPollen = Math.min(BANKED_POLLEN_CAP, bankedPollen + bankedGain);
+      }
       Object.assign(item, {
         gardenSpecimen: clone(payload.specimen),
         specimen: clone(payload.specimen),
@@ -1234,7 +1315,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         lastGrowthAt: (item.lastGrowthAt || Date.now()) + payload.steps * 60_000,
         updatedAt: Date.now(),
       });
-      return { item: clone(item) };
+      return { item: clone(item), bankedPollen };
     }
 
     if (action === 'setGardenStatus') {
@@ -1334,5 +1415,5 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     return result;
   };
 
-  return { snapshot, userSnapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
+  return { snapshot, userSnapshot, auxState, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
 }

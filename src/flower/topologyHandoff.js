@@ -6,6 +6,127 @@ function finiteOr(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function readNodeMorphogenesis(node) {
+  const morph = node?.morphogenesis;
+  const pol = node?.polarity;
+  const polarity = {
+    x: finiteOr(pol?.x, 0),
+    y: finiteOr(pol?.y, 0),
+    z: finiteOr(pol?.z, 0),
+  };
+  if (!morph || typeof morph !== 'object') {
+    return {
+      active: false,
+      restScale: 1,
+      anisotropy: 0,
+      curvature: 0,
+      divisionAngle: 0,
+      polarity,
+    };
+  }
+  const restScale = Number.isFinite(morph.restScale) ? clamp(morph.restScale, 0.62, 1.55) : 1;
+  const anisotropy = Number.isFinite(morph.anisotropy) ? clamp(morph.anisotropy, -1, 1) : 0;
+  const curvature = Number.isFinite(morph.curvature) ? clamp(morph.curvature, -1.5, 1.5) : 0;
+  const divisionAngle = Number.isFinite(morph.divisionAngle) ? morph.divisionAngle : 0;
+  const active = Math.abs(restScale - 1) > 1e-6
+    || Math.abs(anisotropy) > 1e-6
+    || Math.abs(curvature) > 1e-6
+    || Math.abs(divisionAngle) > 1e-6;
+  return {
+    active,
+    restScale,
+    anisotropy,
+    curvature,
+    divisionAngle,
+    polarity,
+  };
+}
+
+export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = PHYSICS_CONFIG.linkDistance) {
+  const ma = readNodeMorphogenesis(nodeA);
+  const mb = readNodeMorphogenesis(nodeB);
+  if (!ma.active && !mb.active) return linkDistance;
+
+  const meanRestScale = (ma.restScale + mb.restScale) * 0.5;
+  const meanAnisotropy = (ma.anisotropy + mb.anisotropy) * 0.5;
+  let directionalAnisotropyFactor = 1;
+
+  if (Math.abs(meanAnisotropy) > 1e-6) {
+    const dx = finiteOr(nodeB?.x) - finiteOr(nodeA?.x);
+    const dy = finiteOr(nodeB?.y) - finiteOr(nodeA?.y);
+    const dz = finiteOr(nodeB?.z) - finiteOr(nodeA?.z);
+    const edgeLength = Math.hypot(dx, dy, dz);
+    const px = ma.polarity.x + mb.polarity.x;
+    const py = ma.polarity.y + mb.polarity.y;
+    const pz = ma.polarity.z + mb.polarity.z;
+    const polarityLength = Math.hypot(px, py, pz);
+    if (edgeLength > 1e-6 && polarityLength > 1e-6) {
+      const pUnit = { x: px / polarityLength, y: py / polarityLength, z: pz / polarityLength };
+      const divisionAngle = (ma.divisionAngle + mb.divisionAngle) * 0.5;
+      let axis = pUnit;
+      if (Math.abs(divisionAngle) > 1e-6) {
+        const ref = Math.abs(pUnit.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+        const tangent = vecNormalize(vecCross(ref, pUnit), { x: 1, y: 0, z: 0 });
+        axis = vecNormalize(
+          vecAdd(vecScale(pUnit, Math.cos(divisionAngle)), vecScale(tangent, Math.sin(divisionAngle))),
+          pUnit,
+        );
+      }
+      const cosTheta = Math.min(1, Math.abs((dx * axis.x + dy * axis.y + dz * axis.z) / edgeLength));
+      const alignment = 2 * cosTheta * cosTheta - 1;
+      directionalAnisotropyFactor = clamp(1 + meanAnisotropy * 0.35 * alignment, 0.62, 1.55);
+    }
+  }
+
+  return linkDistance * clamp(meanRestScale * directionalAnisotropyFactor, 0.62, 1.55);
+}
+
+export function computeMorphogeneticTriangleRestArea(nodeA, nodeB, nodeC, linkDistance = PHYSICS_CONFIG.linkDistance) {
+  const baseArea = (Math.sqrt(3) / 4) * linkDistance * linkDistance;
+  const ma = readNodeMorphogenesis(nodeA);
+  const mb = readNodeMorphogenesis(nodeB);
+  const mc = readNodeMorphogenesis(nodeC);
+  if (!ma.active && !mb.active && !mc.active) return baseArea;
+
+  const meanScale = (ma.restScale + mb.restScale + mc.restScale) / 3;
+  const areaScale = clamp(meanScale * meanScale, 0.3844, 2.4025);
+  return baseArea * areaScale;
+}
+
+export function computeMorphogeneticHingeRest(
+  nodeA,
+  nodeB,
+  nodeE0,
+  nodeE1,
+  linkedOpposites,
+  linkDistance = PHYSICS_CONFIG.linkDistance,
+) {
+  const ma = readNodeMorphogenesis(nodeA);
+  const mb = readNodeMorphogenesis(nodeB);
+  const m0 = readNodeMorphogenesis(nodeE0);
+  const m1 = readNodeMorphogenesis(nodeE1);
+  if (!ma.active && !mb.active && !m0.active && !m1.active) {
+    return {
+      restLength: linkedOpposites ? linkDistance : Math.sqrt(3) * linkDistance,
+      curvature: 0,
+    };
+  }
+  const meanScale = clamp((ma.restScale + mb.restScale + m0.restScale + m1.restScale) * 0.25, 0.62, 1.55);
+  const meanCurvature = clamp((ma.curvature + mb.curvature + m0.curvature + m1.curvature) * 0.25, -1.5, 1.5);
+  const flatDistance = linkedOpposites
+    ? computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance)
+    : Math.sqrt(3) * linkDistance * meanScale;
+  const modulation = clamp(1 - 0.28 * Math.abs(meanCurvature), 0.68, 1.04);
+  return {
+    restLength: flatDistance * modulation,
+    curvature: meanCurvature,
+  };
+}
+
 function vecSub(a, b) {
   return {
     x: finiteOr(a?.x) - finiteOr(b?.x),
@@ -284,7 +405,7 @@ function seedMissingGraphPositions(graph) {
       const dir = faceNormal
         ? vecNormalize(vecAdd(faceNormal, vecScale(radial, 0.35)), faceNormal)
         : deterministicUnitVector(node.id);
-      const offset = PHYSICS_CONFIG.linkDistance * (neighbors.length >= 3 ? 0.58 : 0.9);
+      const offset = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(node).restScale * (neighbors.length >= 3 ? 0.58 : 0.9);
       node.x = centroid.x + dir.x * offset;
       node.y = centroid.y + dir.y * offset;
       node.z = centroid.z + dir.z * offset;
@@ -389,7 +510,7 @@ function applyGraphContinuity(graph, previousGraph) {
     const dir = faceNormal
       ? vecNormalize(vecAdd(faceNormal, vecScale(radial, 0.35)), faceNormal)
       : vecNormalize(deterministicOffset(newNode.id, anchor?.id || 0), radial);
-    const distance = PHYSICS_CONFIG.linkDistance * (connectedOldNodes.length >= 2 ? 0.62 : 0.9);
+    const distance = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(newNode).restScale * (connectedOldNodes.length >= 2 ? 0.62 : 0.9);
     newNode.x = finiteOr(anchor?.x) + dir.x * distance;
     newNode.y = finiteOr(anchor?.y) + dir.y * distance;
     newNode.z = finiteOr(anchor?.z) + dir.z * distance;
@@ -423,19 +544,36 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
   if (previousGraph?.nodes?.length) applyGraphContinuity(graph, previousGraph);
   else seedMissingGraphPositions(graph);
 
+  let minScale = 1;
+  let maxScale = 1;
+  let anyMorphogenesis = false;
+  for (const node of graph.nodes) {
+    const m = readNodeMorphogenesis(node);
+    if (!m.active) continue;
+    anyMorphogenesis = true;
+    minScale = Math.min(minScale, m.restScale);
+    maxScale = Math.max(maxScale, m.restScale);
+  }
+  const edgeMinLength = anyMorphogenesis
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength * Math.max(0.62, minScale * 0.75)
+    : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength;
+  const edgeMaxLength = anyMorphogenesis
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength * Math.min(1.55, maxScale * 1.25)
+    : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength;
+
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);
   constrainEdgeLengths(graph.nodes, graph.links, {
     iterations: PHYSICS_CONFIG.topologyHandoffEdgeConstraintIterations,
-    minLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength,
-    maxLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength,
+    minLength: edgeMinLength,
+    maxLength: edgeMaxLength,
     lockedNodeIds: preservedNodeIds,
     measureStats: false,
   });
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);
   constrainEdgeLengths(graph.nodes, graph.links, {
     iterations: 1,
-    minLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength,
-    maxLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength,
+    minLength: edgeMinLength,
+    maxLength: edgeMaxLength,
     lockedNodeIds: preservedNodeIds,
     measureStats: false,
   });
@@ -449,8 +587,10 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
       finiteOr(source?.y) - finiteOr(target?.y),
       finiteOr(source?.z) - finiteOr(target?.z),
     );
+    const targetRestLength = computeMorphogeneticEdgeRestLength(source, target, PHYSICS_CONFIG.linkDistance);
+    link.restLength = targetRestLength;
     link.growthRestLength = previousLinkKeys.has(key)
-      ? PHYSICS_CONFIG.linkDistance
+      ? targetRestLength
       : Math.max(0.001, currentLength);
   }
 

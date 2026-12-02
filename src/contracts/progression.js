@@ -70,3 +70,104 @@ export function projectTaskState(claimed = [], progress = {}) {
       .map(({ id, title }) => ({ id, title })),
   };
 }
+
+export const DAILY_QUESTS = Object.freeze([
+  Object.freeze({
+    id: 'daily_grow_specimen',
+    title: 'Grow specimens in Lab',
+    metric: 'growthCells',
+    target: 100,
+    rewardCoins: 15,
+  }),
+  Object.freeze({
+    id: 'daily_breed_generation',
+    title: 'Accept a mutation',
+    metric: 'acceptedGenerations',
+    target: 1,
+    rewardCoins: 20,
+  }),
+  Object.freeze({
+    id: 'daily_garden_harvest',
+    title: 'Harvest from Garden',
+    metric: 'gardenHarvests',
+    target: 1,
+    rewardCoins: 20,
+  }),
+]);
+
+const dailyQuestIds = new Set(DAILY_QUESTS.map((quest) => quest.id));
+
+/** @param {number} [now] */
+export function getUtcDayKey(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+/**
+ * @param {Record<string, any>} [rawRecord]
+ * @param {number} [now]
+ */
+export function normalizeDailyQuestState(rawRecord = {}, now = Date.now()) {
+  const day = getUtcDayKey(now);
+  const existing = rawRecord?.dailyQuestState && typeof rawRecord.dailyQuestState === 'object'
+    ? rawRecord.dailyQuestState
+    : null;
+  const acceptedGenerations = Math.max(0, Math.floor(Number(rawRecord?.acceptedGenerations) || 0));
+  const totalGrowthCells = Math.max(
+    0,
+    Math.floor(Number(rawRecord?.totalGrowthCells ?? rawRecord?.growth?.usedCells) || 0),
+  );
+  const totalGardenHarvests = Math.max(0, Math.floor(Number(rawRecord?.totalGardenHarvests) || 0));
+  if (!existing || existing.day !== day) {
+    return {
+      day,
+      baselines: {
+        acceptedGenerations,
+        growthCells: totalGrowthCells,
+        gardenHarvests: totalGardenHarvests,
+      },
+      claimedIds: [],
+    };
+  }
+  const claimedIds = Array.isArray(existing.claimedIds)
+    ? [...new Set(existing.claimedIds.map(String).filter((id) => dailyQuestIds.has(id)))]
+    : [];
+  return {
+    day,
+    baselines: {
+      acceptedGenerations: Math.max(0, Math.min(acceptedGenerations, Math.floor(Number(existing.baselines?.acceptedGenerations) || 0))),
+      growthCells: Math.max(0, Math.min(totalGrowthCells, Math.floor(Number(existing.baselines?.growthCells) || 0))),
+      gardenHarvests: Math.max(0, Math.min(totalGardenHarvests, Math.floor(Number(existing.baselines?.gardenHarvests) || 0))),
+    },
+    claimedIds,
+  };
+}
+
+/**
+ * @param {Record<string, any>} [rawRecord]
+ * @param {number} [now]
+ */
+export function projectDailyQuests(rawRecord = {}, now = Date.now()) {
+  const state = normalizeDailyQuestState(rawRecord, now);
+  /** @type {Record<string, number>} */
+  const totals = {
+    growthCells: Math.max(0, Math.floor(Number(rawRecord?.totalGrowthCells ?? rawRecord?.growth?.usedCells) || 0)),
+    acceptedGenerations: Math.max(0, Math.floor(Number(rawRecord?.acceptedGenerations) || 0)),
+    gardenHarvests: Math.max(0, Math.floor(Number(rawRecord?.totalGardenHarvests) || 0)),
+  };
+  const baselines = /** @type {Record<string, number>} */ (state.baselines);
+  const claimedSet = new Set(state.claimedIds);
+  return DAILY_QUESTS.map((quest) => {
+    const current = Math.max(0, (totals[quest.metric] || 0) - (baselines[quest.metric] || 0));
+    const claimed = claimedSet.has(quest.id);
+    return {
+      id: quest.id,
+      title: quest.title,
+      target: quest.target,
+      rewardCoins: quest.rewardCoins,
+      progress: current,
+      claimable: !claimed && current >= quest.target,
+      claimed,
+      day: state.day,
+    };
+  });
+}

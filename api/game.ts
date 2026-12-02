@@ -11,10 +11,12 @@ import {
   rollUserRecord,
   spendCoins,
   taskSnapshot,
+  userEnvelopeExtras,
   userSnapshot,
 } from './_utils/users.js';
 import { compositionChainLink, ownsLineageObject } from '../src/contracts/lineage.js';
 import { ONBOARDING_TIP_IDS, normalizeOnboardingRecord } from '../src/contracts/onboarding.js';
+import { normalizeDailyQuestState, projectDailyQuests } from '../src/contracts/progression.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -38,13 +40,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new ApiError(400, 'invalid_context_id', 'Chemical context identity is invalid');
     }
     const claimedTaskId = action === 'claimTask' ? asString(payload.taskId, 'task_id', 80) : null;
+    const claimedDailyQuestId = action === 'claimDailyQuest' ? asString(payload.questId, 'quest_id', 64) : null;
     const eventKey = mintedNodeId
       ? `mint-${mintedNodeId}-${mintedContextId}`
       : claimedTaskId
         ? `task-${claimedTaskId}`
         : action === 'claimDaily'
           ? `daily-${utcDayKey(now)}`
-          : requestId;
+          : claimedDailyQuestId
+            ? `daily-quest-${utcDayKey(now)}-${claimedDailyQuestId}`
+            : requestId;
     const eventRef = db.collection('gameEvents').doc(`${userId}_${eventKey}`);
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
@@ -123,13 +128,96 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const reservation = reservationDoc.data() || {};
           if (Number(reservation.expiresAt) < now) throw new ApiError(409, 'reservation_expired', 'Growth reservation expired');
           const allowedCells = Math.max(0, Number(reservation.allowedCells) || 0);
+          const hasFlowerStats = Boolean(
+            payload.flowerStats && typeof payload.flowerStats === 'object' && !Array.isArray(payload.flowerStats),
+          );
+          if (payload.flowerStats !== undefined && !hasFlowerStats) {
+            throw new ApiError(400, 'invalid_flower_stats', 'Flower stats must be an object');
+          }
+          const stats = hasFlowerStats ? payload.flowerStats : payload;
+          if (payload.actualCells !== undefined && payload.actualCells !== null) {
+            const rawActual = Number(payload.actualCells);
+            if (!Number.isFinite(rawActual) || rawActual < 0) {
+              throw new ApiError(400, 'invalid_flower_stats', 'actualCells cannot be negative');
+            }
+          }
           const actualCells = asInteger(payload.actualCells, 0, allowedCells, 0);
+          let ageDeltaValue: number | null = null;
+          if (stats.ageDelta !== undefined && stats.ageDelta !== null) {
+            const rawAgeDelta = Number(stats.ageDelta);
+            if (!Number.isFinite(rawAgeDelta) || rawAgeDelta < 0 || rawAgeDelta > 64) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower ageDelta must be between 0 and 64');
+            }
+            ageDeltaValue = Math.floor(rawAgeDelta);
+          }
+          let reportedAge = 0;
+          if (stats.age !== undefined && stats.age !== null) {
+            const rawAge = Number(stats.age);
+            if (!Number.isFinite(rawAge) || rawAge < 0 || rawAge > 1_000_000) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower age is invalid');
+            }
+            reportedAge = Math.floor(rawAge);
+          }
+          let reportedCellCount = 0;
+          if (stats.cellCount !== undefined && stats.cellCount !== null) {
+            const rawCellCount = Number(stats.cellCount);
+            if (!Number.isFinite(rawCellCount) || rawCellCount < 0 || rawCellCount > 2500) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower cellCount must be between 1 and 2500');
+            }
+            if (rawCellCount < 1 && (hasFlowerStats || actualCells > 0 || reportedAge > 0 || payload.actualCells === undefined)) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower cellCount must be between 1 and 2500');
+            }
+            reportedCellCount = Math.floor(rawCellCount);
+          } else if (hasFlowerStats) {
+            throw new ApiError(400, 'invalid_flower_stats', 'Flower cellCount must be between 1 and 2500');
+          }
+          if (stats.generation !== undefined && stats.generation !== null) {
+            const rawGeneration = Number(stats.generation);
+            if (!Number.isFinite(rawGeneration) || rawGeneration < 0) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower generation cannot be negative');
+            }
+          }
+          if (stats.chemicalCount !== undefined && stats.chemicalCount !== null) {
+            const rawChemicalCount = Number(stats.chemicalCount);
+            if (!Number.isFinite(rawChemicalCount) || rawChemicalCount < 0 || rawChemicalCount > 256) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower chemicalCount must be between 0 and 256');
+            }
+          }
+          const rawPollenDelta = stats.pollenDelta ?? payload.pollenDelta;
+          if (rawPollenDelta !== undefined && rawPollenDelta !== null) {
+            const numPollen = Number(rawPollenDelta);
+            if (!Number.isFinite(numPollen) || numPollen < 0) {
+              throw new ApiError(400, 'invalid_flower_stats', 'Flower pollenDelta cannot be negative');
+            }
+          }
+          const boundedCellCount = stats.cellCount !== undefined && stats.cellCount !== null
+            ? reportedCellCount
+            : Math.min(2500, Math.max(0, actualCells));
+          const elapsedMs = Math.max(1_000, now - Math.max(0, Number(reservation.createdAt) || now));
+          const elapsedSteps = Math.min(64, Math.max(1, Math.floor(elapsedMs / 1_000)));
+          const effectiveAgeDelta = ageDeltaValue !== null
+            ? ageDeltaValue
+            : Math.min(64, Math.max(0, reportedAge > 0 ? reportedAge : Math.ceil(actualCells / 4)));
+          const maxPollenDelta = Math.min(25, Math.max(0, Math.min(
+            Math.ceil(boundedCellCount / 100) + Math.floor(Math.min(effectiveAgeDelta, elapsedSteps) / 4),
+            25,
+          )));
+          const pollenDelta = rawPollenDelta !== undefined && rawPollenDelta !== null
+            ? Math.min(Math.floor(Number(rawPollenDelta)), maxPollenDelta)
+            : 0;
+
           user.growth.reservedCells = Math.max(0, user.growth.reservedCells - allowedCells);
           user.growth.usedCells = Math.min(limits.growthCells, user.growth.usedCells + actualCells);
-          user.taskProgress.maxAge = Math.max(user.taskProgress.maxAge || 0, asInteger(payload.age, 0, 1_000_000, 0));
-          user.taskProgress.maxCells = Math.max(user.taskProgress.maxCells || 0, asInteger(payload.cellCount, 0, 1_000_000, 0));
-          tx.update(reservationDoc.ref, { status: 'committed', actualCells, committedAt: now });
-          actionResult = { actualCells, releasedCells: allowedCells - actualCells };
+          const previousMaxAge = Math.max(0, Number(user.taskProgress.maxAge) || 0);
+          const maxAgeStep = ageDeltaValue !== null ? ageDeltaValue : 64;
+          const boundedAge = Math.min(reportedAge, previousMaxAge + maxAgeStep);
+          user.taskProgress.maxAge = Math.max(previousMaxAge, boundedAge);
+          const previousMaxCells = Math.max(0, Number(user.taskProgress.maxCells) || 0);
+          const boundedCells = Math.min(boundedCellCount, previousMaxCells + Math.max(actualCells, 16));
+          user.taskProgress.maxCells = Math.max(previousMaxCells, boundedCells);
+          user.totalGrowthCells = Math.max(0, Number(user.totalGrowthCells) || 0) + actualCells;
+          tx.update(reservationDoc.ref, { status: 'committed', actualCells, pollenDelta, committedAt: now });
+          actionResult = { actualCells, releasedCells: allowedCells - actualCells, pollenDelta };
           break;
         }
         case 'refillGrowth': {
@@ -188,6 +276,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!pollen && !seeds && !discardedPollen) throw new ApiError(409, 'garden_harvest_empty', 'No Garden resources are ready');
           user.pollen += pollen;
           user.seeds.used -= seeds;
+          user.totalGardenHarvests = Math.max(0, Number(user.totalGardenHarvests) || 0) + 1;
           const gardenSpecimen = garden.gardenSpecimen?.biology ? {
             ...garden.gardenSpecimen,
             biology: {
@@ -239,6 +328,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           actionResult = { taskId: task.id, rewardCoins: task.rewardCoins };
           break;
         }
+        case 'claimDailyQuest': {
+          const quests = projectDailyQuests(user, now);
+          const quest = quests.find((item) => item.id === claimedDailyQuestId);
+          if (!quest) throw new ApiError(400, 'invalid_daily_quest', 'Daily quest is invalid');
+          if (quest.claimed) throw new ApiError(409, 'daily_quest_already_claimed', 'Daily quest already claimed today');
+          if (!quest.claimable) throw new ApiError(409, 'daily_quest_incomplete', 'Daily quest is not complete yet');
+          user.coins += quest.rewardCoins;
+          const currentQuestState = normalizeDailyQuestState(user, now);
+          user.dailyQuestState = {
+            ...currentQuestState,
+            claimedIds: [...new Set([...currentQuestState.claimedIds, quest.id])],
+          };
+          notifications.push({
+            userId,
+            id: `daily-quest-${utcDayKey(now)}-${quest.id}`,
+            type: 'task',
+            title: 'Daily quest claimed',
+            message: `${quest.title}: +${quest.rewardCoins} coins.`,
+          });
+          actionResult = { questId: quest.id, rewardCoins: quest.rewardCoins };
+          break;
+        }
         case 'updateOnboarding': {
           const operation = asString(payload.operation, 'operation', 16);
           const current = normalizeOnboardingRecord(user.onboarding, user.taskProgress, now);
@@ -280,7 +391,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return { user, result: actionResult };
     });
 
-    return res.status(200).json({ user: userSnapshot(result.user, now), result: result.result });
+    return res.status(200).json({
+      user: userSnapshot(result.user, now),
+      ...userEnvelopeExtras(result.user, now),
+      result: result.result,
+    });
   } catch (error) {
     return sendError(res, error);
   }

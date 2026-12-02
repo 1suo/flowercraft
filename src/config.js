@@ -127,6 +127,8 @@ export const config = {
   },
   cell: {
     epigeneticMarkers: 8,
+    chemicalCapacity: 16,
+    protectedChemicalSlots: 6,
   }
 };
 

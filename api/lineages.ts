@@ -49,12 +49,14 @@ import {
 } from '../src/contracts/lineage.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 import {
+  MAX_BANKED_POLLEN,
   applyAcceptedGeneration,
   bumpUserRevision,
   hasVisibleUserChange,
   notificationWrite,
   PendingNotification,
   rollUserRecord,
+  userEnvelopeExtras,
   userSnapshot,
 } from './_utils/users.js';
 import {
@@ -73,6 +75,9 @@ import {
 } from './_utils/lineageWorkspace.js';
 
 const GARDEN_STEP_MS = 60_000;
+const MAX_CHECKPOINT_ELAPSED_MS = 7 * 24 * 60 * 60 * 1000;
+const GARDEN_MAX_YIELD_RATE_PER_MS = 1 / 200;
+const MAX_GARDEN_CELL_COUNT = 2_500;
 // Bound the lineage and Garden document writes held by one serializable transaction.
 const MAX_SUBTREE_NODES = 200;
 const TON_WALLET_ACTIONS = new Set([
@@ -104,6 +109,7 @@ function serializeNode(doc: DocumentSnapshot) {
     genotypeHash: value.genotypeHash,
     parentNodeIds: Array.isArray(value.parentNodeIds) ? value.parentNodeIds.map(String) : [],
     primaryParentNodeId: value.primaryParentNodeId == null ? null : String(value.primaryParentNodeId),
+    secondaryParentNodeId: value.secondaryParentNodeId == null ? null : String(value.secondaryParentNodeId),
     rootNodeId: String(value.rootNodeId || doc.id),
     generation: Math.max(0, Number(value.generation) || 0),
     source: value.source,
@@ -524,7 +530,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         bumpUserRevision(user);
         tx.set(userRef, user);
         tx.set(stateRef, { spotCount, createdAt: stateDoc.data()?.createdAt || now, updatedAt: now }, { merge: true });
-        result = { spotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: user.coins, user: userSnapshot(user, now) };
+        result = {
+          spotCount,
+          spotPrice: ECONOMY.gardenSpotCoins,
+          coins: user.coins,
+          user: userSnapshot(user, now),
+          ...userEnvelopeExtras(user, now),
+        };
       });
       return res.status(200).json(result);
     }
@@ -584,7 +596,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         lastGrowthAt,
         placementRevision,
         updatedAt: now,
-        ...(placementUser ? { user: userSnapshot(placementUser, now) } : {}),
+        ...(placementUser ? { user: userSnapshot(placementUser, now), ...userEnvelopeExtras(placementUser, now) } : {}),
       });
     }
 
@@ -614,8 +626,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const placementObject = { ...bundle.lineageObject, selectedContextId: contextId };
       const ownership = lineageOwnership(node, userId, placementObject, contextDoc.data());
       if (!ownership.permissions.place) throw new ApiError(403, 'workspace_object_required', 'This composition is outside the authenticated workspace');
+      if (payload.age !== undefined && payload.age !== null && (!Number.isFinite(Number(payload.age)) || Number(payload.age) < 0)) {
+        throw new ApiError(400, 'invalid_age', 'Garden age cannot be negative');
+      }
+      if (payload.cellCount !== undefined && payload.cellCount !== null && (!Number.isFinite(Number(payload.cellCount)) || Number(payload.cellCount) < 0 || Number(payload.cellCount) > MAX_GARDEN_CELL_COUNT)) {
+        throw new ApiError(400, 'invalid_cell_count', `Garden cellCount must be at most ${MAX_GARDEN_CELL_COUNT}`);
+      }
+      if (specimen?.biology?.cells && specimen.biology.cells.length > MAX_GARDEN_CELL_COUNT) {
+        throw new ApiError(400, 'invalid_cell_count', `Garden specimen cellCount must be at most ${MAX_GARDEN_CELL_COUNT}`);
+      }
+      if (specimen?.biology?.genotypeHex && node?.genotypeHex) {
+        if (comparableGenotypeHex(specimen.biology.genotypeHex) !== comparableGenotypeHex(node.genotypeHex)) {
+          throw new ApiError(409, 'specimen_genotype_mismatch', 'Garden specimen genotype does not match the canonical lineage node');
+        }
+      }
       const requestedTargetAge = Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0));
-      const requestedCellCount = Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0));
+      const requestedCellCount = Math.min(MAX_GARDEN_CELL_COUNT, Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)));
       let placementRevision = 0;
       let record: any = null;
       await db.runTransaction(async (tx) => {
@@ -780,40 +806,107 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'checkpointGardenGrowth') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
       const contextId = canonicalContextId(payload.contextId);
       const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
       const steps = asInteger(payload.steps, 1, 10_000);
-      const pollen = asInteger(payload.pollen, 0, 1_000_000, 0);
-      const seeds = asInteger(payload.seeds, 0, 1_000_000, 0);
+      const requestedPollen = asInteger(payload.pollen, 0, 1_000_000, 0);
+      const requestedSeeds = asInteger(payload.seeds, 0, 1_000_000, 0);
       let specimen: any;
       try { specimen = toServerSpecimenRecord(payload.specimen); }
       catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
-      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      if (specimen.biology.cells.length > MAX_GARDEN_CELL_COUNT) {
+        throw new ApiError(400, 'invalid_cell_count', `Garden specimen cellCount must be at most ${MAX_GARDEN_CELL_COUNT}`);
+      }
+      const userRef = db.collection('users').doc(userId);
+      const stateRef = userRef.collection('gardenState').doc('config');
+      const gardenRef = userRef.collection('garden').doc(nodeId);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const objectRef = lineageObjectRef(db, userId, nodeId);
+      const contextObjRef = contextObjectRef(db, userId, contextId);
       let result: any = null;
+      let checkpointUser: any = null;
       await db.runTransaction(async (tx) => {
-        const doc = await tx.get(gardenRef);
+        const [doc, stateDoc, userDoc, nodeDoc, objectDoc, contextDoc] = await Promise.all([
+          tx.get(gardenRef),
+          tx.get(stateRef),
+          tx.get(userRef),
+          tx.get(nodeRef),
+          tx.get(objectRef),
+          tx.get(contextObjRef),
+        ]);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        if (!nodeDoc.exists || !objectDoc.exists || !ownsLineageObject(objectDoc.data(), userId, nodeId)
+          || !contextDoc.exists || !ownsContextObject(contextDoc.data(), userId, contextId)
+          || !normalizeContextLinks(objectDoc.data()?.contextLinks).some((link) => link.contextId === contextId)) {
+          throw new ApiError(403, 'workspace_object_required', 'This Garden composition is outside the authenticated workspace');
+        }
+        if (specimen.biology.genotypeHex && nodeDoc.data()?.genotypeHex) {
+          if (comparableGenotypeHex(specimen.biology.genotypeHex) !== comparableGenotypeHex(nodeDoc.data()?.genotypeHex)) {
+            throw new ApiError(409, 'specimen_genotype_mismatch', 'Garden specimen genotype does not match the canonical lineage node');
+          }
+        }
+        const slots = stateDoc.data()?.slots && typeof stateDoc.data()?.slots === 'object' ? stateDoc.data()?.slots : {};
+        const extraSlotNodeIds = [...new Set(Object.values(slots).filter(Boolean).map(String))]
+          .filter((slotNodeId) => slotNodeId !== nodeId);
+        const extraSlotChecks = extraSlotNodeIds.length
+          ? await Promise.all(extraSlotNodeIds.map(async (slotNodeId) => {
+              const [slotNodeDoc, slotObjectDoc] = await Promise.all([
+                tx.get(db.collection('lineageNodes').doc(slotNodeId)),
+                tx.get(lineageObjectRef(db, userId, slotNodeId)),
+              ]);
+              return { slotNodeId, valid: slotNodeDoc.exists && slotObjectDoc.exists && ownsLineageObject(slotObjectDoc.data(), userId, slotNodeId) };
+            }))
+          : [];
+        if (extraSlotChecks.some((entry) => !entry.valid)) {
+          throw new ApiError(403, 'workspace_object_required', 'An occupied Garden slot references an inaccessible lineage node');
+        }
+        const occupiedSlots = Math.max(1, 1 + extraSlotChecks.length);
         const current = serverGardenRecord(doc.data() || {});
         if (String(doc.data()?.contextId || '') !== contextId) {
           throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
         }
         if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed on another device');
         if (doc.data()?.slotIndex == null || doc.data()?.status !== 'active' || !doc.data()?.lastGrowthAt) throw new ApiError(409, 'garden_growth_paused', 'Garden flower is not actively placed');
-        const due = Math.floor((now - Number(doc.data()?.lastGrowthAt)) / GARDEN_STEP_MS);
+        const rawElapsedMs = now - Number(doc.data()?.lastGrowthAt);
+        if (!Number.isFinite(rawElapsedMs) || rawElapsedMs < GARDEN_STEP_MS) {
+          throw new ApiError(409, 'garden_growth_ahead', 'Garden growth exceeds elapsed time or target age');
+        }
+        const elapsedMs = Math.min(rawElapsedMs, MAX_CHECKPOINT_ELAPSED_MS);
+        const due = Math.floor(elapsedMs / GARDEN_STEP_MS);
         const allowed = Math.min(due, Math.max(0, current.targetAge - current.gardenAge));
         if (steps > allowed || Number(specimen.biology.age) !== current.gardenAge + steps) throw new ApiError(409, 'garden_growth_ahead', 'Garden growth exceeds elapsed time or target age');
         const previousBiology = current.gardenSpecimen?.biology || {};
         const pollenDelta = Number(specimen.biology.nextParticleId || 0) - Number(previousBiology.nextParticleId || 0);
         const seedDelta = Number(specimen.biology.nextSeedId || 0) - Number(previousBiology.nextSeedId || 0);
         const cellStepBound = Math.max(previousBiology.cells?.length || 0, specimen.biology.cells.length) * steps;
-        if (pollenDelta !== pollen || seedDelta !== seeds || pollen > cellStepBound * 3 || seeds > cellStepBound) {
+        if (pollenDelta !== requestedPollen || seedDelta !== requestedSeeds || requestedPollen > cellStepBound * 3 || requestedSeeds > cellStepBound) {
           throw new ApiError(409, 'garden_yield_mismatch', 'Garden yield does not match the biological checkpoint');
         }
+        const maxCheckpointYield = Math.max(0, Math.floor(elapsedMs * occupiedSlots * GARDEN_MAX_YIELD_RATE_PER_MS));
+        const pollen = Math.min(requestedPollen, maxCheckpointYield);
+        const seeds = Math.min(requestedSeeds, maxCheckpointYield);
         const tonDnaId = doc.data()?.tonDnaId ?? null;
         const chainLinkedAt = Number(doc.data()?.chainLinkedAt) || 0;
         const pollenActive = tonDnaId !== null && (!chainLinkedAt || chainLinkedAt <= Number(doc.data()?.lastGrowthAt));
         const creditedPollen = pollenActive ? pollen : 0;
+        if (userDoc.exists) {
+          const sourceUser = userDoc.data() || {};
+          const user = rollUserRecord(sourceUser, now);
+          if (!pollenActive && pollen > 0) {
+            const bankedGain = Math.floor(pollen * 0.5);
+            const nextBanked = Math.min(MAX_BANKED_POLLEN, (user.bankedPollen || 0) + bankedGain);
+            if (nextBanked !== user.bankedPollen) {
+              user.bankedPollen = nextBanked;
+              bumpUserRevision(user);
+              tx.set(userRef, user);
+            }
+          } else if (hasVisibleUserChange(sourceUser, user, now)) {
+            bumpUserRevision(user);
+            tx.set(userRef, user);
+          }
+          checkpointUser = user;
+        }
         result = {
           ...doc.data(),
           gardenSpecimen: specimen,
@@ -829,7 +922,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         };
         tx.update(gardenRef, result);
       });
-      return res.status(200).json({ item: serverGardenRecord(result) });
+      return res.status(200).json({
+        item: serverGardenRecord(result),
+        ...(checkpointUser ? { user: userSnapshot(checkpointUser, now), ...userEnvelopeExtras(checkpointUser, now) } : {}),
+      });
     }
 
     if (action === 'setGardenStatus') {
@@ -945,6 +1041,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) {
         throw new ApiError(400, 'invalid_node_id', 'Mutation node id must be a UUID v4');
       }
+      const rawSecondaryParentNodeId = payload.secondaryParentNodeId !== undefined
+        && payload.secondaryParentNodeId !== null
+        && String(payload.secondaryParentNodeId).trim() !== ''
+        ? canonicalNodeId(payload.secondaryParentNodeId)
+        : null;
+      if (rawSecondaryParentNodeId === nodeId) {
+        throw new ApiError(400, 'invalid_parent_node_id', 'Secondary parent cannot match child node');
+      }
+      const secondaryParentNodeId = rawSecondaryParentNodeId === parentNodeId ? null : rawSecondaryParentNodeId;
       const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
       const explicitContext = Array.isArray(payload.contextSource) && payload.contextSource.length
         ? validateContextSource(payload.contextSource)
@@ -958,6 +1063,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         batchId,
         candidateId,
         parentNodeId,
+        ...(secondaryParentNodeId ? { secondaryParentNodeId } : {}),
         nodeId,
         genotypeHex,
         selectedContextId,
@@ -968,6 +1074,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const objectRef = lineageObjectRef(db, userId, nodeId);
       const parentRef = db.collection('lineageNodes').doc(parentNodeId);
       const parentObjectRef = lineageObjectRef(db, userId, parentNodeId);
+      const secondaryParentRef = secondaryParentNodeId ? db.collection('lineageNodes').doc(secondaryParentNodeId) : null;
+      const secondaryParentObjectRef = secondaryParentNodeId ? lineageObjectRef(db, userId, secondaryParentNodeId) : null;
       const contextRef = db.collection('chemicalContexts').doc(selectedContextId);
       const selectedContextObjectRef = contextObjectRef(db, userId, selectedContextId);
 
@@ -979,6 +1087,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           existingObject,
           parentDoc,
           parentObjectDoc,
+          secondaryParentDoc,
+          secondaryParentObjectDoc,
           contextDoc,
           contextObjectDoc,
         ] = await Promise.all([
@@ -988,6 +1098,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx.get(objectRef),
           tx.get(parentRef),
           tx.get(parentObjectRef),
+          secondaryParentRef ? tx.get(secondaryParentRef) : Promise.resolve(null),
+          secondaryParentObjectRef ? tx.get(secondaryParentObjectRef) : Promise.resolve(null),
           tx.get(contextRef),
           tx.get(selectedContextObjectRef),
         ]);
@@ -1007,6 +1119,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!parentDoc.exists) throw new ApiError(404, 'parent_not_found', 'Parent lineage genotype not found');
         if (!parentObjectDoc.exists || !ownsLineageObject(parentObjectDoc.data(), userId, parentNodeId)) {
           throw new ApiError(403, 'workspace_parent_required', 'The parent genotype must be in the authenticated workspace');
+        }
+        if (secondaryParentNodeId) {
+          if (!secondaryParentDoc?.exists) {
+            throw new ApiError(404, 'secondary_parent_not_found', 'Secondary parent lineage genotype not found');
+          }
+          if (!secondaryParentObjectDoc?.exists || !ownsLineageObject(secondaryParentObjectDoc.data(), userId, secondaryParentNodeId)) {
+            throw new ApiError(403, 'workspace_parent_required', 'The secondary parent genotype must be in the authenticated workspace');
+          }
         }
         if (String(parentObjectDoc.data()?.selectedContextId || '') !== selectedContextId && !explicitContext) {
           throw new ApiError(409, 'inherited_context_changed', 'The parent selected another context; regenerate this mutation batch');
@@ -1053,8 +1173,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: nodeId,
           genotypeHex,
           genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
-          parentNodeIds: [parentNodeId],
+          parentNodeIds: secondaryParentNodeId ? [parentNodeId, secondaryParentNodeId] : [parentNodeId],
           primaryParentNodeId: parentNodeId,
+          secondaryParentNodeId,
           rootNodeId: String(parent.rootNodeId || parentNodeId),
           generation,
           createdByUserId: userId,
@@ -1145,6 +1266,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         ...committed.result,
         user: userSnapshot(committed.user, now),
+        ...userEnvelopeExtras(committed.user, now),
       });
     }
 
@@ -1833,10 +1955,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         };
         if (freshComposition.exists) tx.set(compositionRef, composition);
         else tx.create(compositionRef, composition);
-        if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
-          tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: linkedAt, updatedAt: now });
-        }
         const user = updatedUserRecord(userDoc, now);
+        const banked = Math.max(0, Math.min(MAX_BANKED_POLLEN, Math.floor(Number(user.bankedPollen) || 0)));
+        if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
+          const currentPendingPollen = Math.max(0, Math.floor(Number(gardenDoc.data()?.pendingPollen) || 0));
+          tx.update(gardenDoc.ref, {
+            tonDnaId,
+            chainLinkedAt: linkedAt,
+            ...(banked > 0 ? { pendingPollen: currentPendingPollen + banked } : {}),
+            updatedAt: now,
+          });
+          if (banked > 0) {
+            user.bankedPollen = 0;
+            bumpUserRevision(user);
+          }
+        }
         tx.set(userDoc.ref, user);
         return user;
       });
@@ -1847,6 +1980,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tonDnaId,
         repeated: existing?.tonDnaId === tonDnaId,
         user: userSnapshot(updatedUser, now),
+        ...userEnvelopeExtras(updatedUser, now),
       });
     }
 
@@ -1967,7 +2101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (claimed.docs.some((doc) => doc.id !== compositionRef.id)) {
         throw new ApiError(409, 'ton_attachment_conflict', 'Recovered TON DNA is linked to another app composition');
       }
-      await db.runTransaction(async (tx) => {
+      const recoveredUser = await db.runTransaction(async (tx) => {
         const [freshObject, freshComposition, userDoc, gardenDoc] = await Promise.all([
           tx.get(bundle.objectRef),
           tx.get(compositionRef),
@@ -2012,12 +2146,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         };
         if (freshComposition.exists) tx.set(compositionRef, composition);
         else tx.create(compositionRef, composition);
+        const user = updatedUserRecord(userDoc, now);
+        const banked = Math.max(0, Math.min(MAX_BANKED_POLLEN, Math.floor(Number(user.bankedPollen) || 0)));
         if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
-          tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: now, updatedAt: now });
+          const currentPendingPollen = Math.max(0, Math.floor(Number(gardenDoc.data()?.pendingPollen) || 0));
+          tx.update(gardenDoc.ref, {
+            tonDnaId,
+            chainLinkedAt: now,
+            ...(banked > 0 ? { pendingPollen: currentPendingPollen + banked } : {}),
+            updatedAt: now,
+          });
+          if (banked > 0) {
+            user.bankedPollen = 0;
+            bumpUserRevision(user);
+          }
         }
-        tx.set(userDoc.ref, updatedUserRecord(userDoc, now));
+        tx.set(userDoc.ref, user);
+        return user;
       });
-      return res.status(200).json({ nodeId, contextId, tonDnaId, recovered: true });
+      return res.status(200).json({
+        nodeId,
+        contextId,
+        tonDnaId,
+        recovered: true,
+        user: userSnapshot(recoveredUser, now),
+        ...userEnvelopeExtras(recoveredUser, now),
+      });
     }
 
     if (action === 'acquireTon') {
@@ -2127,6 +2281,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         appCopyCreated: acquisition.acquired,
         context: { id: contextId, source: acquiredContextSource },
         user: userSnapshot(acquisition.user, now),
+        ...userEnvelopeExtras(acquisition.user, now),
       });
     }
 

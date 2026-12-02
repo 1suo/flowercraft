@@ -6,6 +6,14 @@ type Write = { kind: 'set' | 'create' | 'update' | 'delete'; ref: DocumentRefere
 type Filter = { field: string; op: string; value: any };
 type Ordering = { field: string; direction: 'asc' | 'desc' };
 
+const MAX_TRANSACTION_ATTEMPTS = 5;
+
+function transactionBackoffMs(attempt: number) {
+  const base = Math.min(120, 15 * (2 ** attempt));
+  const jitter = Math.floor(Math.random() * Math.max(1, Math.floor(base * 0.5)));
+  return Math.min(120, Math.max(15, base + jitter - Math.floor(base * 0.25)));
+}
+
 let client: ReturnType<typeof postgres> | null = null;
 
 function getClient() {
@@ -14,7 +22,7 @@ function getClient() {
   if (!client) {
     client = postgres(url, {
       prepare: false,
-      max: 1,
+      max: Math.max(1, Math.floor(Number(process.env.PG_POOL_MAX || 4)) || 4),
       idle_timeout: 20,
       max_lifetime: 60,
       connect_timeout: 10,
@@ -221,10 +229,22 @@ export class Transaction {
 
 export class Database {
   collection(name: string) { return new CollectionReference(name); }
-  async getAll(...refs: DocumentReference[]) { return Promise.all(refs.map((ref) => ref.get())); }
+  async getAll(...refs: DocumentReference[]) {
+    if (!refs.length) return [];
+    if (refs.length === 1) return [await refs[0].get()];
+    const sql = getClient();
+    const paths = [...new Set(refs.map((ref) => ref.path))];
+    const rows = await sql.unsafe(
+      'select path, data from public.edenica_documents where path = any($1::text[])',
+      [paths],
+    );
+    const byPath = new Map<string, any>();
+    for (const row of rows) byPath.set(String(row.path), row.data);
+    return refs.map((ref) => new DocumentSnapshot(ref, byPath.has(ref.path) ? byPath.get(ref.path) : null, byPath.has(ref.path)));
+  }
   async runTransaction<T>(callback: (tx: Transaction) => Promise<T>) {
     const sql = getClient();
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
       try {
         return await sql.begin('isolation level serializable', async (connection: SqlClient) => {
           const transaction = new Transaction(connection);
@@ -233,7 +253,10 @@ export class Database {
           return result;
         }) as T;
       } catch (error: any) {
-        if (attempt < 2 && ['40001', '40P01', '23505'].includes(error?.code)) continue;
+        if (attempt < MAX_TRANSACTION_ATTEMPTS - 1 && ['40001', '40P01', '23505'].includes(error?.code)) {
+          await new Promise((resolve) => setTimeout(resolve, transactionBackoffMs(attempt)));
+          continue;
+        }
         throw error;
       }
     }

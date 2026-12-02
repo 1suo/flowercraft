@@ -3,15 +3,15 @@ export const guideTitle = 'Field Guide'
 export const guideHighlights = [
   {
     label: 'Chemistry',
-    value: 'Molecules are graph-shaped media that feed growth, color, transfer, reactions, pollen, and seeds.'
+    value: 'Conserved 64-atom mass-action pools (`fc-context-3`) feed growth, Beer-Lambert chromophore optics, reactions, pollen, and seeds.'
   },
   {
     label: 'Ontogenesis',
-    value: 'Flowers unfold from DNA plus environment through local cell decisions, not fixed templates.'
+    value: 'Cis-regulatory promoters, epigenetic cell memory, and anisotropic/curvature XPBD physics unfold each flower from DNA and environment.'
   },
   {
-    label: 'Evolution',
-    value: 'Mutation and background search explore genotype/context pairs, then users decide what enters a lineage.'
+    label: 'Breeding & Garden',
+    value: '2-parent cross-pollination, stride/trait-locked diversity screening, non-destructive Vault pauses, and pre-mint banked pollen shape your lineage.'
   }
 ]
 
@@ -19,222 +19,140 @@ export const guideSections = [
   {
     id: 'application',
     title: 'Application Map',
-    summary: 'What each tab is for and how a serious user moves through the app.',
+    summary: 'How each surface fits together from Lab experimentation to Garden yield and TON minting.',
     tags: ['app', 'workflow'],
     blocks: [
       {
         type: 'p',
-        text: 'Edenica is a lab for cultivating digital organisms. The main object is not just a pretty mesh: it is a living run of DNA inside a chemical environment. A useful session usually loops through observe, change environment, regrow, mutate, compare, keep, and optionally mint.'
+        text: 'Edenica is a living morphogenesis lab. Every flower is an execution of self-describing DNA (`fc01`) inside a conserved molecular medium (`fc-context-3`). You grow specimens in the Lab, breed or cross-pollinate new generations, cultivate them passively in the Garden, and mint chosen compositions to TON.'
       },
       {
         type: 'steps',
         items: [
-          ['Lab', 'Grow and compare flowers. This is where lineages are made: regrow the current DNA, mutate into a draft, keep strong drafts, discard weak ones, and mint the active generation.'],
-          ['Chemistry', 'Design or save molecule graphs. These become environmental contexts that can make the same DNA express different bodies, colors, and reproductive behavior.'],
-          ['Evolution', 'Watch the background search. It tests genotype/context pairs and ranks candidates, but it does not automatically overwrite your Lab lineage.'],
-          ['Guide', 'Read the model behind what you are seeing, with a focus on user-facing mechanics rather than source code.'],
-          ['Market and Social', 'Use DNA persistence, leaderboard, referral, and economy surfaces around the simulation. These systems do not change the biological rules themselves.']
+          ['Lab', 'Grow the active specimen, inspect its Lineage Vault tree, edit or switch chemical contexts, cross-pollinate with a partner, and pick offspring from the 8-candidate diversity tray.'],
+          ['Garden', 'Place grown flowers in hanging cells for passive minute-by-minute growth, harvest seeds and pollen, pause specimens back to the Vault without losing progress, or mint to unlock banked pollen.'],
+          ['Chain & Market', 'Browse on-chain DNA lineages, list or buy TON DNA ownership, and bid on app-coin lineage access auctions.'],
+          ['Hive', 'Track Pollen League rankings, complete Daily Botanical Quests (resetting 00:00 UTC) and Launch Milestones, share invites, read notifications, and open this Field Guide.']
         ]
       },
       {
         type: 'note',
-        text: 'Telegram Mini App constraint: the guide is designed as a one-column phone surface first. The standalone hosted version uses the same content, but it should still feel natural on a narrow viewport.'
+        text: 'Custom Periodic Table & Sandbox chemistry editing requires an active Edenica License (1,000 Telegram Stars or qualified referrals). Offspring environment mutation remains open to every grower.'
       }
     ]
   },
   {
     id: 'chemical-model',
-    title: 'Chemical Model',
-    summary: 'Chemicals are graph molecules with behavioral axes, not named potions or flat stats.',
-    tags: ['chemistry', 'molecules', 'environment'],
+    title: 'Conserved 64-Atom Chemistry',
+    summary: 'Contexts are conserved atom-counted molecular pools (`fc-context-3`), not arbitrary stat sliders.',
+    tags: ['chemistry', 'mass-action', 'fc-context-3'],
     blocks: [
       {
         type: 'p',
-        text: 'Every molecule is a small topology: atoms as nodes, bonds as edges, and derived properties from that structure. The simulation cares about shape, mass, connectivity, polarity, reactivity, stiffness, and stability. A molecule can be a solvent-like carrier, an inert structural filler, a volatile fuel, a reactive catalyst, or something stranger depending on those axes.'
+        text: 'Every molecule is a real graph of atoms (valence, electronegativity, radius, formal charge) connected by single, double, or triple bonds. Under `fc-context-3` (`atom-count-v1`), an environment pot holds at most 64 total atom-units across its species. When variants mutate or edit chemistry, quantities and feedstock species rebalance within that 64-atom conservation cap.'
       },
       {
         type: 'p',
-        text: 'The outer environment is a molecule pool around the flower. Cells absorb from it, store bounded internal chemistry, react internally, transfer selected molecules to neighbors, and emit some material as pollen. The environment is therefore not a cosmetic color palette. It is the medium that determines what the DNA can afford to do.'
+        text: 'Cells absorb molecules from their local exterior reservoir, run mass-conserving transitions internally, exchange selected carriers with neighbor cells, convert molecular stock into structural mass when tissue grows, and emit mobile carrier packets as pollen.'
       },
       {
         type: 'steps',
         items: [
-          ['Reactivity', 'How strongly the molecule tends to participate in reactions. High reactivity can drive transformation, energy-like behavior, or instability.'],
-          ['Stiffness', 'How structure-like the molecule is. Stiffer chemistry tends to support mass, materiality, opacity, and tissue-building potential.'],
-          ['Polarity', 'How field-like or solvent-like the molecule is. Polarity influences transport, permeability, and whether chemistry can move through the organism.'],
-          ['Mass and topology', 'Large or connected molecules can become material resources, carriers, or blockers depending on the rest of their descriptor.']
-        ]
-      },
-      {
-        type: 'table',
-        columns: ['Class', 'How to read it'],
-        rows: [
-          ['VAYU', 'Inert, light, low-field chemistry. Good mental model: gas-like filler or passive medium.'],
-          ['AMBU', 'Solvent-like chemistry. Often useful when you want transport and absorption rather than hard structure.'],
-          ['KATIN', 'Inert structural chemistry. Think passive material mass, stiffness, and low reaction pressure.'],
-          ['KACHA', 'Crystal-like structure with field strength. Useful mental model: ordered material or rigid carrier.'],
-          ['DAHAN', 'Reactive, mobile fuel. Can energize change but may be hard to stabilize.'],
-          ['RASA', 'Reactive polar reagent. Good mental model: catalyst, enzyme, acid/base-like driver.'],
-          ['VAJRA', 'High-energy rigid chemistry. Powerful but unstable; can push dramatic state changes.'],
-          ['LAVANA', 'Reactive polar solid/salt. Dense, active, field-heavy chemistry that can shape transport and reaction roles.']
+          ['Conserved Reactions', 'Enzymatic GeneVM actions bias real graph transitions among molecules already present: bond formation, bond breaking, synthesis, exchange, fragmentation, and charge transfer.'],
+          ['Structural & Carrier Axes', 'Bond density, molecular mass, ring/branch motifs, charge separation, and polarity determine whether a species acts as rigid tissue stock, mobile solvent carrier, energetic reagent, or chromophore pigment.'],
+          ['Motif & Ecology Fingerprints', 'Cells summarize their chemical state into formal motif spectra and an 8-byte biological descriptor (stiffness, fluidity, reactivity, energy, transfer, permeability, stability, mass).']
         ]
       },
       {
         type: 'note',
-        text: 'When two flowers with the same DNA look different, first suspect the environment. Context changes the descriptor states that select genes and gate growth.'
+        text: 'If identical DNA produces a completely different silhouette or palette in two lineages, compare their chemical contexts: chemistry gates both gene expression and available building stock.'
       }
     ]
   },
   {
     id: 'ontogenesis-model',
-    title: 'Ontogenesis Model',
-    summary: 'A flower develops through local cell state, gene expression, chemistry, and tissue rewrites.',
-    tags: ['ontogenesis', 'growth', 'cells'],
+    title: 'Cis-Regulatory Ontogenesis & XPBD',
+    summary: 'Tissue unfolds through promoter competition, epigenetic cell memory, and anisotropic/curvature XPBD physics.',
+    tags: ['ontogenesis', 'epigenetics', 'xpbd'],
     blocks: [
       {
         type: 'p',
-        text: 'Ontogenesis is the unfolding process from seed-like initial state to grown organism. Edenica does not map gene 1 to petal 1. Instead, each cell projects a local chemical field and tissue neighborhood, matches that field against gene promoters, runs the best-matching gene, catalyzes chemistry, and may request a structural rewrite.'
+        text: 'Edenica does not hardcode organs. Every cell maintains an internal molecular pool and epigenetic memory across divisions. At each step, genes compete via sequence-compiled cis-regulatory promoters and inhibitors against the cell’s current chemical, topological, and developmental state.'
       },
       {
         type: 'steps',
         items: [
-          ['1. Environment maintenance', 'The outer pool is refilled, held endless, or allowed to deplete depending on context mode.'],
-          ['2. Absorption', 'Cells take in molecules from the outer pool according to permeability, capacity, and available material.'],
-          ['3. Expression', 'Each gene has a promoter compiled from its own sequence. The closest promoter to the local chemistry, topology, and generation field is expressed.'],
-          ['4. Metabolism', 'GC senses one of four gene-specific chemical receptor lobes, while GA uses a lobe and VM registers to bias one conserved local reaction. Products feed back into expression.'],
-          ['5. Tissue rewrite', 'GG requests a local topology change. If tissue rules accept it, actual molecular stock is converted into structural mass to pay for growth.'],
-          ['6. Projection', 'The current state projects color, opacity, bloom, pollen potential, seed potential, and render geometry.']
-        ]
-      },
-      {
-        type: 'p',
-        text: 'The tissue is a constrained surface. Growth can add, connect, subdivide, stitch, split, flip, or guardedly collapse local patches, but invalid neighborhoods are rejected. That is why a mutation can execute genes yet still fail to grow a large or coherent body: expression is only the request; viable tissue is the accepted result.'
-      },
-      {
-        type: 'note',
-        text: 'The most useful user interpretation is: DNA proposes, chemistry enables, local topology constrains, and the renderer shows the current organism.'
-      }
-    ]
-  },
-  {
-    id: 'dna-expression',
-    title: 'DNA and Expression',
-    summary: 'DNA is executable developmental material. It is not a fixed visual recipe.',
-    tags: ['dna', 'genes', 'expression'],
-    blocks: [
-      {
-        type: 'p',
-        text: 'A genotype is a set of genes made from two-letter opcodes. The portable DNA string uses a self-describing fc01 format, so saved or minted DNA can be decoded with each gene length intact. New random lineages use the current gene-count and gene-length settings.'
-      },
-      {
-        type: 'steps',
-        items: [
-          ['Expression is chemical', 'Cells do not cycle through every gene. Sequence-derived promoters compete against the local chemistry/topology field, so the same DNA can express differently in another molecular ecology.'],
-          ['Genes carry receptors', 'Every gene compiles four receptor lobes. GC reads affinity without exposing arbitrary global state; setting F makes GC read one local topology byte instead.'],
-          ['Metabolism is catalytic', 'GA cannot create a named molecule. It requests one bounded bond-forming, bond-breaking, exchange, fragmentation, or charge-transfer reaction among molecules already present.'],
-          ['Unexpressed genes matter later', 'A gene that never fires in one environment may become reachable under different chemistry or topology.'],
-          ['Mutation has locality', 'The mutation range selects a span in flattened DNA, so you can bias edits toward a region instead of scrambling the whole genome.'],
-          ['Rates mean different things', 'Gene rate controls how many genes are touched; opcode rate controls how many symbols change inside touched genes.']
+          ['1. Absorption & Maintenance', 'The outer `fc-context-3` pool replenishes or fluxes according to context mode (`autoinject`, `endless`, `manual`), and cells sample their local boundary reservoir.'],
+          ['2. Cis-Regulatory Selection', 'Each gene compiles a 12-dimensional promoter target, an inhibitor target, and four 8-dimensional receptor lobes. The winning gene matches the cell’s local field and epigenetic memory.'],
+          ['3. GeneVM & Epigenetic Memory', 'The expressed gene runs its two-letter opcode program using receptor sensing (`GC`), conserved catalytic bias (`GA`), and growth triggers (`GG`), updating the cell’s persistent regulatory state.'],
+          ['4. Tissue Rewrite', 'Valid `GG` requests rewrite the surface hypergraph (seeding, extruding, splitting, stitching, or flipping local patches) only when local topology rules and molecular mass can pay for the new tissue.'],
+          ['5. Anisotropic & Curvature XPBD', 'Position-Based Dynamics relaxes edge lengths, triangle areas, anisotropic directional stretch, and dihedral curvature hinges while preserving enclosed volume and avoiding self-collision.']
         ]
       },
       {
         type: 'note',
-        text: 'If mutation produces no visible improvement, it may have changed unreachable genes, created growth requests that chemistry cannot pay for, or produced topology requests that tissue constraints reject.'
+        text: 'DNA proposes, conserved chemistry pays the mass bill, hypergraph rules validate local neighborhoods, and XPBD shapes the 3D tissue.'
       }
     ]
   },
   {
-    id: 'evolution-model',
-    title: 'Evolution Model',
-    summary: 'Evolution exists at two levels: interactive lineage mutation and automated candidate search.',
-    tags: ['evolution', 'mutation', 'selection'],
+    id: 'chromophore-optics',
+    title: 'Beer-Lambert Chromophore Optics',
+    summary: 'Flower color and translucency emerge from 31-band visible-spectrum reflectance, not fixed RGB channels.',
+    tags: ['color', 'optics', 'spectrum'],
     blocks: [
       {
         type: 'p',
-        text: 'In the Lab, evolution is deliberate. You mutate the active generation into a draft, compare it to the parent, and choose whether it becomes the next lineage node. This keeps authorship with the user: a draft is not real lineage until Keep.'
-      },
-      {
-        type: 'p',
-        text: 'The Evolution tab is a separate background search. It evaluates genotype/context pairs, grows them headlessly, scores them, and writes checkpoint files. Its winners can inspire the default champion data, but selecting a row in the Evolution tab is preview-only.'
+        text: 'Cell coloration is computed physically from the molecules inside each cell rather than mapping fixed stats to red, green, or blue. Molecular graph conjugated/electronic features project absorption and scattering coefficients across 31 visible wavelengths (400–700 nm).'
       },
       {
         type: 'steps',
         items: [
-          ['Candidate', 'A tested pair of DNA plus chemical context. A weak context can hide strong DNA, and strong context can rescue surprising DNA.'],
-          ['Champion', 'The best current candidate under the evaluator scoring model. It is a search result, not automatically your plant.'],
-          ['Children', 'Mutated candidates around the champion, archive parents, or fresh random starts. The search mixes local refinement with broader jumps.'],
-          ['Fitness', 'A staged score that checks connected closed growth, broad lobed body plans, pattern organization, useful chemistry uptake, controlled reaction/transport, ecology, and robustness proxies.']
+          ['Beer-Lambert Optical Depth', 'Internal chemical concentration and tissue thickness modulate optical absorption depth—denser, chromophore-rich cells deepen into saturated hues while thin, low-stock tissue remains pale or translucent.'],
+          ['CIE D65 Spectral Conversion', 'Reflected spectral curves are integrated against CIE 1931 color-matching functions under D65 daylight illumination and converted to linear RGB for the WebGL surface shader.'],
+          ['Structural Materiality', 'High-stiffness, high-mass tissue writes depth and occludes behind-tissue facets cleanly, while sparse open tissue stays delicately translucent.']
+        ]
+      }
+    ]
+  },
+  {
+    id: 'breeding-selection',
+    title: 'Cross-Pollination & Diversity Screening',
+    summary: 'Combine two parents, control mutation stride, lock traits, and choose from 8 screened offspring.',
+    tags: ['breeding', 'cross-pollination', 'selection'],
+    blocks: [
+      {
+        type: 'p',
+        text: 'Evolution in the Lab pairs human aesthetic choice with automated diversity screening. Before opening the 3×3 selection tray (parent in the center, 8 offspring around it), you can tune how far the search jumps and which traits stay anchored.'
+      },
+      {
+        type: 'steps',
+        items: [
+          ['2-Parent Cross-Pollination (×)', 'Pick a Parent B from your Lineage Vault before or during selection. Offspring recombine genes from Parent A and Parent B via homologous `Genotype.crossover` before mutation, recording both parents in lineage ancestry.'],
+          ['Stride (Refine · Explore · Wild)', '`Refine` makes subtle local tweaks around the parent, `Explore` balances novelty and viability, and `Wild` pushes larger structural/regulatory jumps.'],
+          ['Trait Pins (Lock Shape · Lock Color)', 'Pin Shape to bias diversity screening toward candidates preserving the parent silhouette, or pin Color to explore new forms within a similar Beer-Lambert palette.'],
+          ['Mutate Environment', 'When enabled, each of the 8 offspring tests a deterministic `fc-context-3` variant strictly bounded to <= 64 atoms; only the candidate you tap commits its new context.']
         ]
       },
       {
         type: 'note',
-        text: 'User selection and automated scoring are intentionally different. The evaluator optimizes measurable proxies; the Lab lets you keep organisms for aesthetic, experimental, or strategic reasons.'
+        text: 'Each accepted tile consumes one daily seed and immediately becomes the new parent for the next batch while seeds remain.'
       }
     ]
   },
   {
-    id: 'reproduction',
-    title: 'Pollen, Seeds, and Inheritance',
-    summary: 'Reproduction emerges from cell phase, chemistry, and local expression context.',
-    tags: ['pollen', 'seeds', 'inheritance'],
-    blocks: [
-      {
-        type: 'p',
-        text: 'Cells project bloom strength, pollen potential, receptivity, and reproductive potential from the same state that drives growth. Pollen is not just a particle effect: it is chemical mass leaving cells as bounded packets. Seeds are flower-level artifacts containing mutated DNA plus condensed chemistry.'
-      },
-      {
-        type: 'steps',
-        items: [
-          ['Pollen', 'A mobile chemical packet selected from internal chemistry by carrier-like suitability, size, mobility, signal, and reactivity band.'],
-          ['Seed', 'A condensed artifact with parent/source identity, creation age, mutated genotype hex, producer descriptor, bloom score, and chemical condensate.'],
-          ['Inheritance driver', 'Variation is tied to flower identity, producing cell state, phase projection, and local chemical descriptors rather than pure UI slider randomness.']
-        ]
-      },
-      {
-        type: 'note',
-        text: 'Minting DNA to TON and biological seed formation are separate systems. Minting persists selected DNA; seeds model organism reproduction.'
-      }
-    ]
-  },
-  {
-    id: 'reading-flower',
-    title: 'How to Read a Flower',
-    summary: 'Practical interpretation guide for what you see on screen.',
-    tags: ['reading', 'lab', 'strategy'],
+    id: 'garden-economy',
+    title: 'Garden Pause, Banked Pollen & Quests',
+    summary: 'Passive growth, non-destructive slot pausing, pre-mint pollen banking, and daily quests.',
+    tags: ['garden', 'pollen', 'quests', 'ton'],
     blocks: [
       {
         type: 'steps',
         items: [
-          ['Shape', 'Large coherent closed surfaces suggest growth requests are being accepted and physics can relax the tissue. Thin branches or debris suggest constrained or fragmented topology.'],
-          ['Color', 'Color is metabolic projection. Red leans toward reactivity/activity, green toward transfer, and blue toward permeability/fluidity.'],
-          ['Opacity', 'More visible material usually means more mass, stability, stiffness, maturity, or chemical saturation. Transparent regions can be immature or low-material tissue.'],
-          ['Expression coverage', 'Coverage tells you how many genes actually ran. Low coverage does not mean the DNA is short; it means the current organism only reaches part of it.'],
-          ['Context response', 'Regrow the same DNA under a new environment to test whether the genome is flexible or context-starved.']
-        ]
-      },
-      {
-        type: 'note',
-        text: 'A good experiment changes one axis at a time: same DNA with new chemistry, or same chemistry with mutated DNA. Changing both makes causality harder to read.'
-      }
-    ]
-  },
-  {
-    id: 'controls',
-    title: 'Controls and Decisions',
-    summary: 'What the main actions mean in terms of the model.',
-    tags: ['controls', 'lab', 'decisions'],
-    blocks: [
-      {
-        type: 'steps',
-        items: [
-          ['Grow', 'Advance the current biological simulation. It continues from the current state.'],
-          ['Regrow', 'Restart the same DNA under the active environment source, useful for testing ontogenesis from step zero.'],
-          ['Random chemistry', 'Replace the environmental source, then recreate the visible flower so context affects the entire run.'],
-          ['Save context', 'Store useful molecule environments for later comparison or injection.'],
-          ['Mutate', 'Create a draft genotype and preview its grown body without committing it.'],
-          ['Keep', 'Commit the draft into the lineage.'],
-          ['Discard', 'Throw away the draft and return to the parent.'],
-          ['Mint', 'Serialize active DNA and submit it through the connected TON wallet.']
+          ['Pause / Store in Vault', 'Pausing a placed Garden flower clears its slot without resetting its grown age or pending seeds—your specimen stays safe in the Vault for later re-placement. Reset / Prune, by contrast, resets Garden growth and uncollected output back to age 0.'],
+          ['Pre-Mint Banked Pollen (/ 250)', 'Unminted flowers in the Garden accrue 50% of their generated pollen into your Banked Pollen reserve (up to 250). Minting or attaching that composition on TON unlocks banked yield into Spendable Pollen for Pollen League rankings.'],
+          ['Daily Botanical Quests', 'Three recurring botanical quests (growth cells cultivated, generations bred, Garden harvests) reset daily at 00:00 UTC in Hive → Tasks alongside the one-time Launch Milestones.'],
+          ['Biological Seeds', 'Garden seeds restore spent daily mutation seeds up to your daily cap, with excess kept safely on the flower for later harvest.']
         ]
       }
     ]
@@ -242,22 +160,20 @@ export const guideSections = [
   {
     id: 'glossary',
     title: 'Glossary',
-    summary: 'Compact terms for reading the app and guide.',
+    summary: 'Compact reference for Edenica V2 terms.',
     tags: ['reference'],
     blocks: [
       {
         type: 'table',
         columns: ['Term', 'Meaning'],
         rows: [
-          ['Context', 'The external molecule source that feeds growth.'],
-          ['Descriptor', 'Eight-byte cell state summary: stiffness, fluidity, reactivity, energy, transfer, permeability, visual/stability, and mass.'],
-          ['GeneVM', 'The small execution model that interprets gene opcodes in a cell state.'],
-          ['Ontogenesis', 'The developmental unfolding of a flower from DNA and environment over grow steps.'],
-          ['Hypergraph', 'The tissue topology that stores cells, relationships, and surface patches.'],
-          ['Draft', 'A mutated preview that has not been committed into lineage.'],
-          ['Champion', 'The current best evaluator candidate, separate from the Lab lineage.'],
-          ['Debris', 'Detached topology components outside the root-connected organism.'],
-          ['fc01', 'Current self-describing DNA hex format.']
+          ['fc01', 'Self-describing variable-length DNA hex encoding stored locally and on TON (<= 16,000 bytes).'],
+          ['fc-context-3', 'Conserved chemical context contract enforcing atom-count conservation (<= 64 total atom-units).'],
+          ['Cis-Regulatory Promoter', 'Sequence-derived 12D target + 4 receptor lobes that compete for gene expression inside each cell.'],
+          ['XPBD', 'Extended Position-Based Dynamics solver relaxing edges, areas, anisotropy, and curvature hinges.'],
+          ['Cross-Pollinate (×)', 'Homologous gene crossover between Parent A and a chosen Parent B from the Lineage Vault.'],
+          ['Banked Pollen', '50% yield accrued by unminted Garden flowers (cap 250), unlocked to Spendable Pollen upon TON Mint / Attach.'],
+          ['Debris', 'Detached cell components not connected to root cell 0.']
         ]
       }
     ]

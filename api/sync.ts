@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userEnvelopeExtras, userSnapshot } from './_utils/users.js';
 import { ECONOMY, VIP_USERNAMES } from './_utils/economy.js';
 import { LINEAGE_OBJECT_ORIGIN, ownsLineageObject } from '../src/contracts/lineage.js';
 
@@ -159,6 +159,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ]);
     return res.status(200).json({
       ...snapshot,
+      ...userEnvelopeExtras(stored, now),
       acquiredNodeIds: lineageObjects.docs
         .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
         .map((doc) => doc.id),

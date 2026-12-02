@@ -460,6 +460,7 @@ export const useLineageStore = defineStore('lineage', () => {
     parent,
     flower,
     contextOverrideSource = null,
+    secondaryParentNodeId = null,
     requestId,
     batchId,
     candidateId,
@@ -470,12 +471,16 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!selectedContextId && !contextOverrideSource?.length) {
       throw new Error('The parent selected context is unavailable.');
     }
+    const partnerId = secondaryParentNodeId && String(secondaryParentNodeId) !== String(parent.id)
+      ? String(secondaryParentNodeId)
+      : null;
     const result = await mainStore.lineageAction('commitMutationCandidate', {
       requestId,
       batchId,
       candidateId,
       nodeId,
       parentNodeId: parent.id,
+      ...(partnerId ? { secondaryParentNodeId: partnerId } : {}),
       genotypeHex: flower.genotype.toHexString(),
       selectedContextId,
       contextSource: contextOverrideSource?.length ? clone(contextOverrideSource) : null,

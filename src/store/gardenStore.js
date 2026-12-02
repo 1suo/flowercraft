@@ -684,6 +684,29 @@ export const useGardenStore = defineStore('garden', () => {
     return updated;
   };
 
+  const pausePlacement = async (item) => {
+    let current = items.value.find((candidate) => candidate.nodeId === item?.nodeId);
+    if (!current) throw new Error('Garden flower is unavailable.');
+    if (current.uncheckpointedSteps) current = await checkpoint(current);
+    const result = await mainStore.lineageAction('setGardenSlot', {
+      nodeId: current.nodeId,
+      contextId: current.contextId,
+      slotIndex: null,
+    });
+    if (acceptsGardenListing(placementRevision.value, result.placementRevision)) {
+      placementRevision.value = normalizePlacementRevision(result.placementRevision);
+    }
+    const updated = {
+      ...current,
+      slotIndex: null,
+      lastGrowthAt: null,
+      updatedAt: result.updatedAt || Date.now(),
+    };
+    items.value = items.value.map((candidate) => candidate.nodeId === current.nodeId ? updated : candidate);
+    persistLocalState();
+    return updated;
+  };
+
   const forgetNodes = (nodeIds) => {
     const removed = new Set(nodeIds || []);
     if (!removed.size) return;
@@ -789,5 +812,5 @@ export const useGardenStore = defineStore('garden', () => {
     localStateHydrated = false;
   };
 
-  return { items, inventory, loading, error, spotCount, spotPrice, placementRevision, pollenActive, load, buySpot, place, bakeSelected, resetPlacement, forgetNodes, openInLab, advanceDue, flushGrowth, collect, reset };
+  return { items, inventory, loading, error, spotCount, spotPrice, placementRevision, pollenActive, load, buySpot, place, bakeSelected, pausePlacement, resetPlacement, forgetNodes, openInLab, advanceDue, flushGrowth, collect, reset };
 });

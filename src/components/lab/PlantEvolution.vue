@@ -51,6 +51,7 @@
           :shared-render-surface="mutationRenderSurface"
           :render-surface-id="tile.id"
           :mutation-preview-priority="tile.parent ? 1 : 0"
+          :stream-updates="false"
           @lifecycle-change="setMutationLifecycle(tile.id, $event)"
           @specimen-change="$emit('specimen-change')"
         />
@@ -86,6 +87,8 @@
       @toggle-panel="$emit('toggle-panel')"
       @regrow-flower="$emit('regrow-flower', $event)"
       @open-garden="$emit('open-garden')"
+      @open-partner-picker="$emit('open-partner-picker')"
+      @breeding-change="$emit('breeding-change')"
     />
 
     <figure
@@ -179,7 +182,7 @@ const props = defineProps({
   onboardingAcceptedGenerations: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change', 'mutation-select']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change', 'mutation-select', 'open-partner-picker', 'breeding-change']);
 const mainStore = useStore();
 
 const baseRendererRef = ref<any>(null);
@@ -237,6 +240,7 @@ const mutationTiles = computed(() => {
       nodeId: String(candidate.nodeId || ''),
       flower: candidate.flower || candidate,
       contextOverrideSource: candidate.contextOverrideSource || null,
+      secondaryParentNodeId: candidate.secondaryParentNodeId || null,
       parent,
       childIndex: parent ? -1 : childIndex,
     };
@@ -415,10 +419,10 @@ function growActive(steps, maxNewCells = null) {
     const renderers = mutationTiles.value
       .map((tile) => mutationRendererRefs.get(tile.id))
       .filter(Boolean);
-    return Promise.all(renderers.map((renderer) => renderer.grow?.(steps, maxNewCells)))
+    return Promise.all(renderers.map((renderer) => renderer.grow?.(steps, maxNewCells, { streamUpdates: false })))
       .then((results) => results.find(Boolean) || null);
   }
-  return getActiveRenderer()?.grow?.(steps, maxNewCells);
+  return getActiveRenderer()?.grow?.(steps, maxNewCells, steps > 1 ? { streamUpdates: false } : undefined);
 }
 
 function selectMutationTile(tile: any) {
@@ -430,6 +434,7 @@ function selectMutationTile(tile: any) {
     nodeId: tile.nodeId,
     flower: tile.flower,
     contextOverrideSource: tile.contextOverrideSource,
+    secondaryParentNodeId: tile.secondaryParentNodeId || null,
     renderer: mutationRendererRefs.get(tile.id) || null,
   });
 }
@@ -531,7 +536,7 @@ defineExpose({
   top: 0;
   left: 0;
   right: 0;
-  bottom: calc(var(--lab-bottom-action-inset, 1rem) + var(--lab-bottom-action-size, 3.5rem) + 0.5rem);
+  bottom: calc(var(--lab-bottom-action-inset, 1rem) + var(--lab-bottom-action-size, 3.5rem) + 3.1rem);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 1fr));
   touch-action: none;

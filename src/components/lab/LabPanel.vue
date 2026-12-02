@@ -45,12 +45,80 @@
 
       <div class="panel-popup-body custom-scrollbar" :class="{ 'panel-popup-body-chemistry': workflowMode === 'chemical-context' }">
         <template v-if="workflowMode === 'chemical-context'">
-          <div class="embedded-chemistry">
-            <ContextChemistryEditor @context-updated="emit('regrow-flower', $event)" />
+          <div class="embedded-chemistry" :class="{ 'embedded-chemistry-locked': !chemistryUnlocked }">
+            <ContextChemistryEditor v-if="chemistryUnlocked" @context-updated="emit('regrow-flower', $event)" />
+            <LicenseGate
+              v-else
+              @purchased="emit('regrow-flower', { title: 'License active', message: 'Chemistry workbench unlocked.' })"
+              @purchase="purchaseLicense"
+            />
           </div>
         </template>
         <template v-else-if="mutationMode">
           <div class="mutation-controls">
+            <div class="breeding-section" @click.stop>
+              <div class="breeding-row-head">
+                <span>Mutation stride</span>
+                <strong>{{ flowerStore.mutationStride }}</strong>
+              </div>
+              <div class="stride-segmented" role="group" aria-label="Mutation stride">
+                <button
+                  v-for="option in strideOptions"
+                  :key="option.id"
+                  type="button"
+                  class="stride-pill"
+                  :class="{ active: flowerStore.mutationStride === option.id }"
+                  :aria-pressed="flowerStore.mutationStride === option.id"
+                  @click="selectStride(option.id)"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+            </div>
+            <div class="trait-pins" @click.stop>
+              <button
+                type="button"
+                class="trait-pin"
+                :class="{ active: flowerStore.lockShape }"
+                :aria-pressed="flowerStore.lockShape"
+                @click="toggleLockShape"
+              >
+                <Lock :size="12" aria-hidden="true" />
+                <span>Lock Shape</span>
+              </button>
+              <button
+                type="button"
+                class="trait-pin"
+                :class="{ active: flowerStore.lockColor }"
+                :aria-pressed="flowerStore.lockColor"
+                @click="toggleLockColor"
+              >
+                <Lock :size="12" aria-hidden="true" />
+                <span>Lock Color</span>
+              </button>
+            </div>
+            <div class="breeding-partner" @click.stop>
+              <button
+                type="button"
+                class="partner-picker-btn fc-control"
+                @click="emit('open-partner-picker')"
+              >
+                <span>× Cross-Pollinate</span>
+                <small>{{ partnerNode ? `G${partnerNode.generation ?? 0}` : 'Pick Parent B' }}</small>
+              </button>
+              <div v-if="partnerNode" class="partner-badge">
+                <span>× G{{ partnerNode.generation ?? 0 }} · {{ String(partnerNode.genotypeHex || '').slice(0, 8) }}</span>
+                <button
+                  type="button"
+                  class="fc-icon-button"
+                  aria-label="Clear cross-pollination partner"
+                  title="Clear Parent B"
+                  @click="clearPartner"
+                >
+                  <X :size="12" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
             <div class="context-controls" @click.stop>
               <label>
                 <span>Gene rate</span>
@@ -202,11 +270,16 @@
 
 <script setup>
 import { computed } from 'vue';
-import { Dices, FlaskConical, Sparkles, X } from 'lucide-vue-next';
+import { Dices, FlaskConical, Lock, Sparkles, X } from 'lucide-vue-next';
+import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore';
+import { useLineageStore } from '../../store/lineageStore.js';
 import ContextChemistryEditor from './ContextChemistryEditor.vue';
+import LicenseGate from '../layout/LicenseGate.vue';
 
+const mainStore = useStore();
 const flowerStore = useFlowerStore();
+const lineageStore = useLineageStore();
 
 const props = defineProps({
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
@@ -217,10 +290,42 @@ const props = defineProps({
   panelOpen: { type: Boolean, default: false },
   showStats: { type: Boolean, default: true },
 });
-const emit = defineEmits(['close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
+const emit = defineEmits(['close-panel', 'toggle-panel', 'regrow-flower', 'open-garden', 'open-partner-picker', 'breeding-change']);
 const workflowTitle = computed(() => props.workflowMode === 'new-lineage'
   ? 'New lineage'
   : props.workflowMode === 'chemical-context' ? 'Chemical context' : 'Mutation');
+const chemistryUnlocked = computed(() => Boolean(mainStore.license?.active || mainStore.devFeatures));
+const purchaseLicense = () => mainStore.purchaseStarsProduct('edenica_license');
+const strideOptions = [
+  { id: 'refine', label: 'Refine' },
+  { id: 'explore', label: 'Explore' },
+  { id: 'wild', label: 'Wild' },
+];
+const partnerNode = computed(() => (
+  flowerStore.secondaryParentNodeId
+    ? lineageStore.nodes[flowerStore.secondaryParentNodeId] || null
+    : null
+));
+
+function selectStride(stride) {
+  flowerStore.setMutationStride(stride);
+  emit('breeding-change');
+}
+
+function toggleLockShape() {
+  flowerStore.setLockShape(!flowerStore.lockShape);
+  emit('breeding-change');
+}
+
+function toggleLockColor() {
+  flowerStore.setLockColor(!flowerStore.lockColor);
+  emit('breeding-change');
+}
+
+function clearPartner() {
+  flowerStore.setSecondaryParentNodeId(null);
+  emit('breeding-change');
+}
 
 if (flowerStore.contextMode === 'manual') {
   flowerStore.setContextMode('autoinject');
@@ -420,6 +525,21 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply overflow-hidden;
 }
 .embedded-chemistry { @apply relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black/35; }
+.embedded-chemistry-locked { @apply overflow-y-auto; }
+.breeding-section { @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2; }
+.breeding-row-head { @apply mb-2 flex items-center justify-between text-[8px] uppercase text-gray-500; }
+.breeding-row-head strong { @apply font-normal text-primary-300; }
+.stride-segmented { @apply grid grid-cols-3 gap-1; }
+.stride-pill { @apply min-h-8 rounded-md border border-white/10 bg-white/5 px-2 font-mono text-[9px] uppercase text-dark-300 transition-colors; }
+.stride-pill.active { @apply border-primary-400/50 bg-primary-500/15 text-primary-200; }
+.trait-pins { @apply grid grid-cols-2 gap-2; }
+.trait-pin { @apply flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-2 font-mono text-[9px] uppercase text-dark-300 transition-colors; }
+.trait-pin.active { @apply border-pink-400/50 bg-pink-500/15 text-pink-200; }
+.breeding-partner { @apply flex flex-col gap-1.5 rounded-lg border border-white/10 bg-black/30 p-2; }
+.partner-picker-btn { @apply flex min-h-9 w-full items-center justify-between px-3 text-[9px] uppercase; }
+.partner-picker-btn small { @apply text-[8px] text-dark-400; }
+.partner-badge { @apply flex items-center justify-between gap-2 rounded-md border border-pink-400/30 bg-pink-500/10 px-2 py-1 text-[8px] text-pink-200; }
+.partner-badge .fc-icon-button { @apply h-6 w-6; }
 
 .close-panel {
   @apply flex h-9 w-9 shrink-0 items-center justify-center;

@@ -368,6 +368,7 @@ export class Chemical {
     };
     this._descriptor = null; // BigUint64 bit-packed properties
     this._structuralKey = null;
+    this._ecologySummary = null;
     this.position = { x: 0, y: 0, z: 0 };
   }
 
@@ -633,6 +634,7 @@ export class Chemical {
     // but we can clear it to be safe/clean
     this._descriptor = null; 
     this._structuralKey = null;
+    this._ecologySummary = null;
   }
 
   initTopology() {
@@ -1325,6 +1327,49 @@ export class Chemical {
     ]);
     this._cache.traitVector = vector;
     return vector;
+  }
+
+  getEcologySummary() {
+    const nodeCount = this.nodes?.length || 0;
+    const edgeCount = this.edges?.length || 0;
+    if (
+      this._ecologySummary
+      && this._ecologySummary.nodeCount === nodeCount
+      && this._ecologySummary.edgeCount === edgeCount
+    ) {
+      return this._ecologySummary;
+    }
+    const key = this.getStructuralKey();
+    const traits = this.getTraitVector();
+    const sites = this.getSiteDescriptors(SITE_DESCRIPTOR_LIMIT);
+    const siteWeighted = new Float32Array(7);
+    let siteWeight = 0;
+    for (let i = 0; i < sites.length; i++) {
+      const site = sites[i];
+      const values = site.values || [];
+      const weight = site.score || 1;
+      siteWeighted[0] += (values[1] || 0) * weight;
+      siteWeighted[1] += (values[2] || 0) * weight;
+      siteWeighted[2] += clamp01(((values[3] || 0) + 1) / 2) * weight;
+      siteWeighted[3] += (values[4] || 0) * weight;
+      siteWeighted[4] += (values[5] || 0) * weight;
+      siteWeighted[5] += (values[6] || 0) * weight;
+      siteWeighted[6] += clamp01(((values[7] || 0) + 1) / 2) * weight;
+      siteWeight += weight;
+    }
+    this._ecologySummary = Object.freeze({
+      key,
+      traits,
+      atomCount: nodeCount,
+      nodeCount,
+      edgeCount,
+      energyFluxFactor: (traits[3] || 0) * (traits[8] || 0),
+      transportFluxFactor: (traits[2] || 0) * (traits[4] || 0) * (traits[6] || 0),
+      sizeMassFactor: traits[0] || 0,
+      siteWeighted,
+      siteWeight,
+    });
+    return this._ecologySummary;
   }
 
   getFormalSummary() {

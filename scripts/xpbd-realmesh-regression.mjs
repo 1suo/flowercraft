@@ -8,7 +8,7 @@ import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 
 const MIN_NODES = 80;
 const MIN_FACES = 120;
-const MAX_GROWTH_STEPS = 60;
+const MAX_GROWTH_STEPS = 90;
 const SETTLE_TICKS = 36;
 
 function sub(a, b) {

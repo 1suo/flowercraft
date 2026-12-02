@@ -1,8 +1,32 @@
+import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
 import { db } from './_utils/database.js';
 import { ECONOMY, PRODUCTS } from './_utils/economy.js';
 import { bumpUserRevision, notificationWrite, rollUserRecord } from './_utils/users.js';
+
+function constantTimeEqual(expectedBuf: Buffer, providedBuf: Buffer) {
+  if (expectedBuf.length !== providedBuf.length) return false;
+  if (typeof crypto.timingSafeEqual === 'function') {
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  }
+  let diff = 0;
+  for (let i = 0; i < expectedBuf.length; i++) {
+    diff |= expectedBuf[i] ^ providedBuf[i];
+  }
+  return diff === 0;
+}
+
+function verifyWebhookSecret(req: VercelRequest) {
+  const expected = String(process.env.BOT_WEBHOOK_SECRET || '').trim();
+  if (!expected && process.env.VERCEL_ENV !== 'production') return true;
+  if (!expected) return false;
+  const header = req.headers['x-telegram-bot-api-secret-token'];
+  const provided = Array.isArray(header) ? String(header[0] || '') : String(header || '');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  return constantTimeEqual(expectedBuf, providedBuf);
+}
 
 const token = process.env.BOT_TOKEN;
 const bot = token ? new Bot(token) : null;
@@ -32,14 +56,16 @@ if (bot) {
     const product = data?.productId ? PRODUCTS[data.productId as keyof typeof PRODUCTS] : null;
     const licenseAlreadyActive = Boolean(product && 'license' in product && product.license && user.exists && rollUserRecord(user.data() || {}).license.active);
     const valid = Boolean(
-      data
+      orderId
+      && data
+      && (!data.id || data.id === orderId)
       && product
       && user.exists
       && data.status === 'invoiced'
       && data.userId === String(query.from.id)
       && query.currency === 'XTR'
       && Number(data.stars) === product.stars
-      && Number(data.stars) === query.total_amount
+      && Number(query.total_amount) === product.stars
       && !licenseAlreadyActive
     );
     await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This Edenica invoice is invalid or already used.');
@@ -71,9 +97,16 @@ if (bot) {
       ]);
       if (paidDoc.exists || orderDoc.data()?.status === 'paid') return;
       if (!userDoc.exists) throw new Error('Payment user is unavailable');
+      if (!orderDoc.exists) throw new Error('Payment order is unavailable');
       const order: any = orderDoc.data() || {};
       const product = PRODUCTS[order.productId as keyof typeof PRODUCTS];
-      if (!product || order.userId !== userRef.id || product.stars !== payment.total_amount) {
+      if (!product
+        || order.status !== 'invoiced'
+        || (order.id && order.id !== orderId)
+        || order.userId !== userRef.id
+        || payment.currency !== 'XTR'
+        || Number(order.stars) !== product.stars
+        || product.stars !== payment.total_amount) {
         throw new Error('Successful payment does not match the server order');
       }
 
@@ -118,6 +151,7 @@ if (bot) {
 const webhook = bot ? webhookCallback(bot, 'next-js') : null;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (!verifyWebhookSecret(req)) return res.status(401).json({ error: 'unauthorized' });
   if (!webhook) return res.status(503).json({ error: 'bot_unconfigured' });
   return webhook(req, res);
 }

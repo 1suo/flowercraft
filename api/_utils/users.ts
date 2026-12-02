@@ -6,9 +6,13 @@ import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
 import {
   LAUNCH_TASK_VERSION,
   claimedTaskIds,
+  normalizeDailyQuestState,
+  projectDailyQuests,
   projectTaskState,
 } from '../../src/contracts/progression.js';
 import { normalizeOnboardingRecord, projectOnboardingState } from '../../src/contracts/onboarding.js';
+
+export const MAX_BANKED_POLLEN = 250;
 
 export type UserRecord = Record<string, any>;
 
@@ -65,9 +69,13 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     stateRevision: 0,
     coins: 0,
     pollen: 0,
+    bankedPollen: 0,
+    totalGrowthCells: 0,
+    totalGardenHarvests: 0,
     growth: { windowStartedAt: now, usedCells: 0, reservedCells: 0 },
     seeds: { day: utcDayKey(now), used: 0 },
     dailyBonusDay: null,
+    dailyQuestState: normalizeDailyQuestState({ acceptedGenerations: 0, totalGrowthCells: 0, totalGardenHarvests: 0 }, now),
     referralCode: newReferralCode(),
     referredBy: null,
     referralRewarded: false,
@@ -112,6 +120,10 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
   const seeds = source.seeds?.day === day
     ? { day, used: nonNegativeInteger(source.seeds?.used) }
     : { day, used: 0 };
+  const totalGrowthCells = source.totalGrowthCells === undefined
+    ? nonNegativeInteger(source.growth?.usedCells)
+    : nonNegativeInteger(source.totalGrowthCells);
+  const totalGardenHarvests = nonNegativeInteger(source.totalGardenHarvests);
   const user = {
     id: boundedString(source.id ?? source.telegramId, 32),
     telegramId: nonNegativeInteger(source.telegramId),
@@ -127,9 +139,18 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     stateRevision: nonNegativeInteger(source.stateRevision),
     coins: nonNegativeInteger(source.coins),
     pollen: Math.min(Number.MAX_SAFE_INTEGER, nonNegativeInteger(source.pollen) + nonNegativeInteger(source.points)),
+    bankedPollen: nonNegativeInteger(source.bankedPollen, MAX_BANKED_POLLEN),
+    totalGrowthCells,
+    totalGardenHarvests,
     growth,
     seeds,
     dailyBonusDay: nullableString(source.dailyBonusDay, 10),
+    dailyQuestState: normalizeDailyQuestState({
+      ...source,
+      acceptedGenerations: nonNegativeInteger(source.acceptedGenerations),
+      totalGrowthCells,
+      totalGardenHarvests,
+    }, now),
     referralCode: boundedString(source.referralCode, 32).trim().toUpperCase() || newReferralCode(),
     referredBy: nullableString(source.referredBy, 32),
     referralRewarded: Boolean(source.referralRewarded),
@@ -172,6 +193,23 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     acceptedGenerations: user.acceptedGenerations,
   }, now);
   return user;
+}
+
+export function dailyQuestSnapshot(user: UserRecord, now = Date.now()) {
+  const rolled = rollUserRecord(user, now);
+  return projectDailyQuests(rolled, now);
+}
+
+export function bankedPollenSnapshot(user: UserRecord) {
+  return nonNegativeInteger(user?.bankedPollen, MAX_BANKED_POLLEN);
+}
+
+export function userEnvelopeExtras(user: UserRecord, now = Date.now()) {
+  const rolled = rollUserRecord(user, now);
+  return {
+    dailyQuests: projectDailyQuests(rolled, now),
+    bankedPollen: nonNegativeInteger(rolled.bankedPollen, MAX_BANKED_POLLEN),
+  };
 }
 
 export function spendCoins(user: UserRecord, amount: number) {

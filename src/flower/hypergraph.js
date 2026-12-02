@@ -4,6 +4,12 @@ function pairKeyFromVertices(a, b) {
   return `${Math.min(a, b)}-${Math.max(a, b)}`;
 }
 
+function fastIdCompare(a, b) {
+  if (a === b) return 0;
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return a < b ? -1 : 1;
+}
+
 export class Hypergraph {
   constructor() {
     this.edges = new Set([[0]]);
@@ -15,6 +21,7 @@ export class Hypergraph {
     this.facesByPair = new Map();
     this._surfaceFaceKeysSorted = [];
     this._surfaceFaceKeysDirty = true;
+    this._orientedSurfaceCache = null;
     this.topologyRevision = 0;
     this.maxVertexId = 0;
     this.rootFrameVertexIds = [0];
@@ -217,7 +224,7 @@ export class Hypergraph {
 
   surfaceFaceKeys() {
     if (this._surfaceFaceKeysDirty) {
-      this._surfaceFaceKeysSorted = [...this.faceByKey.keys()].sort((a, b) => a.localeCompare(b));
+      this._surfaceFaceKeysSorted = [...this.faceByKey.keys()].sort(fastIdCompare);
       this._surfaceFaceKeysDirty = false;
     }
     return this._surfaceFaceKeysSorted;
@@ -230,14 +237,14 @@ export class Hypergraph {
 
   facesForVertex(vertex) {
     return [...(this.facesByVertex.get(vertex) || [])]
-      .sort((a, b) => a.localeCompare(b))
+      .sort(fastIdCompare)
       .map((key) => this.faceForKey(key))
       .filter(Boolean);
   }
 
   facesForPair(pairKey) {
     return [...(this.facesByPair.get(pairKey) || [])]
-      .sort((a, b) => a.localeCompare(b))
+      .sort(fastIdCompare)
       .map((key) => this.faceForKey(key))
       .filter(Boolean);
   }
@@ -251,33 +258,45 @@ export class Hypergraph {
   }
 
   orientedSurfaceFaces() {
+    if (this._orientedSurfaceCache?.revision === this.topologyRevision) {
+      return this._orientedSurfaceCache.faces;
+    }
     const faces = this.surfaceFaces();
-    if (!faces.length) return [];
+    if (!faces.length) {
+      this._orientedSurfaceCache = { revision: this.topologyRevision, faces: [] };
+      return this._orientedSurfaceCache.faces;
+    }
     const faceByKey = new Map(faces.map((face) => [this.edgeKey(face), [...face]]));
     const pairToFaces = new Map();
     for (const face of faces) {
+      const faceKey = this.edgeKey(face);
       for (const pairKey of this.edgePairKeys(face)) {
-        const list = pairToFaces.get(pairKey) || [];
-        list.push(this.edgeKey(face));
-        pairToFaces.set(pairKey, list);
+        let list = pairToFaces.get(pairKey);
+        if (!list) {
+          list = [];
+          pairToFaces.set(pairKey, list);
+        }
+        list.push(faceKey);
       }
     }
 
     const oriented = new Map();
-    const keys = [...faceByKey.keys()].sort();
+    const keys = [...faceByKey.keys()].sort(fastIdCompare);
     for (const startKey of keys) {
       if (oriented.has(startKey)) continue;
       oriented.set(startKey, [...faceByKey.get(startKey)]);
       const queue = [startKey];
-      while (queue.length) {
-        const key = queue.shift();
+      for (let head = 0; head < queue.length; head++) {
+        const key = queue[head];
         const face = oriented.get(key);
         for (const pairKey of this.edgePairKeys(face)) {
           const neighbors = pairToFaces.get(pairKey) || [];
           for (const neighborKey of neighbors) {
             if (neighborKey === key || oriented.has(neighborKey)) continue;
             const neighbor = [...faceByKey.get(neighborKey)];
-            const [a, b] = pairKey.split("-").map(Number);
+            const dash = pairKey.indexOf("-");
+            const a = Number(pairKey.slice(0, dash));
+            const b = Number(pairKey.slice(dash + 1));
             const currentDirection = this.directedPairSign(face, a, b);
             const neighborDirection = this.directedPairSign(neighbor, a, b);
             if (currentDirection === neighborDirection) {
@@ -290,10 +309,12 @@ export class Hypergraph {
       }
     }
 
-    const result = keys.map((key) => oriented.get(key));
-    return this.orientedFacesSignedVolume(result) < 0
-      ? result.map(([a, b, c]) => [a, c, b])
-      : result;
+    const rawResult = keys.map((key) => oriented.get(key));
+    const result = this.orientedFacesSignedVolume(rawResult) < 0
+      ? rawResult.map(([a, b, c]) => [a, c, b])
+      : rawResult;
+    this._orientedSurfaceCache = { revision: this.topologyRevision, faces: result };
+    return result;
   }
 
   directedPairSign(face, a, b) {
@@ -758,7 +779,83 @@ export class Hypergraph {
       : [oneVertex, twoVertex, flip];
   }
 
+  prevalidateRewriteCandidate(candidate) {
+    if (!candidate) return false;
+    if (this.vertexInfo.size + candidate.allocations.length > this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, candidate.allocations.length);
+      return false;
+    }
+
+    const allocated = new Map(candidate.allocations.map((slot, index) => [slot, this.maxVertexId + index + 1]));
+    const resolve = (item) => (typeof item === "string" ? allocated.get(item) : item);
+    const triangles = [];
+    for (const rawTri of candidate.triangles || []) {
+      const a = resolve(rawTri[0]);
+      const b = resolve(rawTri[1]);
+      const c = resolve(rawTri[2]);
+      if (a === b || b === c || a === c || a === undefined || b === undefined || c === undefined) {
+        return false;
+      }
+      triangles.push([a, b, c]);
+    }
+    if (triangles.length === 0) return false;
+
+    const removeKeys = new Set();
+    for (const face of candidate.removeFaces || []) {
+      const key = this.edgeKey(face);
+      if (!this.faceByKey.has(key)) return false;
+      removeKeys.add(key);
+    }
+
+    const nextKeys = new Set();
+    for (const triangle of triangles) {
+      const key = this.edgeKey(triangle);
+      if (nextKeys.has(key)) return false;
+      if (!removeKeys.has(key) && this.edgeByKey.has(key)) return false;
+      nextKeys.add(key);
+    }
+
+    if (nextKeys.size === removeKeys.size) {
+      let identical = true;
+      for (const key of nextKeys) {
+        if (!removeKeys.has(key)) {
+          identical = false;
+          break;
+        }
+      }
+      if (identical) return false;
+    }
+
+    const localConfig = this.getLocalTopologyConfig();
+    if (localConfig.enabled) {
+      const maxPairIncidence = localConfig.maxPairIncidence ?? 2;
+      const requireClosedSurface = Boolean(localConfig.requireClosedSurface);
+      const pairCounts = new Map();
+      const bumpPair = (pairKey, delta) => {
+        const current = pairCounts.has(pairKey)
+          ? pairCounts.get(pairKey)
+          : this.localSurfacePairCount(pairKey);
+        pairCounts.set(pairKey, current + delta);
+      };
+      for (const face of candidate.removeFaces || []) {
+        for (const pairKey of this.edgePairKeys(face)) bumpPair(pairKey, -1);
+      }
+      for (const tri of triangles) {
+        for (const pairKey of this.edgePairKeys(tri)) bumpPair(pairKey, 1);
+      }
+      for (const count of pairCounts.values()) {
+        if (count < 0 || count > maxPairIncidence) return false;
+        if (requireClosedSurface && count !== 0 && count !== 2) return false;
+      }
+    }
+
+    return true;
+  }
+
   evaluateRewriteCandidate(candidate, anchorVertex, spec, context = null, order = 0) {
+    if (!this.prevalidateRewriteCandidate(candidate)) {
+      return null;
+    }
     this.beginTransaction();
     const affected = new Set([anchorVertex]);
     for (const face of candidate.removeFaces || []) {
@@ -827,12 +924,27 @@ export class Hypergraph {
       : spec?.rhs?.variant === 1 ? Math.max(2, spec?.rhs?.allocated || 0)
         : (spec?.rhs?.allocated || added);
     const allocationPenalty = Math.abs(added - expectedAdded) * 0.45;
+
+    const targetCurvature = Number(context?.targetCurvature ?? context?.rewriteDescriptor?.targetCurvature);
+    const curvatureSteering = Number.isFinite(targetCurvature) && targetCurvature !== 0
+      ? targetCurvature * (added > 0 ? 0.16 : -0.14) * ((kind.includes("face") || kind.includes("disk")) ? 1 : -0.75)
+      : 0;
+    const divisionAngle = context?.divisionAngle ?? context?.rewriteDescriptor?.divisionAngle;
+    const angleSteering = Number.isFinite(divisionAngle)
+      ? 0.05 * Math.cos(
+        divisionAngle
+        - ((spec?.rhs?.rotation || 0) * 2.0943951 + (spec?.lhs?.faceSelector || 0) * 0.1745329 + rhsFaces * 0.5235988),
+      )
+      : 0;
+
     return (
       valenceScore * (0.42 + stability * 0.10)
       + broadScore * (0.28 + mass * 0.10)
       + Math.min(1, rhsFaces / 8) * (0.08 + reactivity * 0.06 + energy * 0.04)
       + familyBias
       + requestedBias
+      + curvatureSteering
+      + angleSteering
       - spikePenalty
       - allocationPenalty
       - Math.min(0.25, overboundPenalty * 0.04)
@@ -926,7 +1038,7 @@ export class Hypergraph {
     }
 
     const localFaces = [...selected.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => fastIdCompare(left, right))
       .map(([, face]) => face);
     const vertices = new Set(localFaces.flat());
     return {
@@ -985,7 +1097,7 @@ export class Hypergraph {
       }
       return [...entries.entries()]
         .filter(([pairKey, faces]) => faces.length === 2 && pairKey.split("-").map(Number).includes(vertex))
-        .sort(([a], [b]) => a.localeCompare(b));
+        .sort(([a], [b]) => fastIdCompare(a, b));
     }
 
     const sourceFaces = faces || this.surfaceFaces();
@@ -997,7 +1109,7 @@ export class Hypergraph {
     }
     return [...entries.entries()]
       .filter(([pairKey, faces]) => faces.length === 2 && (vertex === null || pairKey.split("-").map(Number).includes(vertex)))
-      .sort(([a], [b]) => a.localeCompare(b));
+      .sort(([a], [b]) => fastIdCompare(a, b));
   }
 
   pairFacesAreRootFrameOnly(pairKey, faces) {
@@ -1057,7 +1169,7 @@ export class Hypergraph {
     for (const vertex of vertexSet) {
       for (const key of this.edgesByVertex.get(vertex) || []) keys.add(key);
     }
-    return [...keys].sort((a, b) => a.localeCompare(b))
+    return [...keys].sort(fastIdCompare)
       .map((key) => this.edgeByKey.get(key))
       .filter(Boolean)
       .map((edge) => [...edge]);
@@ -1288,6 +1400,7 @@ export class Hypergraph {
     this.facesByPair = new Map();
     this._surfaceFaceKeysSorted = [];
     this._surfaceFaceKeysDirty = true;
+    this._orientedSurfaceCache = null;
     this.maxVertexId = 0;
     for (const edge of this.edges) {
       const edgeArray = this.edgeArray(edge);

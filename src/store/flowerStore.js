@@ -4,11 +4,15 @@ import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
 import { Chemical } from "../flower/chemical";
 import {
+  CONTEXT_CHEMISTRY_VERSION,
+  CONTEXT_MATTER_BASIS,
+  MAX_CONTEXT_TOTAL_MATTER,
   contextContractFromSource,
   contextSourceFromContract,
   generateContextContract,
   isContextChemistryVersion,
 } from "../flower/contextChemistry.js";
+import { DeterministicRng, stableHashString } from "../flower/determinism.js";
 import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
 import { Address, beginCell, Cell, Dictionary, storeMessage, toNano } from "@ton/core";
@@ -27,6 +31,45 @@ import { tonMessageAddress } from "../contracts/tonAddress.js";
 import { MAX_CHAIN_GENOTYPE_BYTES, nodeIdFromUint128, nodeIdToUint128 } from "../contracts/lineage.js";
 import { isDnaStoreProtocolV5 } from "../contracts/tonProtocol.js";
 import { paceTonClientGetters, TonRpcRateLimitError } from "../contracts/tonRpc.js";
+
+const phenotypeSelectionModules = import.meta.glob("../flower/phenotypeSelection.js");
+const contextAtomMatter = (source = []) => (Array.isArray(source) ? source : []).reduce((sum, item) => {
+  const nodes = item?.molecule?.nodes || item?.chemical?.nodes || item?.nodes;
+  const atomCount = Array.isArray(nodes) ? nodes.length : 1;
+  return sum + atomCount * Math.max(0, Number(item?.quantity ?? item?.amount) || 0);
+}, 0);
+
+const validateContextChemistry = (source = []) => {
+  if (!Array.isArray(source) || !source.length || source.length > 64) {
+    return { ok: false, totalMatter: 0, error: "Context must have 1 to 64 species." };
+  }
+  const seenIds = new Set();
+  for (const item of source) {
+    const molecule = item?.molecule;
+    const amount = Number(item?.amount);
+    const quantity = Number(item?.quantity);
+    if (!molecule || !Array.isArray(molecule.nodes) || !molecule.nodes.length) {
+      return { ok: false, totalMatter: 0, error: "Invalid context molecule." };
+    }
+    if (!Number.isFinite(amount) || !Number.isFinite(quantity) || amount <= 0 || amount !== quantity) {
+      return { ok: false, totalMatter: 0, error: "Invalid context molecule quantity." };
+    }
+    if (molecule.id) {
+      if (seenIds.has(molecule.id)) return { ok: false, totalMatter: 0, error: "Duplicate molecule id." };
+      seenIds.add(molecule.id);
+    }
+  }
+  const totalMatter = contextAtomMatter(source);
+  if (!Number.isFinite(totalMatter) || totalMatter <= 0 || totalMatter > MAX_CONTEXT_TOTAL_MATTER) {
+    return { ok: false, totalMatter, error: `Context atom matter exceeds ${MAX_CONTEXT_TOTAL_MATTER}.` };
+  }
+  try {
+    contextContractFromSource(source);
+    return { ok: true, totalMatter };
+  } catch (error) {
+    return { ok: false, totalMatter, error: error instanceof Error ? error.message : "Invalid context chemistry." };
+  }
+};
 
 class DefinitiveTonFailure extends Error {}
 
@@ -82,6 +125,10 @@ export const useFlowerStore = defineStore("flower", () => {
   const mutationGeneRate = ref(0.35);
   const mutationOpcodeRate = ref(0.2);
   const mutationContextEnabled = ref(false);
+  const mutationStride = ref("explore");
+  const lockShape = ref(false);
+  const lockColor = ref(false);
+  const secondaryParentNodeId = ref(null);
   const mutationRangeStart = ref(0);
   const mutationRangeEnd = ref(config.genotype.defaults.geneCount * config.genotype.defaults.geneLength);
   const contextMultiplier = ref(1);
@@ -320,6 +367,360 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const setMutationContextEnabled = (enabled) => {
     mutationContextEnabled.value = Boolean(enabled);
+  };
+
+  const setMutationStride = (stride) => {
+    if (!["refine", "explore", "wild"].includes(stride)) return;
+    mutationStride.value = stride;
+  };
+
+  const setLockShape = (locked) => {
+    lockShape.value = Boolean(locked);
+  };
+
+  const setLockColor = (locked) => {
+    lockColor.value = Boolean(locked);
+  };
+
+  const setSecondaryParentNodeId = (nodeId) => {
+    secondaryParentNodeId.value = nodeId ? String(nodeId) : null;
+  };
+
+  const createMutatedContextSource = (baseSource, variantIndex = 0, options = {}) => {
+    const rawBase = Array.isArray(baseSource) && baseSource.length
+      ? baseSource
+      : ensureEnvironmentContextSource();
+    const cloned = cloneContextSource(rawBase);
+    if (!cloned?.length) return createGeneratedContextSource();
+
+    const envelope = rawBase.find((item) => item?.context)?.context;
+    const source = cloned.map((item, index) => {
+      const amount = Math.max(0.000001, Number(item?.quantity ?? item?.amount) || 0);
+      const next = {
+        molecule: item.molecule,
+        amount,
+        quantity: amount,
+      };
+      if (index === 0) {
+        next.context = envelope
+          ? JSON.parse(JSON.stringify({
+            version: envelope.version || CONTEXT_CHEMISTRY_VERSION,
+            mode: envelope.mode || contextMode.value || "autoinject",
+            fluxRate: Number.isFinite(Number(envelope.fluxRate)) ? Number(envelope.fluxRate) : contextFluxRate.value,
+            ...(envelope.version === CONTEXT_CHEMISTRY_VERSION || !envelope.version
+              ? { matterBasis: CONTEXT_MATTER_BASIS }
+              : (envelope.matterBasis ? { matterBasis: envelope.matterBasis } : {})),
+          }))
+          : {
+            version: CONTEXT_CHEMISTRY_VERSION,
+            mode: contextMode.value || "autoinject",
+            fluxRate: contextFluxRate.value,
+            matterBasis: CONTEXT_MATTER_BASIS,
+          };
+      }
+      return next;
+    });
+
+    const stride = options.stride || mutationStride.value || "explore";
+    const amplitude = stride === "refine" ? 0.16 : stride === "wild" ? 0.56 : 0.30;
+    const signature = stableHashString(JSON.stringify(source));
+    const rng = new DeterministicRng([
+      "mutation-context",
+      options.seed || "",
+      variantIndex,
+      stride,
+      signature,
+    ].join(":"));
+
+    const edits = Math.min(source.length, 1 + Math.floor(rng.next() * 3));
+    for (let edit = 0; edit < edits; edit += 1) {
+      const target = source[Math.floor(rng.next() * source.length)];
+      const multiplier = Math.max(0.25, (1 - amplitude) + rng.next() * amplitude * 2);
+      const nextAmount = Math.max(0.000001, Math.floor(target.amount * multiplier * 1e6) / 1e6);
+      target.amount = nextAmount;
+      target.quantity = nextAmount;
+    }
+
+    // Optionally swap one small feedstock molecule for a generated one within budget
+    // instead of appending past the 64-atom matter limit.
+    const swapChance = stride === "wild" ? 0.65 : stride === "explore" ? 0.35 : 0.15;
+    if (source.length >= 2 && rng.next() < swapChance) {
+      let smallestIndex = 1;
+      let smallestMatter = Infinity;
+      for (let i = 1; i < source.length; i += 1) {
+        const atomCount = Array.isArray(source[i]?.molecule?.nodes) ? source[i].molecule.nodes.length : 1;
+        const matter = atomCount * source[i].amount;
+        if (matter < smallestMatter) {
+          smallestMatter = matter;
+          smallestIndex = i;
+        }
+      }
+      const existingIds = new Set(source.map((entry) => entry?.molecule?.id).filter(Boolean));
+      try {
+        const donorContract = generateContextContract(`${signature}:${variantIndex}:${stride}:swap`);
+        const donorPool = contextSourceFromContract(donorContract)
+          .filter((entry) => entry?.molecule?.id && !existingIds.has(entry.molecule.id));
+        const donor = donorPool[Math.floor(rng.next() * donorPool.length)];
+        if (donor) {
+          const donorAtoms = Math.max(1, donor.molecule.nodes.length);
+          const slotBudget = Math.max(donorAtoms * 0.25, smallestMatter);
+          const nextAmount = Math.max(0.000001, Math.floor((slotBudget / donorAtoms) * 1e6) / 1e6);
+          source[smallestIndex] = {
+            molecule: JSON.parse(JSON.stringify(donor.molecule)),
+            amount: nextAmount,
+            quantity: nextAmount,
+          };
+        }
+      } catch {
+        // Keep quantity-mutated feedstock if donor generation fails.
+      }
+    }
+
+    const cap = MAX_CONTEXT_TOTAL_MATTER - 0.0001;
+    let totalMatter = contextAtomMatter(source);
+    if (totalMatter > MAX_CONTEXT_TOTAL_MATTER) {
+      const scale = cap / totalMatter;
+      for (const item of source) {
+        const scaled = Math.max(0.000001, Math.floor(item.amount * scale * 1e6) / 1e6);
+        item.amount = scaled;
+        item.quantity = scaled;
+      }
+      totalMatter = contextAtomMatter(source);
+    }
+
+    let safety = 0;
+    while (totalMatter > MAX_CONTEXT_TOTAL_MATTER && source.length > 0 && safety < 128) {
+      safety += 1;
+      const excess = totalMatter - cap;
+      let largestIndex = 0;
+      let largestMatter = -1;
+      for (let i = 0; i < source.length; i += 1) {
+        const atoms = Math.max(1, Array.isArray(source[i]?.molecule?.nodes) ? source[i].molecule.nodes.length : 1);
+        const matter = atoms * source[i].amount;
+        if (matter > largestMatter) {
+          largestMatter = matter;
+          largestIndex = i;
+        }
+      }
+      const target = source[largestIndex];
+      const atoms = Math.max(1, Array.isArray(target?.molecule?.nodes) ? target.molecule.nodes.length : 1);
+      const reduced = Math.floor((target.amount - excess / atoms) * 1e6) / 1e6;
+      if (reduced >= 0.000001) {
+        target.amount = reduced;
+        target.quantity = reduced;
+      } else if (source.length > 1) {
+        const dropIndex = source.length - 1;
+        source.splice(dropIndex, 1);
+      } else {
+        target.amount = Math.max(0.000001, Math.floor((cap / atoms) * 1e6) / 1e6);
+        target.quantity = target.amount;
+        break;
+      }
+      totalMatter = contextAtomMatter(source);
+    }
+
+    if (validateContextChemistry(source).ok) return source;
+    const safeFallback = cloneContextSource(rawBase);
+    if (safeFallback?.length) {
+      const fallbackMatter = contextAtomMatter(safeFallback);
+      if (fallbackMatter > MAX_CONTEXT_TOTAL_MATTER) {
+        const scale = cap / fallbackMatter;
+        for (const item of safeFallback) {
+          const scaled = Math.max(0.000001, Math.floor(item.amount * scale * 1e6) / 1e6);
+          item.amount = scaled;
+          item.quantity = scaled;
+        }
+      }
+      if (validateContextChemistry(safeFallback).ok) return safeFallback;
+    }
+    return createGeneratedContextSource();
+  };
+
+  const growFlower = async (flower, steps = 1, { streamUpdates = false, maxNewCells = null } = {}) => {
+    if (!flower || typeof flower.grow !== "function") return null;
+    const totalSteps = Math.max(0, Math.round(Number(steps) || 0));
+    const options = maxNewCells === null || maxNewCells === undefined
+      ? undefined
+      : { maxNewCells: Math.max(0, Math.round(Number(maxNewCells) || 0)) };
+    let lastResult = null;
+    for (let step = 0; step < totalSteps; step += 1) {
+      lastResult = await flower.grow(options);
+      if (!streamUpdates && step + 1 < totalSteps) continue;
+    }
+    return lastResult;
+  };
+
+  const openMutationSelection = async (options = {}) => {
+    const parentNode = options.parentNode || null;
+    const parentFlower = options.parentFlower || parentNode?.flower || null;
+    const parentGenotype = parentFlower?.genotype || null;
+    if (!parentGenotype) return [];
+
+    const count = Math.max(1, Math.min(16, Math.round(Number(options.count) || 8)));
+    const batchId = String(options.batchId || globalThis.crypto?.randomUUID?.() || Date.now());
+    const lineageNodes = options.lineageNodes || {};
+    const partnerId = options.secondaryParentNodeId ?? secondaryParentNodeId.value;
+    const partnerNode = options.secondaryParentNode
+      || (partnerId && String(partnerId) !== String(parentNode?.id || "") ? lineageNodes[partnerId] || null : null);
+    let secondaryGenotype = null;
+    if (partnerNode) {
+      secondaryGenotype = partnerNode.flower?.genotype
+        || (partnerNode.genotypeHex ? genotypeFromHexString(partnerNode.genotypeHex) : null);
+    }
+
+    const expressedSet = new Set();
+    const collectGeneIndices = (cellsOrIndices) => {
+      if (!cellsOrIndices) return;
+      for (const entry of cellsOrIndices) {
+        if (Number.isInteger(entry) && entry >= 0) {
+          expressedSet.add(entry);
+        } else if (entry && typeof entry === "object") {
+          const activeIdx = Number(entry.activeGeneIndex);
+          const lastIdx = Number(entry.lastExpressionGeneIndex);
+          if (Number.isInteger(activeIdx) && activeIdx >= 0) expressedSet.add(activeIdx);
+          if (Number.isInteger(lastIdx) && lastIdx >= 0) expressedSet.add(lastIdx);
+        }
+      }
+    };
+    collectGeneIndices(options.expressedGeneIndices);
+    collectGeneIndices(parentFlower?.getCells?.());
+    collectGeneIndices(parentFlower?.cells);
+    collectGeneIndices(parentFlower?.expressedGeneIndices);
+    collectGeneIndices(parentNode?.specimen?.biology?.cells);
+    collectGeneIndices(parentFlower?.previewSpecimenSnapshot?.biology?.cells);
+
+    const baseContextSource = parentNode?.contextSource || ensureEnvironmentContextSource();
+    const mutateContext = options.mutateContext ?? mutationContextEnabled.value;
+    const stride = options.stride || mutationStride.value;
+    const selectionStride = stride === "refine" ? "fine" : stride === "wild" ? "bold" : "explore";
+    const serializedContextByIndex = new Map();
+    const rawCreateContext = options.createContextForIndex || ((variantIndex) => (
+      mutateContext
+        ? createMutatedContextSource(baseContextSource, variantIndex, {
+          seed: `${batchId}:${parentNode?.id || "root"}`,
+          stride,
+        })
+        : null
+    ));
+    const createContextForIndex = (variantIndex) => {
+      if (!mutateContext) return null;
+      if (serializedContextByIndex.has(variantIndex)) return serializedContextByIndex.get(variantIndex);
+      const created = rawCreateContext(variantIndex);
+      if (Array.isArray(created) && created.length) {
+        serializedContextByIndex.set(variantIndex, created);
+      }
+      return created;
+    };
+    const settings = getMutationSettings(parentGenotype.getLinearLength());
+    const shapeLocked = options.lockShape ?? lockShape.value;
+    const colorLocked = options.lockColor ?? lockColor.value;
+
+    let screened = [];
+    try {
+      const loader = phenotypeSelectionModules["../flower/phenotypeSelection.js"];
+      const selectionModule = loader ? await loader() : null;
+      if (typeof selectionModule?.screenDiverseMutationBatch === "function") {
+        const screenParentFlower = {
+          genotype: parentGenotype,
+          genotypeHex: parentGenotype.toHexString(),
+          cells: parentFlower?.getCells?.() || parentFlower?.cells || [],
+          expressedGeneIndices: expressedSet.size ? expressedSet : (parentFlower?.expressedGeneIndices || null),
+          contextSource: baseContextSource,
+          contextMode: parentFlower?.contextMode || contextMode.value,
+          contextFluxRate: parentFlower?.contextFluxRate ?? contextFluxRate.value,
+          defaultContextAmount: parentFlower?.defaultContextAmount ?? defaultContextAmount.value,
+          defaultContextCount: parentFlower?.defaultContextCount ?? defaultContextCount.value,
+          identityKey: parentFlower?.identityKey || parentNode?.id || "",
+        };
+        const screenSecondaryFlower = secondaryGenotype
+          ? {
+            ...(partnerNode?.flower || {}),
+            genotype: secondaryGenotype,
+            genotypeHex: partnerNode?.genotypeHex || secondaryGenotype.toHexString(),
+          }
+          : null;
+        const result = await selectionModule.screenDiverseMutationBatch({
+          parentFlower: screenParentFlower,
+          secondaryParentFlower: screenSecondaryFlower,
+          count,
+          previewAge: mutationAutoGrowAge.value,
+          stride: selectionStride,
+          lockShape: shapeLocked,
+          lockColor: colorLocked,
+          mutateContext,
+          parentContextSource: baseContextSource,
+          createContextForIndex,
+          seed: `${batchId}:${parentNode?.id || "root"}`,
+        });
+        screened = Array.isArray(result)
+          ? result
+          : (Array.isArray(result?.selected) ? result.selected : (result?.candidates || []));
+      }
+    } catch {
+      screened = [];
+    }
+
+    if (Array.isArray(screened) && screened.length > 0) {
+      return screened.slice(0, count).map((entry, index) => {
+        const genotype = entry?.genotype
+          || entry?.flower?.genotype
+          || (entry?.genotypeHex ? genotypeFromHexString(entry.genotypeHex) : null)
+          || parentGenotype.mutate(settings.geneRate, settings.opcodeRate, settings);
+        const contextOverrideSource = mutateContext
+          ? (serializedContextByIndex.get(entry?.index ?? index)
+            || entry?.contextOverrideSource
+            || createContextForIndex(entry?.index ?? index))
+          : null;
+        const flower = entry?.flower || createFlower(
+          genotype,
+          contextOverrideSource ? { contextSource: contextOverrideSource } : {},
+        );
+        if (contextOverrideSource && !flower.creationContextSource?.length) {
+          flower.creationContextSource = cloneContextSource(contextOverrideSource) || [];
+        }
+        return {
+          genotype,
+          contextOverrideSource,
+          flower,
+          metrics: entry?.metrics || {
+            diversityScore: entry?.diversityScore ?? null,
+            parentDistance: entry?.parentDistance ?? null,
+          },
+          secondaryParentNodeId: partnerNode?.id || null,
+        };
+      });
+    }
+
+    const strideScale = stride === "refine" ? 0.45 : stride === "wild" ? 1.75 : 1.0;
+    const geneRate = Math.max(0.04, Math.min(1, settings.geneRate * strideScale + (stride === "wild" ? 0.1 : 0)));
+    const opcodeRate = Math.max(0.04, Math.min(1, settings.opcodeRate * strideScale + (stride === "wild" ? 0.08 : 0)));
+    const fallbackCandidates = [];
+    const seenHex = new Set();
+    const maxAttempts = count * 3;
+    for (let attempt = 0; attempt < maxAttempts && fallbackCandidates.length < count; attempt += 1) {
+      const rng = new DeterministicRng(`selection-fallback:${batchId}:${attempt}`);
+      const base = secondaryGenotype
+        ? parentGenotype.crossover(secondaryGenotype, { rng })
+        : parentGenotype;
+      const genotype = base.mutate(geneRate, opcodeRate, { ...settings, rng });
+      const hex = genotype.toHexString();
+      if (seenHex.has(hex) && attempt < maxAttempts - (count - fallbackCandidates.length)) continue;
+      seenHex.add(hex);
+      const index = fallbackCandidates.length;
+      const contextOverrideSource = mutateContext ? createContextForIndex(index) : null;
+      const flower = createFlower(
+        genotype,
+        contextOverrideSource ? { contextSource: contextOverrideSource } : {},
+      );
+      fallbackCandidates.push({
+        genotype,
+        contextOverrideSource,
+        flower,
+        metrics: null,
+        secondaryParentNodeId: partnerNode?.id || null,
+      });
+    }
+    return fallbackCandidates;
   };
 
   const setMutationRangeStart = (start) => {
@@ -762,6 +1163,11 @@ export const useFlowerStore = defineStore("flower", () => {
     mutationGeneRate: computed(() => mutationGeneRate.value),
     mutationOpcodeRate: computed(() => mutationOpcodeRate.value),
     mutationContextEnabled: computed(() => mutationContextEnabled.value),
+    mutateContextInSelection: computed(() => mutationContextEnabled.value),
+    mutationStride: computed(() => mutationStride.value),
+    lockShape: computed(() => lockShape.value),
+    lockColor: computed(() => lockColor.value),
+    secondaryParentNodeId: computed(() => secondaryParentNodeId.value),
     mutationRangeStart: computed(() => mutationRangeStart.value),
     mutationRangeEnd: computed(() => mutationRangeEnd.value),
     contextMultiplier: computed(() => contextMultiplier.value),
@@ -783,6 +1189,15 @@ export const useFlowerStore = defineStore("flower", () => {
     setMutationGeneRate,
     setMutationOpcodeRate,
     setMutationContextEnabled,
+    setMutateContextInSelection: setMutationContextEnabled,
+    setMutationStride,
+    setLockShape,
+    setLockColor,
+    setSecondaryParentNodeId,
+    validateContextChemistry,
+    createMutatedContextSource,
+    openMutationSelection,
+    growFlower,
     setMutationRangeStart,
     setMutationRangeEnd,
     getMutationSettings,

@@ -1,4 +1,7 @@
 import { config } from '../config.js';
+import { compileGeneContract } from './genevm.js';
+
+export { compileGeneContract };
 
 const SERIALIZED_GENOTYPE_MAGIC = 'fc01';
 const LEGACY_GENE_COUNT = 32;
@@ -6,31 +9,34 @@ const LEGACY_GENE_NUCLEOTIDE_LENGTH = 34;
 const LEGACY_EXPECTED_BITS = LEGACY_GENE_COUNT * LEGACY_GENE_NUCLEOTIDE_LENGTH * 2;
 const NUCLEOTIDE_TO_BITS = { A: '00', T: '01', C: '10', G: '11' };
 const BITS_TO_NUCLEOTIDE = { '00': 'A', '01': 'T', '10': 'C', '11': 'G' };
-const NUCLEOTIDE_VALUE = { A: 0, T: 1, C: 2, G: 3 };
-const PROMOTER_DIMENSIONS = 12;
-const RECEPTOR_DIMENSIONS = 8;
-const RECEPTOR_LOBES = 4;
+
+const STRIDE_RATE_SCALE = {
+  fine: 0.55,
+  subtle: 0.55,
+  local: 0.55,
+  explore: 1.0,
+  medium: 1.0,
+  bold: 1.45,
+  leap: 1.45,
+  broad: 1.45,
+};
+
+const SHAPE_LOCKED_OPCODES = new Set(['GG', 'CA', 'CC', 'CT', 'CG']);
+const COLOR_LOCKED_OPCODES = new Set(['GA', 'AG', 'AC', 'TC', 'TA']);
+const PROMOTER_SHIFT_PAIRS = new Map([
+  ['TC', 'TA'],
+  ['TA', 'TC'],
+  ['AG', 'AC'],
+  ['AC', 'AG'],
+  ['AA', 'AT'],
+  ['AT', 'AA'],
+  ['TG', 'GT'],
+  ['GT', 'TG'],
+]);
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
-}
-
-function mean(values, fallback = 0.5) {
-  if (!values.length) return fallback;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function normalizedEntropy(values) {
-  if (!values.length) return 0;
-  const counts = new Map();
-  for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
-  let entropy = 0;
-  for (const count of counts.values()) {
-    const p = count / values.length;
-    entropy -= p * Math.log2(p);
-  }
-  return clamp01(entropy / 4);
 }
 
 function contractBucket(target) {
@@ -51,36 +57,15 @@ function hammingDistance(a, b) {
   return count;
 }
 
-export function compileGeneContract(gene, geneIndex = 0) {
-  const sequence = String(gene?.sequence || '');
-  const opcodes = sequence.match(/.{1,2}/g) || [];
-  const values = opcodes.map((opcode) => {
-    const left = NUCLEOTIDE_VALUE[opcode[0]] || 0;
-    const right = NUCLEOTIDE_VALUE[opcode[1]] || 0;
-    return (left * 4 + right) / 15;
-  });
-  const promoterTarget = Array.from({ length: PROMOTER_DIMENSIONS }, (_, dimension) => mean(
-    values.filter((_, index) => index % PROMOTER_DIMENSIONS === dimension),
-    ((geneIndex + dimension * 7) % 16) / 15,
-  ));
-  const receptorLobes = Array.from({ length: RECEPTOR_LOBES }, (_, lobe) => ({
-    target: Array.from({ length: RECEPTOR_DIMENSIONS }, (_, dimension) => mean(
-      values.filter((_, index) => (index + lobe * 3) % RECEPTOR_DIMENSIONS === dimension),
-      ((geneIndex * 3 + lobe * 5 + dimension * 7) % 16) / 15,
-    )),
-    motifTarget: mean(values.filter((_, index) => index % RECEPTOR_LOBES === lobe), (geneIndex % 16) / 15),
-  }));
-  const entropy = normalizedEntropy(values);
-  const bandwidth = 0.12 + entropy * 0.38;
-  return {
-    geneIndex,
-    promoterTarget,
-    promoterBandwidth: bandwidth,
-    promoterBucket: contractBucket(promoterTarget),
-    receptorLobes,
-    receptorBandwidth: 0.10 + entropy * 0.34,
-    specificity: 1 - entropy * 0.65,
-  };
+function targetDistance(a, b) {
+  if (!a?.length || !b?.length) return 1;
+  const len = Math.min(a.length, b.length);
+  let sum = 0;
+  for (let i = 0; i < len; i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    sum += d * d;
+  }
+  return Math.sqrt(sum / len);
 }
 
 function encodeSequence(sequence = '') {
@@ -185,51 +170,170 @@ export class Genotype {
       .map((entry) => entry.contract);
   }
 
-  mutate(rate1 = 0.2, rate2 = 0.2, options = {}) {
+  mutate(rate1OrOptions = 0.2, rate2Arg = 0.2, options = {}) {
+    let rawRate1 = 0.2;
+    let rawRate2 = 0.2;
+    let opts = options || {};
+    if (rate1OrOptions && typeof rate1OrOptions === 'object') {
+      opts = rate1OrOptions;
+      rawRate1 = Number.isFinite(opts.geneRate) ? opts.geneRate : (Number.isFinite(opts.rate1) ? opts.rate1 : 0.2);
+      rawRate2 = Number.isFinite(opts.opcodeRate) ? opts.opcodeRate : (Number.isFinite(opts.rate2) ? opts.rate2 : 0.2);
+    } else {
+      rawRate1 = Number.isFinite(rate1OrOptions) ? rate1OrOptions : 0.2;
+      rawRate2 = Number.isFinite(rate2Arg) ? rate2Arg : 0.2;
+    }
+
     // Create deep copy of genes array with new Gene instances
     const newGenes = this.genes.map(
       (gene) => new Gene(gene.sequence.length, gene.sequence, gene.base),
     );
-    if (rate1 <= 0 || rate2 <= 0) {
+    if (rawRate1 <= 0 || rawRate2 <= 0 || newGenes.length === 0) {
       return new Genotype(newGenes);
     }
+
+    const stride = String(opts.stride || 'explore').toLowerCase();
+    const strideScale = STRIDE_RATE_SCALE[stride] ?? 1.0;
+    const rate1 = rawRate1 >= 0.999 ? rawRate1 : clamp01(rawRate1 * strideScale);
+    const rate2 = rawRate2 >= 0.999 ? rawRate2 : clamp01(rawRate2 * strideScale);
+    const lockShape = Boolean(opts.lockShape);
+    const lockColor = Boolean(opts.lockColor);
+
     const totalLength = this.getLinearLength();
-    const rangeStart = Number.isFinite(options.rangeStart)
-      ? Math.max(0, Math.min(totalLength, Math.round(options.rangeStart)))
+    const rangeStart = Number.isFinite(opts.rangeStart)
+      ? Math.max(0, Math.min(totalLength, Math.round(opts.rangeStart)))
       : 0;
-    const rangeEnd = Number.isFinite(options.rangeEnd)
-      ? Math.max(rangeStart, Math.min(totalLength, Math.round(options.rangeEnd)))
+    const rangeEnd = Number.isFinite(opts.rangeEnd)
+      ? Math.max(rangeStart, Math.min(totalLength, Math.round(opts.rangeEnd)))
       : totalLength;
+    const hasSubRange = rangeStart > 0 || rangeEnd < totalLength;
+
+    const expressedSet = new Set();
+    if (opts.expressedGeneIndices) {
+      for (const idx of opts.expressedGeneIndices) {
+        if (Number.isInteger(idx) && idx >= 0 && idx < newGenes.length) {
+          expressedSet.add(idx);
+        }
+      }
+    }
+    const targetSet = new Set(expressedSet);
+    if (expressedSet.size > 0) {
+      for (const idx of expressedSet) {
+        if (idx - 1 >= 0) targetSet.add(idx - 1);
+        if (idx + 1 < newGenes.length) targetSet.add(idx + 1);
+      }
+    }
+
+    let expressedGeneRate = rate1;
+    let unexpressedGeneRate = rate1;
+    if (targetSet.size > 0 && targetSet.size < newGenes.length && rate1 < 0.999) {
+      const totalExpected = rate1 * newGenes.length;
+      expressedGeneRate = clamp01((0.70 * totalExpected) / targetSet.size);
+      const remainingExpected = Math.max(0, totalExpected - expressedGeneRate * targetSet.size);
+      unexpressedGeneRate = clamp01(remainingExpected / (newGenes.length - targetSet.size));
+    }
 
     // Mutate the copies
     let offset = 0;
-    for (const gene of newGenes) {
+    for (let geneIndex = 0; geneIndex < newGenes.length; geneIndex++) {
+      const gene = newGenes[geneIndex];
       const geneStart = offset;
       const geneEnd = geneStart + gene.sequence.length;
       offset = geneEnd;
 
       if (rangeEnd <= geneStart || rangeStart >= geneEnd) continue;
 
-      if (randomUnit(options.rng) < rate1) {
+      const geneRate = targetSet.has(geneIndex) ? expressedGeneRate : unexpressedGeneRate;
+      if (randomUnit(opts.rng) < geneRate) {
         const mutatedGene = gene.mutate(rate2, {
           rangeStart: Math.max(0, rangeStart - geneStart),
           rangeEnd: Math.min(gene.sequence.length, rangeEnd - geneStart),
-          rng: options.rng,
+          rng: opts.rng,
+          stride,
+          lockShape,
+          lockColor,
+          allowPromoterShift: !hasSubRange,
         });
-        // Replace with mutated version (even if unchanged, it’s a new instance)
         gene.sequence = mutatedGene.sequence;
+      }
+    }
+
+    // Optional gene duplication on full-genotype explore/bold mutations
+    const maxGenes = config.genotype?.numGenes?.max ?? 256;
+    const dupProb = hasSubRange || rate1 >= 0.999
+      ? 0
+      : (stride === 'bold' || stride === 'leap' || stride === 'broad'
+        ? 0.14 * rate1
+        : (stride === 'fine' || stride === 'subtle' || stride === 'local' ? 0 : 0.06 * rate1));
+    if (dupProb > 0 && newGenes.length < maxGenes && randomUnit(opts.rng) < dupProb) {
+      const pool = expressedSet.size > 0 ? [...expressedSet] : Array.from({ length: newGenes.length }, (_, i) => i);
+      const sourceIdx = pool[Math.floor(randomUnit(opts.rng) * pool.length) % pool.length];
+      const sourceGene = newGenes[sourceIdx];
+      if (sourceGene) {
+        const dup = sourceGene.mutate(Math.min(0.35, rate2 * 0.75), {
+          rng: opts.rng,
+          stride,
+          lockShape,
+          lockColor,
+          allowPromoterShift: true,
+        });
+        newGenes.push(dup);
       }
     }
 
     return new Genotype(newGenes);
   }
 
-  crossover(otherGenotype, options = {}) {
-    const newGenes = [];
-    const shorterGeneCount = Math.min(this.genes.length, otherGenotype.genes.length);
+  crossover(otherGenotype, rngOrOptions = {}) {
+    const rng = (typeof rngOrOptions === 'function' || typeof rngOrOptions?.next === 'function')
+      ? rngOrOptions
+      : rngOrOptions?.rng;
 
-    for (let i = 0; i < shorterGeneCount; i++) {
-      newGenes.push(randomUnit(options.rng) < 0.5 ? this.genes[i] : otherGenotype.genes[i]);
+    const genesA = this.genes || [];
+    const genesB = otherGenotype?.genes || [];
+    if (genesB.length === 0) {
+      return new Genotype(genesA.map((gene) => new Gene(gene.sequence.length, gene.sequence, gene.base)));
+    }
+    if (genesA.length === 0) {
+      return new Genotype(genesB.map((gene) => new Gene(gene.sequence.length, gene.sequence, gene.base)));
+    }
+
+    const contractsA = this.getCompiledGeneContracts();
+    const contractsB = otherGenotype.getCompiledGeneContracts?.()
+      || genesB.map((gene, idx) => compileGeneContract(gene, idx));
+
+    const newGenes = [];
+    const pairedB = new Set();
+    const maxGenes = config.genotype?.numGenes?.max ?? 256;
+    const alignRadius = 2;
+
+    for (let i = 0; i < genesA.length && newGenes.length < maxGenes; i++) {
+      let bestJ = -1;
+      let bestDist = Infinity;
+      const startJ = Math.max(0, i - alignRadius);
+      const endJ = Math.min(genesB.length - 1, i + alignRadius);
+      for (let j = startJ; j <= endJ; j++) {
+        if (pairedB.has(j)) continue;
+        const dist = targetDistance(contractsA[i]?.promoterTarget, contractsB[j]?.promoterTarget);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestJ = j;
+        }
+      }
+
+      if (bestJ >= 0) {
+        pairedB.add(bestJ);
+        const chosen = randomUnit(rng) < 0.5 ? genesA[i] : genesB[bestJ];
+        newGenes.push(new Gene(chosen.sequence.length, chosen.sequence, chosen.base));
+      } else {
+        // Non-homologous tail/unpaired gene from A preserved
+        newGenes.push(new Gene(genesA[i].sequence.length, genesA[i].sequence, genesA[i].base));
+      }
+    }
+
+    // Preserve unpaired non-homologous tail genes from B
+    for (let j = 0; j < genesB.length && newGenes.length < maxGenes; j++) {
+      if (pairedB.has(j)) continue;
+      newGenes.push(new Gene(genesB[j].sequence.length, genesB[j].sequence, genesB[j].base));
     }
 
     return new Genotype(newGenes);
@@ -397,8 +501,18 @@ export class Gene {
   }
 
   // Mutate opcodes within this gene based on a per-opcode rate
-  mutate(rate = 0.2, options = {}) {
+  mutate(rateOrOptions = 0.2, options = {}) {
+    let rate = 0.2;
+    let opts = options || {};
+    if (rateOrOptions && typeof rateOrOptions === 'object') {
+      opts = rateOrOptions;
+      rate = Number.isFinite(opts.opcodeRate) ? opts.opcodeRate : (Number.isFinite(opts.rate) ? opts.rate : 0.2);
+    } else {
+      rate = Number.isFinite(rateOrOptions) ? rateOrOptions : 0.2;
+    }
+
     const opcodeCategories = config.vm.opcodes;
+    const allOpcodes = Object.values(opcodeCategories).flat();
 
     const getCategory = (opcode) => {
       for (const [category, opcodes] of Object.entries(opcodeCategories)) {
@@ -407,44 +521,81 @@ export class Gene {
       return null;
     };
 
-    const opcodes = this.sequence.match(/.{1,2}/g).slice(); // Copy array
+    const opcodes = (this.sequence.match(/.{1,2}/g) || []).slice(); // Copy array
     let mutated = false;
-    if (rate <= 0) return new Gene(this.sequence.length, this.sequence, this.base);
-    const rangeStart = Number.isFinite(options.rangeStart)
-      ? Math.max(0, Math.min(this.sequence.length, Math.round(options.rangeStart)))
+    if (rate <= 0 || opcodes.length === 0) {
+      return new Gene(this.sequence.length, this.sequence, this.base);
+    }
+    const lockShape = Boolean(opts.lockShape);
+    const lockColor = Boolean(opts.lockColor);
+    const stride = String(opts.stride || 'explore').toLowerCase();
+    const isBold = stride === 'bold' || stride === 'leap' || stride === 'broad';
+
+    const rangeStart = Number.isFinite(opts.rangeStart)
+      ? Math.max(0, Math.min(this.sequence.length, Math.round(opts.rangeStart)))
       : 0;
-    const rangeEnd = Number.isFinite(options.rangeEnd)
-      ? Math.max(rangeStart, Math.min(this.sequence.length, Math.round(options.rangeEnd)))
+    const rangeEnd = Number.isFinite(opts.rangeEnd)
+      ? Math.max(rangeStart, Math.min(this.sequence.length, Math.round(opts.rangeEnd)))
       : this.sequence.length;
+    const hasSubRange = rangeStart > 0 || rangeEnd < this.sequence.length;
+
+    const isLocked = (opcode) => {
+      if (lockShape && SHAPE_LOCKED_OPCODES.has(opcode)) return true;
+      if (lockColor && COLOR_LOCKED_OPCODES.has(opcode)) return true;
+      return false;
+    };
 
     for (let i = 0; i < opcodes.length; i++) {
       const opcodeStart = i * 2;
       const opcodeEnd = opcodeStart + 2;
       if (opcodeEnd <= rangeStart || opcodeStart >= rangeEnd) continue;
 
-      if (randomUnit(options.rng) < rate) {
+      if (randomUnit(opts.rng) < rate) {
         const oldOpcode = opcodes[i];
+        if (isLocked(oldOpcode)) continue;
         const category = getCategory(oldOpcode);
 
         // Skip mutation if it’s the last position and an action opcode
         if (i === opcodes.length - 1 && category === "action") continue;
 
-        const replacements = opcodeCategories[category];
-        if (!replacements || replacements.length <= 1) continue;
+        let replacements;
+        if (!hasSubRange && isBold && i < opcodes.length - 1 && randomUnit(opts.rng) < 0.25) {
+          replacements = allOpcodes.filter((op) => op !== oldOpcode && !isLocked(op));
+        } else {
+          replacements = (opcodeCategories[category] || []).filter((op) => !isLocked(op));
+        }
+        if (!replacements || replacements.length === 0 || (replacements.length === 1 && replacements[0] === oldOpcode)) {
+          continue;
+        }
 
         let newOpcode;
+        let guard = 0;
         do {
-          newOpcode =
-            replacements[Math.floor(randomUnit(options.rng) * replacements.length)];
-        } while (newOpcode === oldOpcode);
+          newOpcode = replacements[Math.floor(randomUnit(opts.rng) * replacements.length) % replacements.length];
+          guard++;
+        } while (newOpcode === oldOpcode && guard < 8);
 
-        opcodes[i] = newOpcode;
-        mutated = true;
+        if (newOpcode && newOpcode !== oldOpcode) {
+          opcodes[i] = newOpcode;
+          mutated = true;
+        }
       }
     }
 
-    if (mutated) {
-      this.sequence = opcodes.join("");
+    // Promoter-threshold shift: smoothly shift regulatory bias/order without breaking range filters
+    if (!hasSubRange && opts.allowPromoterShift !== false && opcodes.length >= 2 && randomUnit(opts.rng) < 0.15) {
+      const idx = Math.floor(randomUnit(opts.rng) * (opcodes.length - 1)) % (opcodes.length - 1);
+      const op = opcodes[idx];
+      const shifted = PROMOTER_SHIFT_PAIRS.get(op);
+      if (shifted && !isLocked(op) && !isLocked(shifted)) {
+        opcodes[idx] = shifted;
+        mutated = true;
+      } else if (!isLocked(op) && !isLocked(opcodes[idx + 1])) {
+        const tmp = opcodes[idx];
+        opcodes[idx] = opcodes[idx + 1];
+        opcodes[idx + 1] = tmp;
+        mutated = true;
+      }
     }
 
     return new Gene(

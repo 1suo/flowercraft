@@ -174,6 +174,8 @@ export class Flower {
     this.expressedGeneIndices = new Set();
     this.topologyContextCache = new Map();
     this.topologyContextRevision = this.graph.topologyRevision;
+    this._rootDistanceMap = null;
+    this._rootDistanceRevision = -1;
     this.particles = [];
     this.seeds = [];
     this.transferEvents = [];
@@ -315,6 +317,44 @@ export class Flower {
     return snapshots;
   }
 
+  _getRootDistances() {
+    if (this._rootDistanceMap && this._rootDistanceRevision === this.graph.topologyRevision) {
+      return this._rootDistanceMap;
+    }
+    const distances = new Map();
+    const queue = [];
+    const rootIds = Array.isArray(this.graph.rootFrameVertexIds) && this.graph.rootFrameVertexIds.length
+      ? this.graph.rootFrameVertexIds
+      : [0];
+    for (const id of rootIds) {
+      if (!this.graph.vertexInfo.has(id) && this.cellsById.has(id)) {
+        distances.set(id, 0);
+        queue.push(id);
+      } else if (this.graph.vertexInfo.has(id)) {
+        distances.set(id, 0);
+        queue.push(id);
+      }
+    }
+    let maxDist = 0;
+    for (let head = 0; head < queue.length; head++) {
+      const current = queue[head];
+      const currentDist = distances.get(current) || 0;
+      const info = this.graph.getVertexInfo(current);
+      if (!info) continue;
+      for (const neighbor of info.neighbors) {
+        if (distances.has(neighbor)) continue;
+        const nextDist = currentDist + 1;
+        distances.set(neighbor, nextDist);
+        if (nextDist > maxDist) maxDist = nextDist;
+        queue.push(neighbor);
+      }
+    }
+    this._rootDistanceMax = Math.max(1, maxDist);
+    this._rootDistanceMap = distances;
+    this._rootDistanceRevision = this.graph.topologyRevision;
+    return distances;
+  }
+
   getEnvironmentExposure(cell, chemistrySnapshot = null) {
     if (!cell) return 1;
     const membrane = chemistrySnapshot?.membrane || cell.getEffectiveMembraneProperties?.() || {};
@@ -327,12 +367,38 @@ export class Flower {
       + 0.30 * (topology[4] / 255)
       + 0.28 * (1 - topology[6] / 255)
     );
+
+    const rootDistances = this._getRootDistances();
+    const topoDist = rootDistances.has(cell.id)
+      ? rootDistances.get(cell.id)
+      : (this._rootDistanceMax || 0);
+    const rootProximity = 1 / (1 + topoDist * 0.55);
+
+    const neighborCount = topology[0] / 24;
+    const lowNeighborSurface = clamp01(1 - Math.max(0, neighborCount - 3) / 6);
+    const openSurface = clamp01(0.55 * (topology[5] / 255) + 0.45 * (1 - topology[6] / 255));
+    const surface = clamp01(0.55 * lowNeighborSurface + 0.45 * openSurface);
+
+    const normalYFactor = clamp01(((cell.polarity?.y ?? 1) + 1) * 0.5);
+    const distalFactor = clamp01(1 - rootProximity * 0.75);
+    const canopy = clamp01(0.40 * distalFactor + 0.35 * surface + 0.25 * normalYFactor);
+
+    cell.boundaryExposure = {
+      root: rootProximity,
+      canopy,
+      surface,
+    };
+    if (cell.environment && typeof cell.environment === 'object') {
+      cell.environment.light = clamp01(0.25 + 0.75 * canopy);
+    }
+
     return clamp01(
       0.04
-      + 0.40 * permeability
-      + 0.18 * transfer
-      + 0.20 * (view.transportAffinity || 0)
-      + 0.18 * localConnectivity
+      + 0.34 * permeability
+      + 0.14 * transfer
+      + 0.14 * (view.transportAffinity || 0)
+      + 0.12 * localConnectivity
+      + 0.22 * rootProximity
     );
   }
 
@@ -589,6 +655,8 @@ export class Flower {
         node.mass = phys.mass;
         node.stiffness = phys.stiffness;
         node.radius = phys.radius;
+        node.morphogenesis = { ...(cell.morphogenesis || { restScale: 1, anisotropy: 0, curvature: 0, divisionAngle: 0 }) };
+        node.polarity = { ...(cell.polarity || { x: 0, y: 1, z: 0 }) };
       }
     });
     return data;
@@ -657,6 +725,19 @@ export class Flower {
               siblingCount: result.added.length,
               tieKey: `${this.identityKey}:${parentCell.id}:${newId}:${data.args.action}`,
             });
+            const dx = (Number(daughter.position?.x) || 0) - (Number(parentCell.position?.x) || 0);
+            const dy = (Number(daughter.position?.y) || 0) - (Number(parentCell.position?.y) || 0);
+            const dz = (Number(daughter.position?.z) || 0) - (Number(parentCell.position?.z) || 0);
+            const dLen = Math.hypot(dx, dy, dz);
+            if (dLen > 1e-6) {
+              const px = (parentCell.polarity?.x ?? 0) * 0.65 + (dx / dLen) * 0.35;
+              const py = (parentCell.polarity?.y ?? 1) * 0.65 + (dy / dLen) * 0.35;
+              const pz = (parentCell.polarity?.z ?? 0) * 0.65 + (dz / dLen) * 0.35;
+              const pLen = Math.hypot(px, py, pz);
+              if (pLen > 1e-6) {
+                daughter.polarity = { x: px / pLen, y: py / pLen, z: pz / pLen };
+              }
+            }
             this.cells.push(daughter);
             this.cellsById.set(daughter.id, daughter);
             daughterIds.push(daughter.id);
@@ -961,41 +1042,22 @@ export class Flower {
     const transferChemistryViews = this.createChemistrySnapshots();
     this.maintainExternalContext(transferChemistryViews);
 
-    // Phase 2 & 3: Full Update
+    // Phase 2: Diffusion (synchronous transport phase with polar pin-like efflux)
     const currentCells = [...this.cells];
     // Transport is a synchronous phase: every flux decision reads the same
     // post-absorption chemistry snapshot, independent of cell iteration order.
     const transferEventStride = Math.max(1, Math.ceil(currentCells.length / (MAX_TRANSFER_EVENTS * 2)));
     const transferEventPhase = this.age % transferEventStride;
     const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 2 : 0;
-    
-    // If GPU available, batch reactions
+    this.diffuseChemicals(currentCells, transferChemistryViews, transferEventLimit);
+
+    // Phase 3: Full Update (VM + Reactions + Descriptor Sync)
     if (this.chemistryGPU) {
-      // GPU path: batch all reactions
       const reactions = await this.chemistryGPU.processReactions(currentCells);
-      
-      // Apply GPU results (simplified - just marks cells as reacted)
       const reactedCells = new Set(reactions.map(r => r.cellId));
-      
+
       for (const cell of currentCells) {
         if (!this.cellsById.has(cell.id)) continue;
-        
-        // Neighbor chemical transfer
-        if (!cell._neighborCacheValid) {
-          const neighborIds = this._getNeighborIds(cell.id);
-          cell._neighborCache = neighborIds
-            .map(id => this.cellsById.get(id))
-            .filter(Boolean)
-            .sort((a, b) => a.id - b.id);
-          cell._neighborCacheValid = true;
-        }
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
-          cell._neighborCache,
-          transferChemistryViews,
-          transferEventLimit(cell),
-        ));
-        
-        // Update - skip reaction if GPU handled it
         if (reactedCells.has(cell.id)) {
           cell.tick(); // VM + descriptor update only
         } else {
@@ -1005,27 +1067,8 @@ export class Flower {
         this.resolveReproductiveFlux(cell);
       }
     } else {
-      // CPU path: original behavior
       for (const cell of currentCells) {
         if (!this.cellsById.has(cell.id)) continue;
-
-        // Neighbor chemical transfer - use cached neighbors
-        if (!cell._neighborCacheValid) {
-          const neighborIds = this._getNeighborIds(cell.id);
-          cell._neighborCache = neighborIds
-            .map(id => this.cellsById.get(id))
-            .filter(Boolean)
-            .sort((a, b) => a.id - b.id);
-          cell._neighborCacheValid = true;
-        }
-        
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
-          cell._neighborCache,
-          transferChemistryViews,
-          transferEventLimit(cell),
-        ));
-
-        // Update (Logic + Reactions + Descriptor Sync)
         cell.update();
         this.recordExpressionGene(cell);
         this.resolveReproductiveFlux(cell);
@@ -1036,6 +1079,41 @@ export class Flower {
       this.graph.MAX_VERTICES = originalMaxVertices;
     }
     return { capacityBlockedRequired: this.graph.capacityBlockedRequired };
+  }
+
+  diffuseChemicals(currentCells = this.cells, chemistryViews = null, transferEventLimit = null) {
+    const views = chemistryViews || this.createChemistrySnapshots(currentCells);
+    const limitFn = typeof transferEventLimit === 'function' ? transferEventLimit : () => 2;
+    for (const cell of currentCells) {
+      if (!this.cellsById.has(cell.id)) continue;
+      if (!cell._neighborCacheValid) {
+        const neighborIds = this._getNeighborIds(cell.id);
+        cell._neighborCache = neighborIds
+          .map((id) => this.cellsById.get(id))
+          .filter(Boolean)
+          .sort((a, b) => a.id - b.id);
+        cell._neighborCacheValid = true;
+      }
+      const edgeDirs = new Map();
+      const cx = Number(cell.position?.x) || 0;
+      const cy = Number(cell.position?.y) || 0;
+      const cz = Number(cell.position?.z) || 0;
+      for (const neighbor of cell._neighborCache) {
+        const dx = (Number(neighbor.position?.x) || 0) - cx;
+        const dy = (Number(neighbor.position?.y) || 0) - cy;
+        const dz = (Number(neighbor.position?.z) || 0) - cz;
+        const len = Math.hypot(dx, dy, dz);
+        if (len > 1e-6) {
+          edgeDirs.set(neighbor.id, { x: dx / len, y: dy / len, z: dz / len });
+        }
+      }
+      this.recordTransferEvents(cell.transferChemicalsToNeighbors(
+        cell._neighborCache,
+        views,
+        limitFn(cell),
+        { edgeDirs },
+      ));
+    }
   }
 
   // Helper: Get neighbor IDs from hypergraph

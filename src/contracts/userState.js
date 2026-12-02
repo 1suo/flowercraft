@@ -103,9 +103,60 @@ export function isCompleteUserSnapshot(snapshot) {
   return true;
 }
 
-/** Split independently loaded session metadata from revisioned user state. */
-export function userSnapshotParts(snapshot) {
-  const user = { ...snapshot, referral: { ...snapshot?.referral } };
+const USER_SNAPSHOT_FIELDS = [
+  'id',
+  'name',
+  'username',
+  'photoUrl',
+  'stateRevision',
+  'license',
+  'coins',
+  'pollen',
+  'growth',
+  'seeds',
+  'dailyBonus',
+  'referral',
+  'acceptedGenerations',
+  'mintedLineages',
+  'walletAddress',
+  'unreadNotifications',
+  'league',
+  'task',
+  'onboarding',
+];
+
+/** Strip raw extra fields cleanly while keeping the 19-field UserSnapshot intact.
+ * @param {any} snapshot
+ */
+export function normalizeUserSnapshot(snapshot) {
+  if (!record(snapshot)) return snapshot;
+  /** @type {Record<string, any>} */
+  const normalized = {};
+  for (const field of USER_SNAPSHOT_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(snapshot, field)) {
+      if (field === 'referral' && record(snapshot.referral)) {
+        const { link: _link, ...rest } = snapshot.referral;
+        normalized[field] = rest;
+      } else {
+        normalized[field] = snapshot[field];
+      }
+    }
+  }
+  return normalized;
+}
+
+/** Split independently loaded session metadata from revisioned user state.
+ * @param {any} snapshot
+ * @param {Record<string, any>} [extra]
+ */
+export function userSnapshotParts(snapshot, extra = {}) {
+  const merged = {
+    ...(record(snapshot) ? snapshot : {}),
+    ...(record(extra) ? extra : {}),
+    referral: { ...(record(snapshot?.referral) ? snapshot.referral : {}), ...(record(extra?.referral) ? extra.referral : {}) },
+  };
+  const user = { ...merged };
+  /** @type {Record<string, any>} */
   const metadata = {};
   if (Array.isArray(user.acquiredNodeIds)) {
     metadata.acquiredNodeIds = [...new Set(user.acquiredNodeIds.map(String))];
@@ -132,8 +183,34 @@ export function userSnapshotParts(snapshot) {
         qualified: invite.qualified,
       }));
   }
+  if (Array.isArray(user.dailyQuests)) {
+    metadata.dailyQuests = user.dailyQuests
+      .filter((quest) => record(quest)
+        && typeof quest.id === 'string' && Boolean(quest.id)
+        && typeof quest.title === 'string' && Boolean(quest.title)
+        && integer(quest.target)
+        && integer(quest.rewardCoins)
+        && integer(quest.progress)
+        && typeof quest.claimable === 'boolean'
+        && typeof quest.claimed === 'boolean')
+      .map((quest) => ({
+        id: quest.id,
+        title: quest.title,
+        target: quest.target,
+        rewardCoins: quest.rewardCoins,
+        progress: quest.progress,
+        claimable: quest.claimable,
+        claimed: quest.claimed,
+        ...(typeof quest.day === 'string' ? { day: quest.day } : {}),
+      }));
+  }
+  if (Object.prototype.hasOwnProperty.call(user, 'bankedPollen') && Number.isFinite(Number(user.bankedPollen))) {
+    metadata.bankedPollen = Math.max(0, Math.min(250, Math.floor(Number(user.bankedPollen))));
+  }
   delete user.acquiredNodeIds;
   delete user.referralInvites;
+  delete user.dailyQuests;
+  delete user.bankedPollen;
   delete user.referral.link;
   return { user, metadata };
 }

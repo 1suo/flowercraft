@@ -30,6 +30,8 @@ export const useStore = defineStore('main', () => {
   const notifications = ref(/** @type {any[]} */ ([]));
   const notificationsLoading = ref(false);
   const notificationsError = ref('');
+  const bankedPollen = ref(0);
+  const dailyQuests = ref(/** @type {any[]} */ ([]));
   const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
   const referralLink = ref(/** @type {string|null} */ (null));
   const referralInvites = ref(/** @type {any[]} */ ([]));
@@ -89,6 +91,37 @@ export const useStore = defineStore('main', () => {
     notifications.value = [];
     notificationsLoading.value = false;
     notificationsError.value = '';
+    bankedPollen.value = 0;
+    dailyQuests.value = [];
+  };
+
+  const normalizeDailyQuests = (quests) => Array.isArray(quests)
+    ? quests.filter((quest) => quest && typeof quest.id === 'string').map((quest) => {
+      const target = Math.max(1, Math.floor(Number(quest.target) || 1));
+      const progress = Math.max(0, Math.floor(Number(quest.progress) || 0));
+      const claimed = Boolean(quest.claimed);
+      return {
+        ...quest,
+        id: String(quest.id),
+        title: String(quest.title || quest.id),
+        progress,
+        target,
+        rewardCoins: Math.max(0, Math.floor(Number(quest.rewardCoins) || 0)),
+        rewardPollen: Math.max(0, Math.floor(Number(quest.rewardPollen) || 0)),
+        claimed,
+        claimable: typeof quest.claimable === 'boolean' ? quest.claimable : (!claimed && progress >= target),
+      };
+    })
+    : [];
+
+  const applyAuxState = (source) => {
+    if (!source || typeof source !== 'object') return;
+    if (source.bankedPollen !== undefined && source.bankedPollen !== null && Number.isFinite(Number(source.bankedPollen))) {
+      bankedPollen.value = Math.max(0, Math.floor(Number(source.bankedPollen)));
+    }
+    if (Array.isArray(source.dailyQuests)) {
+      dailyQuests.value = normalizeDailyQuests(source.dailyQuests);
+    }
   };
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
@@ -111,6 +144,7 @@ export const useStore = defineStore('main', () => {
   });
   const league = computed(() => snapshot.value?.league || POLLEN_LEAGUES[0]);
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
+  const devFeatures = computed(() => import.meta.env.VITE_ENABLE_DEV_TABS === 'true');
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
   const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
   const accountId = () => String(profile.value?.id || '');
@@ -139,6 +173,10 @@ export const useStore = defineStore('main', () => {
       if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
       if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
       if (metadata.referralInvites) referralInvites.value = metadata.referralInvites;
+      applyAuxState({
+        bankedPollen: metadata.bankedPollen ?? user.bankedPollen ?? incoming?.bankedPollen,
+        dailyQuests: metadata.dailyQuests ?? user.dailyQuests ?? incoming?.dailyQuests,
+      });
     }
     snapshot.value = accepted;
     return snapshot.value;
@@ -181,6 +219,7 @@ export const useStore = defineStore('main', () => {
       if (developmentSession) {
         usingDevelopmentSession.value = true;
         applySnapshot(developmentSession.userSnapshot());
+        applyAuxState(developmentSession.auxState?.());
         authStatus.value = 'ready';
         return snapshot.value;
       }
@@ -199,6 +238,7 @@ export const useStore = defineStore('main', () => {
       });
       if (revision !== syncReadRevision) return null;
       applySnapshot(incoming);
+      applyAuxState(incoming);
       authStatus.value = 'ready';
       return snapshot.value;
     } catch (cause) {
@@ -214,6 +254,7 @@ export const useStore = defineStore('main', () => {
     if (!authenticated.value) return snapshot.value;
     if (usingDevelopmentSession.value) {
       applySnapshot(developmentSession.userSnapshot());
+      applyAuxState(developmentSession.auxState?.());
       return snapshot.value;
     }
     const revision = ++syncReadRevision;
@@ -225,6 +266,7 @@ export const useStore = defineStore('main', () => {
     });
     if (revision !== syncReadRevision) return null;
     applySnapshot(incoming);
+    applyAuxState(incoming);
     return snapshot.value;
   };
 
@@ -399,6 +441,8 @@ export const useStore = defineStore('main', () => {
       const result = await developmentSession.gameAction(action, payload, id);
       assertActionAccount(actionAccountId);
       applySnapshot(developmentSession.userSnapshot());
+      applyAuxState(developmentSession.auxState?.());
+      applyAuxState(result);
       return result;
     }
     const data = await apiFetch('/api/game', {
@@ -407,7 +451,16 @@ export const useStore = defineStore('main', () => {
     });
     assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
+    applyAuxState(data);
+    applyAuxState(data?.result);
     return data.result;
+  };
+
+  const claimDailyQuest = async (questId) => {
+    const id = String(questId || '');
+    if (!id) throw new Error('Daily quest id is required.');
+    const utcDay = new Date().toISOString().slice(0, 10);
+    return gameAction('claimDailyQuest', { questId: id }, `daily-quest-${utcDay}-${id}`);
   };
 
   const lineageAction = async (action, payload = {}) => {
@@ -419,6 +472,8 @@ export const useStore = defineStore('main', () => {
     assertActionAccount(actionAccountId);
     if (usingDevelopmentSession.value) applySnapshot(developmentSession.userSnapshot());
     else if (data?.user) applySnapshot(data.user);
+    if (usingDevelopmentSession.value) applyAuxState(developmentSession.auxState?.());
+    applyAuxState(data);
     gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
     if (data?.acquiredNodeId) {
       acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
@@ -453,6 +508,7 @@ export const useStore = defineStore('main', () => {
     });
     assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
+    applyAuxState(data);
     if (data?.acquiredNodeId) {
       acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
     }
@@ -554,6 +610,10 @@ export const useStore = defineStore('main', () => {
     return status;
   };
 
+  const purchaseStarsProduct = (productId) => purchaseProduct(
+    productId === 'edenica_license' ? 'license' : productId,
+  );
+
   const shareReferral = () => {
     if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
     if (!sharingAvailable.value) throw new Error('Telegram sharing is unavailable in this client.');
@@ -580,12 +640,14 @@ export const useStore = defineStore('main', () => {
     authStatus,
     error,
     authenticated,
+    devFeatures,
     paymentsAvailable,
     sharingAvailable,
     profile,
     license,
     coins,
     pollen,
+    bankedPollen,
     growth,
     seeds,
     referral,
@@ -597,6 +659,7 @@ export const useStore = defineStore('main', () => {
     tonWalletProofStatus,
     tonWalletProofError,
     task,
+    dailyQuests,
     onboarding,
     league,
     leaderboard,
@@ -617,6 +680,7 @@ export const useStore = defineStore('main', () => {
     revokeTonWalletSession,
     apiFetch,
     gameAction,
+    claimDailyQuest,
     lineageAction,
     marketAction,
     uploadPreview,
@@ -624,6 +688,7 @@ export const useStore = defineStore('main', () => {
     fetchNotifications,
     markNotificationsRead,
     purchaseProduct,
+    purchaseStarsProduct,
     shareReferral,
     trackProductEvent,
   };

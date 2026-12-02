@@ -50,7 +50,31 @@ function sortNodes(nodes: any[], sort: string) {
   return copy.sort((a, b) => b.createdAt - a.createdAt || compareNodeIdentity(a, b));
 }
 
-function marketNodeForUser(node: any, userId: string, genotype: any, lineageObject: any, contextObject: any) {
+function canSellTonAccess(
+  ownership: ReturnType<typeof lineageOwnership> | null,
+  chainLink: any,
+  tonItem: { purchaseCount?: any; ownerAddress?: any } | null,
+  userWalletAddress: string | null,
+) {
+  if (!ownership?.permissions.sellAccess) return false;
+  if (chainLink?.source === CHAIN_LINK_SOURCE.MINT) {
+    const purchaseCount = Math.max(0, Number(tonItem?.purchaseCount) || 0);
+    const tonOwner = canonicalTonAddress(tonItem?.ownerAddress);
+    if (purchaseCount > 0 && tonOwner && tonOwner !== userWalletAddress) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function marketNodeForUser(
+  node: any,
+  userId: string,
+  genotype: any,
+  lineageObject: any,
+  contextObject: any,
+  userWalletAddress: string | null = null,
+) {
   const contextId = String(node.contextId || node.effectiveContextId || '');
   const linked = compositionChainLink(lineageObject, contextId);
   let exactObject: any = null;
@@ -62,18 +86,21 @@ function marketNodeForUser(node: any, userId: string, genotype: any, lineageObje
   const ownership = genotype && exactObject
     ? lineageOwnership(genotype, userId, exactObject, contextObject)
     : null;
-  return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
+  const sellAccess = canSellTonAccess(ownership, linked, node, userWalletAddress);
+  return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess && sellAccess) };
 }
 
 async function marketNodesForUser(nodes: any[], userId: string) {
   nodes = nodes.filter(isVerifiedTonCatalogRecord);
   const nodeIds = [...new Set(nodes.map((node) => node.lineageNodeId).filter(Boolean).map(String))];
   const contextIds = [...new Set(nodes.map((node) => node.contextId || node.effectiveContextId).filter(Boolean).map(String))];
-  const [canonical, lineageObjects, contextObjects] = await Promise.all([
+  const [userDoc, canonical, lineageObjects, contextObjects] = await Promise.all([
+    db.collection('users').doc(userId).get(),
     nodeIds.length ? db.getAll(...nodeIds.map((nodeId) => db.collection('lineageNodes').doc(nodeId))) : [],
     nodeIds.length ? db.getAll(...nodeIds.map((nodeId) => lineageObjectRef(db, userId, nodeId))) : [],
     contextIds.length ? db.getAll(...contextIds.map((contextId) => contextObjectRef(db, userId, contextId))) : [],
   ]);
+  const userWalletAddress = canonicalTonAddress(userDoc.data()?.walletAddress) || null;
   const genotypeMap = new Map(canonical.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
   const objectMap = new Map(lineageObjects
     .filter((doc) => doc.exists && ownsLineageObject(doc.data(), userId, doc.id))
@@ -84,7 +111,7 @@ async function marketNodesForUser(nodes: any[], userId: string) {
   return nodes.map((node) => {
     const nodeId = String(node.lineageNodeId || '');
     const contextId = String(node.contextId || node.effectiveContextId || '');
-    return marketNodeForUser(node, userId, genotypeMap.get(nodeId), objectMap.get(nodeId), contextMap.get(contextId));
+    return marketNodeForUser(node, userId, genotypeMap.get(nodeId), objectMap.get(nodeId), contextMap.get(contextId), userWalletAddress);
   });
 }
 
@@ -101,6 +128,174 @@ async function activeAuctions(compositionIds: unknown[]) {
     .map((doc) => [doc.data().compositionId, { id: doc.id, ...doc.data() }]));
 }
 
+async function settleAuctionById(
+  database: typeof db,
+  auctionId: string,
+  now: number,
+  userId = '',
+  preloadedAuction: any = null,
+) {
+  const auctionRef = database.collection('auctions').doc(auctionId);
+  let initialAuction = preloadedAuction;
+  if (!initialAuction) {
+    const initial = await auctionRef.get();
+    if (!initial.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
+    initialAuction = initial.data() || {};
+  }
+  const winnerRef = initialAuction.highestBidderId
+    ? database.collection('users').doc(String(initialAuction.highestBidderId))
+    : null;
+  const sellerRef = database.collection('users').doc(String(initialAuction.sellerId));
+  const nodeId = String(initialAuction.nodeId || '');
+  const contextId = String(initialAuction.contextId || '');
+  const exactCompositionId = compositionId(nodeId, contextId);
+  if (exactCompositionId !== String(initialAuction.compositionId || '')) {
+    throw new ApiError(409, 'auction_composition_invalid', 'Auction composition identity is invalid');
+  }
+  const nodeRef = database.collection('lineageNodes').doc(nodeId);
+  const canonicalContextRef = database.collection('chemicalContexts').doc(contextId);
+  const compositionRef = database.collection('chainCompositions').doc(exactCompositionId);
+  const winnerObjectRef = winnerRef ? lineageObjectRef(database, winnerRef.id, nodeId) : null;
+  const winnerContextRef = winnerRef ? contextObjectRef(database, winnerRef.id, contextId) : null;
+
+  return database.runTransaction(async (tx) => {
+    const [auctionDoc, sellerDoc, winnerDoc, nodeDoc, contextDoc, compositionDoc, winnerObjectDoc, winnerContextDoc] = await Promise.all([
+      tx.get(auctionRef),
+      tx.get(sellerRef),
+      winnerRef ? tx.get(winnerRef) : Promise.resolve(null),
+      tx.get(nodeRef),
+      tx.get(canonicalContextRef),
+      tx.get(compositionRef),
+      winnerObjectRef ? tx.get(winnerObjectRef) : Promise.resolve(null),
+      winnerContextRef ? tx.get(winnerContextRef) : Promise.resolve(null),
+    ]);
+    const auction: any = auctionDoc.data() || {};
+    if (auction.status === 'settled') {
+      const caller = userId === sellerRef.id
+        ? sellerDoc
+        : userId === winnerRef?.id
+          ? winnerDoc
+          : null;
+      const callerSource = caller?.data() || null;
+      const callerUser = callerSource ? rollUserRecord(callerSource, now) : null;
+      if (callerUser && hasVisibleUserChange(callerSource, callerUser, now)) {
+        bumpUserRevision(callerUser);
+        tx.set(caller!.ref, callerUser);
+      }
+      if (compositionDoc.exists) tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
+      return {
+        repeated: true,
+        winnerId: auction.highestBidderId,
+        user: callerUser ? userSnapshot(callerUser, now) : undefined,
+      };
+    }
+    if (auction.status !== 'active' || Number(auction.endsAt) > now) {
+      throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
+    }
+    if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
+    if (!nodeDoc.exists || !contextDoc.exists || !compositionDoc.exists
+      || Number(compositionDoc.data()?.tonDnaId) !== Number(auction.tonDnaId)
+      || compositionDoc.data()?.catalogStatus !== 'verified') {
+      throw new ApiError(409, 'auction_composition_missing', 'Auction chain composition is unavailable');
+    }
+
+    if (!winnerDoc?.exists || !winnerRef || !winnerObjectRef || !winnerContextRef) {
+      tx.update(auctionRef, { status: 'settled', settledAt: now, settlement: 'no-bids' });
+      tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
+      return { winnerId: null };
+    }
+
+    const existingObject: any = winnerObjectDoc?.data() || null;
+    const existingContext: any = winnerContextDoc?.data() || null;
+    if (winnerObjectDoc?.exists && !ownsLineageObject(existingObject, winnerRef.id, nodeId)) {
+      throw new ApiError(409, 'workspace_object_conflict', 'The winner workspace genotype identity is invalid');
+    }
+    if (winnerContextDoc?.exists && !ownsContextObject(existingContext, winnerRef.id, contextId)) {
+      throw new ApiError(409, 'context_object_conflict', 'The winner workspace context identity is invalid');
+    }
+    let nextObject = winnerObjectDoc?.exists
+      ? createLineageObject({
+          ...existingObject,
+          contextLinks: normalizeContextLinks([
+            ...(existingObject.contextLinks || []),
+            contextLink(contextId, CONTEXT_LINK_KIND.EXPLICIT, null, now),
+          ]),
+          updatedAt: now,
+        })
+      : acquiredLineageObject(nodeId, contextId, winnerRef.id, Number(auction.tonDnaId), now);
+    nextObject = createLineageObject({
+      ...nextObject,
+      previewsByContext: {
+        ...(nextObject.previewsByContext || {}),
+        ...(compositionDoc.data()?.preview ? { [contextId]: compositionDoc.data()?.preview } : {}),
+      },
+      updatedAt: now,
+    });
+    nextObject = withChainLink(nextObject, {
+      nodeId,
+      contextId,
+      tonDnaId: Number(auction.tonDnaId),
+      source: CHAIN_LINK_SOURCE.AUCTION_COPY,
+      linkedAt: now,
+    });
+
+    const highestBid = Math.max(0, Number(auction.highestBid) || 0);
+    const fee = Math.floor(highestBid * ECONOMY.auctionFeeBps / 10_000);
+    const seller = rollUserRecord(sellerDoc.data() || {}, now);
+    const winner = rollUserRecord(winnerDoc.data() || {}, now);
+    seller.coins += highestBid - fee;
+    seller.unreadNotifications += 1;
+    winner.unreadNotifications += 1;
+    bumpUserRevision(seller);
+    bumpUserRevision(winner);
+
+    tx.set(sellerRef, seller);
+    tx.set(winnerRef, winner);
+    tx.set(winnerObjectRef, nextObject);
+    if (!winnerContextDoc?.exists) tx.create(winnerContextRef, acquiredContextObject(contextId, winnerRef.id, now));
+    tx.update(compositionRef, {
+      accessCount: Math.max(0, Number(compositionDoc.data()?.accessCount) || 0) + 1,
+      activeAuctionId: null,
+      updatedAt: now,
+    });
+    tx.update(auctionRef, {
+      status: 'settled',
+      settledAt: now,
+      protocolFeeCoins: fee,
+      sellerProceedsCoins: highestBid - fee,
+    });
+    notificationWrite(tx, database, sellerRef.id, 'auction-sold-' + auctionId, {
+      type: 'auction', title: 'Lineage access sold', message: 'Auction settled for ' + highestBid + ' coins.'
+    }, now);
+    notificationWrite(tx, database, winnerRef.id, 'auction-won-' + auctionId, {
+      type: 'auction', title: 'Auction won', message: 'A genotype and context app copy is now available in the Lab.'
+    }, now);
+    return {
+      winnerId: winnerRef.id,
+      highestBid,
+      fee,
+      acquiredNodeId: userId === winnerRef.id ? nodeId : undefined,
+      user: userId === sellerRef.id ? userSnapshot(seller, now) : userId === winnerRef.id ? userSnapshot(winner, now) : undefined,
+    };
+  });
+}
+
+async function settleExpiredAuctions(database: typeof db, now: number, limit = 4) {
+  const expired = await database.collection('auctions')
+    .where('status', '==', 'active')
+    .where('endsAt', '<=', now)
+    .orderBy('endsAt', 'asc')
+    .limit(limit)
+    .get();
+  for (const doc of expired.docs) {
+    try {
+      await settleAuctionById(database, doc.id, now, '', doc.data());
+    } catch (error) {
+      console.error('Opportunistic auction settlement failed', doc.id, error);
+    }
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const telegram = requireTelegramUser(req);
@@ -108,6 +303,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = Date.now();
 
     if (req.method === 'GET') {
+      await settleExpiredAuctions(db, now, 4);
       const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
@@ -134,27 +330,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
       const catalog = await tonCatalog();
-      const projectedNodes = await marketNodesForUser(catalog.records, userId);
+      let candidates = catalog.records.filter(isVerifiedTonCatalogRecord);
+      if (filter === 'auction') {
+        const activeSnap = await db.collection('auctions').where('status', '==', 'active').limit(500).get();
+        const activeCompositionIds = new Set(
+          activeSnap.docs
+            .filter((doc) => Number(doc.data()?.endsAt) > now)
+            .map((doc) => String(doc.data()?.compositionId || ''))
+            .filter(Boolean),
+        );
+        candidates = candidates.filter((node) => node.compositionId && activeCompositionIds.has(String(node.compositionId)));
+      }
+      if (filter === 'sale') candidates = candidates.filter((node) => node.isForSale);
+      if (ownerAddress) candidates = candidates.filter((node) => canonicalTonAddress(node.ownerAddress) === ownerAddress);
+      candidates = sortNodes(candidates, sort);
+      const start = (page - 1) * pageSize;
+      const pageSlice = candidates.slice(start, start + pageSize);
+      const projectedNodes = await marketNodesForUser(pageSlice, userId);
       const auctions = await activeAuctions(projectedNodes.map((node: any) => node.compositionId));
-      let nodes = projectedNodes.map((node) => ({
+      const items = projectedNodes.map((node) => ({
         ...node,
         auction: node.compositionId ? auctions.get(node.compositionId) || null : null,
       }));
-      if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
-      if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
-      if (ownerAddress) nodes = nodes.filter((node) => canonicalTonAddress(node.ownerAddress) === ownerAddress);
-      nodes = sortNodes(nodes, sort);
-      const start = (page - 1) * pageSize;
       return res.status(200).json({
-        items: nodes.slice(start, start + pageSize),
+        items,
         page,
         pageSize,
-        hasMore: start + pageSize < nodes.length,
+        hasMore: start + pageSize < candidates.length,
         catalogProgress: catalog.progress,
       });
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Method not allowed');
 
+    await settleExpiredAuctions(db, now, 4);
     const body = bodyObject(req);
     const action = asString(body.action, 'action', 32);
     const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
@@ -188,7 +396,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ownedContextRef = contextObjectRef(db, userId, contextId);
       const compositionRef = chainCompositionRef(db, nodeId, contextId);
       const created = await db.runTransaction(async (tx) => {
-        const [node, objectDoc, contextDoc, compositionDoc] = await Promise.all([
+        const [userDoc, node, objectDoc, contextDoc, compositionDoc] = await Promise.all([
+          tx.get(db.collection('users').doc(userId)),
           tx.get(nodeRef),
           tx.get(objectRef),
           tx.get(ownedContextRef),
@@ -222,7 +431,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         catch { throw new ApiError(409, 'context_link_required', 'The auction context is not linked to this workspace genotype'); }
         const chainLink = compositionChainLink(exactObject, contextId);
         const ownership = lineageOwnership({ id: node.id, ...node.data() }, userId, exactObject, contextObject);
-        if (!ownership.permissions.sellAccess || chainLink?.tonDnaId !== tonDnaId) {
+        const userWalletAddress = canonicalTonAddress(userDoc.data()?.walletAddress) || null;
+        if (!ownership.permissions.sellAccess || chainLink?.tonDnaId !== tonDnaId
+          || !canSellTonAccess(ownership, chainLink, compositionDoc.data(), userWalletAddress)) {
           throw new ApiError(403, 'auction_seller_required', 'The exact chain composition is not owned in this workspace');
         }
         tx.create(auctionRef, {
@@ -333,146 +544,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'settleAuction') {
       const auctionId = asString(payload.auctionId, 'auction_id', 80);
-      const auctionRef = db.collection('auctions').doc(auctionId);
-      const initial = await auctionRef.get();
-      if (!initial.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
-      const initialAuction: any = initial.data() || {};
-      const winnerRef = initialAuction.highestBidderId
-        ? db.collection('users').doc(String(initialAuction.highestBidderId))
-        : null;
-      const sellerRef = db.collection('users').doc(String(initialAuction.sellerId));
-      const nodeId = String(initialAuction.nodeId || '');
-      const contextId = String(initialAuction.contextId || '');
-      const exactCompositionId = compositionId(nodeId, contextId);
-      if (exactCompositionId !== String(initialAuction.compositionId || '')) {
-        throw new ApiError(409, 'auction_composition_invalid', 'Auction composition identity is invalid');
-      }
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const canonicalContextRef = db.collection('chemicalContexts').doc(contextId);
-      const compositionRef = db.collection('chainCompositions').doc(exactCompositionId);
-      const winnerObjectRef = winnerRef ? lineageObjectRef(db, winnerRef.id, nodeId) : null;
-      const winnerContextRef = winnerRef ? contextObjectRef(db, winnerRef.id, contextId) : null;
-
-      const settlement = await db.runTransaction(async (tx) => {
-        const [auctionDoc, sellerDoc, winnerDoc, nodeDoc, contextDoc, compositionDoc, winnerObjectDoc, winnerContextDoc] = await Promise.all([
-          tx.get(auctionRef),
-          tx.get(sellerRef),
-          winnerRef ? tx.get(winnerRef) : Promise.resolve(null),
-          tx.get(nodeRef),
-          tx.get(canonicalContextRef),
-          tx.get(compositionRef),
-          winnerObjectRef ? tx.get(winnerObjectRef) : Promise.resolve(null),
-          winnerContextRef ? tx.get(winnerContextRef) : Promise.resolve(null),
-        ]);
-        const auction: any = auctionDoc.data() || {};
-        if (auction.status === 'settled') {
-          const caller = userId === sellerRef.id
-            ? sellerDoc
-            : userId === winnerRef?.id
-              ? winnerDoc
-              : null;
-          const callerSource = caller?.data() || null;
-          const callerUser = callerSource ? rollUserRecord(callerSource, now) : null;
-          if (callerUser && hasVisibleUserChange(callerSource, callerUser, now)) {
-            bumpUserRevision(callerUser);
-            tx.set(caller!.ref, callerUser);
-          }
-          if (compositionDoc.exists) tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
-          return {
-            repeated: true,
-            winnerId: auction.highestBidderId,
-            user: callerUser ? userSnapshot(callerUser, now) : undefined,
-          };
-        }
-        if (auction.status !== 'active' || Number(auction.endsAt) > now) {
-          throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
-        }
-        if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
-        if (!nodeDoc.exists || !contextDoc.exists || !compositionDoc.exists
-          || Number(compositionDoc.data()?.tonDnaId) !== Number(auction.tonDnaId)
-          || compositionDoc.data()?.catalogStatus !== 'verified') {
-          throw new ApiError(409, 'auction_composition_missing', 'Auction chain composition is unavailable');
-        }
-
-        if (!winnerDoc?.exists || !winnerRef || !winnerObjectRef || !winnerContextRef) {
-          tx.update(auctionRef, { status: 'settled', settledAt: now, settlement: 'no-bids' });
-          tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
-          return { winnerId: null };
-        }
-
-        const existingObject: any = winnerObjectDoc?.data() || null;
-        const existingContext: any = winnerContextDoc?.data() || null;
-        if (winnerObjectDoc?.exists && !ownsLineageObject(existingObject, winnerRef.id, nodeId)) {
-          throw new ApiError(409, 'workspace_object_conflict', 'The winner workspace genotype identity is invalid');
-        }
-        if (winnerContextDoc?.exists && !ownsContextObject(existingContext, winnerRef.id, contextId)) {
-          throw new ApiError(409, 'context_object_conflict', 'The winner workspace context identity is invalid');
-        }
-        let nextObject = winnerObjectDoc?.exists
-          ? createLineageObject({
-              ...existingObject,
-              contextLinks: normalizeContextLinks([
-                ...(existingObject.contextLinks || []),
-                contextLink(contextId, CONTEXT_LINK_KIND.EXPLICIT, null, now),
-              ]),
-              updatedAt: now,
-            })
-          : acquiredLineageObject(nodeId, contextId, winnerRef.id, Number(auction.tonDnaId), now);
-        nextObject = createLineageObject({
-          ...nextObject,
-          previewsByContext: {
-            ...(nextObject.previewsByContext || {}),
-            ...(compositionDoc.data()?.preview ? { [contextId]: compositionDoc.data()?.preview } : {}),
-          },
-          updatedAt: now,
-        });
-        nextObject = withChainLink(nextObject, {
-          nodeId,
-          contextId,
-          tonDnaId: Number(auction.tonDnaId),
-          source: CHAIN_LINK_SOURCE.ACQUISITION,
-          linkedAt: now,
-        });
-
-        const highestBid = Math.max(0, Number(auction.highestBid) || 0);
-        const fee = Math.floor(highestBid * ECONOMY.auctionFeeBps / 10_000);
-        const seller = rollUserRecord(sellerDoc.data() || {}, now);
-        const winner = rollUserRecord(winnerDoc.data() || {}, now);
-        seller.coins += highestBid - fee;
-        seller.unreadNotifications += 1;
-        winner.unreadNotifications += 1;
-        bumpUserRevision(seller);
-        bumpUserRevision(winner);
-
-        tx.set(sellerRef, seller);
-        tx.set(winnerRef, winner);
-        tx.set(winnerObjectRef, nextObject);
-        if (!winnerContextDoc?.exists) tx.create(winnerContextRef, acquiredContextObject(contextId, winnerRef.id, now));
-        tx.update(compositionRef, {
-          accessCount: Math.max(0, Number(compositionDoc.data()?.accessCount) || 0) + 1,
-          activeAuctionId: null,
-          updatedAt: now,
-        });
-        tx.update(auctionRef, {
-          status: 'settled',
-          settledAt: now,
-          protocolFeeCoins: fee,
-          sellerProceedsCoins: highestBid - fee,
-        });
-        notificationWrite(tx, db, sellerRef.id, 'auction-sold-' + auctionId, {
-          type: 'auction', title: 'Lineage access sold', message: 'Auction settled for ' + highestBid + ' coins.'
-        }, now);
-        notificationWrite(tx, db, winnerRef.id, 'auction-won-' + auctionId, {
-          type: 'auction', title: 'Auction won', message: 'A genotype and context app copy is now available in the Lab.'
-        }, now);
-        return {
-          winnerId: winnerRef.id,
-          highestBid,
-          fee,
-          acquiredNodeId: userId === winnerRef.id ? nodeId : undefined,
-          user: userId === sellerRef.id ? userSnapshot(seller, now) : userId === winnerRef.id ? userSnapshot(winner, now) : undefined,
-        };
-      });
+      const settlement = await settleAuctionById(db, auctionId, now, userId);
       return res.status(200).json({ auctionId, ...settlement });
     }
 
@@ -482,4 +554,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-export { sortNodes };
+export { settleExpiredAuctions, sortNodes };

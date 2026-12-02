@@ -1,6 +1,12 @@
 import { PHYSICS_CONFIG } from './physicsConfig.js';
 import { separateVertices } from './vertexSeparation.js';
 import { orientTriangleIndices } from './triangleOrientation.js';
+import {
+  computeMorphogeneticEdgeRestLength,
+  computeMorphogeneticHingeRest,
+  computeMorphogeneticTriangleRestArea,
+  readNodeMorphogenesis,
+} from './topologyHandoff.js';
 
 function finiteOr(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
@@ -243,6 +249,7 @@ export class PhysicsXPBD {
     this.graphDistances = [];
     this.triangles = [];
     this.hinges = [];
+    this.hingeRestDistances = [];
     this.restVolume = 0;
     this.anchorCenter = vec(0, 0, 0);
     this.growthLockTicksRemaining = 0;
@@ -268,8 +275,10 @@ export class PhysicsXPBD {
     this.triangles = this.buildTriangles(indices);
     if (hadPreviousState) this.placeNewNodesFromSurface();
     if (!hadPreviousState) this.reseedClosedSurface();
+    this.refreshMorphogeneticLinkRestLengths();
     this.anchorCenter = hadPreviousState ? this.anchorCenter : this.currentCenter();
     this.hinges = this.buildHinges();
+    this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
     this.updateRestVolume();
     if (hadPreviousState) {
       this.preRelaxGrowthPatch();
@@ -429,10 +438,11 @@ export class PhysicsXPBD {
       if (dot(normal, outward) < 0) normal = mul(normal, -1);
       if (length(outward) > 1e-6) normal = normalize(add(normal, mul(normalize(outward), 0.35)));
 
-      let offset = PHYSICS_CONFIG.linkDistance * (fanNeighborIndices.size >= 3 ? 0.6 : 0.9);
+      const targetEdgeDistance = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(node).restScale;
+      let offset = targetEdgeDistance * (fanNeighborIndices.size >= 3 ? 0.6 : 0.9);
       if (fanNeighborIndices.size >= 3) {
         const radiusToNeighbors = neighbors.reduce((sum, neighbor) => sum + length(sub(neighbor, centroid)), 0) / neighbors.length;
-        const height = Math.sqrt(Math.max(0, PHYSICS_CONFIG.linkDistance ** 2 - radiusToNeighbors ** 2));
+        const height = Math.sqrt(Math.max(0, targetEdgeDistance ** 2 - radiusToNeighbors ** 2));
         if (Number.isFinite(height) && height > offset) offset = height;
       }
       node.x = centroid.x + normal.x * offset;
@@ -537,9 +547,59 @@ export class PhysicsXPBD {
       const key = pairKey(a, b);
       if (seen.has(key)) continue;
       seen.add(key);
-      result.push({ a, b, restLength: PHYSICS_CONFIG.linkDistance, lambda: 0 });
+      result.push({
+        a,
+        b,
+        restLength: computeMorphogeneticEdgeRestLength(this.nodes[a], this.nodes[b], PHYSICS_CONFIG.linkDistance),
+        lambda: 0,
+      });
     }
     return result;
+  }
+
+  refreshMorphogeneticLinkRestLengths() {
+    for (const link of this.links) {
+      link.restLength = computeMorphogeneticEdgeRestLength(
+        this.nodes[link.a],
+        this.nodes[link.b],
+        PHYSICS_CONFIG.linkDistance,
+      );
+    }
+  }
+
+  updateMorphogeneticTargets(nodes = []) {
+    if (!Array.isArray(nodes) || nodes.length === 0) return;
+    const byId = new Map(nodes.map((node, index) => [node.id ?? index, node]));
+    for (const localNode of this.nodes) {
+      const updated = byId.get(localNode.id ?? localNode.index);
+      if (!updated) continue;
+      if (updated.morphogenesis !== undefined) localNode.morphogenesis = updated.morphogenesis;
+      if (updated.polarity !== undefined) localNode.polarity = updated.polarity;
+    }
+    this.refreshMorphogeneticLinkRestLengths();
+    for (const tri of this.triangles) {
+      tri.restArea = computeMorphogeneticTriangleRestArea(
+        this.nodes[tri.a],
+        this.nodes[tri.b],
+        this.nodes[tri.c],
+        PHYSICS_CONFIG.linkDistance,
+      );
+    }
+    const stride = this.nodes.length;
+    for (const hinge of this.hinges) {
+      const linkedOpposites = this.linkPairs.has(pairCode(hinge.a, hinge.b, stride));
+      const { restLength, curvature } = computeMorphogeneticHingeRest(
+        this.nodes[hinge.a],
+        this.nodes[hinge.b],
+        this.nodes[hinge.e0],
+        this.nodes[hinge.e1],
+        linkedOpposites,
+        PHYSICS_CONFIG.linkDistance,
+      );
+      hinge.restLength = restLength;
+      hinge.curvature = curvature;
+    }
+    this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
   }
 
   buildGraphDistances(maxDepth = 2) {
@@ -592,7 +652,12 @@ export class PhysicsXPBD {
         a,
         b,
         c,
-        restArea: targetTriangleArea(),
+        restArea: computeMorphogeneticTriangleRestArea(
+          this.nodes[a],
+          this.nodes[b],
+          this.nodes[c],
+          PHYSICS_CONFIG.linkDistance,
+        ),
         lambda: 0,
       });
     }
@@ -605,7 +670,7 @@ export class PhysicsXPBD {
       for (const [a, b, opposite] of [[tri.a, tri.b, tri.c], [tri.b, tri.c, tri.a], [tri.c, tri.a, tri.b]]) {
         const key = pairKey(a, b);
         const bucket = edgeFaces.get(key) || [];
-        bucket.push({ faceIndex, opposite });
+        bucket.push({ faceIndex, opposite, e0: a, e1: b });
         edgeFaces.set(key, bucket);
       }
     });
@@ -616,11 +681,19 @@ export class PhysicsXPBD {
       const a = faces[0].opposite;
       const b = faces[1].opposite;
       if (a === b) continue;
+      const e0 = faces[0].e0;
+      const e1 = faces[0].e1;
+      const flipSign = faces[1].e0 === e1 ? 1 : -1;
       const linkedOpposites = this.linkPairs.has(pairCode(a, b, this.nodes.length));
-      const restLength = linkedOpposites
-        ? PHYSICS_CONFIG.linkDistance
-        : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      hinges.push({ a, b, restLength, lambda: 0 });
+      const { restLength, curvature } = computeMorphogeneticHingeRest(
+        this.nodes[a],
+        this.nodes[b],
+        this.nodes[e0],
+        this.nodes[e1],
+        linkedOpposites,
+        PHYSICS_CONFIG.linkDistance,
+      );
+      hinges.push({ a, b, e0, e1, flipSign, restLength, curvature, lambda: 0 });
     }
     return hinges;
   }
@@ -914,6 +987,40 @@ export class PhysicsXPBD {
       );
       hinge.lambda = result.lambda;
       adjusted += result.adjusted;
+
+      if (Math.abs(hinge.curvature || 0) > 1e-6) {
+        const e0 = this.nodes[hinge.e0];
+        const e1 = this.nodes[hinge.e1];
+        if (e0 && e1) {
+          const n0Raw = cross(sub(e1, e0), sub(a, e0));
+          const n1Raw = mul(cross(sub(e0, e1), sub(b, e1)), hinge.flipSign ?? 1);
+          const nSum = add(
+            length(n0Raw) > 1e-9 ? normalize(n0Raw) : vec(0, 0, 0),
+            length(n1Raw) > 1e-9 ? normalize(n1Raw) : vec(0, 0, 0),
+          );
+          if (length(nSum) > 1e-9) {
+            const nAvg = normalize(nSum);
+            const clampedCurv = Math.max(-1.5, Math.min(1.5, hinge.curvature));
+            const bias = clampedCurv * PHYSICS_CONFIG.linkDistance * 0.012 * this.options.bendingStiffness;
+            const wa = inverseMass(a, this.options);
+            const wb = inverseMass(b, this.options);
+            const w0 = inverseMass(e0, this.options);
+            const w1 = inverseMass(e1, this.options);
+            const totalW = wa + wb + w0 + w1;
+            if (totalW > 1e-9) {
+              const scale = 2 / totalW;
+              for (const [node, w, sign] of [[a, wa, 1], [b, wb, 1], [e0, w0, -1], [e1, w1, -1]]) {
+                if (w <= 0) continue;
+                const shift = bias * w * scale * sign;
+                node.x += nAvg.x * shift;
+                node.y += nAvg.y * shift;
+                node.z += nAvg.z * shift;
+                adjusted++;
+              }
+            }
+          }
+        }
+      }
     }
     return adjusted;
   }

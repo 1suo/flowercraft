@@ -9,6 +9,16 @@
     >
       <div v-if="garden.loading" class="garden-state">Loading garden…</div>
       <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
+      <div
+        class="garden-bank-pill fc-surface"
+        title="Unminted flowers accrue 50% banked pollen (max 250). Mint or attach TON DNA to unlock it into Spendable Pollen."
+        @pointerdown.stop
+        @pointerup.stop
+      >
+        <Sparkles :size="12" aria-hidden="true" />
+        <span>Banked</span>
+        <strong>{{ mainStore.bankedPollen }} / 250</strong>
+      </div>
       <button
         type="button"
         class="labels-toggle fc-icon-button"
@@ -24,6 +34,7 @@
         <button v-for="badge in badges" :key="badge.nodeId" type="button" class="slot-indicators" :class="{ selected: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" :aria-label="`Open Garden flower at age ${badge.age} of ${badge.targetAge}`" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span class="garden-indicator garden-age" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>{{ badge.age }}/{{ badge.targetAge }}</b></span>
           <span v-if="badge.pollenActive" class="garden-indicator garden-pollen" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>{{ badge.pendingPollen }}</b></span>
+          <span v-else class="garden-indicator garden-pollen-banked" title="Accruing 50% banked yield — unlocks to Spendable Pollen upon TON Mint / Attach"><Sparkles :size="11" aria-hidden="true" /><b>50% banked</b></span>
           <span class="garden-indicator garden-seeds" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>{{ badge.pendingSeeds }}</b></span>
           <span v-if="badge.growthError" class="garden-indicator garden-error" :title="badge.growthError">!</span>
         </button>
@@ -51,15 +62,19 @@
         </header>
         <div class="flower-detail-stats">
           <span><Clock3 :size="14" aria-hidden="true" /><b>Age</b><i>{{ selectedBadge?.age || 0 }}/{{ selectedBadge?.targetAge || 0 }}</i></span>
-          <span><Sparkles :size="14" aria-hidden="true" /><b>Pollen</b><i>{{ garden.pollenActive(selected) ? selected.pendingPollen || 0 : 0 }}</i></span>
+          <span><Sparkles :size="14" aria-hidden="true" /><b>Pollen</b><i>{{ garden.pollenActive(selected) ? (selected.pendingPollen || 0) : '50% banked' }}</i></span>
           <span><Sprout :size="14" aria-hidden="true" /><b>Seeds</b><i>{{ selected.pendingSeeds || 0 }}</i></span>
         </div>
+        <p v-if="!garden.pollenActive(selected)" class="flower-detail-banked">
+          Accruing 50% banked yield — unlocks to Spendable Pollen upon TON Mint / Attach ({{ mainStore.bankedPollen }} / 250)
+        </p>
         <p v-if="selected.growthError" class="flower-detail-error">{{ selected.growthError }}</p>
         <div class="flower-detail-actions">
           <button type="button" class="fc-control fc-control-primary" :disabled="!actionsFor(selected).collect.enabled" @click="collectSelected"><Sparkles :size="15" aria-hidden="true" />Harvest</button>
-          <button v-if="!garden.pollenActive(selected)" type="button" class="fc-control fc-control-chain fc-control-chain-primary" :title="actionsFor(selected).mint.reason || 'Mint DNA to activate pollen'" :disabled="!mintInteractive(selected) || Boolean(lineageStore.mintingProgress)" @click="mintBadge(selected)"><span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span><template v-else><Wallet :size="15" aria-hidden="true" />Mint</template></button>
+          <button v-if="!garden.pollenActive(selected)" type="button" class="fc-control fc-control-chain fc-control-chain-primary" :title="actionsFor(selected).mint.reason || 'Mint DNA to unlock banked pollen'" :disabled="!mintInteractive(selected) || Boolean(lineageStore.mintingProgress)" @click="mintBadge(selected)"><span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span><template v-else><Wallet :size="15" aria-hidden="true" />Mint</template></button>
           <button type="button" class="fc-icon-button" title="Open in Lab" aria-label="Open selected flower in Lab" :disabled="busy" @click="openSelected"><FlaskConical :size="15" aria-hidden="true" /></button>
-          <button type="button" class="fc-icon-button fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :title="removeConfirm ? 'Confirm remove and reset growth' : 'Remove from Garden'" :aria-label="removeConfirm ? 'Confirm remove and reset growth' : 'Remove selected flower from Garden'" :disabled="!actionsFor(selected).remove.enabled" @click="requestRemoveSelected"><X :size="15" aria-hidden="true" /></button>
+          <button type="button" class="fc-icon-button" title="Pause &amp; Store in Vault (keeps growth &amp; yield)" aria-label="Pause growth and store flower in Vault" :disabled="!actionsFor(selected).remove.enabled" @click="pauseSelected"><Pause :size="15" aria-hidden="true" /></button>
+          <button type="button" class="fc-icon-button fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :title="removeConfirm ? 'Confirm Reset / Prune (resets growth)' : 'Reset / Prune from Garden'" :aria-label="removeConfirm ? 'Confirm Reset / Prune from Garden' : 'Reset / Prune selected flower from Garden'" :disabled="!actionsFor(selected).remove.enabled" @click="requestRemoveSelected"><X :size="15" aria-hidden="true" /></button>
         </div>
       </section>
       <div v-if="placementContextChoice" class="placement-context-overlay" @pointerdown.stop @pointerup.stop>
@@ -106,7 +121,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useTonConnectUI } from '../tonconnect';
-import { Clock3, Eye, EyeOff, FlaskConical, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Clock3, Eye, EyeOff, FlaskConical, Pause, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -644,11 +659,24 @@ const cancelPlacementContext = () => {
   placementContextChoice.value = null;
 };
 
+const pauseSelected = async () => {
+  if (!selected.value || !actionsFor(selected.value).remove.enabled) return;
+  busy.value = true;
+  try {
+    await garden.pausePlacement(selected.value);
+    clearSelection();
+    rebuildScene();
+    ui.addToast({ type: 'info', title: 'Stored in Vault', message: 'Growth paused; flower and progress stay safe in your Vault.' });
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Pause failed', message: error instanceof Error ? error.message : 'The flower could not be paused.' });
+  } finally { busy.value = false; }
+};
+
 const requestRemoveSelected = async () => {
   if (!selected.value || !actionsFor(selected.value).remove.enabled) return;
   if (!removeConfirm.value) {
     removeConfirm.value = true;
-    ui.addToast({ type: 'warning', title: 'Remove from Garden?', message: 'Removing this flower resets its Garden growth and uncollected output.' });
+    ui.addToast({ type: 'warning', title: 'Reset / Prune from Garden?', message: 'This resets Garden growth and uncollected output to age 0. Use Pause to keep progress.' });
     return;
   }
   busy.value = true;
@@ -799,6 +827,10 @@ onBeforeUnmount(() => {
 .garden-page { @apply relative h-full min-h-0 flex flex-col bg-void; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
+.garden-bank-pill { @apply absolute left-3 top-3 z-30 flex h-9 items-center gap-1.5 px-3 font-mono text-[9px] text-dark-300; }
+.garden-bank-pill svg { @apply text-purple-300; }
+.garden-bank-pill span { @apply uppercase text-dark-400; }
+.garden-bank-pill strong { @apply font-normal text-purple-200; }
 .labels-toggle { @apply absolute right-3 top-3 z-30; }
 .labels-toggle.labels-visible { @apply border-primary-400/30 text-primary-200; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
@@ -808,6 +840,7 @@ onBeforeUnmount(() => {
 .garden-indicator b { @apply font-normal; }
 .garden-age { @apply text-primary-300; }
 .garden-pollen { @apply text-purple-200; }
+.garden-pollen-banked { @apply border-purple-400/25 text-purple-300; }
 .garden-seeds { @apply text-orange-200; }
 .garden-error { @apply border-red-400/45 text-red-300; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
@@ -830,6 +863,7 @@ onBeforeUnmount(() => {
 .flower-detail-stats svg { @apply text-primary-300; }
 .flower-detail-stats b { @apply font-normal text-dark-400; }
 .flower-detail-stats i { @apply truncate font-normal not-italic text-white; }
+.flower-detail-banked { @apply rounded-lg border border-purple-400/20 bg-purple-950/25 px-2.5 py-1.5 font-mono text-[8px] leading-relaxed text-purple-200; }
 .flower-detail-error { @apply text-[9px] leading-relaxed text-red-300; }
 .flower-detail-actions { @apply flex items-center gap-2 border-t border-glass-border pt-2; }
 .flower-detail-actions > .fc-control { @apply h-10 flex-1 px-3; }

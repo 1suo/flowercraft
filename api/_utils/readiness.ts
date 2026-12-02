@@ -78,9 +78,17 @@ export async function collectRuntimeReadiness(dependencies: ReadinessDependencie
   const databaseProbe = dependencies.databaseProbe || pingDatabase;
   const tonProbe = dependencies.tonProbe || probeConfiguredDnaStore;
   const app = appConfiguration(env);
-  const telegram = hasValues(env, ['BOT_TOKEN', 'BOT_USERNAME'])
+  const requiredTelegramKeys = env.VERCEL_ENV === 'production'
+    ? ['BOT_TOKEN', 'BOT_USERNAME', 'BOT_WEBHOOK_SECRET']
+    : ['BOT_TOKEN', 'BOT_USERNAME'];
+  const telegram = hasValues(env, requiredTelegramKeys)
     ? { ready: true }
-    : { ready: false, code: 'telegram_unconfigured' };
+    : {
+        ready: false,
+        code: env.VERCEL_ENV === 'production' && hasValues(env, ['BOT_TOKEN', 'BOT_USERNAME'])
+          ? 'bot_webhook_secret_unconfigured'
+          : 'telegram_unconfigured',
+      };
   const storage = hasValues(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
     ? { ready: true }
     : { ready: false, code: 'storage_unconfigured' };

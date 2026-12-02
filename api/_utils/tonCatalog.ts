@@ -27,7 +27,20 @@ const CATALOG_REFRESH_CONCURRENCY = 8;
 const ANONYMOUS_CATALOG_REFRESH = 4;
 const LATEST_CATALOG_REFRESH = 20;
 const REFRESH_MS = 30_000;
+const TON_CATALOG_SYNC_TTL_MS = 15_000;
 const CATALOG_VALIDATION_VERSION = 3;
+
+type TonCatalogSyncResult = {
+  records: any[];
+  progress: { complete: boolean; remaining: number; total: number };
+};
+
+type TonCatalogSyncState = {
+  inflight: Map<string, Promise<TonCatalogSyncResult>>;
+  cache: Map<string, { expiresAt: number; value: TonCatalogSyncResult }>;
+};
+
+const syncStateByDb = new WeakMap<object, TonCatalogSyncState>();
 
 export class CatalogEntryInvalidError extends Error {
   code: string;
@@ -177,14 +190,23 @@ export async function scanCatalogRefreshIds<T>(
 async function incompleteProjectionIds(records: any[]) {
   const projected = records.filter(isVerifiedTonCatalogRecord);
   if (!projected.length) return new Set<number>();
+  const uniqueNodeIds = [...new Set(projected.map((record) => String(record?.lineageNodeId || '')).filter(Boolean))];
+  const uniqueCompositionIds = [...new Set(projected.map((record) => String(record?.compositionId || '')).filter(Boolean))];
+  const uniqueContextIds = [...new Set(projected.map((record) => String(record?.effectiveContextId || '')).filter(Boolean))];
   const [nodes, compositions, contexts] = await Promise.all([
-    db.collection('lineageNodes').get(),
-    db.collection('chainCompositions').get(),
-    db.collection('chemicalContexts').get(),
+    uniqueNodeIds.length
+      ? db.getAll(...uniqueNodeIds.map((id) => db.collection('lineageNodes').doc(id)))
+      : Promise.resolve([]),
+    uniqueCompositionIds.length
+      ? db.getAll(...uniqueCompositionIds.map((id) => db.collection('chainCompositions').doc(id)))
+      : Promise.resolve([]),
+    uniqueContextIds.length
+      ? db.getAll(...uniqueContextIds.map((id) => db.collection('chemicalContexts').doc(id)))
+      : Promise.resolve([]),
   ]);
-  const nodeIds = new Set(nodes.docs.map((doc) => doc.id));
-  const compositionIds = new Set(compositions.docs.map((doc) => doc.id));
-  const contextIds = new Set(contexts.docs.map((doc) => doc.id));
+  const nodeIds = new Set(nodes.filter((doc) => doc.exists).map((doc) => doc.id));
+  const compositionIds = new Set(compositions.filter((doc) => doc.exists).map((doc) => doc.id));
+  const contextIds = new Set(contexts.filter((doc) => doc.exists).map((doc) => doc.id));
   return new Set(projected.filter((record) => (
     !nodeIds.has(String(record?.lineageNodeId || ''))
     || !compositionIds.has(String(record?.compositionId || ''))
@@ -591,8 +613,7 @@ export async function ensureTonProjection(dnaId: number) {
   }
 }
 
-export async function syncTonCatalog() {
-  const identity = tonRuntimeIdentity();
+async function runSyncTonCatalog(identity: TonRuntimeIdentity): Promise<TonCatalogSyncResult> {
   const client = createServerTonClient(identity.endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(identity.contractAddress)));
   await requireDnaStoreV5(contract);
@@ -623,6 +644,39 @@ export async function syncTonCatalog() {
   }
   const records = await Promise.all(plan.allIds.map((id) => projections.get(id) || plan.cachedById.get(id)));
   return { records, progress: catalogRecoveryProgress(nextId, records) };
+}
+
+export async function syncTonCatalog(options?: { force?: boolean }): Promise<TonCatalogSyncResult> {
+  const identity = tonRuntimeIdentity();
+  const cacheKey = `${identity.network}:${identity.contractAddress}`;
+  let state = syncStateByDb.get(db);
+  if (!state) {
+    state = { inflight: new Map(), cache: new Map() };
+    syncStateByDb.set(db, state);
+  }
+  const now = Date.now();
+  if (!options?.force) {
+    const cached = state.cache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
+    const existing = state.inflight.get(cacheKey);
+    if (existing) return existing;
+  }
+  const promise = runSyncTonCatalog(identity)
+    .then((result) => {
+      state!.cache.set(cacheKey, { expiresAt: Date.now() + TON_CATALOG_SYNC_TTL_MS, value: result });
+      return result;
+    })
+    .finally(() => {
+      if (state!.inflight.get(cacheKey) === promise) {
+        state!.inflight.delete(cacheKey);
+      }
+    });
+  if (!options?.force) {
+    state.inflight.set(cacheKey, promise);
+  }
+  return promise;
 }
 
 function present(record: any, childCounts: Map<number, number>) {

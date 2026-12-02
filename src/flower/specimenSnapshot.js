@@ -66,6 +66,12 @@ function serializeCell(cell, registerMolecule) {
     lastExecution: cell.lastExecution ? clone(cell.lastExecution) : null,
     lastRegulation: cell.lastRegulation ? clone(cell.lastRegulation) : null,
     lastReaction: cell.lastReaction ? clone(cell.lastReaction) : null,
+    epigenetic: Array.from(cell.epigenetic || []),
+    polarity: clone(cell.polarity || { x: 0, y: 1, z: 0 }),
+    membraneGate: Number.isFinite(cell.membraneGate) ? cell.membraneGate : 1,
+    polarTransportBias: Number.isFinite(cell.polarTransportBias) ? cell.polarTransportBias : 0,
+    boundaryExposure: clone(cell.boundaryExposure || { root: 1, canopy: 0.5, surface: 0.5 }),
+    morphogenesis: clone(cell.morphogenesis || { restScale: 1, anisotropy: 0, curvature: 0, divisionAngle: 0 }),
     chemicalContext: serializeChemicalMap(cell.chemicalContext, registerMolecule),
   };
 }
@@ -197,6 +203,30 @@ export function hydrateFlowerSnapshot(input) {
     cell.lastExecution = saved.lastExecution ? clone(saved.lastExecution) : null;
     cell.lastRegulation = saved.lastRegulation ? clone(saved.lastRegulation) : null;
     cell.lastReaction = saved.lastReaction ? clone(saved.lastReaction) : null;
+    if (Array.isArray(saved.epigenetic)) {
+      for (let i = 0; i < cell.epigenetic.length && i < saved.epigenetic.length; i++) {
+        cell.epigenetic[i] = Number(saved.epigenetic[i]) || 0;
+      }
+    }
+    if (saved.polarity && typeof saved.polarity === 'object') {
+      cell.polarity = {
+        x: Number(saved.polarity.x) || 0,
+        y: Number.isFinite(Number(saved.polarity.y)) ? Number(saved.polarity.y) : 1,
+        z: Number(saved.polarity.z) || 0,
+      };
+    }
+    if (Number.isFinite(Number(saved.membraneGate))) {
+      cell.membraneGate = Number(saved.membraneGate);
+    }
+    if (Number.isFinite(Number(saved.polarTransportBias))) {
+      cell.polarTransportBias = Number(saved.polarTransportBias);
+    }
+    if (saved.boundaryExposure && typeof saved.boundaryExposure === 'object') {
+      cell.boundaryExposure = clone(saved.boundaryExposure);
+    }
+    if (saved.morphogenesis && typeof saved.morphogenesis === 'object') {
+      cell.morphogenesis = clone(saved.morphogenesis);
+    }
     cell.chemicalContext = deserializeChemicalMap(saved.chemicalContext, snapshot.molecules);
     cell._chemistryRevision++;
     cell.descriptor = BigInt(`0x${saved.descriptor || '0'}`);

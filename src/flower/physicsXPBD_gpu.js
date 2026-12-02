@@ -1,5 +1,10 @@
 import { PHYSICS_CONFIG } from './physicsConfig.js';
 import { orientTriangleIndices } from './triangleOrientation.js';
+import {
+  computeMorphogeneticEdgeRestLength,
+  computeMorphogeneticHingeRest,
+  computeMorphogeneticTriangleRestArea,
+} from './topologyHandoff.js';
 
 function edgeKey(a, b) {
   return a < b ? `${a}-${b}` : `${b}-${a}`;
@@ -456,15 +461,18 @@ export class PhysicsXPBDGPU {
         var correction = vec3f(0.0);
         let p = positions[i].xyz;
         for (var k = 0u; k < count; k++) {
-          let edge = neighborItems[start + k];
+          let itemIndex = start + k * 2u;
+          let edge = neighborItems[itemIndex];
+          let edgeMeta = neighborItems[itemIndex + 1u];
           let j = edge.x;
           let startLength = bitcast<f32>(edge.y);
+          let targetRestLength = bitcast<f32>(edgeMeta.x);
           let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
-          let matureLength = mix(startLength, params.linkDistance, maturity * maturity * (3.0 - 2.0 * maturity));
+          let matureLength = mix(startLength, targetRestLength, maturity * maturity * (3.0 - 2.0 * maturity));
           let delta = p - positions[j].xyz;
           let n = safeNormalize(delta, f32(i + j));
           let dist = max(length(delta), 0.0001);
-          let tolerance = params.linkDistance * 0.15;
+          let tolerance = targetRestLength * 0.15;
           let targetLength = clamp(dist, max(0.001, matureLength - tolerance), matureLength + tolerance);
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
@@ -487,7 +495,9 @@ export class PhysicsXPBDGPU {
         var correction = vec3f(0.0);
         let p = positions[i].xyz;
         for (var k = 0u; k < count; k++) {
-          let tri = triangleItems[start + k];
+          let itemIndex = start + k * 2u;
+          let tri = triangleItems[itemIndex];
+          let triMeta = triangleItems[itemIndex + 1u];
           let ia = tri.x;
           let ib = tri.y;
           let ic = tri.z;
@@ -513,8 +523,9 @@ export class PhysicsXPBDGPU {
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
           let startArea = bitcast<f32>(tri.w);
+          let targetArea = bitcast<f32>(triMeta.x);
           let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
-          let areaTarget = mix(startArea, params.areaTarget, maturity * maturity * (3.0 - 2.0 * maturity));
+          let areaTarget = mix(startArea, targetArea, maturity * maturity * (3.0 - 2.0 * maturity));
           correction += -grad * ((area - areaTarget) / denom) * params.areaStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
@@ -534,7 +545,9 @@ export class PhysicsXPBDGPU {
         var correction = vec3f(0.0);
         let p = positions[i].xyz;
         for (var k = 0u; k < count; k++) {
-          let hinge = hingeItems[start + k];
+          let itemIndex = start + k * 2u;
+          let hinge = hingeItems[itemIndex];
+          let hingeMeta = hingeItems[itemIndex + 1u];
           let a = u32(hinge.x + 0.5);
           let b = u32(hinge.y + 0.5);
           let other = select(a, b, i == a);
@@ -546,6 +559,20 @@ export class PhysicsXPBDGPU {
           let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
           let hingeTarget = mix(hinge.w, hinge.z, maturity * maturity * (3.0 - 2.0 * maturity));
           correction += -n * (dist - hingeTarget) * params.hingeStrength * mobility / max(1.0, f32(count));
+          let curvature = hingeMeta.z;
+          if (abs(curvature) > 0.00001) {
+            let e0 = u32(hingeMeta.x + 0.5);
+            let e1 = u32(hingeMeta.y + 0.5);
+            let pe0 = positions[e0].xyz;
+            let pe1 = positions[e1].xyz;
+            let pa = positions[a].xyz;
+            let pb = positions[b].xyz;
+            let n0 = safeNormalize(cross(pe1 - pe0, pa - pe0), f32(a + e0 + e1));
+            let n1 = safeNormalize(cross(pe0 - pe1, pb - pe1) * hingeMeta.w, f32(b + e0 + e1));
+            let nAvg = safeNormalize(n0 + n1, n0);
+            let bias = clamp(curvature, -1.5, 1.5) * params.linkDistance * 0.012 * params.hingeStrength * mobility / max(1.0, f32(count));
+            correction += nAvg * bias;
+          }
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -563,7 +590,7 @@ export class PhysicsXPBDGPU {
         let count = top.w;
         var gradient = vec3f(0.0);
         for (var k = 0u; k < count; k++) {
-          let tri = triangleItems[start + k];
+          let tri = triangleItems[start + k * 2u];
           let ia = tri.x;
           let ib = tri.y;
           let ic = tri.z;
@@ -602,7 +629,7 @@ export class PhysicsXPBDGPU {
         var hits = 0u;
         let p = positions[i].xyz;
         for (var k = 0u; k < count; k++) {
-          let tri = triangleItems[start + k];
+          let tri = triangleItems[start + k * 2u];
           let ia = tri.x;
           let ib = tri.y;
           let ic = tri.z;
@@ -624,7 +651,7 @@ export class PhysicsXPBDGPU {
           let edgeStart = topologyMeta[i * 4u];
           let edgeCount = edgeStart.y;
           for (var edgeK = 0u; edgeK < edgeCount; edgeK++) {
-            let j = neighborItems[edgeStart.x + edgeK].x;
+            let j = neighborItems[edgeStart.x + edgeK * 2u].x;
             if (ia == j || ib == j || ic == j) { continue; }
             let other = positions[j].xyz;
             if (segmentTriangleIntersection(p, other, a, b, c)) {
@@ -727,7 +754,7 @@ export class PhysicsXPBDGPU {
     const hadBuffers = Boolean(this.bindGroup);
     const nextNodes = nodes.map((node, index) => ({ ...node, index }));
     const nextNodeCount = nextNodes.length;
-    const nextLinks = this.normalizeLinks(links, nextNodeCount);
+    const nextLinks = this.normalizeLinks(links, nextNodeCount, nextNodes);
     const nextTriangles = this.buildTriangles(indices, nextNodeCount, nextNodes);
     const nextSignature = topologySignature(nextNodeCount, nextLinks, nextTriangles);
 
@@ -831,7 +858,7 @@ export class PhysicsXPBDGPU {
     this.device.queue.writeBuffer(this.fixedPositionBuffer, 0, fixedPositions);
   }
 
-  normalizeLinks(links, nodeCount = this.nodeCount) {
+  normalizeLinks(links, nodeCount = this.nodeCount, nodes = this.nodes) {
     const seen = new Set();
     const result = [];
     for (const link of links || []) {
@@ -842,10 +869,17 @@ export class PhysicsXPBDGPU {
       const key = edgeKey(source, target);
       if (seen.has(key)) continue;
       seen.add(key);
+      const targetRestLength = Math.max(
+        0.001,
+        Number.isFinite(link.restLength)
+          ? link.restLength
+          : computeMorphogeneticEdgeRestLength(nodes[source], nodes[target], PHYSICS_CONFIG.linkDistance),
+      );
       result.push({
         source,
         target,
-        growthRestLength: Math.max(0.001, finite(link.growthRestLength, PHYSICS_CONFIG.linkDistance)),
+        targetRestLength,
+        growthRestLength: Math.max(0.001, finite(link.growthRestLength, targetRestLength)),
       });
     }
     return result;
@@ -867,26 +901,37 @@ export class PhysicsXPBDGPU {
       for (const [a, b, opposite] of [[tri[0], tri[1], tri[2]], [tri[1], tri[2], tri[0]], [tri[2], tri[0], tri[1]]]) {
         const key = edgeKey(a, b);
         const bucket = facesByEdge.get(key) || [];
-        bucket.push(opposite);
+        bucket.push({ opposite, e0: a, e1: b });
         facesByEdge.set(key, bucket);
       }
     });
     const linkKeys = new Set(this.links.map((link) => edgeKey(link.source, link.target)));
     const result = [];
-    for (const opposites of facesByEdge.values()) {
-      if (opposites.length !== 2 || opposites[0] === opposites[1]) continue;
-      const rest = linkKeys.has(edgeKey(opposites[0], opposites[1]))
-        ? PHYSICS_CONFIG.linkDistance
-        : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      const a = this.nodes[opposites[0]];
-      const b = this.nodes[opposites[1]];
+    for (const faces of facesByEdge.values()) {
+      if (faces.length !== 2 || faces[0].opposite === faces[1].opposite) continue;
+      const oppositeA = faces[0].opposite;
+      const oppositeB = faces[1].opposite;
+      const e0 = faces[0].e0;
+      const e1 = faces[0].e1;
+      const flipSign = faces[1].e0 === e1 ? 1 : -1;
+      const linkedOpposites = linkKeys.has(edgeKey(oppositeA, oppositeB));
+      const a = this.nodes[oppositeA];
+      const b = this.nodes[oppositeB];
+      const { restLength: rest, curvature } = computeMorphogeneticHingeRest(
+        a,
+        b,
+        this.nodes[e0],
+        this.nodes[e1],
+        linkedOpposites,
+        PHYSICS_CONFIG.linkDistance,
+      );
       const current = Math.hypot(
         finite(a?.x) - finite(b?.x),
         finite(a?.y) - finite(b?.y),
         finite(a?.z) - finite(b?.z),
       );
       const start = a?.growthPatch || b?.growthPatch ? Math.max(0.001, current) : rest;
-      result.push([opposites[0], opposites[1], rest, start]);
+      result.push([oppositeA, oppositeB, rest, start, e0, e1, curvature, flipSign]);
     }
     return result;
   }
@@ -920,21 +965,25 @@ export class PhysicsXPBDGPU {
   buildAdjacency(links) {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
     for (const link of links) {
-      buckets[link.source].push([link.target, floatToBits(link.growthRestLength)]);
-      buckets[link.target].push([link.source, floatToBits(link.growthRestLength)]);
+      const growthBits = floatToBits(link.growthRestLength);
+      const targetBits = floatToBits(link.targetRestLength ?? PHYSICS_CONFIG.linkDistance);
+      buckets[link.source].push([link.target, growthBits, targetBits]);
+      buckets[link.target].push([link.source, growthBits, targetBits]);
     }
     const offsets = new Uint32Array(Math.max(1, this.nodeCount));
     const counts = new Uint32Array(Math.max(1, this.nodeCount));
     const total = buckets.reduce((sum, bucket) => sum + bucket.length, 0);
-    const items = new Uint32Array(Math.max(1, total) * 2);
+    const items = new Uint32Array(Math.max(1, total * 2) * 2);
     let cursor = 0;
     for (let i = 0; i < this.nodeCount; i++) {
       offsets[i] = cursor;
       counts[i] = buckets[i].length;
-      for (const [neighbor, restBits] of buckets[i]) {
+      for (const [neighbor, growthBits, targetBits] of buckets[i]) {
         items[cursor * 2] = neighbor;
-        items[cursor * 2 + 1] = restBits;
-        cursor++;
+        items[cursor * 2 + 1] = growthBits;
+        items[(cursor + 1) * 2] = targetBits;
+        items[(cursor + 1) * 2 + 1] = 0;
+        cursor += 2;
       }
     }
     return { offsets, counts, items };
@@ -967,21 +1016,56 @@ export class PhysicsXPBDGPU {
     return (distances[a]?.get(b) ?? Infinity) <= maxDepth;
   }
 
+  buildRestAreas(triangles = this.triangles) {
+    return triangles.map((tri) => computeMorphogeneticTriangleRestArea(
+      this.nodes[tri[0]],
+      this.nodes[tri[1]],
+      this.nodes[tri[2]],
+      PHYSICS_CONFIG.linkDistance,
+    ));
+  }
+
   buildTriangleIncidence(triangles) {
+    const restAreas = this.buildRestAreas(triangles);
     const buckets = Array.from({ length: this.nodeCount }, () => []);
-    triangles.forEach((tri) => {
+    triangles.forEach((tri, triIndex) => {
       const a = this.nodes[tri[0]];
       const b = this.nodes[tri[1]];
       const c = this.nodes[tri[2]];
+      const targetArea = restAreas[triIndex] ?? triangleAreaTarget();
       const startArea = a?.growthPatch || b?.growthPatch || c?.growthPatch
         ? triangleArea(a, b, c)
-        : triangleAreaTarget();
-      const item = [tri[0], tri[1], tri[2], floatToBits(Math.max(0.001, startArea))];
+        : targetArea;
+      const item = [
+        tri[0],
+        tri[1],
+        tri[2],
+        floatToBits(Math.max(0.001, startArea)),
+        floatToBits(Math.max(0.001, targetArea)),
+      ];
       for (const index of tri) buckets[index]?.push(item);
     });
-    const flat = this.flattenVec4UBuckets(buckets);
-    if (flat.items.length === 0) flat.items = new Uint32Array(4);
-    return flat;
+    const offsets = new Uint32Array(Math.max(1, this.nodeCount));
+    const counts = new Uint32Array(Math.max(1, this.nodeCount));
+    const total = buckets.reduce((sum, bucket) => sum + bucket.length, 0);
+    const items = new Uint32Array(Math.max(1, total * 2) * 4);
+    let cursor = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      offsets[i] = cursor;
+      counts[i] = buckets[i].length;
+      for (const item of buckets[i]) {
+        items[cursor * 4] = item[0];
+        items[cursor * 4 + 1] = item[1];
+        items[cursor * 4 + 2] = item[2];
+        items[cursor * 4 + 3] = item[3];
+        items[(cursor + 1) * 4] = item[4];
+        items[(cursor + 1) * 4 + 1] = 0;
+        items[(cursor + 1) * 4 + 2] = 0;
+        items[(cursor + 1) * 4 + 3] = 0;
+        cursor += 2;
+      }
+    }
+    return { offsets, counts, items };
   }
 
   buildTriangleCollisionCandidates() {
@@ -1191,9 +1275,27 @@ export class PhysicsXPBDGPU {
       buckets[hinge[0]]?.push(hinge);
       buckets[hinge[1]]?.push(hinge);
     });
-    const flat = this.flattenVec4FBuckets(buckets);
-    if (flat.items.length === 0) flat.items = new Float32Array(4);
-    return flat;
+    const offsets = new Uint32Array(Math.max(1, this.nodeCount));
+    const counts = new Uint32Array(Math.max(1, this.nodeCount));
+    const total = buckets.reduce((sum, bucket) => sum + bucket.length, 0);
+    const items = new Float32Array(Math.max(1, total * 2) * 4);
+    let cursor = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      offsets[i] = cursor;
+      counts[i] = buckets[i].length;
+      for (const item of buckets[i]) {
+        items[cursor * 4] = item[0];
+        items[cursor * 4 + 1] = item[1];
+        items[cursor * 4 + 2] = item[2];
+        items[cursor * 4 + 3] = item[3] || 0;
+        items[(cursor + 1) * 4] = item[4] || 0;
+        items[(cursor + 1) * 4 + 1] = item[5] || 0;
+        items[(cursor + 1) * 4 + 2] = item[6] || 0;
+        items[(cursor + 1) * 4 + 3] = item[7] ?? 1;
+        cursor += 2;
+      }
+    }
+    return { offsets, counts, items };
   }
 
   buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence, edgeEdgeCollision, edgeEdgeOffsetBase = 0) {
@@ -2072,6 +2174,9 @@ export class PhysicsXPBDGPU {
       for (const link of this.links) {
         const a = link.source;
         const b = link.target;
+        const scale = (link.targetRestLength || PHYSICS_CONFIG.linkDistance) / PHYSICS_CONFIG.linkDistance;
+        const edgeMin = minLength * scale;
+        const edgeMax = maxLength * scale;
         const ax = pos[a * 4];
         const ay = pos[a * 4 + 1];
         const az = pos[a * 4 + 2];
@@ -2083,7 +2188,7 @@ export class PhysicsXPBDGPU {
         const dz = bz - az;
         const dist = Math.hypot(dx, dy, dz);
         if (dist <= 1e-6) continue;
-        const target = dist < minLength ? minLength : (dist > maxLength ? maxLength : dist);
+        const target = dist < edgeMin ? edgeMin : (dist > edgeMax ? edgeMax : dist);
         const error = dist - target;
         if (Math.abs(error) <= 1e-4) continue;
         const fixedA = pos[a * 4 + 3] > 0.5;
