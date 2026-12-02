@@ -4,6 +4,12 @@
    Unify local-only ontogenesis, morphogenetic XPBD coupling, human-taste diversity breeding, non-WebGPU CPU fallback, webhook/gameplay anti-cheat, auction copy scarcity, and DB/worker scalability.
 
 *** Agent Notes
+    [2026-12-02] Zero-alloc in-place 60 FPS rendering in FlowerRenderer and memoized reaction transition cache in Chemical/Cell.
+    Files changed: src/components/FlowerRenderer.vue, src/flower/chemical.js, src/flower/cell.js, src/flower/physicsXPBD_gpu.js
+    Docs updated: src/components/README.md (COMPONENT level), src/flower/README.md (CODE level), TODO.org
+    Notes: Optimized FlowerRenderer.vue ticked() to reuse cachedRenderState (skipping 60 Hz BFS updateMeshTopologyStats and collectNodeRenderData), update single-segment edge VBOs in-place via updateEdgePositionsInPlace() without reallocating/disposing THREE.BufferGeometry, skip CPU computeVertexNormals() on flat-shaded meshes, skip empty reproductive point rebuilds, and throttle bounds/root-indicator updates to every 4th tick. Added bounded 4,096-entry _ENUMERATE_TRANSITION_CACHE and _MATERIALIZE_TRANSITION_CACHE in chemical.js keyed by getStructuralKey() + quantized reaction env, reusing pre-split registered products directly in Cell.requestReaction(). Also restored the core-invariant activeRelaxation volume-dispatch loop placement in physicsXPBD_gpu.js. Verified: profile:chemistry 5,000-cell synthetic baselineGrowMsPerStep dropped from 1,258 ms -> 370.8 ms (3.4x faster; cell.requestReaction 943.7 ms -> 110.4 ms / 8.6x, evaluateCandidate 24.4x, enumerateCandidates 21.9x, formalFields 190.3 ms -> 0.02 ms); organic-default-age-60 baselineGrowMsPerStep=32.84 ms/step; test:core, test:mvp (50/50, 333/333), test:e2e (3/3), vue-tsc, and test:xpbd-gpu-browser all passed.
+    Status: WAITING
+
     [2026-12-02] Overhauled WebGPU XPBD relaxation for ~29x speedup with fused WGSL constraints, ping-pong buffers, GPU spatial hash grid, and 60 FPS pacing.
     Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/flower/physicsConfig.js
     Docs updated: src/flower/README.md (CODE level), TODO.org
