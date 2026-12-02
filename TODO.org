@@ -4,6 +4,12 @@
    Unify local-only ontogenesis, morphogenetic XPBD coupling, human-taste diversity breeding, non-WebGPU CPU fallback, webhook/gameplay anti-cheat, auction copy scarcity, and DB/worker scalability.
 
 *** Agent Notes
+    [2026-12-02] Removed non-equilibrium XPBD hinge drift and restored triangle-safe morphogenetic bounds and growth pacing.
+    Files changed: src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/flower/topologyHandoff.js, src/flower/cell.js
+    Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), TODO.org
+    Notes: Removed the unconditional per-iteration normal kick in CPU/GPU solveHinges (which injected perpetual drift and violated Newton's 3rd law in WGSL by pushing only opposite vertices a/b without balancing hinge vertices e0/e1). Tightened topologyHandoff restScale to [0.75, 1.35], anisotropy to [0.80, 1.25], areaScale to [0.56, 1.82], hinge modulation to [0.84, 1.02], and volumeRelief cap to 0.25 so rest targets always obey the triangle inequality and settle cleanly. Restored growthCooldown=4 (age >= 2) and standard quoteGrowthPayment formula in cell.js to prevent runaway cell blowups. Verified with test:core, test:xpbd-realmesh, test:mvp, and profile:chemistry.
+    Status: WAITING
+
     [2026-12-02] Follow-up UX, morphogenesis expressiveness, off-thread screening, and IndexedDB cache invalidation fixes.
     Files changed: src/contracts/gardenState.js, src/flower/{cell,chemical,flower,genevm,hypergraph,phenotypeSelection,phenotypeSelectionWorker,physicsXPBD,physicsXPBD_gpu,specimenSnapshot,topologyHandoff}.js, src/components/{FlowerRenderer.vue,lab/{LabPanel,PhytoLab,PlantEvolution}.vue}, src/store/{flowerStore,lineageStore}.js, tests/mvp/{applicationContracts,v2SecurityAndMorphogenesis}.spec.ts
     Docs updated: README.md, src/contracts/README.md, src/flower/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, TODO.org
