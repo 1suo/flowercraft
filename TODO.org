@@ -4,6 +4,12 @@
    Unify local-only ontogenesis, morphogenetic XPBD coupling, human-taste diversity breeding, non-WebGPU CPU fallback, webhook/gameplay anti-cheat, auction copy scarcity, and DB/worker scalability.
 
 *** Agent Notes
+    [2026-12-02] Overhauled WebGPU XPBD relaxation for ~29x speedup with fused WGSL constraints, ping-pong buffers, GPU spatial hash grid, and 60 FPS pacing.
+    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/flower/physicsConfig.js
+    Docs updated: src/flower/README.md (CODE level), TODO.org
+    Notes: Fused solveEdges + solveAreas + solveHinges into one WGSL solveConstraints kernel and replaced per-constraint commitPipeline copies with ping-pong position bind groups (bindGroupA/bindGroupB) + one finalizeVelocity pass per step. Added a 4096-bucket / 8-slot GPU spatial hash grid (clearHash, buildHash, solveSpatialRepulsion) in a separate 7-storage-buffer bind group layout (staying within WebGPU's universal 8-storage-buffer per-stage limit) so meshes > 128 nodes skip all 5 legacy CPU spatial-hash readback repairs and O(N) graph-distance precomputation. Batched all multi-step compute passes + position-only copyBufferToBuffer into a single queue.submit(), removed redundant onSubmittedWorkDone() and velocityBuffer readback, replaced object-allocating signed volume with zero-alloc signedVolumeFromFlat, and switched xpbdGpuWorker.js from fixed 24 ms post-tick sleep to 16 ms deadline pacing (gpuWorkerIterations=3, gpuWorkerFinalEdgeIterations=1, gpuWorkerStepsPerReadback=2). Verified on real WebGPU in headless Brave: test:xpbd-gpu-browser passed (liveAfterEdgeError=1.393), benchmark on 529 vertices jumped from 262.05 ms/frame (3.8 FPS) -> 9.01 ms/frame (110.9 FPS, 29.1x faster), 1,521 vertices runs at 13.54 ms/frame (73.9 FPS), and 5,041 vertices / 10,082 faces runs at 40.9 ms/frame (24.5 FPS); test:mvp 50/50 and vue-tsc passed.
+    Status: WAITING
+
     [2026-12-02] Option A: Hypergraph 5x rewrite optimization, localized meristematic budding with 1/2-hop lateral inhibition, and mutation-grid worker cleanup.
     Files changed: src/flower/hypergraph.js, src/flower/flower.js, src/flower/cell.js, src/flower/mutationPreviewScheduler.js, src/components/FlowerRenderer.vue
     Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), src/components/README.md (COMPONENT level), TODO.org
