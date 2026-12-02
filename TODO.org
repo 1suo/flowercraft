@@ -4,6 +4,12 @@
    Unify local-only ontogenesis, morphogenetic XPBD coupling, human-taste diversity breeding, non-WebGPU CPU fallback, webhook/gameplay anti-cheat, auction copy scarcity, and DB/worker scalability.
 
 *** Agent Notes
+    [2026-12-02] Option A: Hypergraph 5x rewrite optimization, localized meristematic budding with 1/2-hop lateral inhibition, and mutation-grid worker cleanup.
+    Files changed: src/flower/hypergraph.js, src/flower/flower.js, src/flower/cell.js, src/flower/mutationPreviewScheduler.js, src/components/FlowerRenderer.vue
+    Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), src/components/README.md (COMPONENT level), TODO.org
+    Notes: Optimized Hypergraph.executeRewriteSpec with lazy LHS family binding (early-exit when requested family has legal candidates), incident-only binding for face/vertex/pair without full multi-ring BFS, read-only candidate prevalidation & scoring via _analyzeRewriteCandidate() (zero rollback transactions during candidate ranking; only the single winning candidate commits in tryRewriteCandidate), zero-allocation validateLocalTopology, and inline 3-vertex normalizeEdge. Added Flower.updateMeristemField() computing local 1-hop and genotype-modulated 2-hop lateral inhibition from epigenetic[0..2], canopy exposure, morphogenesis, and recent neighbor division; active meristem peaks divide at cooldown=3 / gate=0.48 while inhibited flanks pause up to cooldown=14 / gate=0.74, producing distinct multi-armed stars, branching tips, and dense corals (rSpread 0.358..0.505, maxR/meanR up to 2.37, 4..20 tips across 6 seeded genotypes) while staying closed 2-manifold. Terminated idle bioWorker threads on settled snapshot-hydrated mutation tiles and lowered mutationPreviewScheduler concurrency cap to 3. Verified: profile:chemistry organic-default-age-60 dropped from 12,242 ms -> 1,886 ms (6.5x faster; hypergraph.executeAction 6,693 ms / 1,815 us -> 379 ms / 327 us), test:core passed, test:xpbd-realmesh passed (nonlocalIntersections=0, maxSpeed=0.000010, averageY=15.01), test:mvp 50/50 (333/333), test:e2e 3/3 (6/6), vue-tsc passed.
+    Status: WAITING
+
     [2026-12-02] Removed non-equilibrium XPBD hinge drift and restored triangle-safe morphogenetic bounds and growth pacing.
     Files changed: src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/flower/topologyHandoff.js, src/flower/cell.js
     Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), TODO.org
