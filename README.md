@@ -3,9 +3,9 @@
 ## Project Overview
 **Edenica** is a sunlit isometric Hanging Gardens world-builder, procedural chemistry studio, and generative botanical breeding sanctuary built around four core pillars:
 1. A seeded terrace generator sets out the stairway and main watercourse. Wave function collapse (WFC) solves connecting channels. The renderer assembles architecture around those connections.
-2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
-3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
-4. **Closed 2-Manifold Mesh Hypergraph + Static-Equilibrium XPBD Physics** — exact genus-0 oriented triangular tissue rewrites ($\chi = V - E + F = 2$) annealed to zero-jitter static equilibrium during `grow()` (`~0.33 ms/frame` at 60 FPS).
+2. Generated binding sites form molecular graphs with intrinsic graph potential energies $E(G)$, frontier-orbital Kubelka-Munk / CIE D65 optical spectra, and state-function reactions ($\Delta E$) whose receptor-coupled catalysis and absorption shape growing tissue.
+3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, 4 molecular receptor lobes, bounded control-flow jumps/loops, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
+4. **Closed 2-Manifold Mesh Hypergraph + Static-Equilibrium XPBD Physics** — exact genus-0 oriented triangular tissue rewrites ($\chi = V - E + F = 2$) driven by local morphogen decay, lateral neighbor contrast, and 3D cell polarity, annealed to zero-jitter static equilibrium within parcel cliff/wall boundaries (`~0.24 ms/frame` at 60 FPS).
 
 Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`localStorage` + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 

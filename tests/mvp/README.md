@@ -12,7 +12,7 @@ Deterministic Vitest unit and contract suites covering **Edenica**'s core biolog
 
 Tests also compare growth across mixtures, patch topology, rendered vertices against cell state and layout preview isolation. The ecology suite checks generation over 256 seeds and exercises Pinia planting retries, resource safety and lab isolation. Chemistry tests compare atom and charge inventories across the entire spring.
 
-`terraceAssembly.spec.ts` builds actual Three.js parcel geometry, checks finite vertices and finish coverage, and exercises reciprocal channels and interrupted metabolite routes. Ecology tests compare mode payouts and persistence. Chemistry tests include daughter budgets and exported products.
+`terraceAssembly.spec.ts` builds Three.js parcel geometry across seeded courts, verifies all 8 surface finishes, strict within-parcel vertex bounds (`<= TILE_SIZE / 2` for non-cascade geometry), outward/upward normals on water, waterfalls, and 4-fold plaza lotus-rosette inlays, bridge abutment seating, and reciprocal channels/interrupted metabolite routes. Ecology tests compare mode payouts and persistence. Chemistry tests verify daughter budgets, exported products, state-function reaction energy reversibility ($\Delta E_{\text{condense}} + \Delta E_{\text{cleave}} = 0$), and saturated bond metathesis exchange.
 
 ## Execution
 - `npm run test:mvp` runs the suite.
