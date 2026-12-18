@@ -8,6 +8,7 @@ import { tonMessageAddress } from '../contracts/tonAddress.js';
 import { nodeIdToUint128 } from '../contracts/lineage.js';
 import { normalizeUserSnapshot } from '../contracts/userState.js';
 import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
+import { buildFounderLineages } from '../data/babylonSeeds.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
@@ -81,10 +82,11 @@ export const useStore = defineStore('sanctuary', () => {
   // --- Live Hanging Gardens Ecosystem (markRaw prevents Vue proxy overhead on 60 FPS meshes) ---
   const ecosystemRef = shallowRef(markRaw(new HangingGardensEcosystem()));
   const simRevision = ref(0);
-  const simSpeed = ref(1); // 0 = paused, 1 = gentle life flow, 3 = fast generational evolution
+  const simSpeed = ref(0); // Default calm/manual mode so plants never auto-twitch without player intent!
   const selectedPlotIndex = ref(0);
   const secondaryParentPlotIndex = ref(null);
-  const plantingCandidateSlot = ref(null); // If set, clicking any 3D terrace basin plants this bred offspring
+  const plantingCandidateSlot = ref(null);
+  const founderCatalog = buildFounderLineages();
 
   // --- Artificial Selection (Royal Breeding Tray) ---
   const breeding = ref({
@@ -495,6 +497,43 @@ export const useStore = defineStore('sanctuary', () => {
     });
     bumpSim();
     scheduleSanctuarySave();
+  }
+
+  function sowFounderInPlot(seedKey, targetPlotIndex = selectedPlotIndex.value) {
+    const founder = founderCatalog.find((f) => f.seedKey === seedKey) || founderCatalog[0];
+    if (!founder) return;
+    const plot = TERRACE_PLOTS[targetPlotIndex];
+    const flower = new Flower({
+      name: founder.name,
+      genotype: founder.genotypeHex,
+      context: ecosystemRef.value.aqueductContext,
+      generation: 0,
+      ledgeRadius: plot.ledgeRadius,
+    });
+    flower.grow(16, {
+      terraceLight: plot.baseLight,
+      terraceMoisture: plot.baseMoisture,
+      physicsStepsPerGrow: 10,
+    });
+    const reg = registerArchiveEntry({
+      name: founder.name,
+      genotypeHex: founder.genotypeHex,
+      context: ecosystemRef.value.aqueductContext,
+      generation: 0,
+      persistRemote: true,
+    });
+    ecosystemRef.value.placeSpecimen(targetPlotIndex, markRaw(flower), {
+      nodeId: reg.nodeId,
+      pinned: false,
+    });
+    selectedPlotIndex.value = targetPlotIndex;
+    bumpSim();
+    scheduleSanctuarySave();
+    uiStore.addToast({
+      type: 'success',
+      title: `${founder.name} Planted`,
+      message: `Established in ${plot.tierName} (${plot.code}).`,
+    });
   }
 
   function resetHangingGardens() {
@@ -918,6 +957,7 @@ export const useStore = defineStore('sanctuary', () => {
     selectedPlotIndex,
     secondaryParentPlotIndex,
     plantingCandidateSlot,
+    founderCatalog,
     plots,
     terraceSlots,
     selectedSlot,
@@ -950,6 +990,7 @@ export const useStore = defineStore('sanctuary', () => {
     togglePinSelectedPlot,
     pruneSelectedPlot,
     growSelectedSpecimenBurst,
+    sowFounderInPlot,
     resetHangingGardens,
     bumpSim,
 

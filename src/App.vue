@@ -1,6 +1,6 @@
 <template>
   <TonConnectUIProvider :options="tonOptions">
-    <main class="relative h-[100dvh] w-full overflow-hidden bg-[#070d14]">
+    <main class="relative h-[100dvh] w-full overflow-hidden bg-[#110d14]">
       <!-- Top Sanctuary Telemetry & Transport Bar -->
       <TopSanctuaryBar />
 
@@ -30,7 +30,10 @@ const store = useStore();
 const uiStore = useUiStore();
 const dioramaRef = ref<InstanceType<typeof BabylonDiorama> | null>(null);
 
-const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
+const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL
+  || (import.meta.env.DEV
+    ? `${window.location.origin}/tonconnect-manifest.json`
+    : `${window.location.origin}/api/tonconnect-manifest`);
 const tonOptions = { manifestUrl };
 
 async function onMintLineage({ nodeId, tonConnectUI }: { nodeId: string; tonConnectUI: any }) {

@@ -144,7 +144,7 @@ export class HangingGardensEcosystem {
       flower.grow(initialAge, {
         terraceLight: plot.baseLight,
         terraceMoisture: plot.baseMoisture,
-        physicsStepsPerGrow: 3,
+        physicsStepsPerGrow: 10,
       });
 
       let nodeId = flower.id;
@@ -244,7 +244,7 @@ export class HangingGardensEcosystem {
         terraceLight: effectiveLight,
         terraceMoisture: effectiveMoisture,
         upstreamCascade: cascadeStreams[plotIdx],
-        physicsStepsPerGrow: 2,
+        physicsStepsPerGrow: 8,
       });
 
       // Route leached chromophores & metabolites down the aqueduct chutes to lower terraces
@@ -341,10 +341,10 @@ export class HangingGardensEcosystem {
             parentIds: parentNodeIds,
             ledgeRadius: targetPlot.ledgeRadius,
           });
-          seedling.grow(4, {
+          seedling.grow(6, {
             terraceLight: targetPlot.baseLight,
             terraceMoisture: targetPlot.baseMoisture,
-            physicsStepsPerGrow: 2,
+            physicsStepsPerGrow: 8,
           });
 
           let registeredNodeId = seedling.id;

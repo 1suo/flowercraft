@@ -1,17 +1,16 @@
 <template>
-  <div class="hg-subcard p-2 flex items-center gap-2.5">
+  <div class="babylon-card p-3 flex items-center gap-3">
     <!-- 2D SVG Molecular Graph -->
-    <div class="relative h-14 w-16 shrink-0 bg-[#060d15] border border-cyan-400/15 flex items-center justify-center">
+    <div class="relative h-16 w-20 shrink-0 rounded bg-[#151017] border border-amber-500/20 flex items-center justify-center">
       <svg viewBox="-26 -22 52 44" class="h-full w-full">
-        <!-- Covalent single/double bonds -->
         <g v-for="(bond, bIdx) in layout.bonds" :key="bIdx">
           <line
             :x1="bond.x1"
             :y1="bond.y1"
             :x2="bond.x2"
             :y2="bond.y2"
-            stroke="rgba(165, 224, 255, 0.55)"
-            :stroke-width="bond.order >= 2 ? 2.2 : 1.2"
+            stroke="rgba(235, 205, 155, 0.55)"
+            :stroke-width="bond.order >= 2 ? 2.2 : 1.3"
           />
           <line
             v-if="bond.order >= 2"
@@ -19,21 +18,20 @@
             :y1="bond.y1"
             :x2="bond.x2"
             :y2="bond.y2"
-            stroke="#060d15"
+            stroke="#151017"
             stroke-width="0.7"
           />
         </g>
 
-        <!-- Element atoms -->
         <g v-for="atom in layout.atoms" :key="atom.id">
           <circle :cx="atom.x" :cy="atom.y" :r="atom.r" :fill="atom.color" />
           <text
             :x="atom.x"
-            :y="atom.y + 1.3"
+            :y="atom.y + 1.35"
             text-anchor="middle"
             font-size="4.2"
             font-weight="700"
-            fill="#04080e"
+            fill="#120c08"
           >
             {{ atom.symbol }}
           </text>
@@ -41,26 +39,27 @@
       </svg>
     </div>
 
-    <!-- Molecule Telemetry -->
+    <!-- Plain-English Molecule Role & Botanical Pigment -->
     <div class="min-w-0 flex-1">
-      <div class="flex items-center justify-between gap-1">
-        <span class="truncate text-[10px] font-bold text-slate-100">{{ chemical.name }}</span>
-        <span class="text-[9px] font-semibold text-cyan-300 tabular-nums">{{ amount.toFixed(2) }}M</span>
+      <div class="flex items-center justify-between gap-2">
+        <span class="truncate text-xs font-bold text-[#f7eedc]">{{ chemical.name }}</span>
+        <span class="text-xs font-semibold text-amber-300 font-mono-num">{{ amount.toFixed(2) }}</span>
       </div>
-      <div class="mt-0.5 flex items-center justify-between text-[9px] text-slate-400">
-        <span>{{ chemical.formula }}</span>
-        <span>CHR {{ Math.round(chemical.optics.chromophore * 100) }}%</span>
+      <div class="mt-0.5 flex items-center justify-between text-[11px] text-[#b9a789]">
+        <span class="font-mono-num">{{ chemical.formula }}</span>
+        <span>{{ roleLabel }}</span>
       </div>
-      <!-- True Graph-Orbital RGB Swatch Bar -->
-      <div class="mt-1.5 h-1.5 w-full bg-slate-900 overflow-hidden">
-        <div
-          class="h-full"
-          :style="{
-            width: `${Math.max(18, Math.round(chemical.optics.chromophore * 100))}%`,
-            backgroundColor: rgbCss,
-            boxShadow: `0 0 8px ${rgbCss}`,
-          }"
-        />
+      <div class="mt-2 flex items-center gap-2">
+        <span class="text-[10px] text-[#9c8b70]">Pigment</span>
+        <div class="h-2 flex-1 rounded-full bg-[#140f15] overflow-hidden">
+          <div
+            class="h-full rounded-full"
+            :style="{
+              width: `${Math.max(22, Math.round(chemical.optics.chromophore * 100))}%`,
+              backgroundColor: rgbCss,
+            }"
+          />
+        </div>
       </div>
     </div>
   </div>
@@ -76,21 +75,31 @@ const props = defineProps({
 });
 
 const ATOM_COLORS = {
-  H: '#cbd5e1',
-  C: '#64748b',
-  N: '#38bdf8',
-  O: '#fb7185',
-  P: '#facc15',
-  S: '#fde047',
-  Mg: '#2dff9e',
-  Fe: '#f97316',
-  Cu: '#4be3ff',
-  Si: '#d6a36c',
+  H: '#e2d9c8',
+  C: '#9c8b75',
+  N: '#5b97e8',
+  O: '#e86a7c',
+  P: '#f2b949',
+  S: '#ebd45e',
+  Mg: '#48c78e',
+  Fe: '#d97736',
+  Cu: '#3fb5c9',
+  Si: '#c99b68',
 };
 
 const rgbCss = computed(() => {
   const [r, g, b] = props.chemical.optics.rgb;
   return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+});
+
+const roleLabel = computed(() => {
+  const tr = props.chemical.traits;
+  if (props.chemical.formula === 'H2O') return 'Hydration & Turgor';
+  if (tr.photosynthetic >= 0.45) return 'Sunlight Capture';
+  if (tr.luminescence >= 0.25) return 'Twilight Glow';
+  if (tr.chromophore >= 0.35) return 'Blossom Pigment';
+  if (tr.rigidity >= 0.45) return 'Woody Stem Strength';
+  return 'Growth Nutrient';
 });
 
 const layout = computed(() => {
@@ -99,7 +108,6 @@ const layout = computed(() => {
   const n = nodes.length;
   if (!n) return { atoms: [], bonds: [] };
 
-  // Deterministic circular-spring 2D layout
   const pos = nodes.map((_, i) => {
     if (n === 1) return { x: 0, y: 0 };
     const a = (i / n) * Math.PI * 2;
@@ -107,7 +115,6 @@ const layout = computed(() => {
     return { x: Math.cos(a) * rad, y: Math.sin(a) * rad };
   });
 
-  // 16 spring relaxation steps for clean planar bond geometry
   for (let step = 0; step < 16; step++) {
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
@@ -138,7 +145,6 @@ const layout = computed(() => {
     }
   }
 
-  // Center & fit in viewBox [-22..22, -18..18]
   let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
   for (const p of pos) {
     if (p.x < minX) minX = p.x;
@@ -157,8 +163,8 @@ const layout = computed(() => {
       symbol: info.symbol,
       x: (pos[idx].x - cx) * scale,
       y: (pos[idx].y - cy) * scale,
-      r: info.symbol === 'H' ? 2.5 : info.metal ? 4.3 : 3.5,
-      color: ATOM_COLORS[info.symbol] || '#94a3b8',
+      r: info.symbol === 'H' ? 2.5 : info.metal ? 4.3 : 3.6,
+      color: ATOM_COLORS[info.symbol] || '#cbb89d',
     };
   });
 

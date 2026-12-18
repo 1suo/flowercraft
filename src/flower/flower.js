@@ -49,6 +49,7 @@ export class Flower {
     this.exudateBuffer = new Map(); // Leached secondary metabolites flowing downstream!
     this.expressedGenes = new Set();
     this.seeds = [];
+    this.lastGrowAt = 0;
 
     this.fitness = {
       solarCapture: 0.65,
@@ -86,7 +87,8 @@ export class Flower {
       this.cells.set(v, cell);
     }
     this.physics.syncFromFlower(this.hypergraph, this.cells);
-    this.physics.step(2);
+    this.physics.step(10);
+    this.physics.snapshotPreviousPositions();
     this.evaluateFitness();
   }
 
@@ -130,11 +132,12 @@ export class Flower {
     terraceLight = 0.85,
     terraceMoisture = 0.85,
     upstreamCascade = null,
-    physicsStepsPerGrow = 3,
-    maxRewritesPerTick = 4,
+    physicsStepsPerGrow = 8,
+    maxRewritesPerTick = 3,
   } = {}) {
     const compiled = this.genotype.getCompiledContracts();
     this.exudateBuffer.clear();
+    this.physics.snapshotPreviousPositions();
 
     for (let s = 0; s < steps; s++) {
       this.age++;
@@ -235,7 +238,7 @@ export class Flower {
             const anchor = res.anchorTriangles?.[0]
               || res.anchorEdges?.[0]?.slice(0, 2)
               || this.hypergraph.getNeighbors(newId);
-            const extrude = res.family === 'petal-fan' ? 0.24 : res.family === 'tip-extrude' ? 0.22 : 0.12;
+            const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }
         }
@@ -250,6 +253,7 @@ export class Flower {
       this._tryCondenseSeed();
     }
 
+    this.lastGrowAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return this;
   }
 
@@ -384,10 +388,11 @@ export class Flower {
   }
 
   /**
-   * Gentle real-time idle breeze + physics settle tick for 60 FPS scene animation.
+   * Physics settles to exact static equilibrium during `grow()`.
+   * Idle ticks intentionally never inject forces into XPBD state (zero jitter).
    */
-  tickIdlePhysics(windPhase = 0, windStrength = 0.35) {
-    this.physics.step(1, { lightDirectionY: 0.9, windPhase, windStrength });
+  tickIdlePhysics() {
+    // No-op by design: settled meshes hold rock-solid static equilibrium.
   }
 
   /**
@@ -468,9 +473,14 @@ export class Flower {
 
   /**
    * Produces non-indexed flat triangle buffers for crisp faceted pixel-shader rendering in Three.js,
-   * plus bloom tip anchor coordinates for glowing pollen/blossom accents.
+   * smoothly interpolating `prevPx -> px` during organic growth transitions (`lerp` in [0, 1]).
    */
-  toRenderBuffers() {
+  toRenderBuffers(lerp = 1.0) {
+    const tRaw = clamp01(lerp);
+    // Smoothstep easing for graceful unfolding of new leaves, stems, and petals
+    const t = tRaw * tRaw * (3 - 2 * tRaw);
+    const invT = 1 - t;
+
     const faces = this.hypergraph.faces;
     const fCount = faces.length;
     const positions = new Float32Array(fCount * 9);
@@ -489,11 +499,10 @@ export class Flower {
         const app = cell ? cell.getAppearance(vid <= 3 && this.cells.size > 8) : { r: 0.25, g: 0.55, b: 0.32, luminescence: 0 };
 
         const o = base + k * 3;
-        positions[o] = this.physics.px[idx];
-        positions[o + 1] = this.physics.py[idx];
-        positions[o + 2] = this.physics.pz[idx];
+        positions[o] = this.physics.prevPx[idx] * invT + this.physics.px[idx] * t;
+        positions[o + 1] = this.physics.prevPy[idx] * invT + this.physics.py[idx] * t;
+        positions[o + 2] = this.physics.prevPz[idx] * invT + this.physics.pz[idx] * t;
 
-        // Subtle emissive lift encoded directly into vertex color headroom
         const lift = 1 + app.luminescence * 0.35;
         colors[o] = Math.min(1, app.r * lift);
         colors[o + 1] = Math.min(1, app.g * lift);
@@ -504,12 +513,12 @@ export class Flower {
     for (const [vid, cell] of this.cells.entries()) {
       if (vid === 0) continue;
       if (cell.bloom > 0.34) {
-        const pos = this.physics.getVertexPosition(vid);
+        const idx = this.physics.idToIndex.get(vid) ?? 0;
         const app = cell.getAppearance(false);
         bloomAnchors.push({
-          x: pos.x,
-          y: pos.y,
-          z: pos.z,
+          x: this.physics.prevPx[idx] * invT + this.physics.px[idx] * t,
+          y: this.physics.prevPy[idx] * invT + this.physics.py[idx] * t,
+          z: this.physics.prevPz[idx] * invT + this.physics.pz[idx] * t,
           r: app.r,
           g: app.g,
           b: app.b,

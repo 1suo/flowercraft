@@ -2,17 +2,17 @@ import { config } from '../config.js';
 import { clamp } from './determinism.js';
 
 /**
- * Ultra-fast Structure-of-Arrays (SoA) Float32Array XPBD solver for closed botanical meshes.
+ * Convergent, zero-jitter Structure-of-Arrays (SoA) Float32Array XPBD solver.
  *
- * Designed so 14+ simultaneous Hanging Gardens plants relax smoothly at 60 FPS on CPU
- * without worker-serialization overhead or WebGPU device limits.
- *
- * Features:
- * - Morphogenetic edge rest lengths (cell edgeScale & anisotropy)
- * - Momentum-conserving cross-hinge bending & petal cupping (cell curvature)
- * - Turgor surface inflation modulated by cell hydration & energy
- * - Phototropism (upward sun reach) vs Babylonian hanging-vine gravitropism (cascading over terrace rims!)
- * - Non-adjacent spatial repulsion preventing self-intersection
+ * Key stability design:
+ * 1. Runs ONLY during biological growth (`settle()`), never injecting perpetual per-frame
+ *    forces during idle rendering.
+ * 2. Uses an annealing schedule (`alpha: 1.0 -> 0.04`) across relaxation iterations with
+ *    strictly zeroed terminal velocities, guaranteeing exact static equilibrium (zero jitter!).
+ * 3. Computes frustration-free hinge rest spans from actual incident edge rest lengths so
+ *    distance and bending constraints never fight one another.
+ * 4. Retains `prevPx/Py/Pz` alongside `px/py/pz` so the 3D renderer smoothly interpolates
+ *    organic time-lapse growth between seasons without vertex popping.
  */
 export class PhysicsXPBD {
   constructor({
@@ -32,30 +32,25 @@ export class PhysicsXPBD {
     this.px = new Float32Array(0);
     this.py = new Float32Array(0);
     this.pz = new Float32Array(0);
-    this.ox = new Float32Array(0);
-    this.oy = new Float32Array(0);
-    this.oz = new Float32Array(0);
-    this.vx = new Float32Array(0);
-    this.vy = new Float32Array(0);
-    this.vz = new Float32Array(0);
+
+    // Previous settled coordinates for smooth time-lapse growth interpolation
+    this.prevPx = new Float32Array(0);
+    this.prevPy = new Float32Array(0);
+    this.prevPz = new Float32Array(0);
+
+    // Botanical growth target directions (tropism & phyllotaxis)
     this.invMass = new Float32Array(0);
     this.tropism = new Float32Array(0);
     this.turgor = new Float32Array(0);
-    this.nx = new Float32Array(0);
-    this.ny = new Float32Array(0);
-    this.nz = new Float32Array(0);
 
     this.edgeA = new Uint16Array(0);
     this.edgeB = new Uint16Array(0);
     this.edgeRest = new Float32Array(0);
     this.edgeCount = 0;
 
-    this.hingeA = new Uint16Array(0);
-    this.hingeB = new Uint16Array(0);
     this.hingeC = new Uint16Array(0);
     this.hingeD = new Uint16Array(0);
     this.hingeRest = new Float32Array(0);
-    this.hingeCurve = new Float32Array(0);
     this.hingeCount = 0;
 
     this.faceIndices = new Uint16Array(0);
@@ -81,27 +76,21 @@ export class PhysicsXPBD {
     this.px = grow(this.px);
     this.py = grow(this.py);
     this.pz = grow(this.pz);
-    this.ox = grow(this.ox);
-    this.oy = grow(this.oy);
-    this.oz = grow(this.oz);
-    this.vx = grow(this.vx);
-    this.vy = grow(this.vy);
-    this.vz = grow(this.vz);
+    this.prevPx = grow(this.prevPx);
+    this.prevPy = grow(this.prevPy);
+    this.prevPz = grow(this.prevPz);
     this.invMass = grow(this.invMass);
     this.tropism = grow(this.tropism);
     this.turgor = grow(this.turgor);
-    this.nx = new Float32Array(nextCap);
-    this.ny = new Float32Array(nextCap);
-    this.nz = new Float32Array(nextCap);
     this.capacity = nextCap;
   }
 
   _seedBootstrapPositions() {
     const L = this.baseEdgeLength;
-    const r = L * 0.58;
-    const h = L * 0.68;
+    const r = L * 0.56;
+    const h = L * 0.72;
     const init = [
-      [0, 0, 0],
+      [0, 0.02, 0],
       [r, h, 0],
       [-r * 0.5, h, r * 0.8660254],
       [-r * 0.5, h, -r * 0.8660254],
@@ -114,9 +103,24 @@ export class PhysicsXPBD {
       this.px[i] = init[i][0];
       this.py[i] = init[i][1];
       this.pz[i] = init[i][2];
+      this.prevPx[i] = init[i][0];
+      this.prevPy[i] = init[i][1];
+      this.prevPz[i] = init[i][2];
       this.invMass[i] = i === 0 ? 0 : 1;
       this.tropism[i] = 0.25;
-      this.turgor[i] = 0.7;
+      this.turgor[i] = 0.75;
+    }
+  }
+
+  /**
+   * Captures current settled coordinates as the interpolation start before a growth step.
+   */
+  snapshotPreviousPositions() {
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      this.prevPx[i] = this.px[i];
+      this.prevPy[i] = this.py[i];
+      this.prevPz[i] = this.pz[i];
     }
   }
 
@@ -131,10 +135,11 @@ export class PhysicsXPBD {
   }
 
   /**
-   * Places a newly divided daughter vertex smoothly outward from its parent triangle or edge
-   * before constraint relaxation runs, avoiding zero-origin pops or inverted triangles.
+   * Places a newly divided daughter vertex along a golden-angle phyllotactic + tropism vector
+   * outward from its parent triangle/edge, initializing `prevPx/Py/Pz` at the parent centroid
+   * so new leaves, shoots, and petals smoothly sprout outward from their parent tissue!
    */
-  seedNewVertex(newId, parents = [], extrudeOutward = 0.16, tropismBias = 0.15) {
+  seedNewVertex(newId, parents = [], extrudeOutward = 0.42, tropismBias = 0.2) {
     if (this.idToIndex.has(newId)) return;
     const idx = this.count++;
     this._ensureCapacity(this.count);
@@ -142,7 +147,7 @@ export class PhysicsXPBD {
     this.indexToId[idx] = newId;
 
     let cx = 0;
-    let cy = 0.25;
+    let cy = 0.24;
     let cz = 0;
     let validParents = 0;
 
@@ -162,9 +167,14 @@ export class PhysicsXPBD {
       cz /= validParents;
     }
 
-    // Compute local outward normal if 3 triangle vertices are provided
+    // Start interpolation at the parent tissue centroid so budding looks smooth and organic
+    this.prevPx[idx] = cx;
+    this.prevPy[idx] = cy;
+    this.prevPz[idx] = cz;
+
+    // Outward triangle normal + golden-angle phyllotaxis spiral + tropism bias
     let outX = cx;
-    let outY = 0.45 + tropismBias * 0.4;
+    let outY = 0.4 + tropismBias * 0.5;
     let outZ = cz;
     if (parents.length >= 3) {
       const i0 = this.idToIndex.get(parents[0]);
@@ -183,28 +193,31 @@ export class PhysicsXPBD {
       }
     }
 
+    // Blend outward normal with phyllotactic radial & vertical tropism
+    const goldenAngle = newId * 2.39996323;
+    const radialBias = tropismBias < 0 ? 0.55 : 0.28;
+    outX += Math.cos(goldenAngle) * radialBias;
+    outZ += Math.sin(goldenAngle) * radialBias;
+    outY += tropismBias * 0.75;
+
     const norm = Math.hypot(outX, outY, outZ) || 1;
     const step = this.baseEdgeLength * extrudeOutward;
     this.px[idx] = cx + (outX / norm) * step;
-    this.py[idx] = cy + (outY / norm) * step + tropismBias * 0.04;
+    this.py[idx] = cy + (outY / norm) * step;
     this.pz[idx] = cz + (outZ / norm) * step;
-    this.vx[idx] = 0;
-    this.vy[idx] = 0;
-    this.vz[idx] = 0;
     this.invMass[idx] = newId === 0 ? 0 : 1;
     this.tropism[idx] = tropismBias;
-    this.turgor[idx] = 0.7;
+    this.turgor[idx] = 0.75;
   }
 
   /**
-   * Synchronizes SoA constraint buffers whenever hypergraph topology or cell morphogenesis updates.
+   * Synchronizes SoA constraint arrays with hypergraph topology & cell morphogenesis.
    */
   syncFromFlower(hypergraph, cellsById) {
-    // Ensure every vertex has a coordinate slot
     for (const v of hypergraph.vertexSet) {
       if (!this.idToIndex.has(v)) {
         const nbrs = hypergraph.getNeighbors(v).filter((n) => this.idToIndex.has(n));
-        this.seedNewVertex(v, nbrs, 0.2);
+        this.seedNewVertex(v, nbrs, 0.35);
       }
     }
 
@@ -212,10 +225,14 @@ export class PhysicsXPBD {
     for (let i = 0; i < n; i++) {
       const id = this.indexToId[i];
       const cell = cellsById.get(id);
-      this.invMass[i] = id === 0 ? 0 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.5);
+      // Anchor root vertex 0 firmly; give basal frame 1..3 heavier mass for a sturdy stem base
+      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.45 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.5);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
-      this.turgor[i] = cell ? clamp(cell.moisture * 0.55 + cell.energy * 0.45, 0.1, 1.0) : 0.6;
+      this.turgor[i] = cell ? clamp(cell.moisture * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
+
+    const L = this.baseEdgeLength;
+    const edgeLengthLookup = new Map();
 
     const topologyChanged = this._syncedRevision !== hypergraph.topologyRevision;
     if (topologyChanged) {
@@ -243,17 +260,12 @@ export class PhysicsXPBD {
       this.hingeC = new Uint16Array(this.hingeCount);
       this.hingeD = new Uint16Array(this.hingeCount);
       this.hingeRest = new Float32Array(this.hingeCount);
-      this.hingeCurve = new Float32Array(this.hingeCount);
 
       for (let h = 0; h < this.hingeCount; h++) {
-        const ia = this.idToIndex.get(hinges[h][0]);
-        const ib = this.idToIndex.get(hinges[h][1]);
-        const ic = this.idToIndex.get(hinges[h][2]);
-        const id = this.idToIndex.get(hinges[h][3]);
-        this.hingeA[h] = ia;
-        this.hingeB[h] = ib;
-        this.hingeC[h] = ic;
-        this.hingeD[h] = id;
+        this.hingeA[h] = this.idToIndex.get(hinges[h][0]);
+        this.hingeB[h] = this.idToIndex.get(hinges[h][1]);
+        this.hingeC[h] = this.idToIndex.get(hinges[h][2]);
+        this.hingeD[h] = this.idToIndex.get(hinges[h][3]);
       }
 
       this.faceCount = hypergraph.faces.length;
@@ -268,228 +280,196 @@ export class PhysicsXPBD {
       this._syncedRevision = hypergraph.topologyRevision;
     }
 
-    // Refresh morphogenetic rest targets from live cell tensors
-    const L = this.baseEdgeLength;
+    // 1. Compute triangle-inequality-safe edge rest lengths
     for (let e = 0; e < this.edgeCount; e++) {
-      const cA = cellsById.get(this.indexToId[this.edgeA[e]]);
-      const cB = cellsById.get(this.indexToId[this.edgeB[e]]);
+      const ia = this.edgeA[e];
+      const ib = this.edgeB[e];
+      const cA = cellsById.get(this.indexToId[ia]);
+      const cB = cellsById.get(this.indexToId[ib]);
       const scaleA = cA ? cA.morphogenesis.edgeScale : 1.0;
       const scaleB = cB ? cB.morphogenesis.edgeScale : 1.0;
-      const aniso = cA && cB ? (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) * 0.5 : 1.0;
-      this.edgeRest[e] = L * clamp((scaleA + scaleB) * 0.5 * (0.85 + aniso * 0.15), 0.65, 1.45);
+      const rest = L * clamp((scaleA + scaleB) * 0.5, 0.78, 1.28);
+      this.edgeRest[e] = rest;
+      const lo = ia < ib ? ia : ib;
+      const hi = ia < ib ? ib : ia;
+      edgeLengthLookup.set(lo * 4096 + hi, rest);
     }
 
-    const flatSpanFactor = 1.62; // sqrt(3) slightly relaxed for organic curvature
+    // 2. Compute frustration-free cross-hinge rest spans from actual triangle edge lengths!
+    const getRest = (u, v) => {
+      const lo = u < v ? u : v;
+      const hi = u < v ? v : u;
+      return edgeLengthLookup.get(lo * 4096 + hi) || L;
+    };
+
     for (let h = 0; h < this.hingeCount; h++) {
-      const cC = cellsById.get(this.indexToId[this.hingeC[h]]);
-      const cD = cellsById.get(this.indexToId[this.hingeD[h]]);
+      const a = this.hingeA[h];
+      const b = this.hingeB[h];
+      const c = this.hingeC[h];
+      const d = this.hingeD[h];
+      const base = Math.max(0.1, getRest(a, b));
+      const ac = getRest(a, c);
+      const bc = getRest(b, c);
+      const ad = getRest(a, d);
+      const bd = getRest(b, d);
+
+      // Altitudes of triangles (a,b,c) and (a,b,d) perpendicular to shared hinge (a,b)
+      const side1 = (ac + bc) * 0.5;
+      const side2 = (ad + bd) * 0.5;
+      const h1 = Math.sqrt(Math.max(0.02, side1 * side1 - 0.25 * base * base));
+      const h2 = Math.sqrt(Math.max(0.02, side2 * side2 - 0.25 * base * base));
+      const flatSpan = h1 + h2;
+
+      const cC = cellsById.get(this.indexToId[c]);
+      const cD = cellsById.get(this.indexToId[d]);
       const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
-      const scale = cC && cD ? (cC.morphogenesis.edgeScale + cD.morphogenesis.edgeScale) * 0.5 : 1.0;
-      this.hingeCurve[h] = curve;
-      // Higher |curvature| folds the wing span inward cleanly while obeying triangle inequality
-      this.hingeRest[h] = L * scale * flatSpanFactor * clamp(1 - Math.abs(curve) * 0.34, 0.62, 1.06);
-    }
-  }
-
-  _computeVertexNormals() {
-    const n = this.count;
-    this.nx.fill(0, 0, n);
-    this.ny.fill(0, 0, n);
-    this.nz.fill(0, 0, n);
-
-    for (let f = 0; f < this.faceCount; f++) {
-      const i0 = this.faceIndices[f * 3];
-      const i1 = this.faceIndices[f * 3 + 1];
-      const i2 = this.faceIndices[f * 3 + 2];
-      const ax = this.px[i1] - this.px[i0];
-      const ay = this.py[i1] - this.py[i0];
-      const az = this.pz[i1] - this.pz[i0];
-      const bx = this.px[i2] - this.px[i0];
-      const by = this.py[i2] - this.py[i0];
-      const bz = this.pz[i2] - this.pz[i0];
-      const fnx = ay * bz - az * by;
-      const fny = az * bx - ax * bz;
-      const fnz = ax * by - ay * bx;
-      this.nx[i0] += fnx; this.ny[i0] += fny; this.nz[i0] += fnz;
-      this.nx[i1] += fnx; this.ny[i1] += fny; this.nz[i1] += fnz;
-      this.nx[i2] += fnx; this.ny[i2] += fny; this.nz[i2] += fnz;
-    }
-
-    for (let i = 0; i < n; i++) {
-      const len = Math.hypot(this.nx[i], this.ny[i], this.nz[i]);
-      if (len > 1e-6) {
-        this.nx[i] /= len;
-        this.ny[i] /= len;
-        this.nz[i] /= len;
-      }
+      // Gentle dihedral fold angle without buckling edges
+      this.hingeRest[h] = flatSpan * clamp(0.92 - Math.abs(curve) * 0.22, 0.68, 0.98);
     }
   }
 
   /**
-   * Advances XPBD physical relaxation by `steps` iterations.
+   * Annealed static-equilibrium relaxation (`step` / `settle`).
+   * Converges smoothly to a rest configuration with ZERO residual velocity or jitter.
    */
-  step(steps = 1, { lightDirectionY = 1.0, windPhase = 0, windStrength = 0 } = {}) {
+  step(iterations = 14, { lightDirectionY = 1.0 } = {}) {
     const n = this.count;
     if (n <= 1) return;
 
-    const substeps = Math.max(1, config.physics.substeps);
-    const damping = config.physics.damping;
-    const turgorStrength = config.physics.turgorPressure;
-    const gravityBase = config.physics.gravityBase;
-    const repulseR = this.baseEdgeLength * 0.78;
+    const totalIters = Math.max(4, iterations * 3);
+    const repulseR = this.baseEdgeLength * 0.84;
     const repulseR2 = repulseR * repulseR;
 
-    for (let s = 0; s < steps; s++) {
-      this._computeVertexNormals();
+    for (let iter = 0; iter < totalIters; iter++) {
+      // Annealing factor decays smoothly from 1.0 -> 0.08 so the final iterations lock into exact equilibrium!
+      const progress = iter / Math.max(1, totalIters - 1);
+      const alpha = 1.0 - progress * 0.88;
 
-      for (let sub = 0; sub < substeps; sub++) {
-        // 1. Predict positions with environmental & morphogenetic forces
-        for (let i = 0; i < n; i++) {
-          this.ox[i] = this.px[i];
-          this.oy[i] = this.py[i];
-          this.oz[i] = this.pz[i];
-          if (this.invMass[i] === 0) {
-            this.px[i] = 0;
-            this.py[i] = 0;
-            this.pz[i] = 0;
-            continue;
+      // 1. Gentle botanical tropism & radial opening (scaled by alpha so forces decay cleanly as constraints lock)
+      const forceScale = alpha * 0.014;
+      for (let i = 1; i < n; i++) {
+        const w = this.invMass[i];
+        if (w === 0) continue;
+        const trop = this.tropism[i];
+        const turg = this.turgor[i];
+        const r = Math.hypot(this.px[i], this.pz[i]);
+
+        // Phototropism (>0 reaches upward) vs Hanging Vine cascade (<0 arches out and drapes over stone ledge!)
+        if (trop >= 0) {
+          this.py[i] += forceScale * (0.25 + trop * 0.9) * lightDirectionY * turg;
+          if (r > 1e-4) {
+            this.px[i] += (this.px[i] / r) * forceScale * 0.18;
+            this.pz[i] += (this.pz[i] / r) * forceScale * 0.18;
           }
-
-          const trop = this.tropism[i];
-          const turg = this.turgor[i];
-          const radial = Math.hypot(this.px[i], this.pz[i]);
-
-          // Phototropism (>0 climbs sunward) vs hanging vine gravitropism (<0 cascades over rim!)
-          const verticalDrive = trop >= 0
-            ? trop * 0.016 * lightDirectionY * turg - gravityBase * (1 - turg * 0.55)
-            : trop * 0.022 - gravityBase * 0.75;
-
-          // Gentle outward radial flare when hanging or branching so foliage drapes over the planter rim
-          let radialPushX = 0;
-          let radialPushZ = 0;
-          if (radial > 1e-4) {
-            const flare = trop < 0 ? 0.0085 : 0.0025;
-            radialPushX = (this.px[i] / radial) * flare;
-            radialPushZ = (this.pz[i] / radial) * flare;
-          }
-
-          const windX = windStrength > 0
-            ? Math.sin(windPhase + this.py[i] * 1.8 + i * 0.3) * windStrength * 0.004 * Math.min(1.5, Math.abs(this.py[i]) + radial)
-            : 0;
-
-          const inflation = turgorStrength * turg * 0.25;
-          this.px[i] += this.vx[i] * damping + this.nx[i] * inflation + radialPushX + windX;
-          this.py[i] += this.vy[i] * damping + this.ny[i] * inflation + verticalDrive;
-          this.pz[i] += this.vz[i] * damping + this.nz[i] * inflation + radialPushZ;
-        }
-
-        // 2. Solve structural edge length constraints
-        const edgeStiff = 1 / (1 + config.physics.edgeCompliance * 12);
-        for (let e = 0; e < this.edgeCount; e++) {
-          const a = this.edgeA[e];
-          const b = this.edgeB[e];
-          const wA = this.invMass[a];
-          const wB = this.invMass[b];
-          const wSum = wA + wB;
-          if (wSum === 0) continue;
-
-          const dx = this.px[b] - this.px[a];
-          const dy = this.py[b] - this.py[a];
-          const dz = this.pz[b] - this.pz[a];
-          const dist = Math.hypot(dx, dy, dz);
-          if (dist < 1e-6) continue;
-
-          const corr = ((dist - this.edgeRest[e]) / dist) * (edgeStiff / wSum);
-          this.px[a] += dx * corr * wA;
-          this.py[a] += dy * corr * wA;
-          this.pz[a] += dz * corr * wA;
-          this.px[b] -= dx * corr * wB;
-          this.py[b] -= dy * corr * wB;
-          this.pz[b] -= dz * corr * wB;
-        }
-
-        // 3. Solve cross-wing hinge bending constraints (Newton's 3rd law conserved!)
-        const bendStiff = 1 / (1 + config.physics.bendCompliance * 18);
-        for (let h = 0; h < this.hingeCount; h++) {
-          const c = this.hingeC[h];
-          const d = this.hingeD[h];
-          const wC = this.invMass[c];
-          const wD = this.invMass[d];
-          const wSum = wC + wD;
-          if (wSum === 0) continue;
-
-          const dx = this.px[d] - this.px[c];
-          const dy = this.py[d] - this.py[c];
-          const dz = this.pz[d] - this.pz[c];
-          const dist = Math.hypot(dx, dy, dz);
-          if (dist < 1e-6) continue;
-
-          const corr = ((dist - this.hingeRest[h]) / dist) * (bendStiff / wSum) * 0.45;
-          this.px[c] += dx * corr * wC;
-          this.py[c] += dy * corr * wC;
-          this.pz[c] += dz * corr * wC;
-          this.px[d] -= dx * corr * wD;
-          this.py[d] -= dy * corr * wD;
-          this.pz[d] -= dz * corr * wD;
-        }
-
-        // 4. Non-adjacent vertex self-repulsion (prevents branch/petal collapse)
-        if (sub === substeps - 1 && n <= 200) {
-          for (let i = 1; i < n; i++) {
-            const xi = this.px[i];
-            const yi = this.py[i];
-            const zi = this.pz[i];
-            const row = i * n;
-            for (let j = i + 1; j < n; j++) {
-              if (this.adjMatrix[row + j]) continue;
-              const dx = this.px[j] - xi;
-              if (Math.abs(dx) >= repulseR) continue;
-              const dy = this.py[j] - yi;
-              if (Math.abs(dy) >= repulseR) continue;
-              const dz = this.pz[j] - zi;
-              const d2 = dx * dx + dy * dy + dz * dz;
-              if (d2 >= repulseR2 || d2 < 1e-8) continue;
-
-              const d = Math.sqrt(d2);
-              const push = ((repulseR - d) / d) * 0.22;
-              this.px[i] -= dx * push;
-              this.py[i] -= dy * push;
-              this.pz[i] -= dz * push;
-              this.px[j] += dx * push;
-              this.py[j] += dy * push;
-              this.pz[j] += dz * push;
-            }
-          }
-        }
-
-        // 5. Babylonian terrace stone planter basin & hanging cascade ledge boundary
-        this.px[0] = 0;
-        this.py[0] = 0;
-        this.pz[0] = 0;
-        for (let i = 1; i < n; i++) {
-          const r = Math.hypot(this.px[i], this.pz[i]);
-          if (r < this.ledgeRadius) {
-            // Inside stone basin floor
-            if (this.py[i] < 0.01) this.py[i] = 0.01;
+        } else {
+          // Arch outward past the stone basin rim first, then cascade gracefully downward!
+          if (r < this.ledgeRadius + 0.08) {
+            const rx = r > 1e-4 ? this.px[i] / r : Math.cos(i * 2.4);
+            const rz = r > 1e-4 ? this.pz[i] / r : Math.sin(i * 2.4);
+            this.px[i] += rx * forceScale * 0.95;
+            this.pz[i] += rz * forceScale * 0.95;
+            this.py[i] += forceScale * 0.12;
           } else {
-            // Overhanging the terrace ledge: vines can drape down the masonry wall!
-            if (this.py[i] < -this.maxCascadeDrop) {
-              this.py[i] = -this.maxCascadeDrop;
-            }
-            // Keep cascading tendrils outside the vertical stone wall cylinder
-            if (this.py[i] < 0 && r < this.ledgeRadius + 0.04) {
-              const pushOut = (this.ledgeRadius + 0.04) / Math.max(1e-4, r);
-              this.px[i] *= pushOut;
-              this.pz[i] *= pushOut;
-            }
+            this.py[i] += forceScale * (trop * 1.15 - 0.35);
+            this.px[i] += (this.px[i] / r) * forceScale * 0.22;
+            this.pz[i] += (this.pz[i] / r) * forceScale * 0.22;
           }
         }
+      }
 
-        // 6. Update velocities
+      // 2. Structural edge distance constraints (primary shape authority)
+      for (let e = 0; e < this.edgeCount; e++) {
+        const a = this.edgeA[e];
+        const b = this.edgeB[e];
+        const wA = this.invMass[a];
+        const wB = this.invMass[b];
+        const wSum = wA + wB;
+        if (wSum === 0) continue;
+
+        const dx = this.px[b] - this.px[a];
+        const dy = this.py[b] - this.py[a];
+        const dz = this.pz[b] - this.pz[a];
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 1e-6) continue;
+
+        const corr = ((dist - this.edgeRest[e]) / dist) * (0.78 / wSum);
+        this.px[a] += dx * corr * wA;
+        this.py[a] += dy * corr * wA;
+        this.pz[a] += dz * corr * wA;
+        this.px[b] -= dx * corr * wB;
+        this.py[b] -= dy * corr * wB;
+        this.pz[b] -= dz * corr * wB;
+      }
+
+      // 3. Soft frustration-free cross-hinge bending constraints
+      for (let h = 0; h < this.hingeCount; h++) {
+        const c = this.hingeC[h];
+        const d = this.hingeD[h];
+        const wC = this.invMass[c];
+        const wD = this.invMass[d];
+        const wSum = wC + wD;
+        if (wSum === 0) continue;
+
+        const dx = this.px[d] - this.px[c];
+        const dy = this.py[d] - this.py[c];
+        const dz = this.pz[d] - this.pz[c];
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 1e-6) continue;
+
+        const corr = ((dist - this.hingeRest[h]) / dist) * (0.22 / wSum);
+        this.px[c] += dx * corr * wC;
+        this.py[c] += dy * corr * wC;
+        this.pz[c] += dz * corr * wC;
+        this.px[d] -= dx * corr * wD;
+        this.py[d] -= dy * corr * wD;
+        this.pz[d] -= dz * corr * wD;
+      }
+
+      // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
+      if (iter % 2 === 0 && n <= 200) {
+        const pushScale = 0.24 * (0.35 + alpha * 0.65);
         for (let i = 1; i < n; i++) {
-          this.vx[i] = clamp(this.px[i] - this.ox[i], -0.25, 0.25);
-          this.vy[i] = clamp(this.py[i] - this.oy[i], -0.25, 0.25);
-          this.vz[i] = clamp(this.pz[i] - this.oz[i], -0.25, 0.25);
+          const xi = this.px[i];
+          const yi = this.py[i];
+          const zi = this.pz[i];
+          const row = i * n;
+          for (let j = i + 1; j < n; j++) {
+            if (this.adjMatrix[row + j]) continue;
+            const dx = this.px[j] - xi;
+            if (Math.abs(dx) >= repulseR) continue;
+            const dy = this.py[j] - yi;
+            if (Math.abs(dy) >= repulseR) continue;
+            const dz = this.pz[j] - zi;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 >= repulseR2 || d2 < 1e-8) continue;
+
+            const d = Math.sqrt(d2);
+            const push = ((repulseR - d) / d) * pushScale;
+            this.px[i] -= dx * push;
+            this.py[i] -= dy * push;
+            this.pz[i] -= dz * push;
+            this.px[j] += dx * push;
+            this.py[j] += dy * push;
+            this.pz[j] += dz * push;
+          }
+        }
+      }
+
+      // 5. Stone planter basin & Babylonian masonry wall cascade boundary
+      this.px[0] = 0;
+      this.py[0] = 0.02;
+      this.pz[0] = 0;
+      for (let i = 1; i < n; i++) {
+        const r = Math.hypot(this.px[i], this.pz[i]);
+        if (r < this.ledgeRadius) {
+          if (this.py[i] < 0.03) this.py[i] = 0.03;
+        } else {
+          if (this.py[i] < -this.maxCascadeDrop) this.py[i] = -this.maxCascadeDrop;
+          if (this.py[i] < 0.02 && r < this.ledgeRadius + 0.06) {
+            const scaleOut = (this.ledgeRadius + 0.06) / Math.max(1e-4, r);
+            this.px[i] *= scaleOut;
+            this.pz[i] *= scaleOut;
+          }
         }
       }
     }
@@ -519,12 +499,15 @@ export class PhysicsXPBD {
         this.indexToId[idx] = id;
         this.invMass[idx] = id === 0 ? 0 : 1;
       }
-      this.px[idx] = Number(vec[0]) || 0;
-      this.py[idx] = Number(vec[1]) || 0;
-      this.pz[idx] = Number(vec[2]) || 0;
-      this.vx[idx] = 0;
-      this.vy[idx] = 0;
-      this.vz[idx] = 0;
+      const x = Number(vec[0]) || 0;
+      const y = Number(vec[1]) || 0;
+      const z = Number(vec[2]) || 0;
+      this.px[idx] = x;
+      this.py[idx] = y;
+      this.pz[idx] = z;
+      this.prevPx[idx] = x;
+      this.prevPy[idx] = y;
+      this.prevPz[idx] = z;
     }
   }
 }

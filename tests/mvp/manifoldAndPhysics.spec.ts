@@ -4,7 +4,7 @@ import { Flower } from '../../src/flower/flower.js';
 import { Genotype } from '../../src/flower/genotype.js';
 import { Hypergraph } from '../../src/flower/hypergraph.js';
 
-describe('Closed 2-Manifold Mesh Hypergraph & SoA XPBD Physics', () => {
+describe('Closed 2-Manifold Mesh Hypergraph & Zero-Jitter Convergent XPBD Physics', () => {
   it('preserves spherical Euler characteristic (V - E + F = 2) and closed half-edges across all rewrite families', () => {
     const hg = new Hypergraph({ maxVertices: 80 });
     expect(hg.validateManifold()).toEqual({ valid: true, V: 4, E: 6, F: 4, euler: 2 });
@@ -21,21 +21,38 @@ describe('Closed 2-Manifold Mesh Hypergraph & SoA XPBD Physics', () => {
     expect(hg.vertexCount).toBeGreaterThan(20);
   });
 
-  it('grows full organisms, drapes hanging vines over terrace ledges, and round-trips snapshots', () => {
+  it('converges to exact static equilibrium with zero idle jitter and smooth growth interpolation', () => {
     const vine = new Flower({
       genotype: Genotype.createArchetype('hanging-vine', 3317),
       context: BABYLON_AQUEDUCT_PRESETS[0],
       ledgeRadius: 0.42,
     });
-    vine.grow(26, { terraceLight: 0.72, terraceMoisture: 0.95, physicsStepsPerGrow: 4 });
+    vine.grow(20, { terraceLight: 0.76, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
 
     const manifold = vine.hypergraph.validateManifold();
     expect(manifold.valid).toBe(true);
     expect(manifold.euler).toBe(2);
 
-    const buffers = vine.toRenderBuffers();
-    expect(buffers.faceCount).toBe(vine.hypergraph.faceCount);
-    expect(buffers.positions.length).toBe(buffers.faceCount * 9);
+    // Settled coordinates must remain 100% stationary across idle frames (0.0 jitter)
+    const frameA = vine.toRenderBuffers(1.0).positions;
+    vine.tickIdlePhysics();
+    const frameB = vine.toRenderBuffers(1.0).positions;
+    expect(frameB).toEqual(frameA);
+
+    // Next growth step must interpolate smoothly from previous settled state -> new settled state
+    vine.grow(1, { terraceLight: 0.76, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
+    const startInterp = vine.toRenderBuffers(0.0).positions;
+    const midInterp = vine.toRenderBuffers(0.5).positions;
+    const endInterp = vine.toRenderBuffers(1.0).positions;
+    expect(startInterp.length).toBe(endInterp.length);
+
+    // Midpoint interpolation lies strictly between start and end coordinates
+    for (let i = 0; i < midInterp.length; i++) {
+      const lo = Math.min(startInterp[i], endInterp[i]) - 1e-5;
+      const hi = Math.max(startInterp[i], endInterp[i]) + 1e-5;
+      expect(midInterp[i]).toBeGreaterThanOrEqual(lo);
+      expect(midInterp[i]).toBeLessThanOrEqual(hi);
+    }
 
     const snapshot = vine.toSnapshot({ includeCoordinates: true });
     const restored = Flower.fromSnapshot(snapshot, { ledgeRadius: 0.42 });

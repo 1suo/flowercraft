@@ -91,7 +91,7 @@ export function screenDiverseMutationBatch({
     generation: parentGeneration,
     maxVertices: 96,
   });
-  parentRef.grow(previewAge, { terraceLight, terraceMoisture, physicsStepsPerGrow: 2 });
+  parentRef.grow(previewAge, { terraceLight, terraceMoisture, physicsStepsPerGrow: 8 });
   const parentVec = extractPhenotypeVector(parentRef);
   const parentSummary = parentRef.getTelemetrySummary();
 
@@ -125,7 +125,7 @@ export function screenDiverseMutationBatch({
     specimen.grow(previewAge, {
       terraceLight,
       terraceMoisture,
-      physicsStepsPerGrow: 2,
+      physicsStepsPerGrow: 8,
     });
 
     const vec = extractPhenotypeVector(specimen);

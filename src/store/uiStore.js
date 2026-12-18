@@ -2,16 +2,23 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
 export const useUiStore = defineStore('ui', () => {
-  const hudTab = ref('inspect'); // 'inspect' | 'breed' | 'aqueduct' | 'archive'
-  const pixelScale = ref(2); // 1 = crisp hi-dpi, 2 = @dmitri_builds pixel shader, 3 = chunky retro pixel
-  const ditherStrength = ref(0.55);
-  const hologramEnabled = ref(true);
-  const mobileHudExpanded = ref(false);
+  // Four clear, dedicated screens:
+  // 'gardens'   -> 3D Hanging Gardens Terraces & Selected Basin Actions
+  // 'nursery'   -> Royal Nursery (Human Selection, Crossbreeding & Offspring Picker)
+  // 'aqueduct'  -> Aqueduct Alchemy (Summit Water Chemistry & Molecular Structures)
+  // 'herbarium' -> Royal Herbarium (Saved Lineages, Seed Sharing & TON Inscription)
+  const activeScreen = ref('gardens');
+  const pixelScale = ref(2); // 1 = High Detail, 2 = Crisp Pixel Art, 3 = Classic Mosaic
+  const ditherStrength = ref(0.45);
 
   const toasts = ref([]);
   let nextToastId = 1;
 
-  function addToast({ type = 'info', title = '', message = '', duration = 3600 } = {}) {
+  function setScreen(screen) {
+    activeScreen.value = screen;
+  }
+
+  function addToast({ type = 'info', title = '', message = '', duration = 3800 } = {}) {
     const id = nextToastId++;
     toasts.value.unshift({ id, type, title, message });
     if (toasts.value.length > 3) toasts.value.length = 3;
@@ -31,12 +38,11 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    hudTab,
+    activeScreen,
     pixelScale,
     ditherStrength,
-    hologramEnabled,
-    mobileHudExpanded,
     toasts,
+    setScreen,
     addToast,
     dismissToast,
     cyclePixelScale,

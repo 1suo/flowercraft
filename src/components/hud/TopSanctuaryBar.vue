@@ -1,117 +1,102 @@
 <template>
-  <header class="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-wrap items-center justify-between gap-2 p-2.5 sm:px-4 sm:py-3">
-    <!-- Left Crest & Sanctuary Ecology Telemetry -->
-    <div class="pointer-events-auto hg-tablet flex items-center gap-3 px-3 py-1.5">
-      <div class="flex items-center gap-2">
-        <span class="inline-block h-2.5 w-2.5 bg-cyan-400 shadow-[0_0_8px_#4be3ff]" />
+  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 babylon-lapis-banner shadow-lg">
+    <div class="mx-auto flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
+      <!-- Left: Babylonian Sanctuary Crest & Live Season Summary -->
+      <div class="flex items-center gap-3">
+        <div class="flex h-8 w-8 items-center justify-center rounded border border-amber-400/50 bg-[#1c1417] text-amber-300 font-babylon text-sm font-bold">
+          ✦
+        </div>
         <div>
-          <div class="text-[11px] font-bold uppercase tracking-[0.14em] text-white leading-none">
-            Babylon Gardens
-          </div>
-          <div class="mt-0.5 text-[9px] uppercase tracking-wider text-cyan-300/80 leading-none">
-            {{ store.aqueductSummary.title }}
+          <h1 class="font-babylon text-sm sm:text-base font-bold tracking-wide text-amber-200 leading-tight">
+            Hanging Gardens of Babylon
+          </h1>
+          <div class="text-[11px] text-blue-100/80 flex items-center gap-2">
+            <span>Season <strong class="text-white font-mono-num">{{ store.ecosystemStats.season }}</strong></span>
+            <span>·</span>
+            <span><strong class="text-emerald-300 font-mono-num">{{ store.ecosystemStats.occupiedCount }}/{{ store.ecosystemStats.totalPlots }}</strong> Terraces Planted</span>
+            <span class="hidden md:inline">· Spring: <strong class="text-amber-200">{{ store.aqueductSummary.title }}</strong></span>
           </div>
         </div>
       </div>
 
-      <div class="hidden sm:flex items-center gap-3 border-l border-cyan-400/20 pl-3 text-[10px] tabular-nums">
-        <div>
-          <span class="text-slate-400">SEASON </span>
-          <span class="font-bold text-white">{{ store.ecosystemStats.season }}</span>
-        </div>
-        <div>
-          <span class="text-slate-400">FLORA </span>
-          <span class="font-bold text-emerald-300">{{ store.ecosystemStats.occupiedCount }}/{{ store.ecosystemStats.totalPlots }}</span>
-        </div>
-        <div>
-          <span class="text-slate-400">FIT </span>
-          <span class="font-bold text-cyan-300">{{ Math.round(store.ecosystemStats.meanFitness * 100) }}%</span>
-        </div>
-        <div title="Royal Amber yielded by blooming terraces">
-          <span class="text-amber-300">✦ {{ store.profile.amber }}</span>
-        </div>
-      </div>
-    </div>
+      <!-- Center: 4 Unmistakable Primary Screens -->
+      <nav class="order-3 w-full lg:order-none lg:w-auto flex items-center gap-1.5 overflow-x-auto pt-1 lg:pt-0">
+        <button
+          v-for="item in screens"
+          :key="item.id"
+          type="button"
+          class="babylon-btn flex-1 lg:flex-initial whitespace-nowrap !py-1.5 !px-3"
+          :class="uiStore.activeScreen === item.id ? 'babylon-btn-gold' : ''"
+          @click="selectScreen(item.id)"
+        >
+          <span>{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </button>
+      </nav>
 
-    <!-- Right Simulation Transport, Shader Controls & TonConnect -->
-    <div class="pointer-events-auto flex items-center gap-1.5">
-      <div class="hg-tablet flex items-center gap-1 p-1">
+      <!-- Right: Clear Season Progression & Pixel Style Actions -->
+      <div class="flex items-center gap-1.5">
         <button
           type="button"
-          class="hg-btn !px-2 !py-1"
-          :class="{ 'hg-btn-cyan': store.simSpeed === 0 }"
-          title="Pause Simulation"
-          @click="store.simSpeed = 0"
-        >
-          ⏸
-        </button>
-        <button
-          type="button"
-          class="hg-btn !px-2 !py-1"
-          :class="{ 'hg-btn-cyan': store.simSpeed === 1 }"
-          title="Normal Life Flow"
-          @click="store.simSpeed = 1"
-        >
-          1×
-        </button>
-        <button
-          type="button"
-          class="hg-btn !px-2 !py-1"
-          :class="{ 'hg-btn-cyan': store.simSpeed === 3 }"
-          title="Fast Multi-Season Evolution"
-          @click="store.simSpeed = 3"
-        >
-          3×
-        </button>
-        <button
-          type="button"
-          class="hg-btn !px-2 !py-1"
-          title="Advance 1 Ecological Season"
+          class="babylon-btn babylon-btn-gold !py-1.5 !px-3"
+          title="Grow all terrace plants by one season and cascade water downstream"
           @click="store.stepEcosystemSeason(1)"
         >
-          +1S
+          ☀ Advance Season
         </button>
+
         <button
           type="button"
-          class="hg-btn !px-2 !py-1 hidden md:inline-flex"
-          :class="store.naturalSelectionEnabled ? 'hg-btn-amber' : ''"
-          title="Toggle Autonomous Natural Selection (Culling & Seed Dispersal)"
-          @click="store.toggleNaturalSelection()"
+          class="babylon-btn !py-1.5 !px-2.5"
+          :class="store.simSpeed > 0 ? 'babylon-btn-jade' : ''"
+          title="Automatically advance seasons over time"
+          @click="cycleAutoSeasons"
         >
-          ECO:{{ store.naturalSelectionEnabled ? 'AUTO' : 'HOLD' }}
+          {{ autoLabel }}
         </button>
+
         <button
           type="button"
-          class="hg-btn !px-2 !py-1"
-          title="Cycle Three.js Pixel-Art Dither Resolution"
+          class="babylon-btn !py-1.5 !px-2.5 hidden sm:inline-flex"
+          title="Switch pixel-art mosaic resolution"
           @click="uiStore.cyclePixelScale()"
         >
-          PX {{ uiStore.pixelScale }}×
+          Mosaic {{ uiStore.pixelScale }}×
         </button>
-        <button
-          type="button"
-          class="hg-btn !px-2 !py-1 hidden sm:inline-flex"
-          :class="uiStore.hologramEnabled ? 'hg-btn-cyan' : ''"
-          title="Toggle Summit Specimen Hologram Projector"
-          @click="uiStore.hologramEnabled = !uiStore.hologramEnabled"
-        >
-          HOLO
-        </button>
-      </div>
-
-      <!-- Singleton TonConnect Wallet Root (only active/needed when user wants on-chain DNA) -->
-      <div class="hidden sm:flex items-center scale-90 origin-right">
-        <TonConnectButton button-root-id="babylon-ton-connect-root" />
       </div>
     </div>
   </header>
 </template>
 
 <script setup>
-import { TonConnectButton } from '../../tonconnect';
+import { computed } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 
 const store = useStore();
 const uiStore = useUiStore();
+
+const screens = [
+  { id: 'gardens', icon: '🏛', label: '1. Terraces' },
+  { id: 'nursery', icon: '✿', label: '2. Royal Nursery' },
+  { id: 'aqueduct', icon: '💧', label: '3. Aqueduct Spring' },
+  { id: 'herbarium', icon: '📜', label: '4. Herbarium & Chain' },
+];
+
+const autoLabel = computed(() => {
+  if (store.simSpeed === 0) return 'Auto: Off';
+  if (store.simSpeed === 1) return 'Auto: Gentle';
+  return 'Auto: Fast';
+});
+
+function cycleAutoSeasons() {
+  store.simSpeed = store.simSpeed === 0 ? 1 : store.simSpeed === 1 ? 3 : 0;
+}
+
+function selectScreen(id) {
+  uiStore.setScreen(id);
+  if (id === 'nursery' && store.breedingCandidates.length === 0) {
+    store.generateBreedingBatch();
+  }
+}
 </script>

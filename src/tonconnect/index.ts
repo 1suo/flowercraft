@@ -13,13 +13,31 @@ import {
 import type { Wallet } from '@tonconnect/sdk';
 import { useStore } from '../store/index.js';
 
-const tonConnectUiKey: InjectionKey<TonConnectUI> = Symbol('tonConnectUI');
+const tonConnectUiKey: InjectionKey<TonConnectUI | null> = Symbol('tonConnectUI');
+
+function getOrCreateTonConnectSingleton(options: TonConnectUiCreateOptions): TonConnectUI | null {
+  const g = globalThis as any;
+  if (g.__babylonTonConnectUI) return g.__babylonTonConnectUI as TonConnectUI;
+  if (typeof window === 'undefined') return null;
+  try {
+    const instance = new TonConnectUI(options);
+    g.__babylonTonConnectUI = instance;
+    return instance;
+  } catch (err) {
+    console.warn('TonConnectUI unavailable in current environment:', err);
+    return g.__babylonTonConnectUI || null;
+  }
+}
 
 export const useTonConnectUI = () => {
-  const tonConnectUI = inject(tonConnectUiKey);
-  if (!tonConnectUI) throw new Error('TonConnectUIProvider is not mounted.');
+  const tonConnectUI = inject(tonConnectUiKey, null);
   const setOptions = (options: TonConnectUiOptions) => {
-    tonConnectUI.uiOptions = options;
+    if (!tonConnectUI) return;
+    try {
+      tonConnectUI.uiOptions = options;
+    } catch {
+      // Ignore transient unmount / absent root element
+    }
   };
   return [tonConnectUI, setOptions] as const;
 };
@@ -34,11 +52,22 @@ export const TonConnectUIProvider = defineComponent({
   },
   setup(props, { slots }) {
     const mainStore = useStore();
-    const tonConnectUI = new TonConnectUI(props.options);
+    const tonConnectUI = getOrCreateTonConnectSingleton(props.options);
+
+    if (!tonConnectUI) {
+      provide(tonConnectUiKey, null);
+      return () => h('div', { class: 'h-full w-full' }, slots.default?.());
+    }
+
     const expectedChain = (String(import.meta.env.VITE_TON_NETWORK || '').toLowerCase() === 'mainnet' ? '-239' : '-3') as any;
-    tonConnectUI.setConnectionNetwork(expectedChain);
-    tonConnectUI.setConnectRequestParameters({ state: 'loading' });
-    let currentWallet: Wallet | null = null;
+    try {
+      tonConnectUI.setConnectionNetwork(expectedChain);
+      tonConnectUI.setConnectRequestParameters({ state: 'loading' });
+    } catch {
+      // Ignore duplicate network setup during HMR
+    }
+
+    let currentWallet: Wallet | null = tonConnectUI.wallet || null;
     let previousWalletKey = '';
     let challengeRevision = 0;
     let statusRevision = 0;
@@ -48,6 +77,7 @@ export const TonConnectUIProvider = defineComponent({
     const walletKey = (wallet: Wallet | null) => wallet
       ? `${wallet.account.address}|${wallet.account.chain}`
       : '';
+
     const configureProofRequest = async () => {
       const revision = ++challengeRevision;
       if (challengeRetryTimer) {
@@ -55,8 +85,8 @@ export const TonConnectUIProvider = defineComponent({
         challengeRetryTimer = null;
       }
       if (tonConnectUI.connected || !mainStore.authenticated || mainStore.usingDevelopmentSession) return;
-      tonConnectUI.setConnectRequestParameters({ state: 'loading' });
       try {
+        tonConnectUI.setConnectRequestParameters({ state: 'loading' });
         const challenge = await mainStore.requestTonProofChallenge();
         if (revision !== challengeRevision || tonConnectUI.connected) return;
         tonConnectUI.setConnectRequestParameters({
@@ -64,12 +94,12 @@ export const TonConnectUIProvider = defineComponent({
           value: { tonProof: challenge.payload },
         });
       } catch {
-        // Keep the connection request unavailable until an authenticated challenge can be loaded.
         if (revision === challengeRevision && !tonConnectUI.connected) {
           challengeRetryTimer = setTimeout(() => { void configureProofRequest(); }, 5_000);
         }
       }
     };
+
     const authenticateWallet = async (wallet: Wallet | null) => {
       const revision = ++statusRevision;
       currentWallet = wallet;
@@ -98,7 +128,6 @@ export const TonConnectUIProvider = defineComponent({
           if (verified) return;
         } catch (cause) {
           proofError = cause instanceof Error ? cause.message : 'TON wallet ownership verification failed.';
-          // A restored connection can contain an already-consumed proof; try its cached server session.
         }
       } else if (reply && 'error' in reply) {
         proofError = `TON wallet proof failed: ${String(reply.error || 'the wallet rejected the proof request')}.`;
@@ -131,9 +160,11 @@ export const TonConnectUIProvider = defineComponent({
     void tonConnectUI.connectionRestored.then(() => {
       if (currentWallet) return authenticateWallet(currentWallet);
       return configureProofRequest();
-    });
+    }).catch(() => {});
+
     challengeTimer = setInterval(() => { void configureProofRequest(); }, 8 * 60 * 1_000);
     provide(tonConnectUiKey, tonConnectUI);
+
     onBeforeUnmount(() => {
       challengeRevision += 1;
       statusRevision += 1;
@@ -144,9 +175,11 @@ export const TonConnectUIProvider = defineComponent({
       if (challengeTimer) clearInterval(challengeTimer);
       if (challengeRetryTimer) clearTimeout(challengeRetryTimer);
     });
-    return () => h('div', slots.default?.());
+
+    return () => h('div', { class: 'h-full w-full' }, slots.default?.());
   },
 });
+
 export const TonConnectButton = defineComponent({
   name: 'TonConnectButton',
   inheritAttrs: false,
@@ -158,7 +191,11 @@ export const TonConnectButton = defineComponent({
   },
   setup(props, { attrs }) {
     const [, setOptions] = useTonConnectUI();
-    onMounted(() => setOptions({ buttonRootId: props.buttonRootId }));
+    onMounted(() => {
+      if (typeof document !== 'undefined' && document.getElementById(props.buttonRootId)) {
+        setOptions({ buttonRootId: props.buttonRootId });
+      }
+    });
     onBeforeUnmount(() => setOptions({ buttonRootId: null }));
     return () => h('div', {
       ...attrs,

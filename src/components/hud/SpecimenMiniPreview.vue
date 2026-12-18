@@ -1,5 +1,5 @@
 <template>
-  <div class="relative flex items-center justify-center overflow-hidden bg-[#071019] border border-cyan-400/20">
+  <div class="relative flex items-center justify-center overflow-hidden rounded-md bg-[#181219] border border-amber-500/25">
     <canvas
       ref="canvasRef"
       :width="pixelWidth"
@@ -8,9 +8,9 @@
     />
     <div
       v-if="!flower"
-      class="absolute inset-0 flex items-center justify-center text-[9px] uppercase tracking-widest text-slate-500"
+      class="absolute inset-0 flex items-center justify-center text-xs text-amber-200/45"
     >
-      Empty Basin
+      Empty Stone Basin
     </div>
   </div>
 </template>
@@ -21,8 +21,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 const props = defineProps({
   flower: { type: Object, default: null },
   revision: { type: Number, default: 0 },
-  pixelWidth: { type: Number, default: 132 },
-  pixelHeight: { type: Number, default: 84 },
+  pixelWidth: { type: Number, default: 156 },
+  pixelHeight: { type: Number, default: 104 },
   autoRotate: { type: Boolean, default: true },
 });
 
@@ -40,18 +40,14 @@ function drawFrame() {
   const H = props.pixelHeight;
   ctx.clearRect(0, 0, W, H);
 
-  // Subtle diegetic pixel telemetry grid lines
-  ctx.fillStyle = 'rgba(75, 227, 255, 0.05)';
-  for (let y = 12; y < H; y += 16) {
-    ctx.fillRect(0, y, W, 1);
-  }
-  ctx.fillStyle = 'rgba(75, 227, 255, 0.14)';
-  ctx.fillRect(10, H - 12, W - 20, 1);
+  // Subtle carved stone pedestal baseline
+  ctx.fillStyle = 'rgba(216, 165, 108, 0.25)';
+  ctx.fillRect(16, H - 11, W - 32, 2);
 
   const flw = props.flower;
   if (!flw) return;
 
-  const buffers = flw.toRenderBuffers();
+  const buffers = flw.toRenderBuffers(1.0);
   const pos = buffers.positions;
   const col = buffers.colors;
   const fCount = buffers.faceCount;
@@ -62,7 +58,6 @@ function drawFrame() {
   const pitchCos = 0.94;
   const pitchSin = 0.34;
 
-  // Compute bounding box in rotated view space
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -81,9 +76,9 @@ function drawFrame() {
     if (ry > maxY) maxY = ry;
   }
 
-  const spanX = Math.max(0.45, maxX - minX);
-  const spanY = Math.max(0.45, maxY - minY);
-  const scale = Math.min((W - 22) / spanX, (H - 18) / spanY);
+  const spanX = Math.max(0.48, maxX - minX);
+  const spanY = Math.max(0.48, maxY - minY);
+  const scale = Math.min((W - 24) / spanX, (H - 22) / spanY);
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
 
@@ -105,12 +100,11 @@ function drawFrame() {
       };
     });
 
-    // Face normal lighting in rotated view
     const ux = pts[1].sx - pts[0].sx;
     const uy = pts[1].sy - pts[0].sy;
     const vx = pts[2].sx - pts[0].sx;
     const vy = pts[2].sy - pts[0].sy;
-    const facing = (ux * vy - uy * vx) >= 0 ? 1.05 : 0.78;
+    const facing = (ux * vy - uy * vx) >= 0 ? 1.06 : 0.80;
 
     const r = Math.min(255, Math.round(((col[b] + col[b + 3] + col[b + 6]) / 3) * 255 * facing));
     const g = Math.min(255, Math.round(((col[b + 1] + col[b + 4] + col[b + 7]) / 3) * 255 * facing));
@@ -136,7 +130,6 @@ function drawFrame() {
     ctx.fill();
   }
 
-  // Crisp glowing blossom pixels
   for (const anc of buffers.bloomAnchors) {
     const rx = anc.x * cosA - anc.z * sinA;
     const rz = anc.x * sinA + anc.z * cosA;
@@ -157,8 +150,8 @@ onMounted(() => {
     let last = performance.now();
     const tick = (now) => {
       rafId = requestAnimationFrame(tick);
-      if (now - last >= 48) {
-        angle += 0.035;
+      if (now - last >= 60) {
+        angle += 0.022;
         last = now;
         drawFrame();
       }
@@ -169,9 +162,7 @@ onMounted(() => {
 
 watch(
   () => [props.flower, props.revision],
-  () => {
-    if (!props.autoRotate) drawFrame();
-  },
+  () => drawFrame(),
 );
 
 onBeforeUnmount(() => {

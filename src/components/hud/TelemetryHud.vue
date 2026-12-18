@@ -1,601 +1,682 @@
 <template>
+  <!-- ==================== SCREEN 1: 3D HANGING GARDENS TERRACE INSPECTOR ==================== -->
   <aside
-    class="pointer-events-auto fixed z-30 hg-tablet flex flex-col transition-all duration-200
-           left-2 right-2 bottom-2 md:left-auto md:right-4 md:top-16 md:bottom-4 md:w-[364px]"
-    :class="mobileExpanded ? 'max-h-[72dvh] md:max-h-none' : 'max-h-[146px] md:max-h-none'"
+    v-if="uiStore.activeScreen === 'gardens'"
+    class="pointer-events-auto fixed z-30 babylon-panel flex flex-col overflow-hidden
+           left-2 right-2 bottom-2 h-[44dvh]
+           lg:left-auto lg:right-4 lg:top-[72px] lg:bottom-4 lg:h-auto lg:w-[400px]"
   >
-    <!-- Top Specimen Header (always visible, tap on mobile to expand/collapse) -->
-    <div
-      class="flex items-center justify-between gap-2 border-b border-cyan-400/20 px-3 py-2 cursor-pointer md:cursor-default"
-      @click="toggleMobileSheet"
-    >
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div
-          class="flex h-7 w-8 shrink-0 items-center justify-center border text-xs font-bold tabular-nums"
-          :style="{
-            borderColor: primaryAccentCss,
-            color: primaryAccentCss,
-            backgroundColor: 'rgba(12, 24, 38, 0.9)',
-          }"
-        >
-          {{ String(store.selectedPlotIndex + 1).padStart(2, '0') }}
+    <!-- Selected Terrace Header -->
+    <div class="babylon-lapis-banner px-4 py-2.5 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">
+          {{ store.selectedPlotMeta.tierName }} · Basin {{ store.selectedPlotIndex + 1 }} of 14
         </div>
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="truncate text-[11px] font-bold uppercase tracking-wider text-white">
-              {{ telemetry ? telemetry.name : 'Open Terrace Basin' }}
-            </span>
-            <span
-              v-if="store.selectedSlot?.pinned"
-              class="text-[10px] text-amber-300"
-              title="Royal Keeper — protected from natural turnover"
+        <h2 class="font-babylon text-base font-bold text-white truncate">
+          {{ telemetry ? telemetry.name : 'Empty Carved Stone Basin' }}
+        </h2>
+      </div>
+      <span
+        v-if="telemetry"
+        class="shrink-0 rounded border border-amber-400/45 bg-[#1b1418] px-2 py-0.5 text-xs font-semibold text-amber-200"
+      >
+        Gen {{ telemetry.generation }}
+      </span>
+    </div>
+
+    <!-- Scrollable Inspector & Clear Gardener Actions -->
+    <div class="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
+      <!-- 14-Basin Stepped Ziggurat Map (Click here or click directly on the 3D Ziggurat) -->
+      <div class="babylon-card p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-semibold text-amber-200">Stepped Terrace Basins</span>
+          <span class="text-[#b5a180]">Click basin or 3D stone pot</span>
+        </div>
+
+        <div v-for="tier in tierRows" :key="tier.id" class="flex items-center gap-2">
+          <span class="w-24 shrink-0 text-[11px] text-[#d7c7aa] truncate" :title="tier.hint">
+            {{ tier.shortName }}
+          </span>
+          <div
+            class="flex-1 grid gap-1"
+            :style="{ gridTemplateColumns: `repeat(${tier.slots.length}, minmax(0, 1fr))` }"
+          >
+            <button
+              v-for="slot in tier.slots"
+              :key="slot.plotIndex"
+              type="button"
+              class="relative h-7 rounded border flex items-center justify-center transition-all"
+              :class="basinPillClass(slot)"
+              :title="`Basin ${slot.plotIndex + 1}: ${slot.summary ? slot.summary.name : 'Empty Stone Basin'}`"
+              @click="store.selectPlot(slot.plotIndex)"
             >
-              ♛
-            </span>
-          </div>
-          <div class="text-[9px] uppercase tracking-wider text-cyan-300/80 truncate">
-            {{ store.selectedPlotMeta.code }} · {{ store.selectedPlotMeta.tierName }}
-            <template v-if="telemetry"> · G{{ telemetry.generation }} · {{ telemetry.formLabel }}</template>
+              <span
+                v-if="slot.occupied"
+                class="h-3 w-3 rounded-sm border border-black/40"
+                :style="{ backgroundColor: slotDotColor(slot) }"
+              />
+              <span v-else class="text-xs text-[#8e7b5e]">+</span>
+              <span
+                v-if="slot.pinned"
+                class="absolute -top-1.5 -right-1 text-[10px] text-amber-300 drop-shadow"
+                title="Protected Royal Keeper"
+              >
+                ★
+              </span>
+            </button>
           </div>
         </div>
       </div>
 
-      <button
-        type="button"
-        class="md:hidden hg-btn !px-2 !py-0.5 text-[9px]"
-        @click.stop="mobileExpanded = !mobileExpanded"
-      >
-        {{ mobileExpanded ? '▼' : '▲ HUD' }}
-      </button>
-    </div>
-
-    <!-- Navigation Sub-Tabs -->
-    <nav class="grid grid-cols-4 border-b border-cyan-400/20 bg-[#071019]/80 text-[9px] font-bold uppercase tracking-wider">
-      <button
-        v-for="tab in tabs"
-        :key="tab.id"
-        type="button"
-        class="py-1.5 text-center transition-colors border-b-2"
-        :class="uiStore.hudTab === tab.id
-          ? 'border-cyan-300 text-cyan-200 bg-cyan-400/10'
-          : 'border-transparent text-slate-400 hover:text-slate-200'"
-        @click="selectTab(tab.id)"
-      >
-        {{ tab.label }}
-      </button>
-    </nav>
-
-    <!-- Scrollable Body -->
-    <div class="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-0">
-      <!-- ==================== TAB 1: INSPECT ==================== -->
-      <template v-if="uiStore.hudTab === 'inspect'">
-        <!-- Hero Rotating Pixel Specimen Viewport -->
-        <div class="relative h-[96px] w-full">
+      <!-- CASE A: LIVING PLANT IN SELECTED BASIN -->
+      <template v-if="telemetry">
+        <!-- Botanical Portrait & Vital Summary -->
+        <div class="grid grid-cols-12 gap-2.5 items-stretch">
           <SpecimenMiniPreview
-            class="h-full w-full"
+            class="col-span-6 h-28"
             :flower="store.selectedSlot?.flower || null"
             :revision="store.simRevision"
-            :pixel-width="172"
-            :pixel-height="92"
+            :pixel-width="156"
+            :pixel-height="108"
           />
-          <div
-            v-if="telemetry"
-            class="pointer-events-none absolute top-1.5 left-2 flex gap-2 text-[8px] uppercase text-cyan-200/80 tabular-nums"
-          >
-            <span>AGE {{ telemetry.age }}</span>
-            <span>CELLS {{ telemetry.cellCount }}</span>
-            <span>FACES {{ telemetry.faceCount }}</span>
-          </div>
-          <div
-            v-if="telemetry && telemetry.span.cascade > 0.1"
-            class="pointer-events-none absolute bottom-1.5 right-2 bg-cyan-950/80 border border-cyan-400/30 px-1.5 py-0.5 text-[8px] text-cyan-200"
-          >
-            DRAPE {{ telemetry.span.cascade }}m
-          </div>
-        </div>
-
-        <!-- Middle Row: Cyan Ecosystem Waveform Sparkline + Segmented Fitness Ring Gauge -->
-        <div class="grid grid-cols-12 gap-2">
-          <!-- Cyan Area/Line Ecosystem Sparkline -->
-          <div class="col-span-7 hg-subcard p-2 flex flex-col justify-between">
-            <div class="flex items-center justify-between text-[8px] uppercase tracking-wider text-slate-400">
-              <span>TERRACE FITNESS FLOW</span>
-              <span class="text-cyan-300 tabular-nums">DIV {{ Math.round(store.ecosystemStats.diversity * 100) }}%</span>
-            </div>
-            <svg viewBox="0 0 140 42" class="mt-1 h-11 w-full overflow-visible">
-              <polygon
-                v-if="sparklineAreaPoints"
-                :points="sparklineAreaPoints"
-                fill="rgba(75, 227, 255, 0.16)"
-              />
-              <polyline
-                v-if="sparklinePoints"
-                :points="sparklinePoints"
-                fill="none"
-                stroke="#4be3ff"
-                stroke-width="1.6"
-              />
-            </svg>
-          </div>
-
-          <!-- Color-Matched Segmented Ring Gauge -->
-          <div class="col-span-5 hg-subcard p-2 flex flex-col items-center justify-center">
-            <div class="relative h-14 w-14 flex items-center justify-center">
-              <svg viewBox="0 0 44 44" class="h-full w-full -rotate-90">
-                <circle
-                  cx="22"
-                  cy="22"
-                  r="17"
-                  fill="none"
-                  stroke="rgba(75, 227, 255, 0.12)"
-                  stroke-width="4.2"
-                  stroke-dasharray="4 2"
-                />
-                <circle
-                  cx="22"
-                  cy="22"
-                  r="17"
-                  fill="none"
-                  :stroke="primaryAccentCss"
-                  stroke-width="4.2"
-                  stroke-linecap="butt"
-                  :stroke-dasharray="`${fitnessArcLength} 120`"
-                />
-              </svg>
-              <div class="absolute inset-0 flex flex-col items-center justify-center tabular-nums">
-                <span class="text-[11px] font-bold text-white">
-                  {{ telemetry ? Math.round(telemetry.fitness.score * 100) : 0 }}
-                </span>
-                <span class="text-[7px] uppercase text-slate-400">FIT</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Lower Row: Chromophore Equalizer Chart + 4 Horizontal Vital Bars -->
-        <div v-if="telemetry" class="grid grid-cols-12 gap-2">
-          <!-- Equalizer Chromophore Bars -->
-          <div class="col-span-6 hg-subcard p-2 flex flex-col justify-between">
-            <div class="text-[8px] uppercase tracking-wider text-slate-400">
-              MOLECULAR SPECTRUM
-            </div>
-            <div class="mt-1.5 flex h-14 items-end gap-1.5 pt-1">
-              <div
-                v-for="mol in telemetry.spectrum"
-                :key="mol.id"
-                class="flex-1 flex flex-col items-center gap-0.5 h-full justify-end"
-                :title="`${mol.name} (${mol.formula}): ${mol.amount}M`"
-              >
-                <div
-                  class="w-full transition-all duration-200"
-                  :style="{
-                    height: `${Math.max(14, Math.min(100, Math.round(mol.amount * 36)))}%`,
-                    backgroundColor: rgbToCss(mol.rgb),
-                    boxShadow: mol.luminescence > 0.2 ? `0 0 6px ${rgbToCss(mol.rgb)}` : 'none',
-                  }"
-                />
-                <span class="text-[6.5px] text-slate-400 truncate max-w-full">{{ mol.formula.slice(0, 3) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4 Horizontal Vital Bars -->
-          <div class="col-span-6 hg-subcard p-2 flex flex-col justify-between space-y-1.5">
-            <div
-              v-for="bar in vitalBars"
-              :key="bar.label"
-              class="space-y-0.5"
-            >
-              <div class="flex justify-between text-[7.5px] uppercase tracking-wider">
-                <span class="text-slate-400">{{ bar.label }}</span>
-                <span class="text-slate-200 tabular-nums">{{ Math.round(bar.value * 100) }}%</span>
-              </div>
-              <div class="h-1.5 w-full bg-slate-900">
-                <div
-                  class="h-full transition-all duration-200"
-                  :style="{ width: `${Math.round(bar.value * 100)}%`, backgroundColor: bar.color }"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Royal Gardener Actions -->
-        <div v-if="telemetry" class="grid grid-cols-5 gap-1">
-          <button type="button" class="hg-btn hg-btn-cyan !px-1" title="Grow +6 ticks" @click="store.growSelectedSpecimenBurst(6)">
-            +GROW
-          </button>
-          <button
-            type="button"
-            class="hg-btn !px-1"
-            :class="store.selectedSlot?.pinned ? 'hg-btn-amber' : ''"
-            title="Protect Royal Keeper from natural turnover"
-            @click="store.togglePinSelectedPlot()"
-          >
-            ♛ KEEP
-          </button>
-          <button
-            type="button"
-            class="hg-btn !px-1"
-            :class="store.secondaryParentPlotIndex === store.selectedPlotIndex ? 'hg-btn-magenta' : ''"
-            title="Select as Pollen Co-Parent for 2-parent crossbreeding"
-            @click="store.setSecondaryParent(store.selectedPlotIndex)"
-          >
-            × MATE
-          </button>
-          <button type="button" class="hg-btn !px-1" title="Save to Royal Archive" @click="store.saveSelectedToArchive()">
-            ❖ SAVE
-          </button>
-          <button type="button" class="hg-btn !px-1 hover:!border-red-400/70" title="Compost plant into basin nutrients" @click="store.pruneSelectedPlot()">
-            ✂ CULL
-          </button>
-        </div>
-        <div v-else class="hg-subcard p-2.5 text-center space-y-2">
-          <div class="text-[10px] text-slate-300">
-            Soil enrichment: <span class="text-emerald-300 font-bold">{{ Math.round((store.selectedSlot?.soilEnrichment || 0) * 100) }}%</span>
-          </div>
-          <div class="flex justify-center gap-2">
-            <button type="button" class="hg-btn hg-btn-cyan" @click="openBreedFromEmpty">
-              Breed Offspring
-            </button>
-            <button type="button" class="hg-btn" @click="uiStore.hudTab = 'archive'">
-              Plant From Archive
-            </button>
-          </div>
-        </div>
-
-        <!-- Bottom 3-Tier Babylon Terrace Selector Matrix -->
-        <div class="hg-subcard p-2 space-y-1.5">
-          <div class="flex items-center justify-between text-[8px] uppercase tracking-wider text-slate-400">
-            <span>ZIGGURAT TERRACE BASINS</span>
-            <button type="button" class="text-cyan-300 hover:underline" @click="store.toggleNaturalSelection()">
-              NATURAL: {{ store.naturalSelectionEnabled ? 'ON' : 'OFF' }}
-            </button>
-          </div>
-          <div v-for="tierId in [3, 2, 1]" :key="tierId" class="flex items-center gap-1">
-            <span class="w-5 text-[8px] font-bold text-slate-400">T{{ tierId }}</span>
-            <div class="flex-1 grid gap-1" :style="{ gridTemplateColumns: `repeat(${plotsByTier(tierId).length}, minmax(0, 1fr))` }">
-              <button
-                v-for="slot in plotsByTier(tierId)"
-                :key="slot.plotIndex"
-                type="button"
-                class="relative h-6 border flex items-center justify-center transition-all"
-                :class="basinButtonClass(slot)"
-                :title="`${slot.code}: ${slot.summary ? slot.summary.name : 'Empty Basin'}`"
-                @click="store.selectPlot(slot.plotIndex)"
-              >
-                <span
-                  v-if="slot.occupied"
-                  class="h-2.5 w-2.5"
-                  :style="{ backgroundColor: slotDotColor(slot) }"
-                />
-                <span v-else class="text-[8px] text-slate-600">·</span>
-                <span v-if="slot.pinned" class="absolute -top-1 -right-0.5 text-[7px] text-amber-300">♛</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </template>
-
-      <!-- ==================== TAB 2: BREED (ARTIFICIAL SELECTION) ==================== -->
-      <template v-else-if="uiStore.hudTab === 'breed'">
-        <div class="hg-subcard p-2.5 space-y-2">
-          <div class="flex items-center justify-between text-[9px]">
-            <span class="uppercase text-slate-400">PRIMARY PARENT</span>
-            <span class="font-bold text-cyan-200 truncate max-w-[190px]">
-              {{ telemetry ? `${telemetry.name} (${store.selectedPlotMeta.code})` : 'Auto-pick fittest' }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between text-[9px]">
-            <span class="uppercase text-slate-400">POLLEN CO-PARENT</span>
-            <div v-if="mateSummary" class="flex items-center gap-1.5">
-              <span class="font-bold text-pink-300 truncate max-w-[155px]">{{ mateSummary }}</span>
-              <button type="button" class="text-slate-400 hover:text-white" @click="store.setSecondaryParent(null)">×</button>
-            </div>
-            <span v-else class="text-slate-500">Self / Click × MATE in Inspect</span>
-          </div>
-
-          <!-- Mutation Stride -->
-          <div class="grid grid-cols-3 gap-1 pt-1">
-            <button
-              v-for="s in ['refine', 'explore', 'wild']"
-              :key="s"
-              type="button"
-              class="hg-btn !py-1"
-              :class="store.breeding.stride === s ? 'hg-btn-cyan' : ''"
-              @click="store.breeding.stride = s"
-            >
-              {{ s }}
-            </button>
-          </div>
-
-          <!-- Trait Locks -->
-          <div class="grid grid-cols-3 gap-1">
-            <button
-              type="button"
-              class="hg-btn !py-1 !text-[8.5px]"
-              :class="store.breeding.lockShape ? 'hg-btn-amber' : ''"
-              @click="store.breeding.lockShape = !store.breeding.lockShape"
-            >
-              Lock Form
-            </button>
-            <button
-              type="button"
-              class="hg-btn !py-1 !text-[8.5px]"
-              :class="store.breeding.lockColor ? 'hg-btn-amber' : ''"
-              @click="store.breeding.lockColor = !store.breeding.lockColor"
-            >
-              Lock Color
-            </button>
-            <button
-              type="button"
-              class="hg-btn !py-1 !text-[8.5px]"
-              :class="store.breeding.mutateChemistry ? 'hg-btn-magenta' : ''"
-              @click="store.breeding.mutateChemistry = !store.breeding.mutateChemistry"
-            >
-              Drift Chem
-            </button>
-          </div>
-
-          <button
-            type="button"
-            class="hg-btn hg-btn-cyan w-full !py-2 !text-[10px]"
-            @click="store.generateBreedingBatch()"
-          >
-            ✦ Synthesize 4 Diverse Offspring
-          </button>
-        </div>
-
-        <!-- 2x2 Screened Offspring Candidates -->
-        <div v-if="store.breedingCandidates.length" class="grid grid-cols-2 gap-2">
-          <div
-            v-for="cand in store.breedingCandidates"
-            :key="cand.id"
-            class="hg-subcard p-1.5 flex flex-col justify-between space-y-1.5"
-            :class="store.plantingCandidateSlot === cand.slot ? '!border-emerald-400' : ''"
-          >
-            <div class="relative h-20 w-full">
-              <SpecimenMiniPreview
-                class="h-full w-full"
-                :flower="cand.flower"
-                :pixel-width="112"
-                :pixel-height="74"
-              />
-              <span class="absolute top-1 right-1 bg-slate-950/85 px-1 text-[7.5px] text-cyan-300 tabular-nums">
-                NOV {{ cand.noveltyPercent }}%
-              </span>
-            </div>
-
+          <div class="col-span-6 babylon-card p-2.5 flex flex-col justify-between text-xs">
             <div>
-              <div class="truncate text-[9.5px] font-bold text-white">{{ cand.name }}</div>
-              <div class="mt-0.5 flex flex-wrap gap-1">
-                <span
-                  v-for="badge in cand.traitBadges"
-                  :key="badge"
-                  class="bg-cyan-950/80 border border-cyan-400/25 px-1 py-0.5 text-[7px] uppercase text-cyan-200"
-                >
-                  {{ badge }}
-                </span>
+              <div class="font-semibold text-amber-200">{{ telemetry.formLabel }}</div>
+              <div class="mt-0.5 text-[11px] text-[#c7b699]">
+                Age {{ telemetry.age }} · {{ telemetry.cellCount }} Cells
               </div>
             </div>
-
-            <div class="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                class="hg-btn hg-btn-cyan !px-1 !py-1 !text-[8.5px]"
-                title="Plant into selected or nearest empty basin"
-                @click="store.plantCandidateInPlot(cand)"
-              >
-                Plant
-              </button>
-              <button
-                type="button"
-                class="hg-btn !px-1 !py-1 !text-[8.5px]"
-                :class="store.plantingCandidateSlot === cand.slot ? 'hg-btn-amber' : ''"
-                title="Click any 3D terrace basin on the Ziggurat to place"
-                @click="togglePickBasin(cand.slot)"
-              >
-                {{ store.plantingCandidateSlot === cand.slot ? 'Pick...' : 'Target' }}
-              </button>
+            <div class="space-y-1 pt-1 border-t border-amber-500/15 text-[11px]">
+              <div class="flex justify-between">
+                <span class="text-[#b5a180]">Overall Vitality</span>
+                <strong class="text-emerald-300 font-mono-num">{{ Math.round(telemetry.fitness.score * 100) }}%</strong>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-[#b5a180]">Genes Active</span>
+                <strong class="text-amber-200 font-mono-num">{{ Math.round(telemetry.expressionRatio * 100) }}%</strong>
+              </div>
             </div>
           </div>
         </div>
-        <div v-else class="hg-subcard p-4 text-center text-[9.5px] text-slate-400">
-          Synthesize a batch to screen 8 mutated/crossbred genotypes down to 4 mature, phenotypically distinct royal heirs.
-        </div>
-      </template>
 
-      <!-- ==================== TAB 3: AQUEDUCT CHEMISTRY ==================== -->
-      <template v-else-if="uiStore.hudTab === 'aqueduct'">
-        <div class="hg-subcard p-2.5 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[9px] uppercase text-slate-400">SUMMIT INFUSION PRESETS</span>
-            <span class="text-[9px] text-cyan-300 tabular-nums">
-              FLOW {{ Math.round(store.aqueductSummary.infusionRate * 100) }}%
-            </span>
+        <!-- Primary Royal Gardener Actions (Clear Plain-English Buttons) -->
+        <div class="space-y-1.5">
+          <button
+            type="button"
+            class="babylon-btn babylon-btn-gold w-full !py-2.5 !text-xs"
+            @click="openNurseryWithSelected"
+          >
+            ✿ Crossbreed & Select Offspring in Nursery
+          </button>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              class="babylon-btn babylon-btn-lapis !py-2"
+              @click="store.growSelectedSpecimenBurst(6)"
+            >
+              ☀ Nurture (+6 Growth)
+            </button>
+            <button
+              type="button"
+              class="babylon-btn !py-2"
+              :class="store.selectedSlot?.pinned ? 'babylon-btn-jade' : ''"
+              @click="store.togglePinSelectedPlot()"
+            >
+              {{ store.selectedSlot?.pinned ? '★ Royal Keeper' : '☆ Protect Plant' }}
+            </button>
           </div>
 
           <div class="grid grid-cols-2 gap-1.5">
             <button
+              type="button"
+              class="babylon-btn !py-1.5 !text-[11px]"
+              @click="store.saveSelectedToArchive()"
+            >
+              📜 Save to Herbarium
+            </button>
+            <button
+              type="button"
+              class="babylon-btn babylon-btn-danger !py-1.5 !text-[11px]"
+              @click="store.pruneSelectedPlot()"
+            >
+              ✂ Uproot & Compost
+            </button>
+          </div>
+        </div>
+
+        <!-- Plain-English Ecological Adaptation Bars -->
+        <div class="babylon-card p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-amber-200">Terrace Adaptation</span>
+            <span class="text-[11px] text-[#b5a180]">Natural selection forces</span>
+          </div>
+          <div v-for="bar in vitalBars" :key="bar.label" class="space-y-0.5">
+            <div class="flex justify-between text-[11px]">
+              <span class="text-[#d7c7aa]">{{ bar.label }}</span>
+              <span class="font-mono-num text-white">{{ Math.round(bar.value * 100) }}%</span>
+            </div>
+            <div class="h-1.5 w-full rounded-full bg-[#151017] overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all duration-300"
+                :style="{ width: `${Math.round(bar.value * 100)}%`, backgroundColor: bar.color }"
+              />
+            </div>
+          </div>
+
+          <!-- Synthesized Molecular Pigments -->
+          <div v-if="telemetry.spectrum.length" class="pt-1.5 border-t border-amber-500/15">
+            <div class="text-[11px] text-[#b5a180] mb-1.5">Synthesized Plant Pigments</div>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="mol in telemetry.spectrum.slice(0, 4)"
+                :key="mol.id"
+                class="inline-flex items-center gap-1.5 rounded bg-[#181219] border border-amber-500/20 px-2 py-0.5 text-[11px]"
+              >
+                <span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: rgbToCss(mol.rgb) }" />
+                <span class="text-[#ede3cf]">{{ mol.name }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- CASE B: EMPTY STONE BASIN — SOW FOUNDER SEEDS OR BREED -->
+      <template v-else>
+        <div class="babylon-card p-3 space-y-2.5">
+          <div class="text-xs text-[#ede3cf] leading-relaxed">
+            This carved basin sits on the <strong>{{ store.selectedPlotMeta.tierName }}</strong>
+            ({{ Math.round(store.selectedPlotMeta.baseLight * 100) }}% sunlight,
+            {{ Math.round((store.selectedSlot?.soilEnrichment || 0) * 100) }}% compost bonus).
+            Choose a Babylonian founder seed to sow here:
+          </div>
+
+          <div class="space-y-1.5">
+            <div
+              v-for="founder in store.founderCatalog"
+              :key="founder.seedKey"
+              class="flex items-center justify-between gap-2 rounded bg-[#19131a] border border-amber-500/20 px-2.5 py-2"
+            >
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-amber-100 truncate">{{ founder.name }}</div>
+                <div class="text-[11px] text-[#b5a180] truncate">{{ founder.note }}</div>
+              </div>
+              <button
+                type="button"
+                class="babylon-btn babylon-btn-gold shrink-0 !py-1 !px-2.5 !text-xs"
+                @click="store.sowFounderInPlot(founder.seedKey, store.selectedPlotIndex)"
+              >
+                Sow
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5 pt-1">
+            <button type="button" class="babylon-btn babylon-btn-lapis !text-xs" @click="openNurseryWithSelected">
+              ✿ Breed Offspring
+            </button>
+            <button type="button" class="babylon-btn !text-xs" @click="uiStore.setScreen('herbarium')">
+              📜 From Herbarium
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <!-- Natural Selection Rule Toggle & Garden Chronicle -->
+      <div class="babylon-card p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-semibold text-amber-200">Natural Terrace Evolution</div>
+            <div class="text-[11px] text-[#b5a180]">
+              Fitter plants spread seeds; weak unpinned plants compost
+            </div>
+          </div>
+          <button
+            type="button"
+            class="babylon-btn !py-1 !px-2.5 !text-xs shrink-0"
+            :class="store.naturalSelectionEnabled ? 'babylon-btn-jade' : ''"
+            @click="store.toggleNaturalSelection()"
+          >
+            {{ store.naturalSelectionEnabled ? 'Active' : 'Paused' }}
+          </button>
+        </div>
+
+        <div v-if="store.recentEvents.length" class="border-t border-amber-500/15 pt-2 space-y-1">
+          <div
+            v-for="(ev, idx) in store.recentEvents.slice(0, 3)"
+            :key="idx"
+            class="text-[11px] text-[#d7c7aa] leading-snug"
+          >
+            <span class="text-amber-300 font-semibold">Season {{ ev.season }}:</span> {{ ev.message }}
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== SCREEN 2: ROYAL NURSERY (HUMAN SELECTION & CROSSBREEDING) ==================== -->
+  <section
+    v-else-if="uiStore.activeScreen === 'nursery'"
+    class="pointer-events-auto fixed inset-0 top-[96px] lg:top-[66px] z-30 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+  >
+    <div class="babylon-panel w-full max-w-5xl max-h-full flex flex-col overflow-hidden">
+      <div class="babylon-lapis-banner px-5 py-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-babylon text-base sm:text-lg font-bold text-amber-200">
+            Royal Nursery · Artificial Selection & Crossbreeding
+          </h2>
+          <p class="text-xs text-blue-100/80">
+            Combine two terrace lineages or mutate a single parent, compare 4 grown seedlings, and plant your favorite heir.
+          </p>
+        </div>
+        <button type="button" class="babylon-btn !py-1.5 !px-3" @click="uiStore.setScreen('gardens')">
+          ← Back to 3D Terraces
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 min-h-0">
+        <!-- Left: Parent Selection & Mutation Controls -->
+        <div class="lg:col-span-4 space-y-3.5">
+          <div class="babylon-card p-3.5 space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">
+                1. Seed Parent (Primary Lineage)
+              </label>
+              <select
+                :value="store.selectedPlotIndex"
+                class="w-full rounded bg-[#161118] border border-amber-500/35 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                @change="onPrimaryParentChange"
+              >
+                <option
+                  v-for="slot in occupiedTerraceSlots"
+                  :key="slot.plotIndex"
+                  :value="slot.plotIndex"
+                >
+                  Basin {{ slot.plotIndex + 1 }} ({{ slot.tierName }}) — {{ slot.summary.name }} (Gen {{ slot.summary.generation }})
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">
+                2. Pollen Mate (Optional 2-Parent Cross)
+              </label>
+              <select
+                :value="store.secondaryParentPlotIndex === null ? '' : store.secondaryParentPlotIndex"
+                class="w-full rounded bg-[#161118] border border-amber-500/35 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                @change="onSecondaryParentChange"
+              >
+                <option value="">None — Single-Parent Variation</option>
+                <option
+                  v-for="slot in occupiedTerraceSlots.filter((s) => s.plotIndex !== store.selectedPlotIndex)"
+                  :key="slot.plotIndex"
+                  :value="slot.plotIndex"
+                >
+                  × Basin {{ slot.plotIndex + 1 }} — {{ slot.summary.name }} (Gen {{ slot.summary.generation }})
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1.5">
+                3. Genetic Variation Strength
+              </label>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="opt in strideOptions"
+                  :key="opt.id"
+                  type="button"
+                  class="babylon-btn !py-1.5 !px-2 !text-xs"
+                  :class="store.breeding.stride === opt.id ? 'babylon-btn-gold' : ''"
+                  @click="store.breeding.stride = opt.id"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 pt-1">
+              <label class="flex items-center gap-2 text-xs text-[#ede3cf] cursor-pointer">
+                <input v-model="store.breeding.lockShape" type="checkbox" class="accent-amber-400" />
+                <span>Preserve Growth Shape (lock morphogenesis genes)</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-[#ede3cf] cursor-pointer">
+                <input v-model="store.breeding.lockColor" type="checkbox" class="accent-amber-400" />
+                <span>Preserve Blossom Pigments (lock catalytic color genes)</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-[#ede3cf] cursor-pointer">
+                <input v-model="store.breeding.mutateChemistry" type="checkbox" class="accent-amber-400" />
+                <span>Co-evolve Summit Spring Minerals with chosen heir</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              class="babylon-btn babylon-btn-gold w-full !py-2.5 !text-sm"
+              @click="store.generateBreedingBatch()"
+            >
+              ✿ Cultivate 4 Diverse Offspring
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: 2x2 Spacious Cultivated Offspring Cards -->
+        <div class="lg:col-span-8">
+          <div v-if="store.breedingCandidates.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div
+              v-for="cand in store.breedingCandidates"
+              :key="cand.id"
+              class="babylon-card p-3.5 flex flex-col justify-between space-y-3"
+            >
+              <div class="relative h-36 w-full">
+                <SpecimenMiniPreview
+                  class="h-full w-full"
+                  :flower="cand.flower"
+                  :pixel-width="196"
+                  :pixel-height="126"
+                />
+                <span class="absolute top-2 right-2 rounded bg-[#181219]/90 border border-amber-400/35 px-2 py-0.5 text-[11px] text-amber-200">
+                  {{ cand.noveltyPercent }}% Novelty
+                </span>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-babylon text-sm font-bold text-white truncate">{{ cand.name }}</h3>
+                  <span class="text-xs font-semibold text-emerald-300 font-mono-num">
+                    Vitality {{ Math.round(cand.summary.fitness.score * 100) }}%
+                  </span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap gap-1.5">
+                  <span
+                    v-for="badge in cand.traitBadges"
+                    :key="badge"
+                    class="rounded bg-[#1a273b] border border-blue-300/25 px-2 py-0.5 text-[11px] text-blue-100"
+                  >
+                    {{ badge }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  class="babylon-btn babylon-btn-gold !py-2 !text-xs"
+                  @click="plantAndReturnToGardens(cand)"
+                >
+                  Plant on Terrace
+                </button>
+                <button
+                  type="button"
+                  class="babylon-btn babylon-btn-lapis !py-2 !text-xs"
+                  @click="pickBasinOn3DMap(cand.slot)"
+                >
+                  Choose 3D Basin
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="babylon-card h-full min-h-[240px] p-6 flex flex-col items-center justify-center text-center space-y-3">
+            <p class="text-sm text-[#d7c7aa] max-w-md">
+              Click <strong>Cultivate 4 Diverse Offspring</strong> to grow a fresh generation of seedlings from your chosen terrace parent(s).
+            </p>
+            <button type="button" class="babylon-btn babylon-btn-gold" @click="store.generateBreedingBatch()">
+              ✿ Cultivate 4 Offspring Now
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREEN 3: AQUEDUCT SPRING (PROCEDURAL MOLECULAR CHEMISTRY) ==================== -->
+  <section
+    v-else-if="uiStore.activeScreen === 'aqueduct'"
+    class="pointer-events-auto fixed inset-0 top-[96px] lg:top-[66px] z-30 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+  >
+    <div class="babylon-panel w-full max-w-5xl max-h-full flex flex-col overflow-hidden">
+      <div class="babylon-lapis-banner px-5 py-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-babylon text-base sm:text-lg font-bold text-amber-200">
+            Summit Aqueduct Spring · Procedural Water Chemistry
+          </h2>
+          <p class="text-xs text-blue-100/80">
+            Water and dissolved molecular graphs flow from the upper temple spring down all three terraces, fueling reactions and blossom pigments.
+          </p>
+        </div>
+        <button type="button" class="babylon-btn !py-1.5 !px-3" @click="uiStore.setScreen('gardens')">
+          ← Back to 3D Terraces
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 min-h-0">
+        <!-- Left: Babylonian Spring Infusions & Procedural Synthesis -->
+        <div class="lg:col-span-5 space-y-3.5">
+          <div class="babylon-card p-3.5 space-y-2.5">
+            <div class="text-xs font-semibold text-amber-200">Signature Babylonian Waters</div>
+            <div
               v-for="preset in presets"
               :key="preset.key"
-              type="button"
-              class="hg-btn !justify-start !text-left !py-1.5 !px-2"
-              :class="store.aqueductSummary.title === preset.title ? 'hg-btn-cyan' : ''"
+              class="rounded border p-2.5 transition-all cursor-pointer"
+              :class="store.aqueductSummary.title === preset.title
+                ? 'border-amber-400 bg-amber-500/15'
+                : 'border-amber-500/20 bg-[#181219] hover:border-amber-400/50'"
               @click="store.selectAqueductPreset(preset.key)"
             >
-              <span class="truncate text-[9px]">{{ preset.title }}</span>
-            </button>
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-white">{{ preset.title }}</span>
+                <span
+                  v-if="store.aqueductSummary.title === preset.title"
+                  class="text-[11px] font-semibold text-amber-300"
+                >
+                  Active Spring
+                </span>
+              </div>
+              <div class="mt-0.5 text-[11px] text-[#c7b699]">{{ preset.subtitle }}</div>
+            </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-1.5 pt-0.5">
-            <button
-              type="button"
-              class="hg-btn hg-btn-amber !py-1.5"
-              @click="store.brewProceduralAqueduct()"
-            >
-              ⚗ Brew New Source
-            </button>
-            <button
-              type="button"
-              class="hg-btn hg-btn-magenta !py-1.5"
-              @click="store.driftAqueductChemistry()"
-            >
-              ∿ Mineral Drift
-            </button>
-          </div>
-
-          <div class="pt-1">
+          <div class="babylon-card p-3.5 space-y-3">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-amber-200">Aqueduct Flow Strength</span>
+              <span class="font-mono-num text-amber-300">{{ Math.round(store.aqueductSummary.infusionRate * 100) }}%</span>
+            </div>
             <input
               type="range"
               min="0.08"
               max="0.75"
               step="0.02"
               :value="store.aqueductSummary.infusionRate"
-              class="w-full accent-cyan-400 cursor-pointer"
+              class="w-full accent-amber-400 cursor-pointer"
               @input="onRateInput"
+            />
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" class="babylon-btn babylon-btn-gold !text-xs" @click="store.brewProceduralAqueduct()">
+                ⚗ Brew New Spring
+              </button>
+              <button type="button" class="babylon-btn babylon-btn-lapis !text-xs" @click="store.driftAqueductChemistry()">
+                ∿ Shift Minerals
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Live Molecular Covalent Graphs -->
+        <div class="lg:col-span-7 space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-amber-200">
+              Dissolved Molecular Structures ({{ store.ecosystemRef.aqueductContext.molecules.length }} Species)
+            </span>
+            <span class="text-[#b5a180]">Atoms & charges strictly conserved in cell reactions</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <MoleculeGraphCard
+              v-for="entry in store.ecosystemRef.aqueductContext.molecules"
+              :key="entry.chemical.getStructuralKey()"
+              :chemical="entry.chemical"
+              :amount="entry.amount"
             />
           </div>
         </div>
+      </div>
+    </div>
+  </section>
 
-        <!-- Live Molecular Graphs in the Summit Aqueduct -->
-        <div class="space-y-1.5">
-          <div class="text-[8.5px] uppercase tracking-wider text-slate-400">
-            ACTIVE MOLECULAR GRAPHS ({{ store.ecosystemRef.aqueductContext.molecules.length }} SPECIES)
-          </div>
-          <MoleculeGraphCard
-            v-for="entry in store.ecosystemRef.aqueductContext.molecules"
-            :key="entry.chemical.getStructuralKey()"
-            :chemical="entry.chemical"
-            :amount="entry.amount"
-          />
+  <!-- ==================== SCREEN 4: ROYAL HERBARIUM, SEED SCROLLS & TON BLOCKCHAIN ==================== -->
+  <section
+    v-else-if="uiStore.activeScreen === 'herbarium'"
+    class="pointer-events-auto fixed inset-0 top-[96px] lg:top-[66px] z-30 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+  >
+    <div class="babylon-panel w-full max-w-5xl max-h-full flex flex-col overflow-hidden">
+      <div class="babylon-lapis-banner px-5 py-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-babylon text-base sm:text-lg font-bold text-amber-200">
+            Royal Herbarium · Saved Lineages, Seed Scrolls & TON DNA
+          </h2>
+          <p class="text-xs text-blue-100/80">
+            Replant preserved lineages, exchange portable seed scrolls, or permanently inscribe DNA & spring chemistry on TON.
+          </p>
         </div>
-      </template>
+        <button type="button" class="babylon-btn !py-1.5 !px-3" @click="uiStore.setScreen('gardens')">
+          ← Back to 3D Terraces
+        </button>
+      </div>
 
-      <!-- ==================== TAB 4: ARCHIVE, SEED CODES & TON DNA ==================== -->
-      <template v-else-if="uiStore.hudTab === 'archive'">
-        <!-- Portable Seed Share Code -->
-        <div class="hg-subcard p-2.5 space-y-2">
+      <div class="flex-1 overflow-y-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 min-h-0">
+        <!-- Left: Saved Royal Herbarium Lineages -->
+        <div class="lg:col-span-7 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-[9px] uppercase text-slate-400">DNA + CHEMISTRY SEED CODE</span>
+            <span class="text-xs font-semibold text-amber-200">
+              Preserved Royal Lineages ({{ store.royalArchive.length }})
+            </span>
             <button
               type="button"
-              class="hg-btn hg-btn-cyan !py-0.5 !px-2 !text-[8.5px]"
+              class="babylon-btn babylon-btn-danger !py-1 !px-2.5 !text-xs"
+              @click="resetAndReturn"
+            >
+              Reset All Terraces to Founders
+            </button>
+          </div>
+
+          <div class="space-y-2">
+            <div
+              v-for="item in store.royalArchive"
+              :key="item.nodeId"
+              class="babylon-card p-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-white truncate">{{ item.name }}</span>
+                  <span class="text-xs text-amber-300">Gen {{ item.generation }}</span>
+                  <span
+                    v-if="item.tonDnaId !== null && item.tonDnaId !== undefined"
+                    class="rounded bg-blue-950 border border-blue-400/40 px-1.5 py-0.5 text-[11px] text-blue-200"
+                  >
+                    TON #{{ item.tonDnaId }}
+                  </span>
+                </div>
+                <div class="text-[11px] text-[#b5a180] truncate">
+                  Spring: {{ item.context?.title || 'Euphrates Spring' }} · DNA {{ item.genotypeHex.slice(0, 18) }}…
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="babylon-btn babylon-btn-gold !py-1 !px-2.5 !text-xs"
+                  @click="plantFromHerbarium(item.nodeId)"
+                >
+                  Plant in Basin {{ store.selectedPlotIndex + 1 }}
+                </button>
+                <button
+                  type="button"
+                  class="babylon-btn !py-1 !px-2.5 !text-xs"
+                  @click="copyArchiveItemSeed(item)"
+                >
+                  Copy Scroll
+                </button>
+                <button
+                  v-if="item.tonDnaId === null || item.tonDnaId === undefined"
+                  type="button"
+                  class="babylon-btn babylon-btn-lapis !py-1 !px-2.5 !text-xs"
+                  :disabled="store.mintBusyNodeId === item.nodeId"
+                  @click="emitMint(item.nodeId)"
+                >
+                  {{ store.mintBusyNodeId === item.nodeId ? 'Minting…' : 'Inscribe TON' }}
+                </button>
+                <button
+                  type="button"
+                  class="babylon-btn babylon-btn-danger !py-1 !px-2 !text-xs"
+                  title="Remove from Herbarium"
+                  @click="store.deleteArchiveEntry(item.nodeId)"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Portable Seed Scrolls & TON Wallet Connection -->
+        <div class="lg:col-span-5 space-y-3.5">
+          <div class="babylon-card p-3.5 space-y-2.5">
+            <div class="text-xs font-semibold text-amber-200">Portable Seed Scrolls</div>
+            <p class="text-xs text-[#c7b699] leading-relaxed">
+              Export your selected terrace plant (DNA bytecode + spring molecules) as a text scroll to share or back up locally.
+            </p>
+            <button
+              type="button"
+              class="babylon-btn babylon-btn-gold w-full !text-xs"
               :disabled="!telemetry"
               @click="copySelectedSeedCode"
             >
-              Copy Active Seed
+              Copy Selected Plant Seed Scroll
             </button>
-          </div>
-          <div class="flex gap-1">
-            <input
-              v-model="seedInput"
-              type="text"
-              placeholder="Paste BABYLON1:... seed code"
-              class="min-w-0 flex-1 bg-[#050b12] border border-cyan-400/25 px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-cyan-300"
-            />
-            <button
-              type="button"
-              class="hg-btn !py-1"
-              :disabled="!seedInput.trim()"
-              @click="handleImportSeed"
-            >
-              Plant
-            </button>
-          </div>
-        </div>
 
-        <!-- Saved Royal Lineages -->
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between text-[8.5px] uppercase tracking-wider text-slate-400">
-            <span>ROYAL ARCHIVE ({{ store.royalArchive.length }})</span>
-            <button type="button" class="text-amber-300 hover:underline" @click="store.resetHangingGardens()">
-              Reseed Sanctuary
-            </button>
-          </div>
-
-          <div
-            v-for="item in store.royalArchive.slice(0, 16)"
-            :key="item.nodeId"
-            class="hg-subcard p-2 flex items-center justify-between gap-2"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="truncate text-[10px] font-bold text-white">{{ item.name }}</span>
-                <span class="text-[8.5px] text-cyan-300">G{{ item.generation }}</span>
-                <span
-                  v-if="item.tonDnaId !== null && item.tonDnaId !== undefined"
-                  class="bg-purple-950 border border-purple-400/40 px-1 text-[7.5px] text-purple-200"
-                >
-                  TON #{{ item.tonDnaId }}
-                </span>
-              </div>
-              <div class="text-[8px] text-slate-400 truncate">
-                {{ item.context?.title || 'Aqueduct Flora' }} · {{ item.genotypeHex.slice(0, 16) }}…
-              </div>
-            </div>
-
-            <div class="flex shrink-0 items-center gap-1">
+            <div class="pt-2 border-t border-amber-500/15 space-y-2">
+              <input
+                v-model="seedInput"
+                type="text"
+                placeholder="Paste BABYLON1:... seed scroll here"
+                class="w-full rounded bg-[#151017] border border-amber-500/30 px-2.5 py-2 text-xs text-white placeholder-[#7d6c55] focus:outline-none focus:border-amber-400"
+              />
               <button
                 type="button"
-                class="hg-btn hg-btn-cyan !px-1.5 !py-0.5 !text-[8px]"
-                title="Plant into selected terrace basin"
-                @click="store.plantArchiveEntry(item.nodeId)"
+                class="babylon-btn babylon-btn-lapis w-full !text-xs"
+                :disabled="!seedInput.trim()"
+                @click="handleImportSeed"
               >
-                Plant
-              </button>
-              <button
-                type="button"
-                class="hg-btn !px-1.5 !py-0.5 !text-[8px]"
-                title="Copy portable BABYLON1 seed code"
-                @click="copyArchiveItemSeed(item)"
-              >
-                Seed
-              </button>
-              <button
-                v-if="item.tonDnaId === null || item.tonDnaId === undefined"
-                type="button"
-                class="hg-btn !px-1.5 !py-0.5 !text-[8px] !border-purple-400/45 !text-purple-200"
-                :disabled="store.mintBusyNodeId === item.nodeId"
-                title="Inscribe DNA & Aqueduct Chemistry onto TON DNA Store v5"
-                @click="emitMint(item.nodeId)"
-              >
-                {{ store.mintBusyNodeId === item.nodeId ? '...' : 'TON' }}
-              </button>
-              <button
-                type="button"
-                class="hg-btn !px-1.5 !py-0.5 !text-[8px] text-slate-400 hover:text-red-300"
-                @click="store.deleteArchiveEntry(item.nodeId)"
-              >
-                ×
+                Import & Plant Seed Scroll
               </button>
             </div>
           </div>
-        </div>
 
-        <!-- Recent Ecological Chronicle -->
-        <div v-if="store.recentEvents.length" class="hg-subcard p-2 space-y-1">
-          <div class="text-[8px] uppercase tracking-wider text-slate-400">SANCTUARY CHRONICLE</div>
-          <div
-            v-for="(ev, idx) in store.recentEvents.slice(0, 5)"
-            :key="idx"
-            class="text-[8.5px] text-slate-300 leading-tight"
-          >
-            <span class="text-cyan-400 tabular-nums">[S{{ ev.season }}]</span> {{ ev.message }}
+          <div class="babylon-card p-3.5 space-y-2.5">
+            <div class="text-xs font-semibold text-amber-200">TON Blockchain Sanctuary (DNA Store v5)</div>
+            <p class="text-xs text-[#c7b699] leading-relaxed">
+              Connect a TON wallet inside Telegram to permanently inscribe prized genotypes, canonical spring molecules, and botanical portraits on-chain.
+            </p>
+            <div class="pt-1">
+              <TonConnectButton button-root-id="babylon-herbarium-ton-button" />
+            </div>
+            <div class="text-[11px] text-amber-200/80">
+              Royal Amber Harvested: <strong class="font-mono-num">{{ store.profile.amber }}</strong> ·
+              Inscribed Lineages: <strong class="font-mono-num">{{ store.profile.mintedLineages }}</strong>
+            </div>
           </div>
         </div>
-      </template>
+      </div>
     </div>
-  </aside>
+  </section>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../flower/contextChemistry.js';
-import { TERRACE_PLOTS } from '../../flower/terraceEcology.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
-import { useTonConnectUI } from '../../tonconnect';
+import { TonConnectButton, useTonConnectUI } from '../../tonconnect';
 import MoleculeGraphCard from './MoleculeGraphCard.vue';
 import SpecimenMiniPreview from './SpecimenMiniPreview.vue';
 
@@ -605,124 +686,112 @@ const store = useStore();
 const uiStore = useUiStore();
 const [tonConnectUI] = useTonConnectUI();
 
-function emitMint(nodeId) {
-  emit('mint-lineage', { nodeId, tonConnectUI });
-}
-
 const presets = BABYLON_AQUEDUCT_PRESETS;
-const mobileExpanded = ref(false);
 const seedInput = ref('');
 
-const tabs = [
-  { id: 'inspect', label: 'Inspect' },
-  { id: 'breed', label: 'Breed' },
-  { id: 'aqueduct', label: 'Aqueduct' },
-  { id: 'archive', label: 'Archive' },
+const strideOptions = [
+  { id: 'refine', label: 'Subtle' },
+  { id: 'explore', label: 'Balanced' },
+  { id: 'wild', label: 'Wild' },
 ];
 
 const telemetry = computed(() => store.selectedTelemetry);
 
-function rgbToCss(rgb = [0.3, 0.88, 1.0]) {
+const occupiedTerraceSlots = computed(() => store.terraceSlots.filter((s) => s.occupied && s.summary));
+
+const tierRows = computed(() => [
+  {
+    id: 3,
+    shortName: 'Upper Sun (3)',
+    hint: '100% Sunlight · Pure summit spring water',
+    slots: store.terraceSlots.filter((s) => s.tierId === 3),
+  },
+  {
+    id: 2,
+    shortName: 'Mid Arcade (5)',
+    hint: '76% Sunlight · Receives upper terrace cascades',
+    slots: store.terraceSlots.filter((s) => s.tierId === 2),
+  },
+  {
+    id: 1,
+    shortName: 'Lotus Canal (6)',
+    hint: '52% Sunlight · Deep canal moisture & rich mineral runoff',
+    slots: store.terraceSlots.filter((s) => s.tierId === 1),
+  },
+]);
+
+function rgbToCss(rgb = [0.85, 0.65, 0.25]) {
   return `rgb(${Math.round(rgb[0] * 255)}, ${Math.round(rgb[1] * 255)}, ${Math.round(rgb[2] * 255)})`;
 }
-
-const primaryAccentCss = computed(() => {
-  const top = telemetry.value?.spectrum?.[0];
-  if (top && top.chromophore > 0.12) return rgbToCss(top.rgb);
-  return '#4be3ff';
-});
-
-const fitnessArcLength = computed(() => {
-  const score = telemetry.value?.fitness?.score || 0;
-  const circumference = 2 * Math.PI * 17; // ~106.8
-  return Number((score * circumference).toFixed(1));
-});
 
 const vitalBars = computed(() => {
   const f = telemetry.value?.fitness;
   if (!f) return [];
   return [
-    { label: 'SOLAR', value: f.solarCapture, color: '#ffb833' },
-    { label: 'HYDRO', value: f.hydraulicBalance, color: '#4be3ff' },
-    { label: 'TURGOR', value: f.structuralIntegrity, color: '#2dff9e' },
-    { label: 'BLOOM', value: Math.max(f.reproductiveBloom, telemetry.value?.expressionRatio || 0), color: '#ff4d8d' },
+    { label: 'Sunlight Capture', value: f.solarCapture, color: '#dfa239' },
+    { label: 'Water & Leaf Turgor', value: f.hydraulicBalance, color: '#38a3b8' },
+    { label: 'Stem & Arch Strength', value: f.structuralIntegrity, color: '#48c78e' },
+    { label: 'Blossom & Seed Readiness', value: f.reproductiveBloom, color: '#e14b6e' },
   ];
 });
 
-const sparklinePoints = computed(() => {
-  const hist = store.ecosystemHistory;
-  if (!hist.length) return '0,30 140,30';
-  if (hist.length === 1) {
-    const y = 38 - hist[0].meanFitness * 32;
-    return `0,${y} 140,${y}`;
-  }
-  return hist
-    .map((pt, idx) => {
-      const x = (idx / (hist.length - 1)) * 140;
-      const y = 38 - pt.meanFitness * 32;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-});
-
-const sparklineAreaPoints = computed(() => {
-  if (!sparklinePoints.value) return '';
-  return `0,42 ${sparklinePoints.value} 140,42`;
-});
-
-const mateSummary = computed(() => {
-  const idx = store.secondaryParentPlotIndex;
-  if (idx === null) return '';
-  const slot = store.ecosystemRef.slots[idx];
-  if (!slot?.flower) return '';
-  return `${slot.flower.name} (${TERRACE_PLOTS[idx].code})`;
-});
-
-function plotsByTier(tierId) {
-  return store.terraceSlots.filter((s) => s.tierId === tierId);
-}
-
 function slotDotColor(slot) {
   const top = slot.summary?.spectrum?.[0];
-  return top ? rgbToCss(top.rgb) : '#2dff9e';
+  return top ? rgbToCss(top.rgb) : '#48c78e';
 }
 
-function basinButtonClass(slot) {
+function basinPillClass(slot) {
   if (store.selectedPlotIndex === slot.plotIndex) {
-    return 'border-cyan-300 bg-cyan-400/20 shadow-[0_0_8px_rgba(75,227,255,0.35)]';
+    return 'border-amber-300 bg-amber-400/25 shadow-[0_0_8px_rgba(223,162,57,0.35)]';
   }
   if (store.secondaryParentPlotIndex === slot.plotIndex) {
-    return 'border-pink-400 bg-pink-500/20';
+    return 'border-rose-400 bg-rose-500/20';
   }
-  return 'border-cyan-400/20 bg-[#060d15]/80 hover:border-cyan-400/55';
+  return 'border-amber-500/20 bg-[#151017]/90 hover:border-amber-400/60';
 }
 
-function selectTab(tabId) {
-  uiStore.hudTab = tabId;
-  mobileExpanded.value = true;
-  if (tabId === 'breed' && store.breedingCandidates.length === 0) {
-    store.generateBreedingBatch();
-  }
-}
-
-function toggleMobileSheet() {
-  if (window.innerWidth < 768) {
-    mobileExpanded.value = !mobileExpanded.value;
-  }
-}
-
-function openBreedFromEmpty() {
-  uiStore.hudTab = 'breed';
-  mobileExpanded.value = true;
+function openNurseryWithSelected() {
+  uiStore.setScreen('nursery');
   store.generateBreedingBatch();
 }
 
-function togglePickBasin(slot) {
-  store.plantingCandidateSlot = store.plantingCandidateSlot === slot ? null : slot;
+function onPrimaryParentChange(event) {
+  store.selectPlot(Number(event.target.value));
+  store.generateBreedingBatch();
+}
+
+function onSecondaryParentChange(event) {
+  const val = event.target.value;
+  store.setSecondaryParent(val === '' ? null : Number(val));
+  store.generateBreedingBatch();
+}
+
+function plantAndReturnToGardens(cand) {
+  store.plantCandidateInPlot(cand);
+  uiStore.setScreen('gardens');
+}
+
+function pickBasinOn3DMap(slot) {
+  store.plantingCandidateSlot = slot;
+  uiStore.setScreen('gardens');
+}
+
+function plantFromHerbarium(nodeId) {
+  store.plantArchiveEntry(nodeId, store.selectedPlotIndex);
+  uiStore.setScreen('gardens');
+}
+
+function resetAndReturn() {
+  store.resetHangingGardens();
+  uiStore.setScreen('gardens');
 }
 
 function onRateInput(event) {
   store.setAqueductInfusionRate(Number(event.target.value));
+}
+
+function emitMint(nodeId) {
+  emit('mint-lineage', { nodeId, tonConnectUI });
 }
 
 async function copyText(text, label) {
@@ -731,29 +800,30 @@ async function copyText(text, label) {
     uiStore.addToast({ type: 'success', title: `${label} Copied`, message: 'Ready to share or re-import.' });
   } catch {
     seedInput.value = text;
-    uiStore.addToast({ type: 'info', title: label, message: 'Seed placed into input field for copying.' });
+    uiStore.addToast({ type: 'info', title: label, message: 'Placed into input box for copying.' });
   }
 }
 
 function copySelectedSeedCode() {
   const code = store.exportSeedCode();
-  if (code) void copyText(code, 'BABYLON1 Seed');
+  if (code) void copyText(code, 'Seed Scroll');
 }
 
 function copyArchiveItemSeed(item) {
   const code = store.exportSeedCode(item);
-  if (code) void copyText(code, 'Archive Seed');
+  if (code) void copyText(code, 'Seed Scroll');
 }
 
 function handleImportSeed() {
   try {
     store.importSeedCode(seedInput.value, true);
     seedInput.value = '';
+    uiStore.setScreen('gardens');
   } catch (err) {
     uiStore.addToast({
       type: 'error',
-      title: 'Invalid Seed Code',
-      message: err instanceof Error ? err.message : 'Could not decode BABYLON1 seed.',
+      title: 'Invalid Seed Scroll',
+      message: err instanceof Error ? err.message : 'Could not decode BABYLON1 scroll.',
     });
   }
 }
