@@ -204,3 +204,27 @@ it('conserves exact state-function reaction energy across bond formation and cle
   expect(exchanged?.products).toHaveLength(2);
   expect(atomBag(exchanged!.products)).toEqual(atomBag([satA, satB]));
 });
+
+it('balances the energy of breaking and reforming a carbon bond', () => {
+  const chain = new Chemical({
+    nodes: Array.from({length: 5}, () => ({type: 'C'})),
+    edges: [[0,1,1],[1,2,1],[2,3,1],[3,4,1]],
+  });
+  const split = ChemicalRegistry.react(chain, null, 'cleave')!;
+  const joined = ChemicalRegistry.react(split.products[0], split.products[1], 'condense')!;
+  expect(split.energyDelta).toBeLessThan(0);
+  expect(joined.energyDelta + split.energyDelta).toBeCloseTo(0, 10);
+});
+
+it('keeps repressed tissue quiet regardless of age or generation', () => {
+  const gene = new Genotype().getCompiledContracts()[0];
+  const silent = { ...gene, promoter: new Float32Array(8).fill(1), repressor: new Float32Array(8) };
+  const vm = new GeneVM();
+  for (const age of [1, 21, 45]) {
+    const intent = vm.execute([silent], new Float32Array(8), new Float32Array(4), age, 2, createEmptyIntent());
+    expect(intent.primaryGene).toBe(-1);
+    expect(intent.activation).toBe(0);
+    expect(intent.rewriteFamily).toBe('none');
+    expect(intent.reactionMode).toBe('none');
+  }
+});

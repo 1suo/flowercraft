@@ -6,10 +6,9 @@ import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSelection.js';
 import { getBlockDef } from './blocks.js';
-import { CARDINAL_DIRS, generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
+import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
-export const GARDEN_FLOWER_SCALE = 0.58;
-const GARDEN_TILE_HALF_LOCAL = Number((1.32 * 0.5 / GARDEN_FLOWER_SCALE).toFixed(3));
+export const GROVE_LEDGE_RADIUS = 0.44;
 
 /**
  * Unites the procedural terraced world (`7x7` stepped alabaster & lapis terraces,
@@ -42,26 +41,6 @@ export class EdenicaModularEcosystem {
     return this.specimensByTile.get(tileIndex) || null;
   }
 
-  getTileTerraceBounds(tileIndex) {
-    const tile = this.tiles[tileIndex];
-    if (!tile) return { tileHalf: GARDEN_TILE_HALF_LOCAL, openDropMask: 0, wallMask: 0 };
-    let openDropMask = 0;
-    let wallMask = 0;
-    for (const d of CARDINAL_DIRS) {
-      const nx = tile.x + d.dx;
-      const nz = tile.z + d.dz;
-      const nb = nx >= 0 && nz >= 0 && nx < this.size && nz < this.size
-        ? this.tiles[nz * this.size + nx]
-        : null;
-      if (!nb || (!nb.unlocked && tile.elevation > 0) || (nb.unlocked && nb.elevation < tile.elevation)) {
-        openDropMask |= 1 << d.dir;
-      } else if (nb.unlocked && nb.elevation > tile.elevation) {
-        wallMask |= 1 << d.dir;
-      }
-    }
-    return { tileHalf: GARDEN_TILE_HALF_LOCAL, openDropMask, wallMask };
-  }
-
   setAqueductContext(nextContext) {
     this.aqueductContext = normalizeContext(nextContext);
     for (const slot of this.specimensByTile.values()) {
@@ -86,14 +65,12 @@ export class EdenicaModularEcosystem {
     for (let i = 0; i < count; i++) {
       const tile = unlockedGroves[i];
       const founder = founders[i];
-      const bounds = this.getTileTerraceBounds(tile.index);
       const flower = new Flower({
         name: founder.name,
         genotype: founder.genotypeHex,
         context: this.aqueductContext,
         generation: 0,
-        ledgeRadius: 0.44,
-        ...bounds,
+        ledgeRadius: GROVE_LEDGE_RADIUS,
       });
       flower.grow(initialAge, {
         terraceLight: tile.sunlight,
@@ -167,8 +144,7 @@ export class EdenicaModularEcosystem {
 
   placeSpecimenOnTile(tileIndex, flower, { nodeId = null, pinned = false } = {}) {
     if (!this.canPlant(tileIndex)) return false;
-    flower.physics.ledgeRadius = 0.44;
-    flower.physics.setTerraceBounds(this.getTileTerraceBounds(tileIndex));
+    flower.physics.ledgeRadius = GROVE_LEDGE_RADIUS;
     this.specimensByTile.set(tileIndex, {
       tileIndex,
       nodeId: nodeId || flower.id,
@@ -335,7 +311,6 @@ export class EdenicaModularEcosystem {
 
       const effectiveMoisture = clamp01(tile.irrigation + (slot.soilEnrichment || 0) * 0.2 + tile.prestigeBonus * 0.25);
       slot.soilEnrichment = (slot.soilEnrichment || 0) * 0.9;
-      slot.flower.physics.setTerraceBounds(this.getTileTerraceBounds(tile.index));
 
       slot.flower.grow(1, {
         terraceLight: tile.sunlight,
@@ -406,8 +381,7 @@ export class EdenicaModularEcosystem {
             context: this.aqueductContext,
             generation: nextGen,
             parentIds,
-            ledgeRadius: 0.44,
-            ...this.getTileTerraceBounds(targetTile.index),
+            ledgeRadius: GROVE_LEDGE_RADIUS,
           });
           seedling.grow(6, {
             terraceLight: targetTile.sunlight,
@@ -565,10 +539,7 @@ export class EdenicaModularEcosystem {
         const idx = Number(item?.tileIndex);
         if (!Number.isInteger(idx) || idx < 0 || idx >= this.tiles.length) continue;
         if (!item.specimen) continue;
-        const flw = Flower.fromSnapshot(item.specimen, {
-          ledgeRadius: 0.44,
-          ...this.getTileTerraceBounds(idx),
-        });
+        const flw = Flower.fromSnapshot(item.specimen, { ledgeRadius: GROVE_LEDGE_RADIUS });
         this.specimensByTile.set(idx, {
           tileIndex: idx,
           nodeId: item.nodeId || flw.id,

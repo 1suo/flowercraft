@@ -26,21 +26,22 @@ describe('Channel constraints and parametric architecture', () => {
         expect(position.count).toBe(color.count);
         expect(position.array.every(Number.isFinite)).toBe(true);
         expect(color.array.every(Number.isFinite)).toBe(true);
-        const limit = TILE_SIZE / 2 + 1e-4;
+        let reach = 0, waterNormal = 1, cascadeNormal = 1, plazaNormal = 1;
         const top = BASE_FOUNDATION + t.elevation * TIER_HEIGHT;
         for (let i=0;i<surface.count;i++) {
           const tag = surface.getX(i);
-          if (i % 3 === 0) finishes.add(tag);
-          if (tag !== 2) {
-            expect(Math.abs(position.getX(i))).toBeLessThanOrEqual(limit);
-            expect(Math.abs(position.getZ(i))).toBeLessThanOrEqual(limit);
-          }
-          if (tag === 1) expect(normal.getY(i)).toBeGreaterThan(0.95);
-          if (tag === 2) expect(normal.getY(i)).toBeGreaterThanOrEqual(-0.05);
-          if (t.blockType === 'plaza' && Math.abs(position.getY(i) - top) < 1e-4 && Math.abs(normal.getY(i)) > 0.5) {
-            expect(normal.getY(i)).toBeGreaterThan(0.95);
+          finishes.add(tag);
+          if (tag !== 2) reach = Math.max(reach, Math.abs(position.getX(i)), Math.abs(position.getZ(i)));
+          if (tag === 1) waterNormal = Math.min(waterNormal, normal.getY(i));
+          if (tag === 2) cascadeNormal = Math.min(cascadeNormal, normal.getY(i));
+          if (t.blockType === 'plaza' && Math.abs(position.getY(i)-top) < .003 && Math.abs(normal.getY(i)) > .5) {
+            plazaNormal = Math.min(plazaNormal, normal.getY(i));
           }
         }
+        expect(reach).toBeLessThanOrEqual(TILE_SIZE/2 + .0001);
+        expect(waterNormal).toBeGreaterThan(.95);
+        expect(cascadeNormal).toBeGreaterThan(0);
+        expect(plazaNormal).toBeGreaterThan(.95);
         geometry.dispose();
       }
     }

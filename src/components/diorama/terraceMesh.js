@@ -1,103 +1,76 @@
+import { architecturalParts } from './architecturalParts.js';
 import * as THREE from 'three';
 import { DeterministicRng } from '../../flower/determinism.js';
 import { CARDINAL_DIRS } from '../../world/wfcGenerator.js';
-import { architecturalParts } from './architecturalParts.js';
 
 export const TILE_SIZE = 1.32;
 export const TIER_HEIGHT = 0.94;
 export const BASE_FOUNDATION = 0.52;
-
-const half = TILE_SIZE / 2; // 0.66
-const channelRadius = 0.22; // Normalized 0.44m water trench
-const poolRadius = 0.48; // 0.96m canal basin framed by 0.18m stone coping walks
-const springRadius = 0.17; // Shrine spring channel half-width
-const bridgeDepth = 0.42;
-const curb = 0.076;
-const waterLevel = -0.045;
-const springLevel = 0.085;
-const troughDepth = 0.135;
+const half = TILE_SIZE / 2;
+const wall = half - .102;
+const channelRadius = TILE_SIZE * .235;
+const bridgeDepth = channelRadius * 1.4;
+const plazaInset = half * .65;
+const springRadius = channelRadius * .65;
+const curb = TILE_SIZE * .09;
+const waterLevel = -.04;
+const springLevel = .15;
 const tau = Math.PI * 2;
 
-/**
- * Builds one outward-oriented, collision-free colored triangle buffer per unlocked parcel.
- * Every architectural sub-element stays strictly within `[-half, +half]` (except waterfall sheets
- * spilling into a connected lower basin), preventing cross-parcel overlap and Z-fighting.
- */
+// One colored triangle buffer per parcel. Local +Z points out of the selected edge.
 export function terraceMesh(world, tile, palette, occupied, material) {
   const { x, z, elevation, blockType: kind } = tile;
   const rng = new DeterministicRng(world.seed + ':' + tile.index);
+  // Share the architectural order across a court. Parcel detail has an
+  // independent stream so editing a neighboring wall cannot change the roof.
   const order = new DeterministicRng('order:' + world.seed);
   const detail = new DeterministicRng(kind + ':' + world.seed + ':' + tile.index);
-
-  // Court-wide normalized architectural proportions
-  const columnSides = 8;
-  const taper = order.range(0.82, 0.92);
-  const rosettePetals = 4 * order.int(2, 3); // Strictly 8 or 12 (4-fold square symmetry!)
-
-  const position = [];
-  const color = [];
-  const surface = [];
+  const flutes = order.int(6, 9);
+  const taper = order.range(0.69, 0.94);
+  const position = [], color = [], surface = [];
   let finish = 0;
-
   const top = BASE_FOUNDATION + elevation * TIER_HEIGHT;
   const stone = new THREE.Color(palette.stoneMain);
   const course = new THREE.Color(palette.stoneCourse);
   const trim = new THREE.Color(palette.trimFrieze);
   const cap = new THREE.Color(palette.stoneCap);
   const ivory = new THREE.Color(palette.pillarStone);
-  const soil = new THREE.Color(palette.soil);
-  const shade = (c, f) => c.clone().multiplyScalar(f);
   const water = new THREE.Color(tile.waterFlow ? palette.water : palette.stoneCourse);
-  const troughBed = shade(course, tile.waterFlow ? 0.62 : 0.88);
-
+  function waterPlane(width,start,end,y) {
+    if (!tile.waterFlow) return;
+    finish = 1;
+    quad([-width,y,start],[-width,y,end],[width,y,end],[width,y,start],water);
+    finish = 0;
+  }
+  const shade = (c, f) => c.clone().multiplyScalar(f);
   const neighbors = CARDINAL_DIRS.map(({ dx, dz }) => {
     const n = world.tiles[(z + dz) * world.size + x + dx];
     return n?.unlocked && n.x === x + dx ? n : null;
   });
-
   let dir = 2;
   function vertex([u, y, v, progress = 0], c) {
     const { dx, dz } = CARDINAL_DIRS[dir];
     position.push(u * dz + v * dx, y, v * dz - u * dx);
     color.push(c.r, c.g, c.b);
-    surface.push(finish, finish === 3 ? Math.max(0, y - top - 0.04) : progress);
+    surface.push(finish, finish === 3 ? Math.max(0,y-top-0.05) : progress);
   }
   function tri(a, b, c, tint) {
-    vertex(a, tint);
-    vertex(b, tint);
-    vertex(c, tint);
+    vertex(a, tint); vertex(b, tint); vertex(c, tint);
   }
   function quad(a, b, c, d, tint) {
-    tri(a, b, c, tint);
-    tri(c, d, a, tint);
+    tri(a, b, c, tint); tri(c, d, a, tint);
   }
-
-  function waterPlane(uMin, uMax, vStart, vEnd, y) {
-    if (!tile.waterFlow || uMax <= uMin || vEnd <= vStart) return;
-    finish = 1;
-    // Outward +Y normal: (-u, v0) -> (-u, v1) -> (+u, v1) -> (+u, v0)
-    quad([uMin, y, vStart], [uMin, y, vEnd], [uMax, y, vEnd], [uMax, y, vStart], water);
-    finish = 0;
-  }
-
-  /**
-   * Lofts concentric rings with strictly outward (+radial / +Y cap) triangle normals.
-   */
+  // Loft successive rings. Square profiles have cut corners, round ones use
+  // alternating radii for fluting. Each pair of rings can have a different finish.
   function loft(cx, cz, rings, sides = 0) {
     let prev;
-    for (const [y, w, d, tint, bevel = 0.012] of rings) {
-      const k = Math.min(bevel, w * 0.42, d * 0.42);
-      // Ordered counter-clockwise from +Y (increasing angle sin(a), cos(a) is CW, so reverse to cos(a), -sin(a) or sin(-a), cos(-a))
-      const points = sides
-        ? Array.from({ length: sides }, (_, i) => {
-          const a = (i / sides) * tau;
-          const r = w * (i % 2 ? d : 1);
-          return [r * Math.sin(a), r * Math.cos(a)];
-        })
-        : [
-          [-w + k, d], [w - k, d], [w, d - k], [w, -d + k],
-          [w - k, -d], [-w + k, -d], [-w, -d + k], [-w, d - k],
-        ];
+    for (const [y, w, d, tint, bevel = 0.018] of rings) {
+      const k = Math.min(bevel, w * 0.45, d * 0.45);
+      const points = sides ? Array.from({ length: sides }, (_, i) => {
+        const a = i / sides * tau;
+        const r = w * (i % 2 ? d : 1);
+        return [r * Math.sin(a), r * Math.cos(a)];
+      }) : [[w-k,d], [w,d-k], [w,k-d], [w-k,-d], [k-w,-d], [-w,k-d], [-w,d-k], [k-w,d]];
       const ring = points.map(([u, v]) => [cx + u, y, cz + v]);
       if (prev) {
         ring.forEach((p, i) => {
@@ -108,174 +81,108 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       prev = ring;
     }
     const last = rings[rings.length - 1];
-    for (let i = 1; i < prev.length - 1; i++) {
-      tri(prev[0], prev[i], prev[i + 1], last[3]);
-    }
+    for (let i = 1; i < prev.length - 1; i++) tri(prev[0], prev[i], prev[i+1], last[3]);
   }
-
-  /**
-   * Emits a clean 5-face architectural block (4 vertical sides + top face; no unseen bottom face)
-   * with outward normals on every face.
-   */
-  function slab(u, y, v, w, h, d, tint, bevel = 0.004) {
-    if (w <= 0 || h <= 0 || d <= 0) return;
-    if (bevel <= 0.006) {
-      const hw = w * 0.5;
-      const hd = d * 0.5;
-      // CCW from +Y: (-x,+z) -> (+x,+z) -> (+x,-z) -> (-x,-z)
-      const corners = [[-hw, hd], [hw, hd], [hw, -hd], [-hw, -hd]];
-      const ring = (level) => corners.map(([du, dv]) => [u + du, level, v + dv]);
-      const low = ring(y);
-      const high = ring(y + h);
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4;
-        quad(low[i], low[j], high[j], high[i], tint);
+  function slab(u, y, v, w, h, d, tint, bevel = 0.012) {
+    // Tiny bevels are subpixel. Keep the top and four visible sides only.
+    if (bevel <= .005) {
+      const corners = [[-1,-1],[-1,1],[1,1],[1,-1]];
+      const ring = level => corners.map(([i,j]) => [u+i*w/2,level,v+j*d/2]);
+      const low = ring(y), high = ring(y+h+bevel);
+      for (let i=0;i<4;i++) {
+        const j=(i+1)%4;
+        quad(low[i],low[j],high[j],high[i],tint);
       }
-      quad(high[0], high[1], high[2], high[3], shade(tint, 1.06));
+      quad(...high,shade(tint,1.08));
       return;
     }
-    loft(u, v, [
-      [y, w / 2, d / 2, tint, bevel],
-      [y + h - bevel, w / 2, d / 2, tint, bevel],
-      [y + h, w / 2 - bevel, d / 2 - bevel, shade(tint, 1.06), bevel],
-    ]);
+    loft(u, v, [[y, w/2, d/2, tint, bevel], [y+h, w/2, d/2, tint, bevel],
+      [y+h+bevel, w/2-bevel, d/2-bevel, shade(tint, 1.08), bevel]]);
   }
-
-  /**
-   * Clean, low-poly architectural column (6 rings × 10 sides = 120 tris vs legacy 616 tris!).
-   */
   function column(u, v, y, h, radius) {
-    const profile = [
-      [0.00, 1.36, course],
-      [0.09, 1.32, cap],
-      [0.13, 1.00, ivory],
-      [0.78, taper, ivory],
-      [0.83, 1.08, trim],
-      [0.91, 1.28, ivory],
-    ];
-    loft(
-      u,
-      v,
-      profile.map(([f, r, col]) => [y + f * h, r * radius, 0.96, col]),
-      columnSides,
-    );
-    slab(u, y + 0.91 * h, v, 2.55 * radius, 0.09 * h, 2.55 * radius, cap, 0.004);
+    const profile = [[0,1.52],[0.06,1.52],[0.09,1.2],[0.12,1.3],[0.15,1],[0.72,taper],
+      [0.79,0.86],[0.82,1.1],[0.85,1],[0.91,1.42],[0.94,1.42]];
+    loft(u, v, profile.map(([f, r], i) => [y+f*h,r*radius,i === 5 || i === 6 ? 0.90 : 1,
+      i === 3 || i === 7 ? trim : ivory]), flutes*2);
+    slab(u, y+0.94*h, v, 3*radius, 0.06*h, 3*radius, cap);
   }
-
-  /**
-   * Compact, proportional date-palm sapling that stays strictly inside its grove planter bed.
-   */
-  function palm(u, v, h) {
-    const leanX = rng.range(-0.045, 0.045);
+  function palm(u,v,h) {
+    const lean = rng.range(-.085,.085);
     const trunk = new THREE.Color(palette.palmTrunk);
     const leaf = new THREE.Color(palette.palmLeaf);
-    const segs = 5;
-    for (let i = 0; i < segs; i++) {
-      const f0 = i / segs;
-      const f1 = (i + 1) / segs;
-      const y0 = top + 0.04 + f0 * h;
-      const y1 = top + 0.04 + f1 * h + 0.008;
-      const r = 0.036 - i * 0.0025;
-      loft(
-        u + leanX * f0 * f0,
-        v,
-        [
-          [y0, r, 1, trunk],
-          [y1, r * 1.12, 1, shade(trunk, 0.86 + rng.next() * 0.24)],
-        ],
-        6,
-      );
+    for (let i=0; i<10; i++) {
+      const y = top + i*h/10;
+      const r = 0.048 - i*0.0016;
+      loft(u+lean*(i/10)**2,v,[[y,r,1,trunk],[y+h/10+0.016,r*1.22,1,shade(trunk,0.75+rng.next()*0.55)]],8);
     }
-    const crownU = u + leanX;
-    const crownY = top + 0.04 + h;
-    const fronds = 8;
-    for (let i = 0; i < fronds; i++) {
-      const a = i * 2.39996 + rng.range(-0.1, 0.1);
-      const maxClear = Math.min(
-        0.44 - Math.abs(crownU),
-        0.44 - Math.abs(v),
-      );
-      const reach = Math.min(h * rng.range(0.42, 0.56), Math.max(0.20, maxClear + 0.12));
-      const lift = 0.52 - 0.032 * i;
-      const frondPt = (t, side) => {
-        const w = Math.sin(Math.PI * t) * side * reach * 0.14;
-        return [
-          crownU + Math.sin(a) * t * reach + Math.cos(a) * w,
-          crownY + reach * (lift * t + 0.22 * Math.sin(t * Math.PI) - 0.52 * t * t) - Math.abs(w) * 0.45,
-          v + Math.cos(a) * t * reach - Math.sin(a) * w,
-        ];
-      };
-      const green = leaf.clone().lerp(new THREE.Color(0xb8bd58), rng.range(0, 0.35));
-      const steps = 4;
-      for (let j = 0; j < steps; j++) {
-        const t = j / steps;
-        const dt = 1 / steps;
-        for (const s of [-1, 1]) {
-          const p0 = frondPt(t, 0);
-          const p1 = frondPt(t + dt, 0);
-          const pm = frondPt(t + 0.55 * dt, s);
-          if (s > 0) tri(p0, p1, pm, green);
-          else tri(p0, pm, p1, shade(green, 0.80));
+    for (let i=0; i<14; i++) {
+      const a = i*2.39996;
+      let reach = h*rng.range(.38,.60);
+      for (const {dx,dz} of CARDINAL_DIRS) {
+        const toward = dx*Math.sin(a)+dz*Math.cos(a);
+        if (toward <= 0) continue;
+        const clearance = half-.045-dx*(u+lean)-dz*v;
+        reach = Math.min(reach,clearance/(toward+.15));
+      }
+      const lift = 0.7 - 0.039*i;
+      function frond(t, side) {
+        const w = Math.sin(Math.PI*t)*side*reach*0.13;
+        return [u+lean+Math.sin(a)*t*reach+Math.cos(a)*w,
+          top+h+reach*(lift*t+0.28*Math.sin(t*Math.PI)-0.58*t*t)-Math.abs(w)*0.65,
+          v+Math.cos(a)*t*reach-Math.sin(a)*w];
+      }
+      const green = leaf.clone().lerp(new THREE.Color(0xc5c65b),rng.range(0,0.48));
+      const segments = reach < .37 ? 3 : 5;
+      for (let j=0; j<segments; j++) for (const s of [-1,1]) {
+        const t = j/segments, dt = 1/segments;
+        if (j === segments-1) {
+          tri(frond(t,0),frond(t+.55*dt,s),frond(1,0),green);
+          continue;
         }
+        quad(frond(t,0),frond(t+.55*dt,s),frond(t+1.18*dt,s*.74),
+          frond(t+dt,0),shade(green,s<0?0.68:1));
       }
     }
   }
 
   const parts = architecturalParts(world.seed, {
-    quad,
-    tri,
-    slab,
-    finish: (value) => { finish = value; },
-    ivory,
-    trim,
+    quad, tri, slab, finish: value => { finish = value; }, ivory, trim,
   });
   const spans = new DeterministicRng('frame:' + world.seed + ':' + tile.index);
-  const links = neighbors.map((n) => n?.elevation === elevation && n.blockType === kind);
-
-  /**
-   * Recessed 2-bay blind arcade carved strictly INSIDE `half` (`v <= half - 0.002`)
-   * so retaining wall reliefs never protrude into neighboring parcels or collide at corners.
-   */
+  const links = neighbors.map(n => n?.elevation === elevation && n.blockType === kind);
+  // Divide each exposed elevation into bays. Stone voussoirs follow a
+  // half ellipse, with the inset and both jambs sized to the remaining wall.
+  const bayWidth = order.range(0.47,0.96);
+  const springRatio = order.range(.55,.93);
   function arcade(bottom, ceiling) {
-    const height = ceiling - bottom;
-    if (height < 0.48) return;
-    const bays = 2;
-    const margin = 0.08;
-    const usable = TILE_SIZE - margin * 2;
-    const pitch = usable / bays;
-    const radius = Math.min(pitch * 0.34, height * 0.36);
-    const rise = radius * 0.78;
-    const spring = ceiling - rise - 0.06;
-    if (spring <= bottom + 0.10) return;
-
-    const shadow = shade(course, 0.42);
-    const recessZ = half - 0.028;
-    const faceZ = half - 0.006;
-    const segs = 7;
-
-    for (let b = 0; b < bays; b++) {
-      const center = -usable * 0.5 + (b + 0.5) * pitch;
-      // Recessed dark niche backplane
-      slab(center, bottom, recessZ - 0.006, radius * 2.02, spring + rise - bottom, 0.012, shadow, 0.001);
-      // Flanking pilasters flush within parcel face
-      const pierW = 0.058;
-      for (const sign of [-1, 1]) {
-        const px = center + sign * (radius + pierW * 0.5);
-        slab(px, bottom, (recessZ + faceZ) * 0.5, pierW, spring - bottom, faceZ - recessZ, stone, 0.002);
-        slab(px, spring - 0.036, (recessZ + faceZ) * 0.5 + 0.002, pierW * 1.22, 0.036, faceZ - recessZ + 0.004, cap, 0.002);
+    const height = ceiling-bottom;
+    const bays = Math.max(1,Math.round((2*wall) / bayWidth / Math.sqrt(height)));
+    const pitch = (2*wall)/bays;
+    const radius = Math.min(pitch*.36,height*.46);
+    const rise = radius*springRatio;
+    const rim = Math.min(radius*.32,.085);
+    const spring = ceiling-rise-rim;
+    const shadow = shade(course,.34);
+    const blocks = 2*Math.ceil(radius*9)+1;
+    for (let b=0;b<bays;b++) {
+      const center = (b+.5)*pitch-wall;
+      slab(center,bottom,wall+.018,2*radius,spring-bottom,.013,shadow,.002);
+      for (const sign of [-1,1]) {
+        const offset = center+sign*(radius+rim/2);
+        slab(offset,bottom,wall+.036,rim,spring-bottom,.075,stone,.005);
+        slab(offset,spring-.05,wall+.048,rim*1.38,.05,.101,cap,.005);
       }
-      // 7-voussoir arch ring with terracotta keystone
-      const archPt = (ang, r, zPos) => [center + Math.cos(ang) * r, spring + Math.sin(ang) * (rise * (r / radius)), zPos];
-      for (let k = 0; k < segs; k++) {
-        const a0 = (k * Math.PI) / segs;
-        const a1 = ((k + 1) * Math.PI) / segs;
-        const isKey = k * 2 + 1 === segs;
-        const vCol = isKey ? trim : k % 2 ? cap : stone;
-        const rOut = radius + pierW * (isKey ? 0.95 : 0.78);
-        // Front face (+Z outward normal)
-        quad(archPt(a1, radius, faceZ), archPt(a0, radius, faceZ), archPt(a0, rOut, faceZ), archPt(a1, rOut, faceZ), vCol);
-        // Underside soffit
-        quad(archPt(a0, radius, recessZ), archPt(a0, radius, faceZ), archPt(a1, radius, faceZ), archPt(a1, radius, recessZ), course);
+      const point = (angle,r,z) => [center+Math.cos(angle)*(radius+r),
+        spring+Math.sin(angle)*(rise+r),wall+z];
+      for (let k=0;k<blocks;k++) {
+        const a = k*Math.PI/blocks, b = (k+1)*Math.PI/blocks;
+        const key = k*2+1 === blocks;
+        const z = key ? .1 : .071;
+        tri([center,spring,wall+.025],point(a,0,.025),point(b,0,.025),shadow);
+        quad(point(a,0,.025),point(a,0,z),point(b,0,z),point(b,0,.025),course);
+        quad(point(a,0,z),point(a,rim,z),point(b,rim,z),point(b,0,z),
+          key ? trim : k%2 ? stone : cap);
+        quad(point(a,rim,z),point(a,rim,0),point(b,rim,0),point(b,rim,z),stone);
       }
     }
   }
@@ -283,595 +190,293 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const pool = kind === 'canal';
   const channel = kind === 'aqueduct' || kind === 'sluice';
   const stair = kind === 'stair';
-  const grove = kind === 'grove';
-  const floor = top - (pool || channel ? troughDepth : 0);
-
-  // 1. Core parcel masonry foundation (recessed 0.024 inside half so ashlar & bands sit flush at <= half - 0.002!)
-  const coreSpan = TILE_SIZE - 0.048;
-  slab(0, 0, 0, coreSpan, Math.max(0.06, floor - 0.036), coreSpan, stone, 0.002);
-  // Top deck collar bridging core to parcel seams right beneath floor
-  slab(0, Math.max(0.02, floor - 0.06), 0, TILE_SIZE - 0.004, 0.024, TILE_SIZE - 0.004, stone, 0.002);
-
-  for (dir = 0; dir < 4; dir++) {
+  const floor = top - (pool || channel ? 0.14 : 0);
+  // Only exposed faces receive masonry joints, plinths and perimeter moulding.
+  slab(0,0,0,2*wall,floor-.06,2*wall,stone,.004);
+  slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
+  for (dir=0; dir<4; dir++) {
     const n = neighbors[dir];
     if (n && n.elevation >= elevation) continue;
-    const bottom = n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0;
-    const wallH = floor - bottom - 0.11;
-    if (wallH > 0.08) {
-      const rows = Math.max(1, Math.min(8, Math.round(wallH / 0.30)));
-      const rowH = wallH / rows;
-      const showArcade = wallH > 0.72 && !tile.waterConnections[dir] && n?.blockType !== 'stair'
-        && (channel || wallH > 1.4 || detail.chance(0.42));
-
-      const spanW = TILE_SIZE - 0.016;
-      const zBack = half - 0.024;
-      const zFront = half - 0.005;
-      for (let j = 0; j < rows; j++) {
-        const count = j % 2 ? 3 : 2;
-        const w = spanW / count;
-        const y0 = bottom + 0.048 + j * rowH;
-        const y1 = y0 + rowH - 0.012;
-        for (let k = 0; k < count; k++) {
-          const u0 = -spanW * 0.5 + k * w + 0.004;
-          const u1 = u0 + w - 0.008;
-          const blockCol = shade(stone, rng.range(0.91, 1.03));
-          // Visible front face (+Z) and top mortar ledge (+Y) only — zero buried back/side faces!
-          quad([u0, y0, zFront], [u1, y0, zFront], [u1, y1, zFront], [u0, y1, zFront], blockCol);
-          quad([u0, y1, zBack], [u0, y1, zFront], [u1, y1, zFront], [u1, y1, zBack], shade(blockCol, 1.05));
-        }
+    const bottom = n ? BASE_FOUNDATION + n.elevation*TIER_HEIGHT : 0;
+    const rows = Math.max(1,Math.round((floor-bottom-0.12)/0.24));
+    const height = (floor-bottom-0.12)/rows;
+    for (let j=0; j<rows; j++) {
+      const count = j%2 ? 3 : 2;
+      for (let k=0;k<count;k++) {
+        const w = 2*wall/count;
+        slab(-wall+(k+0.5)*w,bottom+j*height,wall,w-0.009,height-0.012,0.028,
+          shade(stone,rng.range(0.82,1.02)),0.003);
       }
-      if (showArcade) arcade(bottom + 0.06, floor - 0.13);
     }
-
-    // Flush base plinth, terracotta frieze & cornice molding (strictly <= TILE_SIZE - 0.004 and v <= half - 0.001!)
-    if (floor - bottom > 0.14) {
-      slab(0, bottom, half - 0.018, TILE_SIZE - 0.006, 0.048, 0.032, course, 0.002);
-      slab(0, floor - 0.105, half - 0.015, TILE_SIZE - 0.006, 0.036, 0.026, trim, 0.002);
-    }
-    slab(0, floor - 0.068, half - 0.018, TILE_SIZE - 0.004, 0.036, 0.034, cap, 0.002);
-
-    // Clean low cliff parapet ONLY on dry terraces/pavilions/pillars (not blocking stairs, water, or grove planters)
-    if (!tile.waterConnections[dir] && !stair && !pool && !channel && !grove && n?.blockType !== 'stair') {
-      slab(0, top, half - 0.048, TILE_SIZE - 0.10, 0.058, 0.084, stone, 0.002);
-      slab(0, top + 0.058, half - 0.048, TILE_SIZE - 0.09, 0.018, 0.092, cap, 0.002);
+    if (floor-bottom > .8 && !tile.waterConnections[dir] && n?.blockType !== 'stair'
+      && (channel || floor-bottom > 1.5 || detail.chance(.38))) arcade(bottom+.08,floor-.17);
+    // Keep the projecting foot and cornice out of the falling sheet.
+    if (tile.waterConnections[dir]) continue;
+    slab(0,bottom,wall,2*wall,0.065,0.10,course);
+    slab(0,floor-0.14,wall,2*wall,0.05,0.055,trim);
+    slab(0,floor-0.085,wall,2*wall,0.065,0.085,cap);
+    if (!tile.waterConnections[dir] && !stair && !pool && !channel && n?.blockType !== 'stair') {
+      slab(0,top-0.03,0.60,1.32,0.105,0.11,stone);
+      slab(0,top+0.07,half-.065,TILE_SIZE,0.022,0.13,cap);
     }
   }
   dir = 2;
-
-  // 2. Non-overlapping paved terrace border & surface deck (top surface strictly at `y = top`)
+  // The bed, temple and stair assemblies cover the inner floor.
+  // Emit just the visible border and a single unbroken inset for plazas.
   if (!pool && !channel) {
-    const inset = half * 0.68; // 0.4488
-    const border = half - inset - 0.002; // ~0.209
-    // 4 mitered border strips around [-inset, +inset] with ZERO corner overlap!
-    for (dir = 0; dir < 4; dir++) {
-      slab(border * 0.5, top - 0.036, inset + border * 0.5, half + inset - 0.004, 0.036, border, cap, 0.002);
+    const inset = plazaInset;
+    const border = half-inset;
+    for (dir=0;dir<4;dir++) {
+      slab(border/2,top-.039,(half+inset)/2,half+inset-.004,.035,border-.004,cap,.004);
     }
-    dir = 2;
-    if (kind !== 'plaza') {
-      slab(0, top - 0.036, 0, inset * 2, 0.036, inset * 2, cap, 0.002);
+    dir=2;
+    if (kind === 'plaza' || kind === 'pillar' || stair) {
+      slab(0,top-.039,0,inset*2-.005,.035,inset*2-.005,cap,.004);
     }
   }
-
-  // 3. Block-Specific Parametric Architecture
-  if (kind === 'plaza') {
-    // Exact 4-fold symmetric Ishtar lotus-rosette stone inlay tessellating [-inset, +inset] at y = top
-    // with ZERO overlapping coplanar faces and 100% +Y upward normals!
-    const inset = half * 0.68;
-    // Sub-backing under the mosaic seams (stops 0.004 below `top` so mosaic at `y = top` never Z-fights!)
-    slab(0, top - 0.036, 0, inset * 2, 0.032, inset * 2, course, 0.001);
-
-    const rOuter = inset * 0.88;
-    const rRing = inset * 0.78;
-    const rShoulder = inset * 0.56;
-    const rWaist = inset * 0.36;
-    const rBoss = inset * 0.19;
-    const step = tau / rosettePetals;
-
-    // Note: in local (u, y, v), [sin(a), y, cos(a)] rotates CW with increasing `a`,
-    // so for +Y upward normal `(B - A) x (C - A) > 0`, angle must DECREASE or swap (A, C, B)!
-    // Let pt(a, r) = [r * cos(a), top, r * sin(a)]; then pt(0)=(r,0), pt(da)=(r cos, r sin):
-    // (pt(0) - O) x (pt(da) - O) = (r,0,0) x (rc,0,rs) = (0, -r^2 sin(da), 0).
-    // Therefore `triUp(A, B, C, col)` emits `tri(A, C, B, col)` when A->B->C goes +angle!
-    const pt = (a, r) => [r * Math.cos(a), top, r * Math.sin(a)];
-    const sqEdge = (a) => {
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const s = inset / Math.max(Math.abs(ca), Math.abs(sa));
-      return [ca * s, top, sa * s];
-    };
-    const triCCW = (a, b, c, col) => tri(a, c, b, col);
-    const quadCCW = (a, b, c, d, col) => {
-      tri(a, c, b, col);
-      tri(a, d, c, col);
-    };
-
-    const subPerPetal = 2;
-    const totalSegs = rosettePetals * subPerPetal;
-    const subStep = tau / totalSegs;
-
-    // Square frame spandrels & circular medallion border ring (exact edge-to-edge match!)
-    for (let s = 0; s < totalSegs; s++) {
-      const a0 = s * subStep;
-      const a1 = (s + 1) * subStep;
-      // Outer square-to-circle spandrel
-      quadCCW(pt(a0, rOuter), sqEdge(a0), sqEdge(a1), pt(a1, rOuter), cap);
-      // Medallion border ring alternating course & terracotta/ivory accents
-      const ringCol = Math.floor(s / subPerPetal) % 2 ? course : stone;
-      quadCCW(pt(a0, rRing), pt(a0, rOuter), pt(a1, rOuter), pt(a1, rRing), ringCol);
-    }
-
-    // Broad sculpted lotus rosette petals + complementary inter-petal stone wedges + central boss
-    const center = [0, top, 0];
-    for (let k = 0; k < rosettePetals; k++) {
-      const aMid = k * step;
-      const aPrev = aMid - step * 0.5;
-      const aNext = aMid + step * 0.5;
-      const aL = aMid - step * 0.34;
-      const aR = aMid + step * 0.34;
-
-      // Central boss disc (2 sub-sectors matching the petal root vertices)
-      triCCW(center, pt(aPrev, rBoss), pt(aMid, rBoss), k % 2 ? trim : ivory);
-      triCCW(center, pt(aMid, rBoss), pt(aNext, rBoss), k % 2 ? ivory : trim);
-
-      // Broad rounded lotus petal: root [aPrev..aMid..aNext at rBoss] -> waist -> wide shoulder -> tip at rRing
-      const petalMain = trim;
-      const petalShade = shade(trim, 0.88);
-      const rootMid = pt(aMid, rBoss);
-      const tip = pt(aMid, rRing);
-      const waistL = pt(aL, rWaist);
-      const waistR = pt(aR, rWaist);
-      const shL = pt(aMid - step * 0.24, rShoulder);
-      const shR = pt(aMid + step * 0.24, rShoulder);
-
-      // Left half of lotus petal
-      triCCW(rootMid, waistL, shL, petalMain);
-      triCCW(rootMid, shL, tip, ivory);
-      // Right half of lotus petal
-      triCCW(rootMid, tip, shR, petalMain);
-      triCCW(rootMid, shR, waistR, petalShade);
-
-      // Exact complementary background spandrel inlays filling the sector out to rRing!
-      const bgCol = cap;
-      triCCW(pt(aPrev, rBoss), waistL, rootMid, course);
-      triCCW(rootMid, waistR, pt(aNext, rBoss), course);
-      triCCW(pt(aPrev, rBoss), pt(aPrev, rRing), waistL, bgCol);
-      triCCW(waistL, pt(aPrev, rRing), shL, bgCol);
-      triCCW(shL, pt(aPrev, rRing), tip, bgCol);
-      triCCW(tip, pt(aNext, rRing), shR, bgCol);
-      triCCW(shR, pt(aNext, rRing), waistR, bgCol);
-      triCCW(waistR, pt(aNext, rRing), pt(aNext, rBoss), bgCol);
-    }
-  } else if (kind === 'shrine' || kind === 'pavilion') {
+  if (kind === 'shrine' || kind === 'pavilion') {
     dir = tile.facing;
     const temple = kind === 'shrine';
     const joinedHall = !temple && links.some(Boolean);
-    const roofType = joinedHall
-      ? 'terrace'
-      : spans.pick(temple ? ['vault', 'terrace'] : ['vault', 'awning', 'terrace']);
-    const timber = !temple && (roofType === 'awning' || spans.chance(0.35));
-    const h = temple ? parts.joinHeight + 0.08 : parts.joinHeight; // Normalized ~0.70..0.88!
-    const radius = temple ? 0.072 : 0.064;
-    const inset = 0.46;
-    const baseTop = top + 0.08;
-    const roof = baseTop + h;
-
-    // Stepped stylobate strictly inside parcel
-    slab(0, top, 0, 1.18, 0.04, 1.18, course, 0.003);
-    slab(0, top + 0.04, 0, 1.08, 0.04, 1.08, cap, 0.003);
-
-    const placeSupport = (uPos, vPos = inset) => {
-      if (!timber) {
-        column(uPos, vPos, baseTop, h, radius);
-        return;
-      }
-      slab(uPos, baseTop, vPos, 0.15, 0.06, 0.15, course, 0.003);
-      parts.beam([uPos, baseTop + 0.06, vPos], [uPos, roof, vPos], 0.076, 0.076);
-      for (const yBand of [baseTop + 0.08, roof - 0.09]) {
-        parts.beam([uPos, yBand, vPos], [uPos, yBand + 0.04, vPos], 0.092, 0.092, parts.bronze);
-      }
+    const roofType = joinedHall ? 'terrace' : spans.pick(temple
+      ? ['vault','terrace'] : ['vault','awning','terrace']);
+    const timber = roofType === 'awning' || (!temple && spans.chance(.4));
+    const h = temple ? detail.range(.98,1.28) : parts.joinHeight;
+    const radius = temple ? 0.10 : 0.087;
+    slab(0,top,0,1.24,0.055,1.24,course);
+    slab(0,top+0.06,0,1.15,0.055,1.15,cap);
+    // A continuous colonnade spans level neighboring pavilions. North
+    // and west parcels own shared supports. Entry bays stay unobstructed.
+    const inset = half - radius*1.6 - .075;
+    const bays = Math.max(1,Math.round(2*inset/bayWidth));
+    const roof = top+h+0.12;
+    const support = x => {
+      if (!timber) return column(x,inset,top+.12,h,radius);
+      slab(x,top+.12,inset,.21,.11,.21,course);
+      parts.beam([x,top+.23,inset],[x,roof,inset],.095,.095);
+      for (const y of [top+.24,roof-.13]) parts.beam([x,y,inset],[x,y+.055,inset],.12,.12,parts.bronze);
     };
-
-    for (dir = 0; dir < 4; dir++) {
+    for (dir=0;dir<4;dir++) {
       const n = neighbors[dir];
       const joined = !temple && n?.blockType === 'pavilion' && n.elevation === elevation;
-      const opp = CARDINAL_DIRS[dir].opp;
-      const hasWaterOut = Boolean(tile.waterConnections[dir]);
-      const entrance = hasWaterOut || Boolean(n?.waterConnections?.[opp]) || n?.blockType === 'stair' || dir === tile.facing;
-
-      // 4 primary corner supports (one per rotated edge at u = -inset, v = +inset -> exact 4 corners!)
-      placeSupport(-inset, inset);
-
+      const entrance = tile.waterConnections[dir] || n?.waterConnections[(dir+2)%4] || n?.blockType === 'stair' || dir === tile.facing;
       if (joined) {
-        // Shared paving bridge across level pavilion seam; East & South own shared seam column
-        slab(0, top + 0.04, 0.59, 1.04, 0.04, 0.13, cap, 0.002);
-        if (dir === 1 || dir === 2) {
-          placeSupport(0, half - 0.05);
+        slab(0,top+.06,.60,1.14,.055,.12,cap);
+        if (dir===1 || dir===2) {
+          for (const x of [-.4,.4]) column(x,half,top+.12,h,radius*.8);
         }
-      } else {
-        // Non-overlapping architrave beam between corner blocks (resting ON TOP of capitals at y = roof..roof+0.07)
-        parts.beam([-inset + 0.07, roof + 0.036, inset], [inset - 0.07, roof + 0.036, inset], 0.072, 0.095);
-        // Corner entablature block owned by (-inset, +inset)
-        slab(-inset, roof, inset, 0.15, 0.072, 0.15, cap, 0.002);
-
-        if (entrance && !temple && !hasWaterOut) {
-          parts.arch(roof - 0.16, inset, (inset - 0.07) * 2, 0.16, 0.068);
+      }
+      support(-inset);
+      parts.beam([-.56,roof,inset],[.56,roof,inset],.085,.11);
+      if (entrance && !temple) parts.arch(roof-.24,inset,inset*2,.24,.082);
+      if (timber) {
+        for (const side of [-1,1]) {
+          parts.beam([side*inset,roof-.24,inset],[side*(inset-.24),roof,inset],.045,.045);
         }
-        if (!entrance && !hasWaterOut) {
-          // Intermediate colonnade support + low perforated bronze screen
-          placeSupport(0, inset);
-          if (temple || spans.chance(0.65)) {
-            parts.screen(-inset + 0.06, baseTop + 0.05, inset, (inset - 0.06) * 2, h * (temple ? 0.52 : 0.34));
-          }
+      }
+      if (!entrance && !joined) {
+        for (let i=1;i<bays;i++) support(inset*(2*i/bays-1));
+        if (temple || spans.chance(.7)) {
+          parts.screen(-inset,top+.19,inset,2*inset,h*(temple ? .69 : .38));
         }
       }
     }
-
     dir = tile.facing;
     if (temple) {
-      // Compact inner sanctum cella centered at v = -0.04 (back at -0.25, leaving 0.21 clearance to back colonnade at -0.46!)
-      slab(0, baseTop, -0.04, 0.44, h * 0.92, 0.42, course, 0.003);
-      slab(0, baseTop, 0.175, 0.24, h * 0.68, 0.03, shade(course, 0.30), 0.001);
-      slab(0, baseTop + 0.02, 0.186, 0.16, h * 0.60, 0.02, new THREE.Color(0xf2b857), 0.001);
-
-      // Carved stone spring channels feeding every live water outlet direction without floating gaps
-      for (dir = 0; dir < 4; dir++) {
+      slab(0,top+0.12,-0.13,0.68,h,0.72,course);
+      slab(0,top+0.12,0.24,0.39,h*0.78,0.05,shade(course,0.25));
+      slab(0,top+0.12,0.27,0.26,h*0.7,0.04,new THREE.Color(0xffbf57));
+      for (dir=0;dir<4;dir++) {
         if (!tile.waterConnections[dir]) continue;
-        // Continuous stone trough bed from sanctum plinth out to parcel edge `half`
-        slab(0, top, 0.41, springRadius * 2 + 0.09, 0.08, half - 0.165, course, 0.002);
-        slab(0, top + 0.055, 0.41, springRadius * 2, 0.016, half - 0.165, troughBed, 0.001);
-        for (const side of [-1, 1]) {
-          slab(side * (springRadius + 0.024), top + 0.075, 0.41, 0.046, 0.042, half - 0.165, trim, 0.002);
-        }
-        waterPlane(-springRadius, springRadius, 0.24, half, top + springLevel);
+        waterPlane(springRadius,.29,half,top+springLevel);
+        for (const side of [-1,1]) slab(side*(springRadius+.024),top+.12,.475,.048,.045,.37,trim,.004);
       }
       dir = tile.facing;
     }
-
-    // Normalized low-profile roofs that never tower over behind-tiles in isometric view
-    const roofBase = roof + 0.072;
     if (roofType === 'awning') {
-      parts.cover(roofBase + 0.02, inset, inset, 0.05, true);
+      parts.cover(roof+.115,inset,inset,spans.range(.05,.068),true);
     } else if (roofType === 'vault') {
-      slab(0, roofBase, 0, 1.06, 0.055, 1.06, cap, 0.003);
-      for (dir = 0; dir < 4; dir++) parts.frieze(roofBase + 0.004, 0.532, 0.98, 0.048);
-      dir = tile.facing;
-      parts.cover(roofBase + 0.055, 0.47, 0.49, spans.range(0.15, 0.22), false);
+      slab(0,roof,0,1.17,.085,1.17,cap);
+      parts.cover(roof+.1,.54,.56,spans.range(.25,.49),false);
+      for (dir=0;dir<4;dir++) parts.frieze(roof,.59,1.12,.09);
     } else {
-      slab(0, roofBase, 0, 1.08, 0.055, 1.08, stone, 0.003);
-      for (dir = 0; dir < 4; dir++) {
-        if (!links[dir]) parts.frieze(roofBase + 0.004, 0.542, 1.00, 0.046);
+      loft(0,0,[[roof,0.55,0.55,course],[roof+0.08,0.59,0.59,stone],
+        [roof+0.115,0.6,0.6,trim],[roof+0.155,half-.025,half-.025,ivory],
+        [roof+0.21,half-.025,half-.025,cap],[roof+0.21,0.54,0.54,cap],[roof+0.17,0.51,0.51,course]]);
+      const tiers = detail.int(0, temple ? 4 : 2);
+      for (let k=0;k<tiers;k++) {
+        const span = 0.96 - k*0.17;
+        slab(0,roof+0.18+k*0.085,0,span,0.08,span,k===tiers-1 ? cap : stone);
       }
-      dir = tile.facing;
-      slab(0, roofBase + 0.055, 0, 1.12, 0.032, 1.12, cap, 0.003);
-      const tiers = temple ? 2 : detail.int(0, 1);
-      for (let k = 0; k < tiers; k++) {
-        const span = 0.80 - k * 0.22;
-        slab(0, roofBase + 0.087 + k * 0.058, 0, span, 0.058, span, k === tiers - 1 ? cap : course, 0.003);
+      const teeth = detail.int(4,8);
+      for (dir=0;dir<4;dir++) for(let i=-teeth;i<=teeth;i++) {
+        slab(i*.51/teeth,roof+.015,.59,.25/teeth,.055,.045,ivory,.004);
       }
+      for (dir=0;dir<4;dir++) parts.frieze(roof+.14,half-.016,1.21,.078);
     }
   } else if (kind === 'pillar') {
-    // Uniform court-order pillar height & girth so paired columns always align cleanly
-    const shaft = parts.joinHeight + 0.06;
-    const radius = 0.086;
-    slab(0, top, 0, 0.44, 0.075, 0.44, stone, 0.003);
-    column(0, 0, top + 0.075, shaft, radius);
-
-    const capTop = top + 0.075 + shaft;
-    for (dir = 0; dir < 4; dir++) {
+    slab(0,top,0,0.54,0.1,0.54,stone);
+    const shaft = links.some(Boolean) ? parts.joinHeight : detail.range(.76,1.46);
+    column(0,0,top+.11,shaft,detail.range(.106,.156));
+    for (dir=0;dir<4;dir++) {
       if (!links[dir]) continue;
-      // Half-beam spanning from center out to parcel seam so two linked pillars meet seamlessly
-      slab(0, capTop, half * 0.5, 0.22, 0.085, half, course, 0.002);
-      for (const side of [-1, 1]) {
-        slab(side * 0.112, capTop + 0.03, half * 0.5, 0.024, 0.042, half, trim, 0.001);
+      slab(0,top+.12+shaft,half/2,.27,.12,half,course);
+      for (const side of [-1,1]) slab(side*.14,top+.17+shaft,half/2,.032,.06,half,trim);
+    }
+    dir=tile.facing;
+    const facets = detail.int(4,9)*2;
+    const crown = top+shaft+(links.some(Boolean) ? .25 : .12);
+    loft(0,0,[[crown,.14,1,course],[crown+.09,.17,.7,trim],[crown+.19,.05,1,ivory]],facets);
+  } else if (kind === 'plaza') {
+    // Derive every dimension from the inset, including the angular
+    // clearance between petals. Keep one design across the court.
+    const petals = 2*order.int(4,6);
+    const radius = plazaInset - curb*.5;
+    const step = tau/petals;
+    // Keep mortar width constant as petal count changes.
+    const shoulder = step/2 - Math.asin(.006/(.49*radius));
+    const point = (angle,r) => [r*radius*Math.cos(angle),top+.002,r*radius*Math.sin(angle)];
+    for (let k=0;k<petals;k++) {
+      const a = step*k;
+      const tip = point(a,.85), root = point(a,.18);
+      tri(root,tip,point(a-shoulder,.49),trim);
+      tri(root,point(a+shoulder,.49),tip,course);
+      tri(point(0,0),point(a+step,.14),point(a,.14),trim);
+      const segments = Math.ceil(24/petals);
+      for (let i=0;i<segments;i++) {
+        const left=a+i*step/segments, right=left+step/segments;
+        quad(point(left,.94),point(right,.94),point(right,1),point(left,1),course);
       }
     }
-    dir = tile.facing;
-    const crownY = capTop + (links.some(Boolean) ? 0.085 : 0);
-    loft(0, 0, [
-      [crownY, 0.11, 1, course],
-      [crownY + 0.065, 0.13, 0.82, trim],
-      [crownY + 0.14, 0.035, 1, ivory],
-    ], 8);
-  } else if (grove) {
-    // Rich dark soil bed + 4 mitered non-overlapping planter curbs
-    const bedInner = 0.46;
-    const curbW = 0.075;
-    slab(0, top, 0, bedInner * 2, 0.042, bedInner * 2, soil, 0.002);
-    for (dir = 0; dir < 4; dir++) {
-      slab(
-        curbW * 0.5,
-        top,
-        bedInner + curbW * 0.5,
-        bedInner * 2 + curbW,
-        0.068,
-        curbW,
-        course,
-        0.003,
-      );
-      slab(
-        curbW * 0.5,
-        top + 0.068,
-        bedInner + curbW * 0.5,
-        bedInner * 2 + curbW,
-        0.016,
-        curbW + 0.008,
-        cap,
-        0.002,
-      );
+  } else if (kind === 'grove') {
+    slab(0,top,0,1.03,0.05,1.03,new THREE.Color(palette.soil));
+    for(dir=0;dir<4;dir++) slab(.045,top,.535,1.07,.09,.09,course,.004);
+    dir=2;
+    for (dir=0;dir<4;dir++) {
+      const n = neighbors[dir];
+      if (!n || n.elevation >= elevation || n.blockType === 'stair' || !spans.chance(.5)) continue;
+      const height = spans.range(.21,.41);
+      for (const x of [-.48,0,.48]) parts.beam([x,top+.1,.54],[x,top+.1+height,.54],.05,.05);
+      parts.screen(-.48,top+.1,.54,.96,height);
     }
-    dir = 2;
-
+    dir=2;
     if (!occupied) {
-      palm(-0.17, 0.13, rng.range(0.52, 0.68));
-      palm(0.18, -0.14, rng.range(0.36, 0.48));
+      palm(-0.25,0.18,rng.range(0.75,1.15));
+      palm(0.22,-0.18,rng.range(1.12,1.55));
     }
-
-    // Compact, optimized botanical ground tufts (8..16 tufts × 3 blades = ~80% fewer grass triangles)
     const green = new THREE.Color(palette.palmLeaf);
     const moisture = tile.irrigation;
-    const shoots = Math.round(7 + 9 * moisture);
+    const shoots = Math.round((occupied ? .48 : 1)*(14+28*moisture));
     finish = 3;
-    for (let i = 0; i < shoots; i++) {
-      const angle = detail.next() * tau;
-      const r = detail.range(occupied ? 0.28 : 0.08, 0.41);
-      const u = r * Math.sin(angle);
-      const v = r * Math.cos(angle);
-      const vigor = detail.range(0.055, 0.115) * (0.65 + moisture * 0.5);
-      const tint = green.clone().lerp(trim, (1 - moisture) * detail.range(0.15, 0.45));
-      for (let j = 0; j < 3; j++) {
-        const a = angle + j * 2.0944;
-        const h = vigor * detail.range(0.75, 1.15);
-        const bend = Math.min(0.48 * h, 0.43 - r);
-        const bladePt = (t, w) => [
-          u + Math.sin(a) * bend * t * t + w * Math.cos(a),
-          top + 0.042 + h * t,
-          v + Math.cos(a) * bend * t * t - w * Math.sin(a),
-        ];
-        const bladeCol = shade(tint, detail.range(0.82, 1.18));
-        // Outward normal blade triangle
-        tri(bladePt(0, -0.013), bladePt(1, 0), bladePt(0, 0.013), bladeCol);
+    for (let i=0;i<shoots;i++) {
+      const angle = detail.next()*tau;
+      const r = detail.range(occupied ? 0.30 : 0.06,0.46);
+      const u = r*Math.sin(angle), v = r*Math.cos(angle);
+      const vigor = detail.range(0.10,0.26)*(0.55+moisture*0.68);
+      const tint = green.clone().lerp(trim,(1-moisture)*detail.range(0.2,0.65));
+      for (let j=0, blades=detail.int(3,5);j<blades;j++) {
+        const a = angle+j*2.4, h = vigor*detail.range(0.65,1.2);
+        const bend = Math.min(.72*h, .48-r);
+        const point = (t,w) => [u+Math.sin(a)*bend*t*t+w*Math.cos(a),
+          top+0.05+h*t, v+Math.cos(a)*bend*t*t-w*Math.sin(a)];
+        const blade = shade(tint,detail.range(0.6,1.5));
+        quad(point(0,-0.016),point(0,0.016),point(.58,.011),point(.58,-.011),blade);
+        tri(point(.58,-.011),point(.58,.011),point(1,0),blade);
       }
     }
     finish = 0;
   } else if (stair) {
-    // Orient toward higher neighbor (preferring back of tile.facing, or auto-aligning if rotated oddly)
-    let stairDir = tile.facing;
-    const preferredBack = neighbors[(stairDir + 2) % 4];
-    if (!preferredBack || preferredBack.elevation <= elevation) {
-      for (let d = 0; d < 4; d++) {
-        const candBack = neighbors[(d + 2) % 4];
-        if (candBack && candBack.elevation > elevation) {
-          stairDir = d;
-          break;
-        }
-      }
+    dir=tile.facing;
+    const back=neighbors[(dir+2)%4];
+
+    const rises = back && back.elevation>elevation;
+    const rise = rises ? (back.elevation-elevation)*TIER_HEIGHT : 0;
+    const base = top;
+    const start = -half;
+    const steps=Math.max(2,Math.round(rise/0.11));
+    for (let i=0;i<steps;i++) {
+      const run=TILE_SIZE/steps;
+      const h=rise*(1-i/steps);
+      slab(0,base+0.005,start+(i+0.5)*run,0.88,h+0.014,run,cap,0.006);
     }
-    dir = stairDir;
-    const back = neighbors[(dir + 2) % 4];
-    const rise = back && back.elevation > elevation
-      ? (back.elevation - elevation) * TIER_HEIGHT
-      : 0.22; // Graceful low podium steps even when standalone on flat ground
-
-    const steps = Math.max(3, Math.min(16, Math.round(rise / 0.1175)));
-    const run = (TILE_SIZE - 0.008) / steps;
-    const treadW = 0.84;
-
-    // Exact non-overlapping stepped treads whose highest step finishes flush with `top + rise`
-    for (let i = 0; i < steps; i++) {
-      const stepTop = top + rise * ((steps - i) / steps);
-      const stepH = Math.max(0.03, stepTop - top);
-      const vCenter = -half + 0.004 + (i + 0.5) * run;
-      slab(0, top, vCenter, treadW, stepH - 0.018, run - 0.001, stone, 0.002);
-      slab(0, top + stepH - 0.018, vCenter, treadW + 0.016, 0.018, run, cap, 0.002);
-    }
-
-    // Stepped stone cheek balustrades flanking the treads (100% outward-oriented slabs, zero hollow tubes!)
-    const cheekSegs = Math.min(steps, 8);
-    const cheekRun = (TILE_SIZE - 0.016) / cheekSegs;
-    for (const s of [-1, 1]) {
-      const u = s * 0.49;
-      for (let i = 0; i < cheekSegs; i++) {
-        const h = rise * ((cheekSegs - i) / cheekSegs) + 0.085;
-        const vCenter = -half + 0.008 + (i + 0.5) * cheekRun;
-        slab(u, top, vCenter, 0.095, h, cheekRun - 0.001, course, 0.002);
-        slab(u, top + h, vCenter, 0.105, 0.020, cheekRun, cap, 0.002);
-      }
+    for(const s of [-1,1]) {
+      const u=s*0.50;
+      const line=(t,off,dy)=>[u+off,base+rise*(1-t)+dy,start+t*TILE_SIZE];
+      for(const side of [-0.08,0.08]) quad(line(0,side,-0.04),line(1,side,-0.04),line(1,side,0.15),line(0,side,0.15),course);
+      quad(line(0,-0.08,0.15),line(1,-0.08,0.15),line(1,0.08,0.15),line(0,0.08,0.15),stone);
     }
   }
-
-  // 4. Water Channels, Canal Basins, Footbridges & Outward-Normal Parabolic Waterfalls
   if (pool || channel || kind === 'shrine') {
     const spring = kind === 'shrine';
-    const w = pool ? poolRadius : spring ? springRadius : channelRadius;
+    const w = pool ? half : spring ? springRadius : channelRadius;
     const y = top + (spring ? springLevel : waterLevel);
-    const ports = tile.waterConnections;
-
-    const crossing = channel
-      && ports.filter(Boolean).length === 2
-      && ports[0] === ports[2]
-      && ports[1] === ports[3]
-      && neighbors.every((n, i) => ports[i] || (n?.elevation === elevation && ['plaza', 'pavilion'].includes(n.blockType)));
-
-    if (!spring) {
-      // Wet dark-stone basin bed beneath water surface so water has true depth
-      dir = 2;
-      slab(0, floor - 0.028, 0, TILE_SIZE - 0.008, 0.030, TILE_SIZE - 0.008, troughBed, 0.001);
-
-      if (channel) {
-        const reach = half - w;
-        const middle = (half + w) * 0.5;
-        // 4 quadrant stone banks around the central [-w, +w] water junction
-        for (dir = 0; dir < 4; dir++) {
-          slab(middle, floor, middle, reach - 0.002, troughDepth - 0.024, reach - 0.002, stone, 0.002);
-          slab(middle, top - 0.024, middle, reach - 0.002, 0.024, reach - 0.002, cap, 0.002);
-
-          // Inner channel corner coping block at (+w + curb/2, +w + curb/2)
-          const cPos = w + curb * 0.5;
-          const isBridgeBank = crossing && (!ports[dir] || !ports[(dir + 3) % 4]);
-          if (!isBridgeBank || cPos > bridgeDepth * 0.5 + 0.02) {
-            slab(cPos, top, cPos, curb, 0.052, curb, course, 0.002);
-            slab(cPos, top + 0.052, cPos, curb + 0.006, 0.016, curb + 0.006, cap, 0.002);
-          }
-
-          // Ornamental corner bollard on 90-degree elbow / T / 4-way water junctions
-          if (ports[dir] && ports[(dir + 3) % 4]) {
-            const bPos = middle + 0.04;
-            loft(bPos, bPos, [
-              [top, 0.085, 1, course],
-              [top + 0.11, 0.072, 1, trim],
-              [top + 0.15, 0.084, 1, ivory],
-            ], 8);
-          }
-        }
+    // Each quadrant owns its corner. Open arms share a fixed throat width
+    // across plots, while the central crossing stays clear of masonry.
+    if (channel) {
+      const reach = half-w;
+      const middle = (half+w)/2;
+      for (dir=0;dir<4;dir++) {
+        slab(middle,floor,middle,reach,.14,reach,stone,.004);
+        if (!tile.waterConnections[dir] || !tile.waterConnections[(dir+3)%4]) continue;
+        slab(middle,top,middle,reach-0.02,0.06,reach-0.02,cap);
+        loft(middle,middle,[[top+0.06,0.13,1,course],[top+0.19,0.10,1,trim],
+          [top+0.23,0.12,1,ivory]],8);
       }
-
-      if (pool) {
-        // Canal pool: 0.96m square basin framed by 0.18m stone coping walks, opening for incoming/outgoing ports
-        const walkW = half - poolRadius; // 0.18
-        const walkMid = poolRadius + walkW * 0.5; // 0.57
-        for (dir = 0; dir < 4; dir++) {
-          // Corner coping square
-          slab(walkMid, floor, walkMid, walkW - 0.002, troughDepth + 0.045, walkW - 0.002, course, 0.002);
-          slab(walkMid, top + 0.045, walkMid, walkW, 0.018, walkW, cap, 0.002);
-
-          if (!ports[dir]) {
-            // Closed pool side wall
-            slab(0, floor, walkMid, poolRadius * 2, troughDepth + 0.045, walkW - 0.002, course, 0.002);
-            slab(0, top + 0.045, walkMid, poolRadius * 2, 0.018, walkW, cap, 0.002);
-          } else if (neighbors[dir]?.blockType !== 'canal') {
-            // Narrow throat cheeks framing a channel entering the wider canal pool
-            const throatLen = poolRadius - channelRadius;
-            for (const side of [-1, 1]) {
-              const uPos = side * (channelRadius + throatLen * 0.5);
-              slab(uPos, floor, walkMid, throatLen, troughDepth + 0.045, walkW - 0.002, course, 0.002);
-              slab(uPos, top + 0.045, walkMid, throatLen, 0.018, walkW, cap, 0.002);
-            }
-            waterPlane(-channelRadius, channelRadius, poolRadius, half, y);
-          } else {
-            waterPlane(-poolRadius, poolRadius, poolRadius, half, y);
-          }
-        }
-      }
-
-      dir = 2;
-      waterPlane(-w, w, -w, w, y);
     }
-
-    // Footbridge across straight channel with two level plaza/pavilion landings
+    const ports = tile.waterConnections;
+    const crossing = channel && tile.waterFlow > 0 && ports.filter(Boolean).length === 2
+      && ports[0] === ports[2] && ports[1] === ports[3]
+      && neighbors.every((n,i) => ports[i] || (n?.elevation === elevation
+        && ['plaza','pavilion'].includes(n.blockType)));
     if (crossing) {
       dir = ports[0] ? 0 : 1;
-      const abutX = w + 0.065;
-      const postZ = bridgeDepth * 0.5 + 0.025;
-      // Stone bridge abutment sills & 4 carved stone end-bollards
-      for (const sx of [-1, 1]) {
-        slab(sx * (abutX + 0.02), top, 0, 0.08, 0.022, bridgeDepth + 0.04, cap, 0.002);
-        for (const sz of [-1, 1]) {
-          slab(sx * (abutX + 0.03), top, sz * postZ, 0.072, 0.082, 0.072, course, 0.002);
-          slab(sx * (abutX + 0.03), top + 0.082, sz * postZ, 0.082, 0.022, 0.082, cap, 0.002);
-        }
-      }
-      parts.bridge(top + 0.004, 2 * (w + 0.085), bridgeDepth);
+      parts.bridge(top+.004,2*(w+curb*.7),bridgeDepth);
     }
-
-    for (dir = 0; dir < 4; dir++) {
+    dir=2;
+    if (!spring) waterPlane(w,-w,w,y);
+    for(dir=0;dir<4;dir++) {
       if (!ports[dir]) {
-        if (channel) {
-          // Fill dry arm between quadrants with stone bank + paved `cap` surface
-          const armDepth = half - w;
-          const armMid = (half + w) * 0.5;
-          slab(0, floor, armMid, w * 2, troughDepth - 0.024, armDepth - 0.002, stone, 0.002);
-          slab(0, top - 0.024, armMid, w * 2, 0.024, armDepth - 0.002, cap, 0.002);
-
-          // Channel-rim coping along v = w + curb/2 (interrupted cleanly when the bridge spans this bank!)
-          if (!crossing) {
-            slab(0, top, w + curb * 0.5, w * 2, 0.052, curb, course, 0.002);
-            slab(0, top + 0.052, w + curb * 0.5, w * 2, 0.016, curb + 0.006, cap, 0.002);
-          } else {
-            const segLen = Math.max(0, w - bridgeDepth * 0.5 - 0.025);
-            if (segLen > 0.015) {
-              for (const side of [-1, 1]) {
-                const u = side * (w - segLen * 0.5);
-                slab(u, top, w + curb * 0.5, segLen, 0.052, curb, course, 0.002);
-                slab(u, top + 0.052, w + curb * 0.5, segLen, 0.016, curb + 0.006, cap, 0.002);
-              }
-            }
-          }
-
-          // Low safety parapet on outer edge ONLY if this bank faces a cliff drop (never blocking level walkways!)
-          const n = neighbors[dir];
-          if (!n || n.elevation < elevation) {
-            slab(0, top, half - 0.042, TILE_SIZE - 0.08, 0.052, 0.072, course, 0.002);
-            slab(0, top + 0.052, half - 0.042, TILE_SIZE - 0.07, 0.016, 0.080, cap, 0.002);
-          }
+        if (spring) continue;
+        if (channel) slab(0,floor,(half+w)/2,w*2,.14,half-w,stone,.004);
+        const gap = crossing ? bridgeDepth/2+curb*.4 : 0;
+        const length = crossing ? half-gap : TILE_SIZE;
+        const base = pool ? floor-.028 : top;
+        for (const side of crossing ? [-1,1] : [0]) {
+          const u = side*(gap+length/2);
+          slab(u,base,half-curb/2,length,top+.09-base,curb,course,.004);
+          slab(u,top+.094,half-curb/2,length,.026,curb,cap,.004);
         }
         continue;
       }
-
-      if (channel) {
-        // Open water arm + side-bank copings flanking the arm out to `half`
-        waterPlane(-w, w, w, half, y);
-        const sideLen = half - w - curb - 0.002;
-        const sideMid = w + curb + sideLen * 0.5;
-        if (sideLen > 0.02) {
-          for (const side of [-1, 1]) {
-            const u = side * (w + curb * 0.5);
-            slab(u, top, sideMid, curb, 0.052, sideLen, course, 0.002);
-            slab(u, top + 0.052, sideMid, curb + 0.006, 0.016, sideLen, cap, 0.002);
-          }
-        }
+      if(channel) waterPlane(w,w,half,y);
+      if (pool && neighbors[dir].blockType !== 'canal') {
+        const length = half-channelRadius;
+        for (const side of [-1,1]) slab(side*(half-length/2),floor-.028,half-curb/2,
+          length,top+.12-floor+.028,curb,cap,.004);
       }
-
-      // Cascade / Waterfall sheet when pouring down into a lower connected water parcel
       const target = neighbors[dir];
-      if (!target) continue;
       const targetLevel = target.blockType === 'shrine' ? springLevel : waterLevel;
-      const drop = y - (BASE_FOUNDATION + target.elevation * TIER_HEIGHT + targetLevel);
-      if (drop < 0.001) continue;
-
-      const targetW = target.blockType === 'canal'
-        ? (pool ? poolRadius * 0.72 : channelRadius)
-        : target.blockType === 'shrine'
-          ? springRadius
-          : channelRadius;
-      const fallW = Math.min(w, targetW);
-      const maxRun = target.blockType === 'canal' ? half - poolRadius + 0.06 : half - channelRadius - 0.03;
-      const run = Math.min(Math.max(0.08, maxRun), Math.sqrt(drop) * 0.22);
-
-      // Carved stone weir sill right under the water lip
-      slab(0, y - 0.032, half - 0.016, fallW * 2 + 0.06, 0.028, 0.030, cap, 0.002);
-
-      const fallTop = (side, t) => [side * fallW, y - drop * t * t, half + run * t, t * t];
-      const fallBack = (side, t) => [
-        side * fallW,
-        Math.max(y - drop, y - drop * t * t - 0.022 * t * (1 - t) * 4),
-        half + Math.max(0, run * t - 0.026 * Math.sin(Math.PI * t)),
-        t * t,
-      ];
-
+      const drop = y - (BASE_FOUNDATION + target.elevation*TIER_HEIGHT + targetLevel);
+      if (!tile.waterFlow || drop < .001) continue;
+      const width = Math.min(w,target.blockType === 'shrine' ? springRadius : channelRadius);
+      const run = Math.min(half-channelRadius-.04,Math.sqrt(drop)*.22);
+      const point=(side,t)=>[side*width*(1-.09*t),y-drop*t*t,half+run*t,t*t];
       finish = 2;
-      const segs = 8;
-      for (let i = 0; i < segs; i++) {
-        const a = i / segs;
-        const b = (i + 1) / segs;
-        // Front waterfall sheet: STRICTLY OUTWARD (+Y, +Z) NORMAL!
-        quad(fallTop(-1, a), fallTop(-1, b), fallTop(1, b), fallTop(1, a), water);
-        // Subtle 3D side ribbons so waterfall reads as a volumetric water sheet from isometric angles
-        quad(fallBack(-1, a), fallBack(-1, b), fallTop(-1, b), fallTop(-1, a), water);
-        quad(fallTop(1, a), fallTop(1, b), fallBack(1, b), fallBack(1, a), water);
+      const segments = Math.ceil(4*Math.sqrt(drop/TIER_HEIGHT));
+      for(let i=0;i<segments;i++) {
+        const a=i/segments, b=(i+1)/segments;
+        quad(point(-1,a),point(-1,b),point(1,b),point(1,a),water);
       }
       finish = 0;
     }
   }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geo.setAttribute('surface', new THREE.Float32BufferAttribute(surface, 2));
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  geo.setAttribute('surface',new THREE.Float32BufferAttribute(surface,2));
   geo.computeVertexNormals();
-
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.userData.tileIndex = tile.index;
+  const mesh=new THREE.Mesh(geo,material);
+  mesh.castShadow=mesh.receiveShadow=true;
+  mesh.userData.tileIndex=tile.index;
   return mesh;
 }

@@ -188,3 +188,17 @@ it('switches modes without advancing time and pays only occupied irrigated beds'
   store.setGardenMode('Succession');
   expect(garden.naturalSelectionEnabled).toBe(true);
 });
+
+it('opens distinct random founders in the lab without planting them', () => {
+  setActivePinia(createPinia());
+  const store = useStore();
+  expect(store.simSpeed).toBe(1);
+  const initial = store.worldStats.plantedCount;
+  store.createRandomSeed();
+  const first = store.labFlowerRef.genotype.toHexString();
+  store.createRandomSeed();
+  expect(store.lineages[0].nodeId).toBe(store.labActiveNodeId);
+  expect(store.lineages[0].genotypeHex).toBe(store.labFlowerRef.genotype.toHexString());
+  expect(store.lineages[0].genotypeHex).not.toBe(first);
+  expect(store.worldStats.plantedCount).toBe(initial);
+});

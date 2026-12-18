@@ -23,7 +23,7 @@ import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
 import { getBlockDef, parcelUnlockCost } from '../world/blocks.js';
-import { EdenicaModularEcosystem } from '../world/modularEcosystem.js';
+import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
 import { useUiStore } from './uiStore.js';
 
 const LOCAL_WORLD_KEY = 'edenica:world:v2';
@@ -109,7 +109,7 @@ export const useStore = defineStore('edenica', () => {
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const layoutPreview = shallowRef(null);
   const simRevision = ref(0);
-  const simSpeed = ref(0); // Calm manual season advance by default
+  const simSpeed = ref(1); // Gentle seasons
   const inspectorOpen = ref(false);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
   const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
@@ -710,8 +710,7 @@ export const useStore = defineStore('edenica', () => {
       genotype: founder.genotypeHex,
       context: ecosystemRef.value.aqueductContext,
       generation: 0,
-      ledgeRadius: 0.44,
-      ...ecosystemRef.value.getTileTerraceBounds(tileIndex),
+      ledgeRadius: GROVE_LEDGE_RADIUS,
     });
     flw.grow(16, {
       terraceLight: tile.sunlight,
@@ -732,12 +731,7 @@ export const useStore = defineStore('edenica', () => {
 
   // --- Phyto-Lab Actions (Screen 2) ---
   function loadFlowerIntoLab(flower, nodeId = null) {
-    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), {
-      ledgeRadius: 0.5,
-      tileHalf: 0,
-      openDropMask: 15,
-      wallMask: 0,
-    });
+    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), { ledgeRadius: 0.5 });
     labFlowerRef.value = markRaw(cloned);
     breedingCandidates.value = [];
     labMateNodeId.value = null;
@@ -752,6 +746,16 @@ export const useStore = defineStore('edenica', () => {
     }
     labMode.value = 'ontogenesis';
     uiStore.setScreen('lab');
+  }
+
+  function createRandomSeed() {
+    const genotypeHex = new Genotype().toHexString();
+    const { nodeId } = registerLineage({
+      name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
+      genotypeHex, context: ecosystemRef.value.aqueductContext, persistRemote: true,
+    });
+    openLineageInLab(nodeId);
+    scheduleSave();
   }
 
   function openLineageInLab(nodeId) {
@@ -883,8 +887,7 @@ export const useStore = defineStore('edenica', () => {
       context: ecosystemRef.value.aqueductContext,
       generation: item.generation,
       parentIds: item.parentNodeIds,
-      ledgeRadius: 0.44,
-      ...ecosystemRef.value.getTileTerraceBounds(tileIndex),
+      ledgeRadius: GROVE_LEDGE_RADIUS,
     });
     flw.grow(18, {
       terraceLight: tile.sunlight,
@@ -933,22 +936,22 @@ export const useStore = defineStore('edenica', () => {
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
-      message: `${brewed.molecules.length} compounds mixed into the spring.`,
+      message: `Synthesized ${brewed.molecules.length} procedural molecular graphs.`,
     });
   }
 
   function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense') {
     const result = reactSpring(ecosystemRef.value.aqueductContext, molIndexA, molIndexB, mode);
     if (!result) {
-      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or pathway.' });
+      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The spring is unchanged.' });
       return null;
     }
     applySpring(result.context);
     const mainProd = result.product;
     uiStore.addToast({
       type: 'success',
-      title: `Formed ${mainProd.formula}`,
-      message: 'Spring mixture updated.',
+      title: `Synthesized ${mainProd.formula}`,
+      message: 'Stoichiometric product infused into the Edenica Spring.',
     });
     return mainProd;
   }
@@ -1177,6 +1180,7 @@ export const useStore = defineStore('edenica', () => {
     sowFounderOnTile,
 
     openTileInLab,
+    createRandomSeed,
     openLineageInLab,
     growLabSpecimen,
     regrowLabSpecimen,

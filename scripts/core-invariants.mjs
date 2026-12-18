@@ -121,13 +121,13 @@ function assertSameStoichiometry(reactants, products, label) {
     assert.equal(manifold.euler, 2, `Archetype ${arch} must preserve spherical Euler characteristic 2`);
     assert.ok(flw.cells.size > 4, `Archetype ${arch} must undergo emergent cell division`);
 
-    // Verify 0.0 idle vertex jitter across repeated idle ticks
-    const beforeBuf = new Float32Array(flw.toRenderBuffers(1.0).positions);
-    flw.tickIdlePhysics();
-    const afterBuf = flw.toRenderBuffers(1.0).positions;
-    for (let k = 0; k < beforeBuf.length; k++) {
-      assert.equal(afterBuf[k], beforeBuf[k], 'Settled XPBD coordinates must exhibit zero idle jitter');
-    }
+    const reference = flw.physics.exportCoordinatesById();
+    const beforeBuf = flw.toRenderBuffers().positions;
+    for (let frame = 0; frame < 60; frame++) flw.tickIdlePhysics();
+    const afterBuf = flw.toRenderBuffers().positions;
+    assert.ok(afterBuf.every(Number.isFinite));
+    assert.ok(afterBuf.some((v, i) => Math.abs(v - beforeBuf[i]) > 1e-4));
+    assert.deepEqual(flw.physics.exportCoordinatesById(), reference);
 
     const snap = flw.toSnapshot({ includeCoordinates: true });
     const hydrated = Flower.fromSnapshot(snap);

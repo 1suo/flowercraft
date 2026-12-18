@@ -5,7 +5,7 @@ import { Flower } from '../../src/flower/flower.js';
 import { Genotype } from '../../src/flower/genotype.js';
 import { Hypergraph } from '../../src/flower/hypergraph.js';
 
-describe('Closed 2-Manifold Mesh Hypergraph & Zero-Jitter Convergent XPBD Physics', () => {
+describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
   it('preserves spherical Euler characteristic (V - E + F = 2) and closed half-edges across all rewrite families', () => {
     const hg = new Hypergraph({ maxVertices: 80 });
     expect(hg.validateManifold()).toEqual({ valid: true, V: 4, E: 6, F: 4, euler: 2 });
@@ -22,7 +22,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Zero-Jitter Convergent XPBD Physic
     expect(hg.vertexCount).toBeGreaterThan(20);
   });
 
-  it('converges to exact static equilibrium with zero idle jitter and smooth growth interpolation', () => {
+  it('keeps relaxing live vertices between growth steps without changing saved coordinates', () => {
     const vine = new Flower({
       genotype: Genotype.createArchetype('hanging-vine', 3317),
       context: BABYLON_AQUEDUCT_PRESETS[0],
@@ -34,11 +34,18 @@ describe('Closed 2-Manifold Mesh Hypergraph & Zero-Jitter Convergent XPBD Physic
     expect(manifold.valid).toBe(true);
     expect(manifold.euler).toBe(2);
 
-    // Settled coordinates must remain 100% stationary across idle frames (0.0 jitter)
-    const frameA = vine.toRenderBuffers(1.0).positions;
-    vine.tickIdlePhysics();
-    const frameB = vine.toRenderBuffers(1.0).positions;
-    expect(frameB).toEqual(frameA);
+    const saved = vine.toSnapshot();
+    const root = vine.physics.getVertexPosition(0);
+    const frameA = vine.toRenderBuffers().positions;
+    for (let i = 0; i < 600; i++) vine.tickIdlePhysics();
+    const frameB = vine.toRenderBuffers().positions;
+    for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
+    const frameC = vine.toRenderBuffers().positions;
+    expect(frameC.every(Number.isFinite)).toBe(true);
+    expect(frameB.some((x,i) => Math.abs(x-frameA[i]) > .001)).toBe(true);
+    expect(frameC.some((x,i) => Math.abs(x-frameB[i]) > .001)).toBe(true);
+    expect(vine.physics.getVertexPosition(0)).toEqual(root);
+    expect(vine.toSnapshot()).toEqual(saved);
 
     // Next growth step must interpolate smoothly from previous settled state -> new settled state
     vine.grow(1, { terraceLight: 0.76, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
@@ -103,4 +110,29 @@ it('changes tissue growth when only the spring varies and replays the same input
   expect(grow(BABYLON_AQUEDUCT_PRESETS[0])).toEqual(outcomes[0]);
   expect(new Set(outcomes.map(o => o.faces.length)).size).toBeGreaterThan(1);
   expect(new Set(outcomes.map(o => o.pigment)).size).toBeGreaterThan(1);
+});
+
+it('streams relaxed tissue and bloom positions after unfolding, then grows reproducibly', async () => {
+  const { BufferGeometry, BufferAttribute, Mesh, Points } = await import('three');
+  const { updateTissuePositions } = await import('../../src/components/diorama/tissueMotion.js');
+  const create = () => new Flower({genotype: new Genotype(null, {seed: 101}), context: BABYLON_AQUEDUCT_PRESETS[0]});
+  const flower = create(), control = create();
+  for (const f of [flower, control]) f.grow(18);
+  const mesh = new Mesh(new BufferGeometry());
+  const points = new Points(new BufferGeometry());
+  const position = new BufferAttribute(flower.toRenderBuffers().positions, 3);
+  mesh.geometry.setAttribute('position', position);
+  points.geometry.setAttribute('position', new BufferAttribute(new Float32Array(3), 3));
+  points.userData.indices = [1];
+  for (let frame=0; frame<300; frame++) {
+    flower.tickIdlePhysics(1/30);
+    updateTissuePositions(flower.physics, mesh, points, .04);
+  }
+  expect(position.version).toBe(300);
+  expect(position.array).toEqual(flower.toRenderBuffers().positions);
+  expect(points.geometry.attributes.position.getY(0)).toBeCloseTo(flower.physics.py[1]+.04);
+  for (const f of [flower, control]) f.grow(2);
+  expect(flower.toRenderBuffers().positions).toEqual(control.toRenderBuffers().positions);
+  mesh.geometry.dispose();
+  points.geometry.dispose();
 });

@@ -1,102 +1,108 @@
 <template>
-  <div
-    v-if="uiStore.menuOpen"
-    class="fixed inset-0 z-30"
-    aria-hidden="true"
-    @click="uiStore.menuOpen = false"
-  />
-  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 h-[48px] ed-surface border-x-0 border-t-0">
-    <div class="mx-auto flex h-full items-center justify-between gap-2 px-2.5 sm:px-5">
+  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
+    <div class="mx-auto flex items-center justify-between gap-2 px-1.5 py-2 sm:px-5">
       <!-- Resource balances -->
-      <div class="resources flex items-center gap-1.5 sm:gap-2">
-        <div class="ed-pill-lapis px-2.5 py-1 text-xs flex items-center gap-1.5">
-          <span class="hidden md:inline tracking-wide">EDENICA</span>
-          <span class="hidden md:inline opacity-45">·</span>
-          <span aria-label="Level" class="font-mono-num">LV {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
+      <div class="resources flex items-center gap-1 sm:gap-2">
+        <!-- Brand & Sanctuary Level Pill -->
+        <div class="ed-pill-lapis px-3 py-1 text-xs tracking-wide flex items-center gap-1.5">
+          <span class="hidden lg:inline">EDENICA</span>
+          <span class="hidden lg:inline opacity-50">·</span>
+          <span aria-label="Level" class="font-mono-num"><span class="inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
         </div>
 
-        <div class="ed-pill-water px-2.5 py-1 text-xs flex items-center gap-1.5" title="Water">
+        <!-- Water Resource Pill -->
+        <div class="ed-pill-water px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Spring & Aqueduct Water">
           <span>◊</span>
           <span class="font-mono-num">{{ formatResource(store.resources.water) }}</span>
           <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">WATER</span>
         </div>
 
-        <div class="ed-pill-flora px-2.5 py-1 text-xs flex items-center gap-1.5" title="Flora">
+        <!-- Flora Resource Pill -->
+        <div class="ed-pill-flora px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Botanical Flora & Pollen">
           <span>✿</span>
           <span class="font-mono-num">{{ formatResource(store.resources.flora) }}</span>
           <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">FLORA</span>
         </div>
 
-        <div class="ed-pill-stone px-2.5 py-1 text-xs flex items-center gap-1.5" title="Stone">
+        <!-- Stone Resource Pill -->
+        <div class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Quarried Alabaster & Stone">
           <span style="color: var(--ed-gold)">◆</span>
           <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
           <span class="hidden md:inline text-[10px] tracking-wider opacity-75">STONE</span>
         </div>
       </div>
 
-      <!-- Season + Settings -->
-      <div class="relative flex items-center gap-2 shrink-0">
+      <!-- Right: Advance Season + Sanctuary Options Menu -->
+      <div class="relative flex items-center gap-1.5 shrink-0">
         <span class="text-xs font-bold whitespace-nowrap">Season {{ store.worldStats.season }}</span>
 
         <button
           type="button"
-          class="ed-btn !py-1 !px-2.5 !text-sm"
-          aria-label="Settings"
-          :aria-expanded="uiStore.menuOpen"
+          class="ed-btn !py-1.5 !px-2.5 !text-sm"
+          aria-label="Sanctuary Menu"
           @click="uiStore.menuOpen = !uiStore.menuOpen"
         >
           ☰
         </button>
 
+        <!-- Clean Dropdown Menu -->
         <div
           v-if="uiStore.menuOpen"
-          class="absolute right-0 top-10 w-64 ed-card p-2.5 space-y-2 z-50"
+          class="absolute right-0 top-11 w-72 max-h-[75dvh] overflow-y-auto ed-card p-2.5 space-y-1.5 z-50"
         >
-          <fieldset class="text-xs">
-            <legend class="px-1 text-[11px] font-bold" style="color: var(--ed-text-muted)">Garden mode</legend>
-            <div class="grid grid-cols-2 gap-1 mt-1.5">
-              <button
-                v-for="mode in ['Cultivation', 'Succession']"
-                :key="mode"
-                type="button"
-                class="ed-btn !py-1.5 !px-2"
-                :class="{ 'ed-btn-lapis': mode === store.worldStats.mode }"
-                :aria-pressed="mode === store.worldStats.mode"
-                @click="store.setGardenMode(mode)"
-              >
-                {{ mode }}
-              </button>
-            </div>
-            <p class="mt-1.5 px-1 text-[11px] leading-snug" style="color: var(--ed-text-muted)">
-              <template v-if="store.worldStats.mode === 'Cultivation'">
-                Manual planting only. Irrigated beds earn <strong>+{{ store.worldStats.irrigatedPlants * 2 }}◆</strong>/season.
-              </template>
-              <template v-else>
-                Unpinned plants age and self-seed into <strong>{{ store.worldStats.nurserySlots }}</strong> irrigated beds.
-              </template>
-            </p>
-          </fieldset>
+          <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
+            Settings
+          </div>
 
           <button
             type="button"
-            class="ed-btn w-full !justify-between !py-1.5"
+            class="ed-btn w-full !justify-between"
             @click="cycleAutoSpeed"
           >
-            <span>Auto-seasons</span>
+            <span>Garden seasons</span>
             <span class="font-mono-num" style="color: var(--ed-lapis)">
-              {{ store.simSpeed === 0 ? 'Off' : store.simSpeed === 1 ? 'Slow' : 'Fast' }}
+              {{ store.simSpeed === 0 ? 'Manual' : store.simSpeed === 1 ? 'Gentle' : 'Fast' }}
             </span>
           </button>
 
           <button
             type="button"
-            class="ed-btn w-full !justify-between !py-1.5"
+            class="ed-btn w-full !justify-between"
             @click="uiStore.toggleTheme()"
           >
             <span>Theme</span>
             <span style="color: var(--ed-terracotta)">
               {{ uiStore.theme === 'light' ? 'Light' : 'Dark' }}
             </span>
+          </button>
+
+          <fieldset class="px-1 py-2 text-xs">
+            <legend class="font-bold">Garden mode · switching pauses auto-seasons</legend>
+            <div class="grid grid-cols-2 gap-1 my-2">
+              <button v-for="mode in ['Cultivation', 'Succession']" :key="mode"
+                class="ed-btn !px-1" :class="{ 'ed-btn-lapis': mode === store.worldStats.mode }"
+                :aria-pressed="mode === store.worldStats.mode" @click="store.setGardenMode(mode)">
+                {{ mode }}
+              </button>
+            </div>
+            <p v-if="store.worldStats.mode === 'Cultivation'">
+              Choose every planting. Plants grow without dying or self-seeding.
+              Each occupied grove with at least 45% irrigation earns 2 extra stone per season.
+              <strong>+{{ store.worldStats.irrigatedPlants * 2 }} stone next season.</strong>
+            </p>
+            <p v-else>
+              Unpinned plants can die of age or starvation. Pin keepers before advancing.
+              Mature parents can seed one empty grove with at least 38% irrigation every even season.
+              <strong>{{ store.worldStats.nurserySlots }} suitable beds.</strong>
+            </p>
+          </fieldset>
+
+          <button
+            type="button"
+            class="ed-btn ed-btn-gold w-full !justify-center mt-1"
+            @click="store.previewLayout()"
+          >
+            Explore layouts
           </button>
         </div>
       </div>
@@ -118,9 +124,9 @@ function cycleAutoSpeed() {
 
 <style scoped>
 @media (max-width: 639px) {
-  .resources > div { padding: 4px 7px; font-size: 11px; gap: 3px; white-space: nowrap; }
+  .resources > div { padding: 5px 6px; font-size: 11px; gap: 3px; white-space: nowrap; }
 }
 @media (max-width: 359px) {
-  .resources > div { padding-inline: 4px; font-size: 10px; }
+  .resources > div { padding-inline: 3px; font-size: 10px; }
 }
 </style>
