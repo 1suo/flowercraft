@@ -22,3 +22,8 @@ Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen 
 - [`../contracts/README.md`](../contracts/README.md)
 - [`../tonconnect/README.md`](../tonconnect/README.md)
 - [`../../api/README.md`](../../api/README.md)
+
+## Specimen ownership
+Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves the planted organism untouched. Lineage records store a genotype and canonical context, while planting starts a new organism under garden conditions.
+
+`followChapter` routes both garden guidance and lineage milestones to the same workbench. Changing parents, breeding settings or spring invalidates previews. Regrowth and breeding use the lab context. Adoption saves the selected candidate’s context without changing the garden. Explicit Alchemy actions use `applySpring` to update both environments.

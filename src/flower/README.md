@@ -16,7 +16,13 @@ Implements the lean, zero-bloat biological simulation and artificial-selection e
 - `physicsXPBD.js`: Convergent, zero-jitter Structure-of-Arrays (`Float32Array`) XPBD solver (`PhysicsXPBD`). Runs annealed relaxation (`alpha: 1.0 -> 0.12`) only during biological growth (`grow()`), deriving frustration-free cross-hinge rest spans directly from incident triangle edge rest lengths and locking into exact static equilibrium with `0.0` idle per-frame vertex drift. Retains `prevPx/Py/Pz` alongside settled `px/py/pz` so `Flower.toRenderBuffers(lerp)` smoothly unfolds new stems, leaves, cascading vines, and petals over `420 ms`.
 - `cell.js`: Cellular state, selective membrane absorption, chromophore-protected 10-species capacity, solar photosynthesis, catalyzed molecular transitions (exuding trace secondary metabolites into `exudateBuffer`), daughter division, and O(1) cached vertex appearance.
 - `flower.js`: Organism lifecycle (`Flower.grow()`, vascular neighbor transport, 1-hop meristematic lateral inhibition, ecological fitness evaluation, seed condensation, `toRenderBuffers()`, and `toSnapshot()` / `Flower.fromSnapshot()`).
-- `phenotypeSelection.js`: Fast artificial-selection breeding funnel (`screenDiverseMutationBatch`) growing mutated/crossbred pools and selecting 4 phenotypically diverse k-medoids offspring with human-readable `traitBadges` and `noveltyPercent`.
+- `phenotypeSelection.js`: Fast artificial-selection breeding funnel (`screenDiverseMutationBatch`) growing mutated/crossbred pools and selecting 4 offspring by viability-weighted farthest-point sampling with human-readable `traitBadges` and `noveltyPercent`.
+
+## Growth and reaction boundaries
+
+`reactSpring` applies a graph reaction to a normalized mixture in ten-thousandths of a unit. It debits both inputs for self-coupling, credits every product and rejects balances outside the representable range. The spring supplies each plant’s local basin during growth.
+
+`Flower.expressedGenes` records the union of genes executed by cells in the latest tick. Shape and pigment locks protect matching opcodes during mutation and suppress gene duplication and deletion. They do not constrain parental crossover or guarantee a particular phenotype.
 
 ## Verification & Profiling
 - `npm run test:core` runs deterministic invariants across WL canonicalization, reaction stoichiometry conservation, `hg01` round-trips, closed 2-manifold Euler $\chi = 2$ preservation, zero idle XPBD jitter, WFC modular hydrology, and 4-offspring screening.

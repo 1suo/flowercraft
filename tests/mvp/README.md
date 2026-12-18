@@ -5,13 +5,15 @@ Deterministic Vitest unit and contract suites covering **Edenica**'s core biolog
 
 - `proceduralChemistryAndVm.spec.ts`: Weisfeiler-Lehman molecular graph canonicalization, atom/charge reaction stoichiometry conservation, graph-orbital chromophore RGB separation, `hg-chem-1` context serialization/drift, `hg01` genotype mutation/locks/homologous crossover, and `GeneVM` execution.
 - `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, and `petal-fan` rewrites, zero-jitter static-equilibrium XPBD relaxation, and snapshot round-trips.
-- `babylonSelectionEcology.spec.ts`: Deterministic `7×7` Noise + WFC world generation, continuous downhill shrine-to-canal hydrology, modular block construction & outer parcel unlocking, pinned specimen protection, `edenica-modular-1` snapshot hydration, 5-chapter `projectCjmState` progression, and 2-parent k-medoids `screenDiverseMutationBatch`.
+- `babylonSelectionEcology.spec.ts`: Deterministic `7×7` Noise + WFC world generation, continuous downhill shrine-to-canal hydrology, modular block construction & outer parcel unlocking, pinned specimen protection, `edenica-modular-1` snapshot hydration, 5-chapter `projectCjmState` progression, and 2-parent diversity screening with `screenDiverseMutationBatch`.
 - `platformContracts.spec.ts`: Reversible UUID-v4 <-> `uint128` TON node encoding, `hg01` & `hg-chem-1` chain validators, `UserSnapshot` & `49`-tile `edenica-modular-1` `SanctuaryState` normalization, TON RPC getter pacing, and WebP header checks.
 - `database.spec.ts` & `databaseAdapter.spec.ts`: Supabase Postgres JSONB adapter queries, ordering, and transactions.
 - `tonProof.spec.ts`, `mintPending.spec.ts`, `ipfs.spec.ts`, `readiness.spec.ts`: Cryptographic wallet proofs (`x-edenica-wallet-session`), mint markers, legacy CID digest checks, and `/api/readiness` health gates.
 
+The ecology suite checks generation over 256 seeds and exercises Pinia planting retries, resource safety and lab isolation. Chemistry tests compare atom and charge inventories across the entire spring.
+
 ## Execution
-- `npm run test:mvp` runs all 10 files (50 tests).
+- `npm run test:mvp` runs all 10 files.
 
 ## Related
 - [`../e2e/README.md`](../e2e/README.md)
