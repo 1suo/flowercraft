@@ -3,12 +3,12 @@ export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'channel-waters',
     step: 1,
-    title: 'Make room for a seedling',
-    subtitle: 'Add a grove on an open terrace.',
+    title: 'Tend your first plant',
+    subtitle: 'Offer a spring compound to a plant.',
     targetScreen: 'garden',
-    ctaLabel: 'Place grove',
+    ctaLabel: 'Tend plant',
     reward: { water: 70, flora: 40, stone: 90 },
-    check: (ctx) => ctx.blocksBuilt >= 1,
+    check: (ctx) => ctx.plantsTended >= 1,
   },
   {
     id: 'awaken-lab',
@@ -67,7 +67,7 @@ export function computeSanctuaryLevel({
 
 export function projectCjmState(progress = {}, worldStats = {}) {
   const ctx = {
-    blocksBuilt: Number(progress.blocksBuilt) || 0,
+    plantsTended: Number(progress.plantsTended) || 0,
     labGrows: Number(progress.labGrows) || 0,
     bredGenerations: Number(progress.bredGenerations) || 0,
     alchemyInfusions: Number(progress.alchemyInfusions) || 0,

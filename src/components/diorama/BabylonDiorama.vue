@@ -313,7 +313,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     const slot = eco.getSpecimenSlot(tileIndex);
     if (!slot?.flower) continue;
 
-    const stateKey = `${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
+    const stateKey = `${store.lastCare?.index === tileIndex ? store.lastCare.time : 0}:${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
     if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
     const lerp = growthProgress(slot.flower, nowMs, handle.fast);
     const moved = slot.flower.tickIdlePhysics(dt);
@@ -595,7 +595,7 @@ onMounted(() => {
     lastFrameTime = now;
 
     if (uiStore.activeScreen === 'garden' && !store.layoutPreview && store.simSpeed > 0 && store.authStatus === 'ready') {
-      const interval = store.simSpeed >= 3 ? 1.0 : 2.4;
+      const interval = store.simSpeed >= 3 ? 1.0 : store.caring ? 8 : 2.4;
       simAccumulator += dt;
       if (simAccumulator >= interval) {
         simAccumulator = 0;
@@ -603,7 +603,7 @@ onMounted(() => {
       }
     }
 
-    if (uiStore.activeScreen === 'garden') {
+    if (uiStore.activeScreen === 'garden' && !store.caring) {
       controls.update();
       seasonTime.value += dt;
       syncFlowerGeometries(now, dt);

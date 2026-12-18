@@ -88,7 +88,7 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
 
     const cjm = projectCjmState(
       {
-        blocksBuilt: 2,
+        plantsTended: 1,
         labGrows: 1,
         bredGenerations: 1,
         alchemyInfusions: 1,
@@ -203,4 +203,39 @@ it('opens distinct random founders in the lab without planting them', () => {
   expect(store.lineages[0].genotypeHex).toBe(store.labFlowerRef.genotype.toHexString());
   expect(store.lineages[0].genotypeHex).not.toBe(first);
   expect(store.worldStats.plantedCount).toBe(initial);
+});
+
+it('offers a spring compound to the selected plant and charges only for accepted material', () => {
+  setActivePinia(createPinia());
+  const store = useStore();
+  const garden = store.ecosystemRef;
+  garden.populateFounderGroves({initialAge: 16});
+  const [first, second] = [...garden.specimensByTile.values()];
+  store.showCare(first.tileIndex);
+  const untouched = second.flower.toSnapshot();
+  const plant = first.flower;
+  const amount = () => [...plant.cells.values()].reduce((sum, cell) => sum + cell.totalChemicalAmount(), 0);
+  const before = amount();
+  const resources = {...store.resources};
+  expect(store.tendPlant('missing')).toBe(false);
+  expect(store.resources).toEqual(resources);
+  const dose = plant.context.molecules[0];
+  const initial = dose.amount;
+  const energy = plant.getTelemetrySummary().energy;
+  expect(store.tendPlant(dose.chemical.id)).toBe(true);
+  expect(plant.getTelemetrySummary().energy).toBe(energy);
+  expect(amount()-before).toBeCloseTo(store.lastCare.accepted);
+  expect(store.lastCare.accepted).toBeLessThanOrEqual(initial);
+  expect(dose.amount).toBe(initial);
+  expect(store.cjmProgress.claimedIds).toContain('channel-waters');
+  const remaining = store.resources.flora;
+  for (const cell of plant.cells.values()) cell.permeability = 0;
+  expect(store.tendPlant(dose.chemical.id)).toBe(false);
+  expect(store.resources.flora).toBe(remaining);
+  expect(second.flower.toSnapshot()).toEqual(untouched);
+  expect(plant.age).toBe(16);
+  store.resources.flora = 0;
+  expect(store.tendPlant(dose.chemical.id)).toBe(false);
+  expect(projectCjmState({blocksBuilt: 1}).activeChapter?.step).toBe(1);
+  expect(projectCjmState({claimedIds:['channel-waters']}).activeChapter?.step).toBe(2);
 });

@@ -403,8 +403,27 @@ export class Flower {
     return this.physics.relax(dt);
   }
 
+  // A finite dose of one spring species competes against the complete
+  // mixture for binding. Only accepted material enters cell inventories.
+  offerCompound(id) {
+    const source = this.context.molecules.find(entry => entry.chemical.id === id);
+    if (!source) return 0;
+    const dose = { ...source };
+    const contracts = this.genotype.getCompiledContracts();
+    const hops = this.hypergraph.computeRootDistances();
+    for (const cell of this.cells.values()) {
+      if (dose.amount <= .01) break;
+      const access = .24 / (1 + (hops.get(cell.id) || 0)*.65);
+      cell.absorbFromReservoir([dose], access, contracts[cell.lastGeneIndex], this.context.molecules);
+    }
+    const accepted = source.amount - dose.amount;
+    if (accepted > 0) this.physics.syncFromFlower(this.hypergraph, this.cells);
+    return accepted;
+  }
+
   getTelemetrySummary() {
     const speciesTotals = new Map();
+    let energy = 0;
     let maxY = 0.2;
     let minY = 0;
     let maxR = 0.2;
@@ -418,6 +437,7 @@ export class Flower {
       if (r > maxR) maxR = r;
 
 
+      energy += cell.energy;
       for (const [sk, entry] of cell.chemicals.entries()) {
         const existing = speciesTotals.get(sk);
         if (existing) {
@@ -456,6 +476,7 @@ export class Flower {
       generation: this.generation,
       cellCount: this.cells.size,
       faceCount: this.hypergraph.faceCount,
+      energy: energy / n,
       expressionRatio: Number((this.expressedGenes.size / Math.max(1, this.genotype.genes.length)).toFixed(2)),
       seedCount: this.seeds.length,
       formLabel,

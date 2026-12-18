@@ -97,6 +97,7 @@ export const useStore = defineStore('edenica', () => {
   });
 
   const cjmProgress = ref({
+    plantsTended: 0,
     blocksBuilt: 0,
     labGrows: 0,
     bredGenerations: 0,
@@ -111,6 +112,9 @@ export const useStore = defineStore('edenica', () => {
   const simRevision = ref(0);
   const simSpeed = ref(1); // Gentle seasons
   const inspectorOpen = ref(false);
+  const gardenView = ref('care');
+  const feedCost = { flora: 8 };
+  const lastCare = shallowRef(null);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
   const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
   const pendingPlantNodeId = ref(null); // When set, clicking an empty grove plants this lineage!
@@ -136,7 +140,10 @@ export const useStore = defineStore('edenica', () => {
     if (chapter.targetScreen === 'lab') {
       labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
     }
-    if (chapter.targetScreen === 'garden') selectBuildTool(chapter.step === 1 ? 'grove' : null);
+    if (chapter.targetScreen === 'garden') {
+      if (chapter.step === 1) showCare();
+      else selectBuildTool('expand');
+    }
     uiStore.setScreen(chapter.targetScreen);
   }
 
@@ -391,6 +398,7 @@ export const useStore = defineStore('edenica', () => {
     }
 
     if (!hydrated) {
+      ecosystemRef.value.naturalSelectionEnabled = false;
       ecosystemRef.value.populateFounderGroves({
         initialAge: 16,
         onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
@@ -494,6 +502,31 @@ export const useStore = defineStore('edenica', () => {
   }
 
   // --- Garden World & Modular Building Actions ---
+  const caring = computed(() => gardenView.value === 'care' && selectedTile.value.hasFlower
+    && !layoutPreview.value && !pendingPlantNodeId.value && !activeBuildTool.value);
+
+  function showCare(index = selectedTileIndex.value) {
+    const plant = tilesView.value[index]?.hasFlower ? tilesView.value[index]
+      : tilesView.value.find(t => t.hasFlower);
+    selectBuildTool(null);
+    layoutPreview.value = null;
+    gardenView.value = plant ? 'care' : 'garden';
+    if (plant) selectedTileIndex.value = plant.index;
+  }
+
+  function tendPlant(compoundId) {
+    if (!caring.value || !canAfford(feedCost)) return false;
+    const flower = selectedSpecimenSlot.value?.flower;
+    const accepted = flower?.offerCompound(compoundId);
+    if (!accepted) return false;
+    spendCost(feedCost);
+    cjmProgress.value.plantsTended++;
+    lastCare.value = { compoundId, accepted, index: selectedTileIndex.value, time: performance.now() };
+    bumpSim();
+    scheduleSave();
+    return true;
+  }
+
   function handleTileClick(tileIndex) {
     const tile = ecosystemRef.value.tiles[tileIndex];
     if (!tile) return;
@@ -513,6 +546,10 @@ export const useStore = defineStore('edenica', () => {
       return;
     }
 
+    if (!activeBuildTool.value && gardenView.value !== 'build' && selectedTile.value.hasFlower) {
+      showCare(tileIndex);
+      return;
+    }
     if (activeBuildTool.value === 'expand') {
       inspectorOpen.value = true;
       return;
@@ -524,6 +561,7 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function selectBuildTool(typeId) {
+    if (typeId) gardenView.value = 'build';
     inspectorOpen.value = false;
     activeBuildTool.value = activeBuildTool.value === typeId ? null : typeId;
     pendingPlantNodeId.value = null;
@@ -869,6 +907,8 @@ export const useStore = defineStore('edenica', () => {
     if (!nodeId) return;
     activeBuildTool.value = null;
     inspectorOpen.value = false;
+    gardenView.value = 'garden';
+    layoutPreview.value = null;
     pendingPlantNodeId.value = nodeId;
     uiStore.setScreen('garden');
   }
@@ -899,6 +939,7 @@ export const useStore = defineStore('edenica', () => {
       pinned: true,
     });
     selectedTileIndex.value = tileIndex;
+    gardenView.value = 'care';
     bumpSim();
     scheduleSave();
     uiStore.addToast({
@@ -1135,6 +1176,7 @@ export const useStore = defineStore('edenica', () => {
     simRevision,
     simSpeed,
     inspectorOpen,
+    gardenView, caring, showCare, tendPlant, feedCost, lastCare,
     selectedTileIndex,
     activeBuildTool,
     pendingPlantNodeId,

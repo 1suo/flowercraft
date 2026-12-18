@@ -1,5 +1,6 @@
 <template>
-  <template v-if="store.layoutPreview">
+  <PlantCare v-if="store.caring" />
+  <template v-else-if="store.layoutPreview">
     <div class="fixed top-16 z-30 left-1/2 -translate-x-1/2 w-[min(94vw,400px)] ed-card p-3">
       <div class="flex items-center justify-between text-sm font-bold">
         <label>Layout <input aria-label="Layout seed" class="rounded-md w-24 px-2 py-1 bg-transparent border" type="number" min="0" max="4294967295"
@@ -151,7 +152,7 @@
 
     <!-- 2. Guided Customer Journey Map (CJM) Milestone Card -->
     <div
-      v-else-if="activeChapter && !store.activeBuildTool"
+      v-else-if="activeChapter && !store.activeBuildTool && store.gardenView !== 'build' && store.worldStats.plantedCount"
       class="pointer-events-auto ed-card px-3.5 py-2 w-full flex items-center justify-between gap-2.5"
     >
       <div class="min-w-0">
@@ -187,10 +188,16 @@
     </button>
   </div>
 
+  <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="fixed z-30 bottom-16 inset-x-0 flex justify-center gap-2">
+    <button v-if="store.worldStats.plantedCount" class="ed-btn ed-btn-lapis" @click="store.showCare()">My plants</button>
+    <button v-else class="ed-btn ed-btn-lapis" @click="store.createRandomSeed()">Create random seed</button>
+    <button class="ed-btn" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
+  </div>
   <!-- Build palette -->
-  <section v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
+  <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
     <div class="mx-auto max-w-4xl">
       <div v-if="!store.activeBuildTool" class="pointer-events-auto mb-3 flex flex-wrap items-center justify-between text-xs gap-2">
+        <button class="ed-btn" @click="store.gardenView = 'garden'; store.inspectorOpen = false">Done</button>
         <button class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
         <button class="ed-btn" @click="store.selectBuildTool('expand')">Expand</button>
         <button class="ed-btn ed-btn-lapis" @click="store.simSpeed = store.simSpeed ? 0 : 1">
@@ -259,6 +266,7 @@ import { computed } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { BUILDABLE_BLOCK_LIST, parcelUnlockCost } from '../../world/blocks.js';
+import PlantCare from './PlantCare.vue';
 import BlockIsoIcon from './BlockIsoIcon.vue';
 
 const store = useStore();

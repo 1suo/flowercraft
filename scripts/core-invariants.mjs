@@ -152,7 +152,7 @@ function assertSameStoichiometry(reactants, products, label) {
   }
 
   const cjm = projectCjmState(
-    { blocksBuilt: 1, labGrows: 1, bredGenerations: 1, alchemyInfusions: 0, parcelsUnlocked: 0 },
+    { plantsTended: 1, labGrows: 1, bredGenerations: 1, alchemyInfusions: 0, parcelsUnlocked: 0 },
     eco.getStats(),
   );
   assert.equal(cjm.completedCount, 3, 'CJM contract must accurately score completed chapters');

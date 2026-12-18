@@ -94,12 +94,12 @@ export class Cell {
     return binding;
   }
 
-  absorbFromReservoir(reservoir, uptakeFactor = 0.2, contract = null) {
+  absorbFromReservoir(reservoir, uptakeFactor = 0.2, contract = null, competitors = reservoir.values()) {
     if (this.permeability <= 0.05 || uptakeFactor <= 0) return;
     // Competing species share finite membrane access. Normalize by the
     // strongest available ligand so a poorly matched spring still feeds cells.
     let peak = 1e-8;
-    for (const entry of reservoir.values()) {
+    for (const entry of competitors) {
       if (entry.amount > 0.01) peak = Math.max(peak, this.affinity(entry.chemical, contract));
     }
     for (const entry of reservoir.values()) {
@@ -330,7 +330,8 @@ export class Cell {
    * O(1) cached Beer-Lambert chromophore RGB + bioluminescence projection.
    */
   getAppearance() {
-    if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision + Math.round(this.bloom * 20)) {
+    if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision
+        && this._cachedBloom === this.bloom && this._cachedVitality === this.energy + this.moisture) {
       return this._cachedAppearance;
     }
 
@@ -375,7 +376,9 @@ export class Cell {
     };
 
     this._cachedAppearance = out;
-    this._cachedAppearanceRev = this._chemRevision + Math.round(this.bloom * 20);
+    this._cachedAppearanceRev = this._chemRevision;
+    this._cachedBloom = this.bloom;
+    this._cachedVitality = this.energy + this.moisture;
     return out;
   }
 
