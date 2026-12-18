@@ -1,21 +1,19 @@
-# MVP Contract Tests
+# MVP Contract & Engine Tests (`tests/mvp/`)
 
 ## Scope
-This Vitest component suite covers shared application contracts, API/store wiring, persistence boundaries, chemistry invariants, Garden target/current reconciliation, referral/session metadata, task progression, TON payload/recovery behavior, and authenticated user-state handling.
+Deterministic Vitest unit and contract suites covering the three core simulation pillars, the Hanging Gardens selection ecosystem, and serverless/TON persistence boundaries:
 
-## Conventions
-- Pure behavior tests import executable modules directly.
-- Wiring tests import source files with Vite's `?raw` query when the boundary depends on framework or server integration that is not available in the test process.
-- Persistence regressions must assert the authority record being used; creator, Garden, Market, and browser metadata are not ownership substitutes.
-- Keep focused fixtures deterministic and avoid network, wallet, Supabase, or browser dependencies.
-- Deployment-readiness unit tests inject database and TON probes; live environment verification belongs to `npm run test:staging-readiness -- <origin>`.
+- `proceduralChemistryAndVm.spec.ts`: Weisfeiler-Lehman molecular graph canonicalization, atom/charge reaction stoichiometry conservation, graph-orbital chromophore RGB separation, `hg-chem-1` context serialization/drift, `hg01` genotype mutation/locks/homologous crossover, and `GeneVM` execution.
+- `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, and `petal-fan` rewrites, XPBD overhang relaxation, and snapshot round-trips.
+- `babylonSelectionEcology.spec.ts`: 14-basin 3-tier Ziggurat hydrology (`Crown Aqueduct -> Hanging Arcade -> Sanctuary Canal`), Royal Keeper turnover protection, autonomous cross-pollination dispersal, and 2-parent k-medoids `screenDiverseMutationBatch`.
+- `platformContracts.spec.ts`: Reversible UUID-v4 <-> `uint128` TON node encoding, `hg01` & `hg-chem-1` chain validators, `UserSnapshot` & `SanctuaryState` normalization, TON RPC getter pacing, and WebP header checks.
+- `database.spec.ts` & `databaseAdapter.spec.ts`: Supabase Postgres JSONB adapter queries, ordering, and transactions.
+- `tonProof.spec.ts`, `mintPending.spec.ts`, `ipfs.spec.ts`, `readiness.spec.ts`: Cryptographic wallet proofs, mint markers, legacy CID digest checks, and `/api/readiness` health gates.
 
 ## Execution
-- `npx vitest run tests/mvp/<file>.spec.ts` runs a focused contract.
-- `npm run test:mvp` runs the complete 50-file / 332-test MVP suite, including `v2SecurityAndMorphogenesis.spec.ts` (ID-invariant GeneVM/expression, k-medoids diversity + crossover, morphogenetic XPBD tensors, `/api/bot` webhook secret checks, `AUCTION_COPY` scarcity, `commitGrowth` clamping, `bankedPollen` promotion, and `claimDailyQuest`).
+- `npm run test:mvp` runs all 10 files (50 tests).
 
 ## Related
-- `../e2e/README.md`
-- `../../src/contracts/README.md`
-- `../../src/store/README.md`
-- `../../api/README.md`
+- [`../e2e/README.md`](../e2e/README.md)
+- [`../../src/flower/README.md`](../../src/flower/README.md)
+- [`../../src/contracts/README.md`](../../src/contracts/README.md)
