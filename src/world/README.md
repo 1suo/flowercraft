@@ -15,7 +15,7 @@ GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted see
 
 A bed can drain into an adjacent connected water tile at or below its elevation. A downhill flood fill deduplicates lower receiving beds across forks and level loops. Each season, half the upstream exudate is divided among occupied recipients before basin limits. Diagonal irrigation alone cannot carry metabolites.
 
-Cultivation grants two stone for each occupied grove with at least 45% irrigation. Succession runs mortality before choosing living parents for even-season dispersal to a vacant bed with at least 38% irrigation. Both modes advance age. Pinned plants survive natural turnover.
+Cultivation grants two stone for each occupied grove with at least 45% irrigation. Succession runs mortality before choosing living parents for even-season dispersal to a vacant bed with at least 38% irrigation. Both modes advance age. Pinned plants survive natural turnover. `stepSeasonIncremental` advances one occupied grove per frame during live auto-seasons and flushes any pending season before terrain edits, spring changes, atomic `stepSeason` calls or snapshots.
 
 ## Related Components
 - [`../flower/README.md`](../flower/README.md)
