@@ -15,7 +15,29 @@ const springRadius = channelRadius * .65;
 const curb = TILE_SIZE * .09;
 const waterLevel = -.04;
 const springLevel = .15;
+const waterHeight = tile => BASE_FOUNDATION + tile.elevation*TIER_HEIGHT
+  + (tile.blockType === 'shrine' ? springLevel : waterLevel);
+// Leave clearance between the impact and the closest possible bridge rail.
+const fallRun = drop => Math.min(half-channelRadius-.06,Math.sqrt(drop)*.22);
 const tau = Math.PI * 2;
+
+function neighbor(world,tile,{ dx,dz }) {
+  const x = tile.x + dx;
+  const n = world.tiles[(tile.z+dz)*world.size+x];
+  return n?.unlocked && n.x === x ? n : null;
+}
+
+// A bridge and both approaches must agree even when built in separate meshes.
+function hasBridge(world,tile) {
+  if (!tile?.waterFlow || !['aqueduct','sluice'].includes(tile.blockType)) return false;
+  const ports = tile.waterConnections;
+  if (ports[0] !== ports[2] || ports[1] !== ports[3] || ports[0] === ports[1]) return false;
+  return CARDINAL_DIRS.every(d => {
+    if (ports[d.dir]) return true;
+    const bank = neighbor(world,tile,d);
+    return bank?.elevation === tile.elevation && ['plaza','grove','pavilion'].includes(bank.blockType);
+  });
+}
 
 // One colored triangle buffer per parcel. Local +Z points out of the selected edge.
 export function terraceMesh(world, tile, palette, occupied, material) {
@@ -36,23 +58,25 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const cap = new THREE.Color(palette.stoneCap);
   const ivory = new THREE.Color(palette.pillarStone);
   const water = new THREE.Color(tile.waterFlow ? palette.water : palette.stoneCourse);
-  function waterPlane(width,start,end,y) {
+  function waterPlane(width,start,end,y,source = null,outerWidth = width) {
     if (!tile.waterFlow) return;
+    const drop = source ? waterHeight(source)-y : 0;
+    const run = drop > .001 ? fallRun(drop) : 0;
+    const spread = (source?.blockType === 'shrine' ? springRadius : channelRadius)*.91;
+    const point = (u,v) => [u,y,v,run ? half-v-run : 1, u/spread];
     finish = 1;
-    quad([-width,y,start],[-width,y,end],[width,y,end],[width,y,start],water);
+    quad(point(-width,start),point(-outerWidth,end),point(outerWidth,end),point(width,start),water);
     finish = 0;
   }
   const shade = (c, f) => c.clone().multiplyScalar(f);
-  const neighbors = CARDINAL_DIRS.map(({ dx, dz }) => {
-    const n = world.tiles[(z + dz) * world.size + x + dx];
-    return n?.unlocked && n.x === x + dx ? n : null;
-  });
+  const neighbors = CARDINAL_DIRS.map(d => neighbor(world,tile,d));
+  const landings = neighbors.map((n,i) => hasBridge(world,n) && !n.waterConnections[(i+2)%4]);
   let dir = 2;
-  function vertex([u, y, v, progress = 0], c) {
+  function vertex([u, y, v, progress = 0, across = 0], c) {
     const { dx, dz } = CARDINAL_DIRS[dir];
     position.push(u * dz + v * dx, y, v * dz - u * dx);
     color.push(c.r, c.g, c.b);
-    surface.push(finish, finish === 3 ? Math.max(0,y-top-0.05) : progress);
+    surface.push(finish, finish === 3 ? Math.max(0,y-top-0.05) : progress, across);
   }
   function tri(a, b, c, tint) {
     vertex(a, tint); vertex(b, tint); vertex(c, tint);
@@ -192,12 +216,17 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const stair = kind === 'stair';
   const floor = top - (pool || channel ? 0.14 : 0);
   // Only exposed faces receive masonry joints, plinths and perimeter moulding.
-  slab(0,0,0,2*wall,floor-.06,2*wall,stone,.004);
+  // Fill the shared foundation up to the lower neighbor. Only exposed
+  // masonry needs the setback for the relief of the arcade.
+  const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
+  const [north,east,south,west] = extent;
+  slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
   slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
   for (dir=0; dir<4; dir++) {
     const n = neighbors[dir];
     if (n && n.elevation >= elevation) continue;
     const bottom = n ? BASE_FOUNDATION + n.elevation*TIER_HEIGHT : 0;
+    if (bottom > 0) slab(0,0,(wall+half)/2,2*wall,bottom-.004,half-wall,stone,.004);
     const rows = Math.max(1,Math.round((floor-bottom-0.12)/0.24));
     const height = (floor-bottom-0.12)/rows;
     for (let j=0; j<rows; j++) {
@@ -216,8 +245,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     slab(0,floor-0.14,wall,2*wall,0.05,0.055,trim);
     slab(0,floor-0.085,wall,2*wall,0.065,0.085,cap);
     if (!tile.waterConnections[dir] && !stair && !pool && !channel && n?.blockType !== 'stair') {
-      slab(0,top-0.03,0.60,1.32,0.105,0.11,stone);
-      slab(0,top+0.07,half-.065,TILE_SIZE,0.022,0.13,cap);
+      const depth = curb;
+      const exposed = n => !n || (n.elevation < elevation && n.blockType !== 'stair');
+      const inset = exposed(neighbors[(dir+1)%4]) ? depth : 0;
+      slab(inset/2,top-.012,half-depth/2,TILE_SIZE-inset,.082,depth,stone,.004);
+      slab(inset/2,top+.074,half-depth/2,TILE_SIZE-inset,.022,depth,cap,.004);
     }
   }
   dir = 2;
@@ -245,8 +277,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     const radius = temple ? 0.10 : 0.087;
     slab(0,top,0,1.24,0.055,1.24,course);
     slab(0,top+0.06,0,1.15,0.055,1.15,cap);
-    // A continuous colonnade spans level neighboring pavilions. North
-    // and west parcels own shared supports. Entry bays stay unobstructed.
+    // Neighboring halls share a landing. Corner columns stay inside their own footprint.
     const inset = half - radius*1.6 - .075;
     const bays = Math.max(1,Math.round(2*inset/bayWidth));
     const roof = top+h+0.12;
@@ -259,12 +290,9 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     for (dir=0;dir<4;dir++) {
       const n = neighbors[dir];
       const joined = !temple && n?.blockType === 'pavilion' && n.elevation === elevation;
-      const entrance = tile.waterConnections[dir] || n?.waterConnections[(dir+2)%4] || n?.blockType === 'stair' || dir === tile.facing;
+      const entrance = tile.waterConnections[dir] || landings[dir] || n?.blockType === 'stair' || dir === tile.facing;
       if (joined) {
         slab(0,top+.06,.60,1.14,.055,.12,cap);
-        if (dir===1 || dir===2) {
-          for (const x of [-.4,.4]) column(x,half,top+.12,h,radius*.8);
-        }
       }
       support(-inset);
       parts.beam([-.56,roof,inset],[.56,roof,inset],.085,.11);
@@ -283,13 +311,14 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     }
     dir = tile.facing;
     if (temple) {
-      slab(0,top+0.12,-0.13,0.68,h,0.72,course);
-      slab(0,top+0.12,0.24,0.39,h*0.78,0.05,shade(course,0.25));
-      slab(0,top+0.12,0.27,0.26,h*0.7,0.04,new THREE.Color(0xffbf57));
+      slab(0,top+.12,0,.49,h,.49,course);
+      slab(0,top+0.12,0.25,0.39,h*0.78,0.05,shade(course,0.25));
+      slab(0,top+0.12,0.28,0.26,h*0.7,0.04,new THREE.Color(0xffbf57));
       for (dir=0;dir<4;dir++) {
         if (!tile.waterConnections[dir]) continue;
-        waterPlane(springRadius,.29,half,top+springLevel);
-        for (const side of [-1,1]) slab(side*(springRadius+.024),top+.12,.475,.048,.045,.37,trim,.004);
+        waterPlane(springRadius,.245,half,top+springLevel);
+        slab(0,top+.09,.60,springRadius*2,.05,.12,course,.004);
+        for (const side of [-1,1]) slab(side*(springRadius+.024),top+.12,.4525,.048,.045,.415,trim,.004);
       }
       dir = tile.facing;
     }
@@ -350,7 +379,18 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     }
   } else if (kind === 'grove') {
     slab(0,top,0,1.03,0.05,1.03,new THREE.Color(palette.soil));
-    for(dir=0;dir<4;dir++) slab(.045,top,.535,1.07,.09,.09,course,.004);
+    for(dir=0;dir<4;dir++) {
+      if (!landings[dir]) {
+        slab(.045,top,.535,1.07,.09,.09,course,.004);
+        continue;
+      }
+      const gap = bridgeDepth/2;
+      for (const end of [-.49,.58]) {
+        const start = Math.sign(end)*gap;
+        slab((start+end)/2,top,.535,Math.abs(end-start),.09,.09,course,.004);
+      }
+      slab(0,top,half-.1,bridgeDepth,.064,.2,cap,.004);
+    }
     dir=2;
     for (dir=0;dir<4;dir++) {
       const n = neighbors[dir];
@@ -409,7 +449,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   if (pool || channel || kind === 'shrine') {
     const spring = kind === 'shrine';
     const w = pool ? half : spring ? springRadius : channelRadius;
-    const y = top + (spring ? springLevel : waterLevel);
+    const y = waterHeight(tile);
     // Each quadrant owns its corner. Open arms share a fixed throat width
     // across plots, while the central crossing stays clear of masonry.
     if (channel) {
@@ -424,17 +464,15 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     }
     const ports = tile.waterConnections;
-    const crossing = channel && tile.waterFlow > 0 && ports.filter(Boolean).length === 2
-      && ports[0] === ports[2] && ports[1] === ports[3]
-      && neighbors.every((n,i) => ports[i] || (n?.elevation === elevation
-        && ['plaza','pavilion'].includes(n.blockType)));
+    const crossing = hasBridge(world,tile);
     if (crossing) {
       dir = ports[0] ? 0 : 1;
       parts.bridge(top+.004,2*(w+curb*.7),bridgeDepth);
     }
     dir=2;
-    if (!spring) waterPlane(w,-w,w,y);
+    if (!spring) waterPlane(channelRadius,-channelRadius,channelRadius,y);
     for(dir=0;dir<4;dir++) {
+      if (pool) waterPlane(channelRadius,channelRadius,half,y,ports[dir] ? neighbors[dir] : null,half);
       if (!ports[dir]) {
         if (spring) continue;
         if (channel) slab(0,floor,(half+w)/2,w*2,.14,half-w,stone,.004);
@@ -448,19 +486,18 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         }
         continue;
       }
-      if(channel) waterPlane(w,w,half,y);
+      if(channel) waterPlane(w,w,half,y,neighbors[dir]);
       if (pool && neighbors[dir].blockType !== 'canal') {
         const length = half-channelRadius;
         for (const side of [-1,1]) slab(side*(half-length/2),floor-.028,half-curb/2,
           length,top+.12-floor+.028,curb,cap,.004);
       }
       const target = neighbors[dir];
-      const targetLevel = target.blockType === 'shrine' ? springLevel : waterLevel;
-      const drop = y - (BASE_FOUNDATION + target.elevation*TIER_HEIGHT + targetLevel);
+      const drop = y - waterHeight(target);
       if (!tile.waterFlow || drop < .001) continue;
       const width = Math.min(w,target.blockType === 'shrine' ? springRadius : channelRadius);
-      const run = Math.min(half-channelRadius-.04,Math.sqrt(drop)*.22);
-      const point=(side,t)=>[side*width*(1-.09*t),y-drop*t*t,half+run*t,t*t];
+      const run = fallRun(drop);
+      const point=(side,t)=>[side*width*(1-.09*t),y-drop*t*t,half+run*t,t*t,side];
       finish = 2;
       const segments = Math.ceil(4*Math.sqrt(drop/TIER_HEIGHT));
       for(let i=0;i<segments;i++) {
@@ -473,7 +510,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
-  geo.setAttribute('surface',new THREE.Float32BufferAttribute(surface,2));
+  geo.setAttribute('surface',new THREE.Float32BufferAttribute(surface,3));
   geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,material);
   mesh.castShadow=mesh.receiveShadow=true;

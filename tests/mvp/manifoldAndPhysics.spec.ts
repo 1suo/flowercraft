@@ -37,13 +37,18 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const saved = vine.toSnapshot();
     const root = vine.physics.getVertexPosition(0);
     const frameA = vine.toRenderBuffers().positions;
-    for (let i = 0; i < 600; i++) vine.tickIdlePhysics();
+    for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
+    const firstSecond = vine.toRenderBuffers().positions;
+    for (let i = 0; i < 540; i++) vine.tickIdlePhysics();
     const frameB = vine.toRenderBuffers().positions;
     for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
     const frameC = vine.toRenderBuffers().positions;
     expect(frameC.every(Number.isFinite)).toBe(true);
     expect(frameB.some((x,i) => Math.abs(x-frameA[i]) > .001)).toBe(true);
-    expect(frameC.some((x,i) => Math.abs(x-frameB[i]) > .001)).toBe(true);
+    const displacement = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x,i) => Math.abs(x-b[i])));
+    const lateMotion = displacement(frameB,frameC);
+    expect(lateMotion).toBeGreaterThan(.001);
+    expect(lateMotion).toBeLessThan(displacement(frameA,firstSecond) / 4);
     expect(vine.physics.getVertexPosition(0)).toEqual(root);
     expect(vine.toSnapshot()).toEqual(saved);
 

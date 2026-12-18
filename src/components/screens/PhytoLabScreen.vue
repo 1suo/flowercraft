@@ -546,15 +546,6 @@ function syncStudioSpecimen(now, dt = 0) {
   flowerMesh.geometry.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
   flowerMesh.geometry.computeVertexNormals();
   flowerMesh.geometry.computeBoundingSphere();
-  if (!isAnimating) {
-    const bounds = flowerMesh.geometry.boundingSphere;
-    const target = bounds.center.clone();
-    const distance = Math.max(3, (bounds.radius + 0.18) / (Math.sin(camera.fov*Math.PI/360)*Math.min(camera.aspect,1)));
-    camera.position.sub(controls.target).setLength(distance).add(target);
-    controls.target.copy(target);
-    controls.update();
-  }
-
   if (bloomPoints) {
     bloomPoints.geometry.dispose();
     bloomPoints.material.dispose();
@@ -615,17 +606,15 @@ onMounted(() => {
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
-  camera.position.set(1.9, 1.45, 2.05);
+  camera.position.set(2.1, 1.55, 2.25);
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.55, 0);
+  controls.target.set(0, .38, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 1.1;
   controls.maxDistance = 14;
   controls.maxPolarAngle = Math.PI * 0.49;
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.65;
   controls.update();
 
   scene.add(new THREE.HemisphereLight(0xfffaf0, 0xd8c3a3, 1.25));
@@ -664,7 +653,6 @@ onMounted(() => {
       }
     } else elapsed = 0;
     rafId = requestAnimationFrame(loop);
-    controls.autoRotate = !inspect.value;
     controls.update();
     syncStudioSpecimen(now, dt);
     if (wire && store.labFlowerRef) {

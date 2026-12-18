@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 // One program and draw per parcel. Surface.x distinguishes stone, water,
-// falling water and grass. Surface.y stores blade length or progress down a cascade.
+// falling water and grass. Surface.yz carry blade height or local water coordinates.
+// Flat water measures distance from the impact. Falls measure travel and width.
 export function terraceMaterial(time, seed) {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, side: THREE.DoubleSide, roughness: 0.84,
@@ -9,12 +10,12 @@ export function terraceMaterial(time, seed) {
   const shared = `
     uniform float seasonTime;
     varying vec3 gardenPosition;
-    varying vec2 gardenSurface;
+    varying vec3 gardenSurface;
   `;
   material.onBeforeCompile = shader => {
     shader.uniforms.seasonTime = time;
     shader.uniforms.grainSeed = { value: (seed >>> 0) % 4093 };
-    shader.vertexShader = shared + 'attribute vec2 surface;\n' + shader.vertexShader.replace(
+    shader.vertexShader = shared + 'attribute vec3 surface;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
       #include <begin_vertex>
       gardenPosition = (modelMatrix * vec4(position,1.)).xyz;
@@ -49,19 +50,32 @@ export function terraceMaterial(time, seed) {
         float stratum = smoothstep(.02,.26,vein);
         diffuseColor.rgb *= .78+.15*stratum+.14*warp+.16*(grain(uv*92.)-.5);
       } else if (finish < 2.5) {
-        // A common world-space phase crosses the lip and rejoins the
-        // lower pool. Lighten the middle of the sheet without changing either seam.
+        // Sky reflections stretch across the horizontal surface. Continue
+        // their world phase at the lip, then advect streaks down the sheet.
         float t = seasonTime;
-        float fall = gardenSurface.y;
-        float drift = 4.*fall*(1.-fall);
-        vec2 uv = p.xz + p.y*vec2(.31,.43);
-        float a = grain(uv*3.6+vec2(.28*t,-.19*t));
-        float b = grain(uv*8.+vec2(-.21*t,.34*t)+a);
-        float ripple = smoothstep(.62,.79,b);
-        float glint = smoothstep(.68,.8,a)*ripple;
-        diffuseColor.rgb *= .82+.23*a+.1*b;
-        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.76,.97,.91),
-          .1*ripple+.15*glint+.06*drift*b);
+        vec2 uv = vec2(p.x-p.z,p.x+p.z)*.7071;
+        float swell = grain(uv*vec2(2.,4.)+vec2(.13,-.3)*t);
+        float wave = grain(uv*vec2(8.,16.)+vec2(-.33,.68)*t+2.*swell);
+        float crest = smoothstep(.67,.84,wave);
+        float reflection = .08*swell+.09*crest;
+        float foam = 0.;
+        if (finish > 1.5) {
+          float fall = gardenSurface.y;
+          float across = gardenSurface.z;
+          float sheet = smoothstep(0.,.16,fall);
+          float strands = grain(vec2(across*13.+.3*swell,fall*2.7-t*1.35));
+          float edge = smoothstep(.83,1.,abs(across));
+          reflection = mix(reflection,.06+.33*strands*strands+.15*edge,sheet);
+          foam = smoothstep(.72,1.,fall+.11*(strands-.5))*(.36+.56*wave);
+        } else if (gardenSurface.y < .13) {
+          float bank = max(0.,abs(gardenSurface.z)-.82);
+          float distanceToFall = length(vec2(bank*.26,gardenSurface.y));
+          float spray = 1.-smoothstep(.012,.065+.038*wave,distanceToFall);
+          foam = spray*(.26+.54*wave);
+        }
+        diffuseColor.rgb *= .48+.43*swell+.18*wave;
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.54,.91,.94),reflection);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.87,.98,1.),foam);
       } else if (finish < 3.5) {
         diffuseColor.rgb *= .50+3.4*gardenSurface.y;
       } else if (finish < 4.5) {
@@ -72,14 +86,14 @@ export function terraceMaterial(time, seed) {
       }
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      if (finish > .5 && finish < 2.5) roughnessFactor=.46;
+      if (finish > .5 && finish < 2.5) roughnessFactor=.38;
       if (finish > 4.5 && finish < 6.5) roughnessFactor=.32;
     `).replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
       if (finish > 4.5 && finish < 5.5) metalnessFactor=.63;
     `).replace('#include <opaque_fragment>', `
       if (finish > .5 && finish < 2.5) {
-        outgoingLight = mix(diffuseColor.rgb*1.05,outgoingLight,.16);
+        outgoingLight = mix(diffuseColor.rgb*.76,outgoingLight,.54);
       }
       #include <opaque_fragment>
     `);

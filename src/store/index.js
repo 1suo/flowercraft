@@ -754,11 +754,11 @@ export const useStore = defineStore('edenica', () => {
       name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
       genotypeHex, context: ecosystemRef.value.aqueductContext, persistRemote: true,
     });
-    openLineageInLab(nodeId);
+    openLineageInLab(nodeId, 0);
     scheduleSave();
   }
 
-  function openLineageInLab(nodeId) {
+  function openLineageInLab(nodeId, initialAge = 18) {
     const item = lineages.value.find((x) => x.nodeId === nodeId);
     if (!item) return;
     const flw = new Flower({
@@ -769,7 +769,7 @@ export const useStore = defineStore('edenica', () => {
       parentIds: item.parentNodeIds,
       ledgeRadius: 0.5,
     });
-    flw.grow(18, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
+    if (initialAge) flw.grow(initialAge, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
     labFlowerRef.value = markRaw(flw);
     breedingCandidates.value = [];
     labMateNodeId.value = null;

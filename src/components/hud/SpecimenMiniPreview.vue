@@ -73,29 +73,10 @@ function drawFrame() {
   const pitchCos = 0.93;
   const pitchSin = 0.36;
 
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i];
-    const y = pos[i + 1];
-    const z = pos[i + 2];
-    const rx = x * cosA - z * sinA;
-    const rz = x * sinA + z * cosA;
-    const ry = y * pitchCos - rz * pitchSin;
-    if (rx < minX) minX = rx;
-    if (rx > maxX) maxX = rx;
-    if (ry < minY) minY = ry;
-    if (ry > maxY) maxY = ry;
-  }
-
-  const spanX = Math.max(0.46, maxX - minX);
-  const spanY = Math.max(0.46, maxY - minY);
-  const scale = Math.min((W - 26) / spanX, (H - 24) / spanY);
-  const cx = (minX + maxX) * 0.5;
-  const cy = (minY + maxY) * 0.5;
+  // One scale and root anchor for the entire batch, including during rotation.
+  const scale = Math.min((W - 24) / 2, (H - 20) / 1.65);
+  const cx = 0;
+  const cy = .38;
 
   const order = new Int32Array(fCount);
   const depths = new Float32Array(fCount);

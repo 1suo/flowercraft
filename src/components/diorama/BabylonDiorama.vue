@@ -61,6 +61,7 @@ let fillLight = null;
 
 let pickableMeshes = [];
 let selectionFrameMesh = null;
+const plantScale = .56;
 const flowerMeshByTile = new Map(); // tileIndex -> { mesh, bloomPoints, stateKey, unfolded }
 let builtArchitectureSig = '';
 let targetGroup;
@@ -81,7 +82,7 @@ function getThemePalette(isDark = false) {
       trimFrieze: 0xd8ad63,
       pillarStone: 0xdcc08a,
       soil: 0x2a2018,
-      water: 0x3b9aa6,
+      water: 0x165873,
       lockedPlate: 0x181c23,
       palmTrunk: 0x734c2d,
       palmLeaf: 0x3b7a44,
@@ -100,7 +101,7 @@ function getThemePalette(isDark = false) {
     trimFrieze: 0xc57857,
     pillarStone: 0xf3e7d1,
     soil: 0x5c4430,
-    water: 0x49b8b8,
+    water: 0x197e93,
     lockedPlate: 0xeae1d1,
     palmTrunk: 0x8c5e3b,
     palmLeaf: 0x458548,
@@ -196,7 +197,7 @@ function rebuildModularArchitecture() {
         });
         const flwMesh = new THREE.Mesh(flwGeo, flwMat);
         flwMesh.position.y = topY + 0.06;
-        flwMesh.scale.setScalar(0.68);
+        flwMesh.scale.setScalar(plantScale);
         flwMesh.castShadow = true;
         flwMesh.receiveShadow = true;
         flwMesh.userData = { tileIndex: tile.index };
@@ -213,7 +214,7 @@ function rebuildModularArchitecture() {
         });
         const bloomPts = new THREE.Points(bloomGeo, bloomMat);
         bloomPts.position.y = topY + 0.06;
-        bloomPts.scale.setScalar(0.68);
+        bloomPts.scale.setScalar(plantScale);
         tileGroup.add(bloomPts);
 
         flowerMeshByTile.set(tile.index, {
@@ -270,7 +271,7 @@ const architectureSignature = computed(() => {
   const tileSig = eco.tiles
     .map((t) => {
       const hasFlw = eco.getSpecimenSlot(t.index)?.flower ? 1 : 0;
-      return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${hasFlw}`;
+      return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${t.waterConnections.join('')}:${hasFlw}`;
     })
     .join('|');
   const showOuter = store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter;
@@ -324,15 +325,6 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     }
 
     const buffers = slot.flower.toRenderBuffers(lerp);
-    // Reserve room at the bed edge even at maximum sway.
-    let reach = 0;
-    for (let i=0; i<buffers.positions.length; i+=3) {
-      const p = buffers.positions;
-      reach = Math.max(reach, Math.abs(p[i]) + .08*Math.abs(p[i+1]), Math.abs(p[i+2]));
-    }
-    const scale = Math.min(.68, TILE_SIZE*.36 / Math.max(.01, reach));
-    handle.mesh.scale.setScalar(scale);
-    handle.bloomPoints.scale.setScalar(scale);
     const geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
     if (!posAttr || posAttr.array.length !== buffers.positions.length) {
@@ -478,14 +470,9 @@ async function captureLineagePortraitBlob(lineageRecord) {
   const mesh = new THREE.Mesh(geo, mat);
   offScene.add(mesh);
 
-  const sphere = geo.boundingSphere;
-  const radius = Math.max(0.35, sphere?.radius || 0.6);
-  const center = sphere?.center || new THREE.Vector3(0, 0.5, 0);
-
-  const offCam = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-  const dist = radius * 3.1;
-  offCam.position.set(center.x + dist * 0.72, center.y + dist * 0.48, center.z + dist * 0.72);
-  offCam.lookAt(center);
+  const offCam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 30);
+  offCam.position.set(2, 1.5, 2);
+  offCam.lookAt(0, .38, 0);
 
   offRenderer.render(offScene, offCam);
 

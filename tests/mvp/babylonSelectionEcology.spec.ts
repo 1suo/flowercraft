@@ -195,6 +195,8 @@ it('opens distinct random founders in the lab without planting them', () => {
   expect(store.simSpeed).toBe(1);
   const initial = store.worldStats.plantedCount;
   store.createRandomSeed();
+  expect(store.labFlowerRef.age).toBe(0);
+  expect(store.labFlowerRef.hypergraph.faceCount).toBe(4);
   const first = store.labFlowerRef.genotype.toHexString();
   store.createRandomSeed();
   expect(store.lineages[0].nodeId).toBe(store.labActiveNodeId);

@@ -126,21 +126,19 @@ export class PhysicsXPBD {
     };
     while (this.accumulator >= h) {
       this.accumulator -= h;
-      this.time = (this.time ?? 0) + h;
-      const wind = Math.sin(1.7*this.time) + .35*Math.cos(3*this.time);
+      // Dissipate stored strain without injecting periodic forces. Turgid
+      // tissue resists displacement more strongly than dehydrated tissue.
       for (let i=1; i<this.count; i++) {
         const x = this.px[i], y = this.py[i], z = this.pz[i];
-        const exposure = Math.hypot(pose.x[i], pose.y[i], pose.z[i]) * this.invMass[i];
-        const spring = (55 + 90*this.turgor[i]) * h*h;
-        const gust = 6*h*h*exposure * (wind + .35*Math.sin(2*this.time + 4*pose.z[i]));
-        this.px[i] += .87*(x-pose.lastX[i]) + spring*(pose.x[i]-x) + gust;
-        this.py[i] += .87*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
-        this.pz[i] += .87*(z-pose.lastZ[i]) + spring*(pose.z[i]-z) + .42*gust;
+        const spring = (.3 + .6*this.turgor[i]) * h*h;
+        this.px[i] += .55*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
+        this.py[i] += .55*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
+        this.pz[i] += .55*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
         pose.lastX[i] = x;
         pose.lastY[i] = y;
         pose.lastZ[i] = z;
       }
-      this.projectConstraints(.16, false, .18);
+      this.projectConstraints(.12, true, .015);
     }
     return true;
   }
@@ -457,7 +455,7 @@ export class PhysicsXPBD {
 
     // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
     if (separate && n <= 200) {
-      const pushScale = 0.24 * (0.35 + alpha * 0.65);
+      const pushScale = strength * 0.24 * (0.35 + alpha * 0.65);
       for (let i = 1; i < n; i++) {
         const xi = this.px[i];
         const yi = this.py[i];
