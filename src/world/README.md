@@ -8,14 +8,14 @@
 
 ## Water and seasonal ecology
 
-GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted seedlings and hydrated specimens. The [diorama](../components/diorama/README.md) uses a fixed scale across beds so specimens retain their relative sizes.
+GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted seedlings and hydrated specimens. `environmentColliders.js` exports `PLANT_WORLD_SCALE` (`0.56`) and `buildGroveEnvironmentColliders(world, tileIndex)`, deriving up to 48 deterministic simulation-space AABBs and ground floors from seeded grove screens, neighboring retaining cliffs/decks, temple shrines, colonnade pavilions, pillars, stairways and bridges; `modularEcosystem.js` syncs these colliders onto planted flowers before growth and after any terrain edit or snapshot hydration. The [diorama](../components/diorama/README.md) uses `PLANT_WORLD_SCALE` across beds so specimens retain their relative sizes.
 
 
 `collapseChannels` uses four-bit cardinal masks. Zero denotes dry ground. Each possible branch must connect to a non-lower neighbor closer to the seeded course. Propagation enforces reciprocal ports and reserves at least eight plots for dry uses. The solver tries the smallest remaining domain first and backtracks on contradictions. WFC ends at generation. Subsequent player edits recompute hydrology without replacing blocks.
 
 A bed can drain into an adjacent connected water tile at or below its elevation. A downhill flood fill deduplicates lower receiving beds across forks and level loops. Each season, half the upstream exudate is divided among occupied recipients before basin limits. Diagonal irrigation alone cannot carry metabolites.
 
-Cultivation grants two stone for each occupied grove with at least 45% irrigation. Succession runs mortality before choosing living parents for even-season dispersal to a vacant bed with at least 38% irrigation. Both modes advance age. Pinned plants survive natural turnover. `stepSeasonIncremental` advances one occupied grove per frame during live auto-seasons and flushes any pending season before terrain edits, spring changes, atomic `stepSeason` calls or snapshots.
+Cultivation grants two stone for each occupied grove with at least 45% irrigation. Succession runs mortality (`maxNaturalAge = 220`) before choosing living parents for even-season dispersal (`grow(2)`) to a vacant bed with at least 38% irrigation, resting beds uprooted in the current season so dead plants are never instantaneously overwritten on the same frame. Both modes advance age. Pinned plants survive natural turnover. `stepSeasonIncremental` advances one occupied grove per frame during live auto-seasons and flushes any pending season before terrain edits, spring changes, atomic `stepSeason` calls or snapshots.
 
 ## Related Components
 - [`../flower/README.md`](../flower/README.md)
