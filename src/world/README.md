@@ -4,9 +4,12 @@
 
 `wfcGenerator.js` retains its import path. generateModularWorld constructs a seeded 5×5 court with a locked outer ring. Orientation, landing, elevation noise and water route vary by seed. The generator reserves stairs, descending channels and pools before allocating planting beds and open plots. recomputeWorldHydrology recalculates flow after edits.
 
-`blocks.js` describes available structures. `modularEcosystem.js` owns the tile array, spring context, `specimensByTile` map, and `getTileTerraceBounds(tileIndex)` (`GARDEN_FLOWER_SCALE = 0.58`), passing per-parcel cliff drop and adjacent wall masks to planted `Flower` solvers so tissue stays above the stone floor inside its grove and cascades only over open drops. `regenerateWorld` checks capacity before replacing terrain and assigns retained plants to the highest available groves first. Loading an existing snapshot preserves its layout. The [store](../store/README.md) owns preview and confirmation.
+`blocks.js` describes available structures. `modularEcosystem.js` owns the tile array, spring context and specimensByTile map. regenerateWorld checks capacity before replacing terrain and assigns retained plants to the highest available groves first. Loading an existing snapshot preserves its layout. The [store](../store/README.md) owns preview and confirmation.
 
 ## Water and seasonal ecology
+
+GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted seedlings and hydrated specimens. The [diorama](../components/diorama/README.md) fits the rendered canopy to the bed.
+
 
 `collapseChannels` uses four-bit cardinal masks. Zero denotes dry ground. Each possible branch must connect to a non-lower neighbor closer to the seeded course. Propagation enforces reciprocal ports and reserves at least eight plots for dry uses. The solver tries the smallest remaining domain first and backtracks on contradictions. WFC ends at generation. Subsequent player edits recompute hydrology without replacing blocks.
 

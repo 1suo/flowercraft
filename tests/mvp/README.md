@@ -1,10 +1,13 @@
 # MVP Contract & Engine Tests (`tests/mvp/`)
 
 ## Scope
+
+The physics suite checks continued vertex motion, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds and upward water and rose normals.
+
 Deterministic Vitest unit and contract suites covering **Edenica**'s core biological pillars, modular Hanging Gardens world, CJM progression, and serverless/TON persistence boundaries:
 
 - `proceduralChemistryAndVm.spec.ts`: Weisfeiler-Lehman molecular graph canonicalization, atom/charge reaction stoichiometry conservation, graph absorption and valence budgets, `hg-chem-1` context serialization/drift, `hg01` genotype mutation/locks/homologous crossover, and `GeneVM` execution.
-- `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, and `petal-fan` rewrites, zero-jitter static-equilibrium XPBD relaxation, and snapshot round-trips.
+- `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, and `petal-fan` rewrites, XPBD relaxation and independent idle motion, and snapshot round-trips.
 - `babylonSelectionEcology.spec.ts`: Deterministic `7×7` seeded world generation, continuous downhill shrine-to-canal hydrology, modular block construction & outer parcel unlocking, pinned specimen protection, `edenica-modular-1` snapshot hydration, 5-chapter `projectCjmState` progression, and 2-parent diversity screening with `screenDiverseMutationBatch`.
 - `platformContracts.spec.ts`: Reversible UUID-v4 <-> `uint128` TON node encoding, `hg01` & `hg-chem-1` chain validators, `UserSnapshot` & `49`-tile `edenica-modular-1` `SanctuaryState` normalization, TON RPC getter pacing, and WebP header checks.
 - `database.spec.ts` & `databaseAdapter.spec.ts`: Supabase Postgres JSONB adapter queries, ordering, and transactions.
@@ -12,7 +15,7 @@ Deterministic Vitest unit and contract suites covering **Edenica**'s core biolog
 
 Tests also compare growth across mixtures, patch topology, rendered vertices against cell state and layout preview isolation. The ecology suite checks generation over 256 seeds and exercises Pinia planting retries, resource safety and lab isolation. Chemistry tests compare atom and charge inventories across the entire spring.
 
-`terraceAssembly.spec.ts` builds Three.js parcel geometry across seeded courts, verifies all 8 surface finishes, strict within-parcel vertex bounds (`<= TILE_SIZE / 2` for non-cascade geometry), outward/upward normals on water, waterfalls, and 4-fold plaza lotus-rosette inlays, bridge abutment seating, and reciprocal channels/interrupted metabolite routes. Ecology tests compare mode payouts and persistence. Chemistry tests verify daughter budgets, exported products, state-function reaction energy reversibility ($\Delta E_{\text{condense}} + \Delta E_{\text{cleave}} = 0$), and saturated bond metathesis exchange.
+`terraceAssembly.spec.ts` builds actual Three.js parcel geometry, checks finite vertices and finish coverage, and exercises reciprocal channels and interrupted metabolite routes. Ecology tests compare mode payouts and persistence. Chemistry tests include daughter budgets and exported products.
 
 ## Execution
 - `npm run test:mvp` runs the suite.

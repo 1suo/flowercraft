@@ -3,9 +3,9 @@
 ## Project Overview
 **Edenica** is a sunlit isometric Hanging Gardens world-builder, procedural chemistry studio, and generative botanical breeding sanctuary built around four core pillars:
 1. A seeded terrace generator sets out the stairway and main watercourse. Wave function collapse (WFC) solves connecting channels. The renderer assembles architecture around those connections.
-2. Generated binding sites form molecular graphs with intrinsic graph potential energies $E(G)$, frontier-orbital Kubelka-Munk / CIE D65 optical spectra, and state-function reactions ($\Delta E$) whose receptor-coupled catalysis and absorption shape growing tissue.
-3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, 4 molecular receptor lobes, bounded control-flow jumps/loops, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
-4. **Closed 2-Manifold Mesh Hypergraph + Static-Equilibrium XPBD Physics** — exact genus-0 oriented triangular tissue rewrites ($\chi = V - E + F = 2$) driven by local morphogen decay, lateral neighbor contrast, and 3D cell polarity, annealed to zero-jitter static equilibrium within parcel cliff/wall boundaries (`~0.24 ms/frame` at 60 FPS).
+2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
+3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
+4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh relaxes continuously while visible.
 
 Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`localStorage` + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 
@@ -34,7 +34,7 @@ flowchart LR
 
 ### 1. Frontend Application (`src/`)
 - [World and hydrology](src/world/README.md) generate connected courts and manage planted organisms.
-- **Biological Simulation Engine** ([`src/flower/README.md`](src/flower/README.md)): Local molecular binding, procedural graphs (`hg-chem-1`), `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, zero-jitter annealed XPBD physics, and viability and diversity screening for four offspring.
+- **Biological Simulation Engine** ([`src/flower/README.md`](src/flower/README.md)): Local molecular binding, procedural graphs (`hg-chem-1`), `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, continuous constrained motion, and viability and diversity screening for four offspring.
 - **Solar Lithic UI, Isometric 3D Diorama & CJM Screens** ([`src/components/README.md`](src/components/README.md)): `BabylonDiorama.vue`, `TopSanctuaryBar.vue`, `GardenOverlay.vue`, `BottomCjmNav.vue`, and dedicated screens (`PhytoLabScreen.vue`, `AlchemyScreen.vue`, `LineageScreen.vue`).
 - **State Management** ([`src/store/README.md`](src/store/README.md)): Resource economy (`water`, `flora`, `stone`), CJM milestone progression, dual local/Telegram persistence, `EDENICA1:` seed exchange, and TON DNA Store v5 minting.
 - **Shared Contracts** ([`src/contracts/README.md`](src/contracts/README.md)): 5-chapter CJM progression (`cjm.js`), `edenica-modular-1` 49-tile sanctuary records, UUID-v4 <-> `uint128` TON node identity, WebP preview rules, and TON RPC pacing.
@@ -52,9 +52,9 @@ flowchart LR
 
 ### 1. Four-Screen Customer Journey Map (CJM)
 
-The guide starts with building, then leads through growth, selection, spring chemistry and expansion. Actions count in any order. Garden seasons advance the planted population. Lab steps advance a separate specimen. Keeping a seedling preserves its genotype and chemistry, while planting tests that genotype under current garden conditions.
+The guide starts with building, then leads through growth, selection, spring chemistry and expansion. Actions count in any order. Garden seasons advance automatically while the garden is visible. Lab growth runs on its own copy and pauses for cell inspection and breeding. Keeping a seedling preserves its genotype and chemistry, while planting tests that genotype under current garden conditions.
 
 1. **Garden** — Place a grove on a highlighted terrace. Choose Cultivation for manual planting and stone income or Succession for dispersal and turnover. Preview another seed in Layouts before replacing buildings and parcel unlocks.
-2. **Lab** — Grow an isolated copy, inspect cells on the mesh or breed and select offspring.
+2. **Lab** — Create a random seed or grow an isolated copy, inspect cells on the mesh or breed and select offspring.
 3. **Spring** — Generate a mixture or change concentrations and apply it to the garden and lab.
 4. **`Lineage` (Phylogenetic Tree, `EDENICA1:` Seeds & TON Chain):** Explore the interactive SVG ancestry DAG, track the 5 CJM architect milestones, exchange offline-verifiable `EDENICA1:<base64url>` seed strings, and mint immutable `DeployDna` records + 256×256 WebP portraits to TON DNA Store v5.

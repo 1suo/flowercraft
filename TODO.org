@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-18] Keep tissue relaxing between growth steps, restore local regulation and fit terrace details
+    Files changed: src/config.js, src/flower/{cell,chemical,flower,genevm,physicsXPBD}.js, src/world/modularEcosystem.js, src/store/index.js, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js,tissueMotion.js}, src/components/hud/{GardenOverlay,TopSanctuaryBar}.vue, src/components/screens/PhytoLabScreen.vue, scripts/core-invariants.mjs, tests/mvp/{babylonSelectionEcology,manifoldAndPhysics,proceduralChemistryAndVm,terraceAssembly}.spec.ts
+    Docs updated: system, components, diorama, flower, world, store, scripts and MVP READMEs
+    Notes: WAITING for visual review. Garden and Lab advance independently. Live constrained motion preserves the growth reference pose. Verified 70 MVP tests, core invariants and types. Checked bounds across 32 seeds and triangle counts across 16. No build or dev server.
+
     [2026-12-18] Unify water and cascade shading, eliminate parcel collisions, normalize sub-element scales, batch static court draws, restore emergent chemistry/ontogenesis, and clean up UI
     Files changed: src/App.vue, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js}, src/components/hud/{GardenOverlay,MoleculeGraphCard,SpecimenMiniPreview,ToastTicker,TopSanctuaryBar}.vue, src/components/screens/{AlchemyScreen,LineageScreen,PhytoLabScreen}.vue, src/flower/{cell,chemical,contextChemistry,flower,genevm,phenotypeSelection,physicsXPBD}.js, src/store/index.js, src/world/modularEcosystem.js, tests/mvp/{proceduralChemistryAndVm,terraceAssembly}.spec.ts
     Docs updated: README.md (SYSTEM), src/{flower,world,components}/README.md, src/components/diorama/README.md, tests/mvp/README.md, TODO.org
