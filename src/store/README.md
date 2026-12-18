@@ -28,6 +28,10 @@ Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves
 
 `followChapter` routes both garden guidance and lineage milestones to the same workbench. Changing parents, breeding settings or spring invalidates previews. Regrowth and breeding use the lab context. Adoption saves the selected candidate’s context without changing the garden. Explicit Alchemy actions use `applySpring` to update both environments.
 
+## Garden modes
+
+`setGardenMode` pauses automatic seasons and persists the existing naturalSelectionEnabled flag. Succession enables the flag and Cultivation clears it. No season passes during a switch. The [ecosystem](../world/README.md) computes the mode, irrigatedPlants and nurserySlots in getStats. The lab remains an isolated experiment in either mode.
+
 ## Layout ownership
 
 previewLayout builds a separate layoutPreview with references to living specimens for display. Cancel discards it. generateNewProceduralWorld reapplies its seed to the active ecosystem and schedules persistence only if there are enough groves. Regeneration replaces buildings and parcel unlocks.

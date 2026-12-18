@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-18] Solve channel junctions, assemble parametric buildings, couple cell binding to growth and separate garden modes
+    Files changed: src/world/{blocks,modularEcosystem,wfcGenerator}.js, src/flower/{cell,flower,genevm}.js, src/store/index.js, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js}, src/components/hud/{GardenOverlay,TopSanctuaryBar}.vue, tests/mvp/{terraceAssembly,babylonSelectionEcology,proceduralChemistryAndVm}.spec.ts
+    Docs updated: system, world, flower, store, components, diorama and MVP READMEs
+    Notes: WAITING for visual review. Checked 1024 layouts, 24 growth runs, offline mobile light and dark views, core invariants, 64 MVP tests, API lifecycle and types. WFC solves branches around a guaranteed course. The starter spring produces similar pigment across several founders.
+
     [2026-12-18] Rework procedural terraces, spring chemistry, tissue growth and mobile inspection
     Files changed: src/App.vue, components/{hud,screens,diorama}, contracts/cjm.js, data/babylonSeeds.js, flower/{cell,chemical,contextChemistry,flower,genotype,hypergraph,physicsXPBD}.js, store/index.js, world/{blocks,modularEcosystem,wfcGenerator}.js, tests/mvp/{babylonSelectionEcology,manifoldAndPhysics,proceduralChemistryAndVm}.spec.ts
     Docs updated: system README and components, contracts, data, flower, store, world and MVP READMEs

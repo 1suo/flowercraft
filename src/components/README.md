@@ -6,6 +6,10 @@
 
 `hud/GardenOverlay.vue` offers the current action, building tools, expansion and layout controls. TopSanctuaryBar and BottomCjmNav provide resources and navigation.
 
+## Parcel assembly
+
+[The diorama](diorama/README.md) emits one colored architecture mesh per parcel. Build targets reuse the selection outline geometry. Selecting another ordinary tool updates markers without rebuilding the court. The mode control opens the sanctuary menu and displays the projected stone bonus or eligible seed beds.
+
 ## Workbench
 
 `screens/PhytoLabScreen.vue` fits the camera to the specimen. Inspection pauses rotation and resolves a raycast hit to the nearest cell on that triangle. Restart recreates the initial mesh with the current genotype and context. AlchemyScreen exposes Spring mixtures and reaction previews through MoleculeGraphCard. LineageScreen handles ancestry and seed exchange.

@@ -8,6 +8,12 @@
 4. `hypergraph.js` stores cells as vertices and tissue as oriented triangles. When all three cells of an eligible tip face divide, extendPatch adds three vertices, nine edges and six faces. Other divisions can still edit individual sites.
 5. `physicsXPBD.js` positions daughters and relaxes the surface with directional edge targets and triangle constraints. Flower.toRenderBuffers emits these faces with solved positions and cell colors. Inspect a face in Lab to trace the nearest vertex back to its inventory.
 
+## Local chemistry and division
+
+A compiled promoter and a registered molecule share a cached binding score. Each cell projects its concentration-weighted binding profile into four channels. GeneVM compares these with promoter and repressor fields before selecting the two active programs. Rigidity is weighted by local quantity.
+
+Uptake and membrane transfer debit only accepted amounts. Imports reserve two species slots for reactions. Reaction batches check product capacity before withdrawal, including repeated products and direct export to a bounded exudate buffer. Light contributes through photosynthesis. Division pays once per source cell and splits remaining energy, moisture and structural mass across daughters. Trace chemicals below the split threshold stay with the parent. Lateral competition uses post-transport neighbor energies.
+
 ## Selection and verification
 
 `phenotypeSelection.js` evaluates offspring for viability and diversity. Run `npm run test:core` for invariants and `npm run test:mvp` for chemistry, mesh and snapshot regressions.
