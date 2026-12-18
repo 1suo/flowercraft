@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-18] Sustain tissue relaxation between growth steps without periodic forcing
+    Files changed: src/flower/physicsXPBD.js, src/components/diorama/{BabylonDiorama.vue,tissueMotion.js}, src/components/screens/PhytoLabScreen.vue, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: system, flower, components, diorama and MVP READMEs
+    Notes: WAITING for review. Verified 71 MVP tests, core and types. Compared offline fixed-camera renders of an 88-face specimen at 0, 10 and 30 seconds with growth paused and checked 12 genotypes across growth boundaries.
+
     [2026-12-18] Preserve physical scale, damp idle relaxation and align water and bridge modules
     Files changed: src/components/diorama/{BabylonDiorama.vue,terraceMesh.js,terraceMaterial.js}, src/components/hud/SpecimenMiniPreview.vue, src/components/screens/PhytoLabScreen.vue, src/flower/physicsXPBD.js, src/store/index.js, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology,terraceAssembly}.spec.ts
     Docs updated: system, components, diorama, flower, world, store and MVP READMEs
