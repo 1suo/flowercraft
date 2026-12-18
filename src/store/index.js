@@ -16,8 +16,8 @@ import {
   reactSpring,
   mutateContextChemistry,
   normalizeContext,
-  serializeCanonicalContext,
   summarizeContextSpectrum,
+  toCanonicalContextObject,
 } from '../flower/contextChemistry.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
@@ -29,6 +29,16 @@ import { useUiStore } from './uiStore.js';
 const LOCAL_WORLD_KEY = 'edenica:world:v2';
 const LOCAL_LINEAGES_KEY = 'edenica:lineages:v2';
 const WALLET_TOKEN_PREFIX = 'edenica:ton-session:';
+
+let activeLocalSaveFlush = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => activeLocalSaveFlush?.());
+  window.addEventListener('visibilitychange', () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      activeLocalSaveFlush?.();
+    }
+  });
+}
 
 function encodeBase64Url(text) {
   const bytes = new TextEncoder().encode(text);
@@ -252,7 +262,7 @@ export const useStore = defineStore('edenica', () => {
     persistRemote = false,
   }) {
     const id = nodeId && /^[0-9a-f-]{36}$/i.test(nodeId) ? nodeId.toLowerCase() : uuidv4();
-    const canonicalCtx = JSON.parse(serializeCanonicalContext(context || ecosystemRef.value.aqueductContext));
+    const canonicalCtx = toCanonicalContextObject(context || ecosystemRef.value.aqueductContext);
     const idx = lineages.value.findIndex((x) => x.nodeId === id);
     const record = {
       nodeId: id,
@@ -290,7 +300,16 @@ export const useStore = defineStore('edenica', () => {
     return { nodeId: id };
   }
 
+  let localTimer = null;
+  let localDirty = false;
+
   function persistLocal() {
+    localDirty = false;
+    if (localTimer) {
+      clearTimeout(localTimer);
+      localTimer = null;
+    }
+    if (typeof localStorage === 'undefined') return;
     try {
       const payload = {
         ...ecosystemRef.value.toSnapshot(),
@@ -302,10 +321,31 @@ export const useStore = defineStore('edenica', () => {
     } catch {}
   }
 
+  activeLocalSaveFlush = () => {
+    if (localDirty) persistLocal();
+  };
+
   let remoteTimer = null;
-  function scheduleSave() {
+  function scheduleSave({ deferLocal = false } = {}) {
     autoClaimReadyCjmChapters();
-    persistLocal();
+    if (deferLocal) {
+      localDirty = true;
+      if (!localTimer && typeof localStorage !== 'undefined') {
+        localTimer = setTimeout(() => {
+          localTimer = null;
+          if (!localDirty) return;
+          if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => {
+              if (localDirty) persistLocal();
+            }, { timeout: 1000 });
+          } else {
+            persistLocal();
+          }
+        }, 1600);
+      }
+    } else {
+      persistLocal();
+    }
     if (usingDevelopmentSession.value || !rawInitData) return;
     if (remoteTimer) clearTimeout(remoteTimer);
     remoteTimer = setTimeout(() => {
@@ -698,10 +738,35 @@ export const useStore = defineStore('edenica', () => {
 
   function setGardenMode(mode) {
     if (mode !== 'Cultivation' && mode !== 'Succession') return;
+    ecosystemRef.value._flushPendingSeason();
     simSpeed.value = 0;
     ecosystemRef.value.naturalSelectionEnabled = mode === 'Succession';
     bumpSim();
     scheduleSave();
+  }
+
+  function applySeasonHarvest(res) {
+    resources.value.water += res.harvest.water;
+    resources.value.flora += res.harvest.flora;
+    resources.value.stone += res.harvest.stone;
+    profile.value.amber = Math.max(profile.value.amber, resources.value.flora);
+  }
+
+  function hasPendingAutoSeason() {
+    return ecosystemRef.value.hasPendingSeason();
+  }
+
+  function stepAutoSeasonFrame() {
+    const step = ecosystemRef.value.stepSeasonIncremental({
+      onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+        registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
+      onComplete: (res) => {
+        applySeasonHarvest(res);
+        bumpSim();
+        scheduleSave({ deferLocal: true });
+      },
+    });
+    return step.done;
   }
 
   function stepSeason(count = 1) {
@@ -710,13 +775,10 @@ export const useStore = defineStore('edenica', () => {
         onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
           registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       });
-      resources.value.water += res.harvest.water;
-      resources.value.flora += res.harvest.flora;
-      resources.value.stone += res.harvest.stone;
+      applySeasonHarvest(res);
     }
-    profile.value.amber = Math.max(profile.value.amber, resources.value.flora);
     bumpSim();
-    scheduleSave();
+    scheduleSave({ deferLocal: true });
   }
 
   function togglePinTile(tileIndex = selectedTileIndex.value) {
@@ -824,9 +886,12 @@ export const useStore = defineStore('edenica', () => {
       terraceMoisture: 0.9,
       physicsStepsPerGrow: 8,
     });
+    const firstLabGrow = cjmProgress.value.labGrows === 0;
     cjmProgress.value.labGrows += 1;
     bumpSim();
-    scheduleSave();
+    if (firstLabGrow) {
+      scheduleSave({ deferLocal: true });
+    }
   }
 
   function regrowLabSpecimen() {
@@ -1019,7 +1084,7 @@ export const useStore = defineStore('edenica', () => {
       n: item.name,
       g: item.genotypeHex,
       gen: item.generation || 0,
-      c: item.context || JSON.parse(serializeCanonicalContext(ecosystemRef.value.aqueductContext)),
+      c: item.context || toCanonicalContextObject(ecosystemRef.value.aqueductContext),
     };
     return `EDENICA1:${encodeBase64Url(JSON.stringify(payload))}`;
   }
@@ -1216,6 +1281,8 @@ export const useStore = defineStore('edenica', () => {
     sculptSelectedElevation,
     generateNewProceduralWorld,
     setGardenMode,
+    hasPendingAutoSeason,
+    stepAutoSeasonFrame,
     stepSeason,
     togglePinTile,
     uprootTileSpecimen,

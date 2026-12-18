@@ -4,8 +4,10 @@ function undirectedEdgeKey(u, v) {
   return u < v ? `${u}:${v}` : `${v}:${u}`;
 }
 
+// Vertex IDs are bounded by maxVertices (30,000 < 65,536). Integer half-edge
+// keys avoid string allocation on every local mesh edit and adjacency lookup.
 function directedEdgeKey(u, v) {
-  return `${u}>${v}`;
+  return u * 65536 + v;
 }
 
 /**
@@ -24,10 +26,13 @@ export class Hypergraph {
     this.faces = []; // Array of [a, b, c] outward-oriented triangles
     this.vertexSet = new Set();
     this.neighborsByVertex = new Map(); // v -> Set<number>
-    this.halfEdgeToFace = new Map(); // "u>v" -> faceIndex
+    this.halfEdgeToFace = new Map(); // (u * 65536 + v) -> faceIndex
     this.maxVertexId = -1;
     this.rootFrameVertexIds = [0, 1, 2, 3];
     this.topologyRevision = 0;
+    this._cachedRootDistances = null;
+    this._cachedRootDistArray = new Int16Array(0);
+    this._cachedRootDistRev = -1;
     this.seedRootTetrahedron();
   }
 
@@ -44,25 +49,51 @@ export class Hypergraph {
     this.topologyRevision++;
   }
 
+  _attachFace(fIdx) {
+    const f = this.faces[fIdx];
+    const a = f[0];
+    const b = f[1];
+    const c = f[2];
+    this._ensureVertex(a);
+    this._ensureVertex(b);
+    this._ensureVertex(c);
+    this.neighborsByVertex.get(a).add(b).add(c);
+    this.neighborsByVertex.get(b).add(c).add(a);
+    this.neighborsByVertex.get(c).add(a).add(b);
+    this.halfEdgeToFace.set(directedEdgeKey(a, b), fIdx);
+    this.halfEdgeToFace.set(directedEdgeKey(b, c), fIdx);
+    this.halfEdgeToFace.set(directedEdgeKey(c, a), fIdx);
+  }
+
+  _detachFace(fIdx) {
+    const f = this.faces[fIdx];
+    const a = f[0];
+    const b = f[1];
+    const c = f[2];
+    this.halfEdgeToFace.delete(directedEdgeKey(a, b));
+    this.halfEdgeToFace.delete(directedEdgeKey(b, c));
+    this.halfEdgeToFace.delete(directedEdgeKey(c, a));
+    if (!this.halfEdgeToFace.has(directedEdgeKey(b, a))) {
+      this.neighborsByVertex.get(a)?.delete(b);
+      this.neighborsByVertex.get(b)?.delete(a);
+    }
+    if (!this.halfEdgeToFace.has(directedEdgeKey(c, b))) {
+      this.neighborsByVertex.get(b)?.delete(c);
+      this.neighborsByVertex.get(c)?.delete(b);
+    }
+    if (!this.halfEdgeToFace.has(directedEdgeKey(a, c))) {
+      this.neighborsByVertex.get(c)?.delete(a);
+      this.neighborsByVertex.get(a)?.delete(c);
+    }
+  }
+
   _rebuildIndexes() {
     this.vertexSet.clear();
     this.neighborsByVertex.clear();
     this.halfEdgeToFace.clear();
 
     for (let fIdx = 0; fIdx < this.faces.length; fIdx++) {
-      const f = this.faces[fIdx];
-      const a = f[0];
-      const b = f[1];
-      const c = f[2];
-      this._ensureVertex(a);
-      this._ensureVertex(b);
-      this._ensureVertex(c);
-      this.neighborsByVertex.get(a).add(b).add(c);
-      this.neighborsByVertex.get(b).add(c).add(a);
-      this.neighborsByVertex.get(c).add(a).add(b);
-      this.halfEdgeToFace.set(directedEdgeKey(a, b), fIdx);
-      this.halfEdgeToFace.set(directedEdgeKey(b, c), fIdx);
-      this.halfEdgeToFace.set(directedEdgeKey(c, a), fIdx);
+      this._attachFace(fIdx);
     }
   }
 
@@ -96,11 +127,14 @@ export class Hypergraph {
   }
 
   getIncidentFaceIndices(v) {
+    const nbrs = this.neighborsByVertex.get(v);
+    if (!nbrs || nbrs.size === 0) return [];
     const out = [];
-    for (let i = 0; i < this.faces.length; i++) {
-      const f = this.faces[i];
-      if (f[0] === v || f[1] === v || f[2] === v) out.push(i);
+    for (const nb of nbrs) {
+      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(v, nb));
+      if (fIdx !== undefined) out.push(fIdx);
     }
+    out.sort((a, b) => a - b);
     return out;
   }
 
@@ -149,12 +183,17 @@ export class Hypergraph {
     if (selected < 0) return null;
     const sources = this.faces[selected];
     const newVertices = sources.map(() => ++this.maxVertexId);
+    this._detachFace(selected);
     this.faces[selected] = newVertices;
+    const baseIdx = this.faces.length;
     for (let i=0; i<3; i++) {
       const j = (i+1)%3;
       this.faces.push([sources[i],sources[j],newVertices[j]], [sources[i],newVertices[j],newVertices[i]]);
     }
-    this._rebuildIndexes();
+    this._attachFace(selected);
+    for (let k = baseIdx; k < this.faces.length; k++) {
+      this._attachFace(k);
+    }
     this.topologyRevision++;
     return { applied: true, sources, newVertices };
   }
@@ -162,9 +201,10 @@ export class Hypergraph {
   _applyTipExtrude(vertexId, selectorBias) {
     if (this.vertexCount + 1 > this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
     const candidates = [];
-    for (let i = 0; i < this.faces.length; i++) {
+    const incident = this.getIncidentFaceIndices(vertexId);
+    for (let k = 0; k < incident.length; k++) {
+      const i = incident[k];
       const f = this.faces[i];
-      if (f[0] !== vertexId && f[1] !== vertexId && f[2] !== vertexId) continue;
       // Avoid subdividing root-anchor triangles directly touching fixed root 0 when upper faces exist
       const touchesRoot = f[0] === 0 || f[1] === 0 || f[2] === 0;
       if (
@@ -186,9 +226,13 @@ export class Hypergraph {
     const w = ++this.maxVertexId;
 
     // Replace [a, b, c] with [a, b, w], [b, c, w], [c, a, w]
+    this._detachFace(targetIdx);
     this.faces[targetIdx] = [a, b, w];
+    const f2Idx = this.faces.length;
     this.faces.push([b, c, w], [c, a, w]);
-    this._rebuildIndexes();
+    this._attachFace(targetIdx);
+    this._attachFace(f2Idx);
+    this._attachFace(f2Idx + 1);
     this._regularizeAround(w);
     this.topologyRevision++;
 
@@ -202,18 +246,19 @@ export class Hypergraph {
 
   _applyRidgeSplit(vertexId, selectorBias) {
     if (this.vertexCount + 1 > this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
-    const nbrs = this.getNeighbors(vertexId);
+    const nbrSet = this.neighborsByVertex.get(vertexId);
+    if (!nbrSet || nbrSet.size === 0) return { applied: false, newVertices: [], parentPairs: [] };
     const candidates = [];
 
-    for (const nb of nbrs) {
+    for (const nb of nbrSet) {
       if (vertexId === 0 && nb === 0) continue;
       const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, nb));
       const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(nb, vertexId));
       if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
       const f1 = this.faces[f1Idx];
       const f2 = this.faces[f2Idx];
-      const c = f1.find((v) => v !== vertexId && v !== nb);
-      const d = f2.find((v) => v !== vertexId && v !== nb);
+      const c = f1[0] !== vertexId && f1[0] !== nb ? f1[0] : f1[1] !== vertexId && f1[1] !== nb ? f1[1] : f1[2];
+      const d = f2[0] !== vertexId && f2[0] !== nb ? f2[0] : f2[1] !== vertexId && f2[1] !== nb ? f2[1] : f2[2];
       if (c === undefined || d === undefined || c === d) continue;
       if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
 
@@ -229,10 +274,16 @@ export class Hypergraph {
     const w = ++this.maxVertexId;
 
     // f1 had half-edge a -> b (so oriented [a, b, c]); f2 had half-edge b -> a (so oriented [b, a, d])
+    this._detachFace(f1Idx);
+    this._detachFace(f2Idx);
     this.faces[f1Idx] = [a, w, c];
     this.faces[f2Idx] = [b, w, d];
+    const f3Idx = this.faces.length;
     this.faces.push([w, b, c], [w, a, d]);
-    this._rebuildIndexes();
+    this._attachFace(f1Idx);
+    this._attachFace(f2Idx);
+    this._attachFace(f3Idx);
+    this._attachFace(f3Idx + 1);
     this.topologyRevision++;
 
     return {
@@ -292,16 +343,19 @@ export class Hypergraph {
       if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
       const f1 = this.faces[f1Idx];
       const f2 = this.faces[f2Idx];
-      const c = f1.find((v) => v !== a && v !== b);
-      const d = f2.find((v) => v !== a && v !== b);
+      const c = f1[0] !== a && f1[0] !== b ? f1[0] : f1[1] !== a && f1[1] !== b ? f1[1] : f1[2];
+      const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
       if (c === undefined || d === undefined || c === d) continue;
       if (this.hasEdge(c, d)) continue; // Crucial: never create duplicate edge!
       if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
 
       if (this.degree(a) + this.degree(b) > this.degree(c) + this.degree(d) + 3) {
+        this._detachFace(f1Idx);
+        this._detachFace(f2Idx);
         this.faces[f1Idx] = [c, a, d];
         this.faces[f2Idx] = [d, b, c];
-        this._rebuildIndexes();
+        this._attachFace(f1Idx);
+        this._attachFace(f2Idx);
         return true;
       }
     }
@@ -312,21 +366,36 @@ export class Hypergraph {
    * Computes unweighted BFS topological hop distances from root vertex 0.
    */
   computeRootDistances() {
+    if (this._cachedRootDistances && this._cachedRootDistRev === this.topologyRevision) {
+      return this._cachedRootDistances;
+    }
+    const len = this.maxVertexId + 2;
+    if (this._cachedRootDistArray.length < len) {
+      this._cachedRootDistArray = new Int16Array(Math.max(64, len * 2));
+    }
+    const arr = this._cachedRootDistArray;
+    arr.fill(-1, 0, len);
+    arr[0] = 0;
+
     const dist = new Map([[0, 0]]);
     const queue = [0];
     let head = 0;
     while (head < queue.length) {
       const cur = queue[head++];
-      const d = dist.get(cur);
+      const d = arr[cur];
+      const nd = d + 1;
       const nbrs = this.neighborsByVertex.get(cur);
       if (!nbrs) continue;
       for (const nb of nbrs) {
-        if (!dist.has(nb)) {
-          dist.set(nb, d + 1);
+        if (arr[nb] < 0) {
+          arr[nb] = nd;
+          dist.set(nb, nd);
           queue.push(nb);
         }
       }
     }
+    this._cachedRootDistances = dist;
+    this._cachedRootDistRev = this.topologyRevision;
     return dist;
   }
 
@@ -336,25 +405,22 @@ export class Hypergraph {
   extractConstraintTopology() {
     const edges = [];
     const hinges = [];
-    const seenUndirected = new Set();
 
-    for (const [key, f1Idx] of this.halfEdgeToFace.entries()) {
-      const sep = key.indexOf('>');
-      const a = Number(key.slice(0, sep));
-      const b = Number(key.slice(sep + 1));
-      const uKey = undirectedEdgeKey(a, b);
-      if (seenUndirected.has(uKey)) continue;
-      seenUndirected.add(uKey);
-      edges.push([a, b]);
-
-      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(b, a));
-      if (f2Idx !== undefined && f2Idx !== f1Idx) {
-        const f1 = this.faces[f1Idx];
-        const f2 = this.faces[f2Idx];
-        const c = f1.find((v) => v !== a && v !== b);
-        const d = f2.find((v) => v !== a && v !== b);
-        if (c !== undefined && d !== undefined && c !== d) {
-          hinges.push([a, b, c, d]);
+    for (let f1Idx = 0; f1Idx < this.faces.length; f1Idx++) {
+      const f1 = this.faces[f1Idx];
+      for (let k = 0; k < 3; k++) {
+        const a = f1[k];
+        const b = f1[(k + 1) % 3];
+        const oppIdx = this.halfEdgeToFace.get(directedEdgeKey(b, a));
+        if (a > b && oppIdx !== undefined) continue;
+        edges.push([a, b]);
+        if (oppIdx !== undefined && oppIdx !== f1Idx) {
+          const c = f1[(k + 2) % 3];
+          const f2 = this.faces[oppIdx];
+          const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
+          if (c !== d) {
+            hinges.push([a, b, c, d]);
+          }
         }
       }
     }

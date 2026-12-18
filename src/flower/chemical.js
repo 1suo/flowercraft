@@ -282,13 +282,16 @@ export class Chemical {
   }
 
   serialize() {
-    return {
-      id: this.id,
-      name: this.name,
-      formula: this.formula,
-      nodes: this.nodes.map((n) => ({ id: n.id, type: n.type, charge: n.charge })),
-      edges: this.edges.map((e) => ({ a: e.a, b: e.b, order: e.order })),
-    };
+    if (!this._serialized) {
+      this._serialized = Object.freeze({
+        id: this.id,
+        name: this.name,
+        formula: this.formula,
+        nodes: Object.freeze(this.nodes.map((n) => Object.freeze({ id: n.id, type: n.type, charge: n.charge }))),
+        edges: Object.freeze(this.edges.map((e) => Object.freeze({ a: e.a, b: e.b, order: e.order }))),
+      });
+    }
+    return this._serialized;
   }
 
   static deserialize(data) {

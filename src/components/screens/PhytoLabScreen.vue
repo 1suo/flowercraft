@@ -540,24 +540,38 @@ function syncStudioSpecimen(now, dt = 0) {
     mat.polygonOffsetUnits = 1;
     marker = new THREE.Mesh(new THREE.SphereGeometry(0.047,12,8),new THREE.MeshBasicMaterial({ color:0xffcb38, depthTest:false }));
     marker.renderOrder = 2;
-    scene.add(wire,marker);
+    bloomPoints = new THREE.Points(
+      new THREE.BufferGeometry(),
+      new THREE.PointsMaterial({ size: 0.055, vertexColors: true, transparent: true, opacity: 0.9 }),
+    );
+    bloomPoints.visible = false;
+    scene.add(wire, marker, bloomPoints);
   }
 
-  flowerMesh.geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-  flowerMesh.geometry.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-  flowerMesh.geometry.computeVertexNormals();
-  flowerMesh.geometry.computeBoundingSphere();
-  if (bloomPoints) {
-    bloomPoints.geometry.dispose();
-    bloomPoints.material.dispose();
-    scene.remove(bloomPoints);
-    bloomPoints = null;
+  const geo = flowerMesh.geometry;
+  const posAttr = geo.getAttribute('position');
+  if (!posAttr || posAttr.array.length !== buffers.positions.length) {
+    geo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
+  } else {
+    posAttr.array.set(buffers.positions);
+    posAttr.needsUpdate = true;
+    const colAttr = geo.getAttribute('color');
+    colAttr.array.set(buffers.colors);
+    colAttr.needsUpdate = true;
   }
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
 
-  if (buffers.bloomAnchors.length > 0) {
-    const pArr = new Float32Array(buffers.bloomAnchors.length * 3);
-    const cArr = new Float32Array(buffers.bloomAnchors.length * 3);
-    for (let i = 0; i < buffers.bloomAnchors.length; i++) {
+  const n = buffers.bloomAnchors.length;
+  if (n > 0) {
+    const pGeo = bloomPoints.geometry;
+    const bPosAttr = pGeo.getAttribute('position');
+    const bColAttr = pGeo.getAttribute('color');
+    const reuse = bPosAttr && bColAttr && bPosAttr.array.length === n * 3;
+    const pArr = reuse ? bPosAttr.array : new Float32Array(n * 3);
+    const cArr = reuse ? bColAttr.array : new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
       const a = buffers.bloomAnchors[i];
       pArr[i * 3] = a.x;
       pArr[i * 3 + 1] = a.y + 0.03;
@@ -566,13 +580,18 @@ function syncStudioSpecimen(now, dt = 0) {
       cArr[i * 3 + 1] = Math.min(1, a.g + 0.22);
       cArr[i * 3 + 2] = Math.min(1, a.b + 0.25);
     }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
-    pGeo.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
-    const pMat = new THREE.PointsMaterial({ size: 0.055, vertexColors: true, transparent: true, opacity: 0.9 });
-    bloomPoints = new THREE.Points(pGeo, pMat);
+    if (!reuse) {
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+      pGeo.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
+    } else {
+      bPosAttr.needsUpdate = true;
+      bColAttr.needsUpdate = true;
+    }
+    pGeo.computeBoundingSphere();
     bloomPoints.userData.indices = buffers.bloomAnchors.map(a => a.index);
-    scene.add(bloomPoints);
+    bloomPoints.visible = true;
+  } else {
+    bloomPoints.visible = false;
   }
 }
 

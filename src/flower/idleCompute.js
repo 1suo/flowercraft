@@ -12,14 +12,31 @@ export function packTissue(p) {
   for (let i=0; i<n; i++) {
     offsets[i+1]+=offsets[i];
     const r=p.reference;
-    state.set([p.px[i],p.py[i],p.pz[i],0,r.lastX[i],r.lastY[i],r.lastZ[i],0],8*i);
-    traits.set([r.x[i],r.y[i],r.z[i],p.invMass[i],p.turgor[i],p.tropism[i],0,0],8*i);
+    const base = 8 * i;
+    state[base] = p.px[i];
+    state[base + 1] = p.py[i];
+    state[base + 2] = p.pz[i];
+    state[base + 4] = r.lastX[i];
+    state[base + 5] = r.lastY[i];
+    state[base + 6] = r.lastZ[i];
+    traits[base] = r.x[i];
+    traits[base + 1] = r.y[i];
+    traits[base + 2] = r.z[i];
+    traits[base + 3] = p.invMass[i];
+    traits[base + 4] = p.turgor[i];
+    traits[base + 5] = p.tropism[i];
   }
   const cursor=offsets.slice();
   for (const [a,b,rest,edge] of pairs) {
     for (let k=0; k<a.length; k++) {
-      links.set([b[k],rest[k],edge,0],4*cursor[a[k]]++);
-      links.set([a[k],rest[k],edge,0],4*cursor[b[k]]++);
+      const ca = 4 * cursor[a[k]]++;
+      links[ca] = b[k];
+      links[ca + 1] = rest[k];
+      links[ca + 2] = edge;
+      const cb = 4 * cursor[b[k]]++;
+      links[cb] = a[k];
+      links[cb + 1] = rest[k];
+      links[cb + 2] = edge;
     }
   }
   const params=new Float32Array([p.baseEdgeLength,p.ledgeRadius,p.maxCascadeDrop,p.lightDirectionY ?? 1]);
@@ -53,6 +70,7 @@ export function createIdleCompute() {
             solver.px[i]=data[i*8]; solver.py[i]=data[i*8+1]; solver.pz[i]=data[i*8+2];
             pose.lastX[i]=data[i*8+4]; pose.lastY[i]=data[i*8+5]; pose.lastZ[i]=data[i*8+6];
           }
+          solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };
         worker.postMessage({warmup:true});
       }

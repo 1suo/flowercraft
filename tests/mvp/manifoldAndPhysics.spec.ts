@@ -61,7 +61,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(.04);
     for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
     const finalMotion = displacement(afterThirtySeconds,vine.toRenderBuffers().positions);
-    expect(finalMotion).toBeGreaterThan(.001);
+    expect(finalMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .0025);
     expect(finalMotion).toBeLessThan(lateMotion);
     expect(vine.physics.getVertexPosition(0)).toEqual(root);
     expect(vine.toSnapshot()).toEqual(saved);
@@ -216,4 +216,32 @@ it('discards late GPU poses after growth and continues on CPU after device loss'
     compute.dispose();
     vi.unstubAllGlobals();
   }
+});
+
+it('uses the smaller 0.16 reference edge length and deduplicates specimen snapshot molecules while accepting legacy cell records', () => {
+  const genotype = Genotype.createArchetype('star-lotus', 515);
+  const compact = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
+  const larger = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
+  larger.physics.baseEdgeLength = 0.24;
+  larger.physics._seedBootstrapPositions();
+  larger.physics.syncFromFlower(larger.hypergraph, larger.cells);
+
+  expect(compact.physics.baseEdgeLength).toBe(0.16);
+  compact.grow(18);
+  larger.grow(18);
+  const compactSpan = compact.getTelemetrySummary().span;
+  const largerSpan = larger.getTelemetrySummary().span;
+  expect(compactSpan.height + compactSpan.radius).toBeLessThan(largerSpan.height + largerSpan.radius);
+
+  const snap = compact.toSnapshot({ includeCoordinates: true });
+  expect(Array.isArray(snap.molecules)).toBe(true);
+  expect(snap.molecules.length).toBeGreaterThan(0);
+  expect(Array.isArray(snap.cells[0].chemicals[0])).toBe(true);
+
+  const legacySnap = {
+    ...snap,
+    molecules: undefined,
+    cells: [...compact.cells.values()].map((c) => c.serialize()),
+  };
+  expect(Flower.fromSnapshot(legacySnap).toSnapshot()).toEqual(Flower.fromSnapshot(snap).toSnapshot());
 });

@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { Cell } from './cell.js';
-import { normalizeContext, serializeCanonicalContext } from './contextChemistry.js';
+import { Chemical } from './chemical.js';
+import { normalizeContext, serializeCanonicalContext, toCanonicalContextObject } from './contextChemistry.js';
 import { clamp, clamp01, DeterministicRng, stableHashString } from './determinism.js';
 import { createEmptyIntent, GeneVM } from './genevm.js';
 import { Genotype } from './genotype.js';
@@ -50,6 +51,11 @@ export class Flower {
     this.expressedGenes = new Set();
     this.seeds = [];
     this.lastGrowAt = 0;
+    this._telemetryCache = null;
+    this._telemetryCacheKey = '';
+    this._stateMutationRev = 0;
+    this._vPosScratch = new Float32Array(0);
+    this._vColScratch = new Float32Array(0);
 
     this.fitness = {
       solarCapture: 0.65,
@@ -114,6 +120,7 @@ export class Flower {
   setContext(nextContext) {
     this.context = normalizeContext(nextContext);
     this._refillBasin(0.6);
+    this._stateMutationRev++;
   }
 
   /**
@@ -136,31 +143,42 @@ export class Flower {
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
-      const rootDistances = this.hypergraph.computeRootDistances();
+      this.hypergraph.computeRootDistances();
+      const hopArr = this.hypergraph._cachedRootDistArray;
       let maxHop = 1;
-      for (const d of rootDistances.values()) {
+      for (const v of this.hypergraph.vertexSet) {
+        const d = hopArr[v];
         if (d > maxHop) maxHop = d;
       }
 
       // Compute current vertical height span for canopy light shading
+      const px = this.physics.px;
+      const py = this.physics.py;
+      const pz = this.physics.pz;
+      const idToIdx = this.physics._idToIdx;
       let minY = 0;
       let maxY = this.physics.baseEdgeLength;
       for (const v of this.hypergraph.vertexSet) {
-        const pos = this.physics.getVertexPosition(v);
-        if (pos.y < minY) minY = pos.y;
-        if (pos.y > maxY) maxY = pos.y;
+        const idx = idToIdx[v];
+        const y = idx >= 0 ? py[idx] : 0.2;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
       const heightSpan = maxY - minY;
+      const invRadialSpan = 1 / (this.physics.baseEdgeLength * 2.6);
 
       const rewriteRequests = [];
 
       // 1. Cellular uptake, sensing, GeneVM execution, and molecular reactions
       for (const [v, cell] of this.cells.entries()) {
-        const hop = rootDistances.get(v) || 0;
+        const hop = hopArr[v] > 0 ? hopArr[v] : 0;
         const apexSignal = maxHop > 0 ? hop / maxHop : 0;
-        const pos = this.physics.getVertexPosition(v);
-        const canopyNorm = clamp01((pos.y - minY) / heightSpan);
-        const radialOut = clamp01(Math.hypot(pos.x, pos.z) / (this.physics.baseEdgeLength * 2.6));
+        const idx = idToIdx[v];
+        const x = idx >= 0 ? px[idx] : 0;
+        const y = idx >= 0 ? py[idx] : 0.2;
+        const z = idx >= 0 ? pz[idx] : 0;
+        const canopyNorm = clamp01((y - minY) / heightSpan);
+        const radialOut = clamp01(Math.sqrt(x * x + z * z) * invRadialSpan);
 
         // Canopy & outward leaves capture peak sunlight; inner shaded stems receive filtered light
         cell.lightExposure = clamp01(terraceLight * (0.34 + canopyNorm * 0.44 + radialOut * 0.28));
@@ -193,7 +211,7 @@ export class Flower {
       }
 
       // 2. Vascular chemical & energy transport across hypergraph edges
-      this._transportAcrossTissue(rootDistances);
+      this._transportAcrossTissue(hopArr);
 
       // 3. Apply top meristematic closed-manifold hypergraph rewrites
       if (rewriteRequests.length > 0 && this.hypergraph.vertexCount < this.hypergraph.maxVertices) {
@@ -224,7 +242,7 @@ export class Flower {
           const patch = req.family === 'tip-extrude' && this.hypergraph.extendPatch(req.vertexId, id => {
             const cell = this.cells.get(id);
             if (usedNeighborhood.has(id) || !cell.canDivide(0.36)) return -Infinity;
-            return (rootDistances.get(id) || 0) + cell.energy + cell.state8[4] + cell.polarPump;
+            return (hopArr[id] > 0 ? hopArr[id] : 0) + cell.energy + cell.state8[4] + cell.polarPump;
           });
           const res = patch || this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
           if (!res.applied) continue;
@@ -263,22 +281,45 @@ export class Flower {
       this._tryCondenseSeed();
     }
 
+    this._stateMutationRev++;
     this.lastGrowAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return this;
   }
 
-  _transportAcrossTissue(rootDistances) {
+  _transferDominantSolute(source, sink) {
+    let mobile = null;
+    let flux = 0;
+    const sinkChemicals = sink.chemicals;
+    for (const [key, entry] of source.chemicals) {
+      if (entry.amount <= 0.05) continue;
+      const sinkEntry = sinkChemicals.get(key);
+      const delta = entry.amount - (sinkEntry ? sinkEntry.amount : 0);
+      if (delta <= 0.05) continue;
+      const rate = delta * entry.chemical.traits.mobility;
+      if (rate > flux) {
+        mobile = entry;
+        flux = rate;
+      }
+    }
+    if (flux > 0.05 && mobile) {
+      const transfer = flux * 0.12;
+      mobile.amount -= sink.importChemical(mobile.chemical, transfer);
+      source._chemRevision++;
+    }
+  }
+
+  _transportAcrossTissue(hopArr) {
     // Deterministic acropetal water/nutrient transport + down-gradient metabolite sharing
     for (const [v, cell] of this.cells.entries()) {
-      const hopV = rootDistances.get(v) || 0;
-      const nbrs = this.hypergraph.getNeighbors(v);
-      if (!nbrs.length) continue;
+      const nbrs = this.hypergraph.neighborsByVertex.get(v);
+      if (!nbrs || nbrs.size === 0) continue;
+      const hopV = hopArr[v] > 0 ? hopArr[v] : 0;
 
       for (const nbId of nbrs) {
         if (nbId <= v) continue; // Process each undirected edge once
         const nb = this.cells.get(nbId);
         if (!nb) continue;
-        const hopNb = rootDistances.get(nbId) || 0;
+        const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
 
         // Vascular energy equilibration (biased upward from root -> tips)
         const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
@@ -290,20 +331,8 @@ export class Flower {
 
         // Transport follows the chemical gradient in either direction. A cell
         // number only determines which end visits an edge first.
-        for (const [source, sink] of [[cell, nb], [nb, cell]]) {
-          let mobile;
-          let flux = 0;
-          for (const [key, entry] of source.chemicals) {
-            const delta = entry.amount - (sink.chemicals.get(key)?.amount || 0);
-            const rate = delta * entry.chemical.traits.mobility;
-            if (rate > flux) { mobile = entry; flux = rate; }
-          }
-          if (flux > 0.05) {
-            const transfer = flux * 0.12;
-            mobile.amount -= sink.importChemical(mobile.chemical, transfer);
-            source._chemRevision++;
-          }
-        }
+        this._transferDominantSolute(cell, nb);
+        this._transferDominantSolute(nb, cell);
       }
     }
   }
@@ -326,6 +355,10 @@ export class Flower {
     let maxR = 0.1;
     let maxY = 0.1;
     let minY = 0;
+    const px = this.physics.px;
+    const py = this.physics.py;
+    const pz = this.physics.pz;
+    const idToIdx = this.physics._idToIdx;
 
     for (const [v, cell] of this.cells.entries()) {
       sumEnergy += cell.energy;
@@ -335,11 +368,14 @@ export class Flower {
       sumPhoto += cell.state8[4] * cell.lightExposure;
       if (cell.bloom > 0.3) bloomCells++;
 
-      const pos = this.physics.getVertexPosition(v);
-      const r = Math.hypot(pos.x, pos.z);
+      const idx = idToIdx[v];
+      const x = idx >= 0 ? px[idx] : 0;
+      const y = idx >= 0 ? py[idx] : 0.2;
+      const z = idx >= 0 ? pz[idx] : 0;
+      const r = Math.sqrt(x * x + z * z);
       if (r > maxR) maxR = r;
-      if (pos.y > maxY) maxY = pos.y;
-      if (pos.y < minY) minY = pos.y;
+      if (y > maxY) maxY = y;
+      if (y < minY) minY = y;
     }
 
     const avgEnergy = sumEnergy / n;
@@ -411,25 +447,39 @@ export class Flower {
       cell.absorbFromReservoir([dose], access, contracts[cell.lastGeneIndex], this.context.molecules);
     }
     const accepted = source.amount - dose.amount;
-    if (accepted > 0) this.physics.syncFromFlower(this.hypergraph, this.cells);
+    if (accepted > 0) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this._stateMutationRev++;
+    }
     return accepted;
   }
 
   getTelemetrySummary() {
+    const cacheKey = `${this.age}:${this.hypergraph.topologyRevision}:${this.physics._poseRevision}:${this._stateMutationRev}`;
+    if (this._telemetryCache && this._telemetryCacheKey === cacheKey) {
+      return this._telemetryCache;
+    }
+
     const speciesTotals = new Map();
     let energy = 0;
     let maxY = 0.2;
     let minY = 0;
     let maxR = 0.2;
 
+    const px = this.physics.px;
+    const py = this.physics.py;
+    const pz = this.physics.pz;
+    const idToIdx = this.physics._idToIdx;
 
     for (const [v, cell] of this.cells.entries()) {
-      const pos = this.physics.getVertexPosition(v);
-      if (pos.y > maxY) maxY = pos.y;
-      if (pos.y < minY) minY = pos.y;
-      const r = Math.hypot(pos.x, pos.z);
+      const idx = idToIdx[v];
+      const x = idx >= 0 ? px[idx] : 0;
+      const y = idx >= 0 ? py[idx] : 0.2;
+      const z = idx >= 0 ? pz[idx] : 0;
+      if (y > maxY) maxY = y;
+      if (y < minY) minY = y;
+      const r = Math.sqrt(x * x + z * z);
       if (r > maxR) maxR = r;
-
 
       energy += cell.energy;
       for (const [sk, entry] of cell.chemicals.entries()) {
@@ -452,7 +502,6 @@ export class Flower {
 
     const n = Math.max(1, this.cells.size);
 
-
     const spectrum = [...speciesTotals.values()]
       .sort((a, b) => (b.amount * (0.25 + b.chromophore)) - (a.amount * (0.25 + a.chromophore)))
       .slice(0, 6)
@@ -463,7 +512,7 @@ export class Flower {
 
     const formLabel = `${this.hypergraph.faceCount} faces · ${(maxY - minY).toFixed(2)} high`;
 
-    return {
+    const summary = {
       id: this.id,
       name: this.name,
       age: this.age,
@@ -482,6 +531,9 @@ export class Flower {
       fitness: { ...this.fitness },
       spectrum,
     };
+    this._telemetryCacheKey = cacheKey;
+    this._telemetryCache = summary;
+    return summary;
   }
 
   toRenderBuffers(lerp = 1.0) {
@@ -490,51 +542,72 @@ export class Flower {
     const t = tRaw * tRaw * (3 - 2 * tRaw);
     const invT = 1 - t;
 
-    const faces = this.hypergraph.faces;
-    const fCount = faces.length;
-    const positions = new Float32Array(fCount * 9);
-    const colors = new Float32Array(fCount * 9);
+    if (this.physics._syncedRevision !== this.hypergraph.topologyRevision) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+    }
+
+    const phys = this.physics;
+    const vCount = phys.count;
+    if (this._vPosScratch.length < vCount * 3) {
+      this._vPosScratch = new Float32Array(vCount * 3);
+      this._vColScratch = new Float32Array(vCount * 3);
+    }
+    const vPos = this._vPosScratch;
+    const vCol = this._vColScratch;
+    const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
+    const cellsByIdx = phys._cellsByIndex;
     const bloomAnchors = [];
 
-    for (let f = 0; f < fCount; f++) {
-      const [a, b, c] = faces[f];
-      const base = f * 9;
-      const verts = [a, b, c];
+    for (let i = 0; i < vCount; i++) {
+      const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
+      const x = prevPx[i] * invT + px[i] * t;
+      const y = prevPy[i] * invT + py[i] * t;
+      const z = prevPz[i] * invT + pz[i] * t;
+      const o = i * 3;
+      vPos[o] = x;
+      vPos[o + 1] = y;
+      vPos[o + 2] = z;
 
-      for (let k = 0; k < 3; k++) {
-        const vid = verts[k];
-        const idx = this.physics.idToIndex.get(vid) ?? 0;
-        const cell = this.cells.get(vid);
+      if (cell) {
         const app = cell.getAppearance();
-
-        const o = base + k * 3;
-        positions[o] = this.physics.prevPx[idx] * invT + this.physics.px[idx] * t;
-        positions[o + 1] = this.physics.prevPy[idx] * invT + this.physics.py[idx] * t;
-        positions[o + 2] = this.physics.prevPz[idx] * invT + this.physics.pz[idx] * t;
-
         const lift = 1 + app.luminescence * 0.35;
-        colors[o] = Math.min(1, app.r * lift);
-        colors[o + 1] = Math.min(1, app.g * lift);
-        colors[o + 2] = Math.min(1, app.b * lift);
+        vCol[o] = Math.min(1, app.r * lift);
+        vCol[o + 1] = Math.min(1, app.g * lift);
+        vCol[o + 2] = Math.min(1, app.b * lift);
+
+        if (phys.indexToId[i] !== 0 && cell.bloom > 0.34) {
+          bloomAnchors.push({
+            index: i,
+            x,
+            y,
+            z,
+            r: app.r,
+            g: app.g,
+            b: app.b,
+            strength: cell.bloom,
+          });
+        }
+      } else {
+        vCol[o] = 0.52;
+        vCol[o + 1] = 0.52;
+        vCol[o + 2] = 0.52;
       }
     }
 
-    for (const [vid, cell] of this.cells.entries()) {
-      if (vid === 0) continue;
-      if (cell.bloom > 0.34) {
-        const idx = this.physics.idToIndex.get(vid) ?? 0;
-        const app = cell.getAppearance();
-        bloomAnchors.push({
-          index: idx,
-          x: this.physics.prevPx[idx] * invT + this.physics.px[idx] * t,
-          y: this.physics.prevPy[idx] * invT + this.physics.py[idx] * t,
-          z: this.physics.prevPz[idx] * invT + this.physics.pz[idx] * t,
-          r: app.r,
-          g: app.g,
-          b: app.b,
-          strength: cell.bloom,
-        });
-      }
+    const fCount = phys.faceCount;
+    const cornerCount = fCount * 3;
+    const positions = new Float32Array(cornerCount * 3);
+    const colors = new Float32Array(cornerCount * 3);
+
+    for (let k = 0; k < cornerCount; k++) {
+      const vBase = faceIndices[k] * 3;
+      const dst = k * 3;
+      positions[dst] = vPos[vBase];
+      positions[dst + 1] = vPos[vBase + 1];
+      positions[dst + 2] = vPos[vBase + 2];
+      colors[dst] = vCol[vBase];
+      colors[dst + 1] = vCol[vBase + 1];
+      colors[dst + 2] = vCol[vBase + 2];
     }
 
     return {
@@ -546,6 +619,18 @@ export class Flower {
   }
 
   toSnapshot({ includeCoordinates = true } = {}) {
+    const molecules = [];
+    const indexByChemical = new Map();
+    const indexMolecule = (chemical) => {
+      let idx = indexByChemical.get(chemical);
+      if (idx === undefined) {
+        idx = molecules.length;
+        indexByChemical.set(chemical, idx);
+        molecules.push(chemical.serialize());
+      }
+      return idx;
+    };
+    const cells = [...this.cells.values()].map((c) => c.serialize(indexMolecule));
     return {
       version: 'hg-specimen-1',
       id: this.id,
@@ -554,9 +639,10 @@ export class Flower {
       generation: this.generation,
       parentIds: [...this.parentIds],
       genotypeHex: this.genotype.toHexString(),
-      context: JSON.parse(serializeCanonicalContext(this.context)),
+      context: toCanonicalContextObject(this.context),
+      molecules,
       hypergraph: this.hypergraph.serialize(),
-      cells: [...this.cells.values()].map((c) => c.serialize()),
+      cells,
       expressedGenes: [...this.expressedGenes],
       fitness: { ...this.fitness },
       coordinates: includeCoordinates ? this.physics.exportCoordinatesById() : undefined,
@@ -578,10 +664,13 @@ export class Flower {
     if (snapshot?.hypergraph) {
       flower.hypergraph = Hypergraph.deserialize(snapshot.hypergraph);
     }
+    const moleculeTable = Array.isArray(snapshot?.molecules)
+      ? snapshot.molecules.map((m) => Chemical.deserialize(m))
+      : null;
     if (Array.isArray(snapshot?.cells) && snapshot.cells.length > 0) {
       flower.cells.clear();
       for (const cData of snapshot.cells) {
-        const cell = Cell.deserialize(cData);
+        const cell = Cell.deserialize(cData, moleculeTable);
         flower.cells.set(cell.id, cell);
       }
     }
@@ -595,6 +684,7 @@ export class Flower {
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
       flower.physics.step(8);
     }
+    flower._stateMutationRev++;
     flower.evaluateFitness();
     return flower;
   }

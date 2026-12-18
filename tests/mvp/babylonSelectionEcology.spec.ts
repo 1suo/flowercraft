@@ -276,3 +276,32 @@ it('keeps vertical channels connected from the summit to the basin', () => {
     expect(wet.every(t=>t.waterFlow>0)).toBe(true);
   }
 });
+
+it('steps auto-seasons one plant per frame with identical state to atomic season stepping and flushes cleanly on snapshot', () => {
+  setActivePinia(createPinia());
+  const storeA = useStore();
+  storeA.ecosystemRef.populateFounderGroves({ initialAge: 6 });
+
+  const baseline = new EdenicaModularEcosystem({ seed: storeA.ecosystemRef.seed });
+  baseline.naturalSelectionEnabled = storeA.ecosystemRef.naturalSelectionEnabled;
+  baseline.populateFounderGroves({ initialAge: 6 });
+
+  let frames = 0;
+  while (!storeA.stepAutoSeasonFrame()) {
+    frames++;
+  }
+  expect(frames).toBe(baseline.getStats().plantedCount - 1);
+  const atomicRes = baseline.stepSeason();
+  expect(storeA.ecosystemRef.toSnapshot()).toEqual(baseline.toSnapshot());
+  expect(storeA.worldStats.season).toBe(atomicRes.season);
+
+  // Mid-season snapshot flushes remaining plants and credits resources
+  const waterBefore = storeA.resources.water;
+  expect(storeA.stepAutoSeasonFrame()).toBe(false);
+  expect(storeA.hasPendingAutoSeason()).toBe(true);
+  const flushedSnap = storeA.ecosystemRef.toSnapshot();
+  expect(storeA.hasPendingAutoSeason()).toBe(false);
+  expect(storeA.resources.water).toBeGreaterThan(waterBefore);
+  baseline.stepSeason();
+  expect(flushedSnap).toEqual(baseline.toSnapshot());
+});

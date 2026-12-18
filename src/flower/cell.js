@@ -202,9 +202,14 @@ export class Cell {
   }
 
   _runCatalyzedReaction(mode, rate, exudateSink) {
-    const entries = [...this.chemicals.values()].filter((e) => e.amount > 0.08);
+    const entries = [];
+    for (const e of this.chemicals.values()) {
+      if (e.amount > 0.08) entries.push(e);
+    }
     if (!entries.length) return;
-    entries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
+    if (entries.length > 1) {
+      entries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
+    }
 
     const isUnary = mode === 'cyclize' || mode === 'cleave';
     let primary, secondary, transition;
@@ -388,7 +393,7 @@ export class Cell {
     return out;
   }
 
-  serialize() {
+  serialize(indexMolecule = null) {
     return {
       id: this.id,
       lastGeneIndex: this.lastGeneIndex,
@@ -406,14 +411,19 @@ export class Cell {
         curvature: Number(this.morphogenesis.curvature.toFixed(4)),
         tropism: Number(this.morphogenesis.tropism.toFixed(4)),
       },
-      chemicals: [...this.chemicals.values()].map(({ chemical, amount }) => ({
-        molecule: chemical.serialize(),
-        amount: Number(amount.toFixed(4)),
-      })),
+      chemicals: indexMolecule
+        ? [...this.chemicals.values()].map(({ chemical, amount }) => [
+          indexMolecule(chemical),
+          Number(amount.toFixed(4)),
+        ])
+        : [...this.chemicals.values()].map(({ chemical, amount }) => ({
+          molecule: chemical.serialize(),
+          amount: Number(amount.toFixed(4)),
+        })),
     };
   }
 
-  static deserialize(data) {
+  static deserialize(data, moleculeTable = null) {
     const cell = new Cell(Number(data?.id) || 0, {
       generation: Number(data?.generation) || 0,
       energy: Number(data?.energy) ?? 0.5,
@@ -435,7 +445,13 @@ export class Cell {
     }
     if (Array.isArray(data?.chemicals)) {
       for (const item of data.chemicals) {
-        if (item?.molecule && item?.amount > 0) {
+        if (Array.isArray(item)) {
+          const chem = moleculeTable?.[item[0]];
+          const amt = Number(item[1]);
+          if (chem && amt > 0) {
+            cell.storeChemical(chem instanceof Chemical ? chem : Chemical.deserialize(chem), amt);
+          }
+        } else if (item?.molecule && item?.amount > 0) {
           cell.storeChemical(Chemical.deserialize(item.molecule), Number(item.amount));
         }
       }

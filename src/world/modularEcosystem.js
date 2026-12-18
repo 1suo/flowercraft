@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
-import { BABYLON_AQUEDUCT_PRESETS, normalizeContext, serializeCanonicalContext } from '../flower/contextChemistry.js';
+import { BABYLON_AQUEDUCT_PRESETS, normalizeContext, toCanonicalContextObject } from '../flower/contextChemistry.js';
 import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
@@ -27,6 +27,17 @@ export class EdenicaModularEcosystem {
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
     this.history = [];
     this.recentEvents = [];
+    this._pendingSeason = null;
+  }
+
+  hasPendingSeason() {
+    return this._pendingSeason !== null;
+  }
+
+  _flushPendingSeason() {
+    while (this._pendingSeason) {
+      this.stepSeasonIncremental();
+    }
   }
 
   get tiles() {
@@ -42,6 +53,7 @@ export class EdenicaModularEcosystem {
   }
 
   setAqueductContext(nextContext) {
+    this._flushPendingSeason();
     this.aqueductContext = normalizeContext(nextContext);
     for (const slot of this.specimensByTile.values()) {
       if (slot.flower) {
@@ -55,6 +67,7 @@ export class EdenicaModularEcosystem {
    * Populates unlocked Grove beds in a freshly generated world with founder Edenica specimens.
    */
   populateFounderGroves({ initialAge = 16, onRegisterLineage = null } = {}) {
+    this._pendingSeason = null;
     this.specimensByTile.clear();
     const founders = buildFounderLineages();
     const unlockedGroves = this.tiles
@@ -105,6 +118,7 @@ export class EdenicaModularEcosystem {
    * replanting existing living flowers onto the new world's Grove beds!
    */
   regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical } = {}) {
+    this._flushPendingSeason();
     const preserved = keepExistingFlora
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
@@ -143,6 +157,7 @@ export class EdenicaModularEcosystem {
   }
 
   placeSpecimenOnTile(tileIndex, flower, { nodeId = null, pinned = false } = {}) {
+    this._flushPendingSeason();
     if (!this.canPlant(tileIndex)) return false;
     flower.physics.ledgeRadius = GROVE_LEDGE_RADIUS;
     this.specimensByTile.set(tileIndex, {
@@ -161,6 +176,7 @@ export class EdenicaModularEcosystem {
    * and recomputes river flow, waterfall sluice cascades, and grove irrigation!
    */
   setTileBlock(tileIndex, blockType, explicitFacing = null) {
+    this._flushPendingSeason();
     const tile = this.tiles[tileIndex];
     if (!tile || !tile.unlocked) return { ok: false, reason: 'Parcel is locked' };
     const def = getBlockDef(blockType);
@@ -209,6 +225,7 @@ export class EdenicaModularEcosystem {
   }
 
   rotateTile(tileIndex) {
+    this._flushPendingSeason();
     const tile = this.tiles[tileIndex];
     if (!tile || !tile.unlocked) return false;
     tile.facing = (tile.facing + 1) & 3;
@@ -217,6 +234,7 @@ export class EdenicaModularEcosystem {
   }
 
   raiseOrLowerTileElevation(tileIndex, delta) {
+    this._flushPendingSeason();
     const tile = this.tiles[tileIndex];
     if (!tile || !tile.unlocked) return false;
     const next = Math.max(0, Math.min(MAX_ELEVATION, tile.elevation + delta));
@@ -227,6 +245,7 @@ export class EdenicaModularEcosystem {
   }
 
   unlockTileParcel(tileIndex) {
+    this._flushPendingSeason();
     const tile = this.tiles[tileIndex];
     if (!tile || tile.unlocked) return false;
     tile.unlocked = true;
@@ -243,6 +262,7 @@ export class EdenicaModularEcosystem {
   }
 
   uprootSpecimen(tileIndex, reason = 'composted into grove soil') {
+    this._flushPendingSeason();
     const slot = this.specimensByTile.get(tileIndex);
     if (!slot?.flower) return false;
     const oldName = slot.flower.name;
@@ -260,81 +280,103 @@ export class EdenicaModularEcosystem {
   }
 
   /**
-   * Advances one Edenica season:
-   * 1. Computes architectural & hydrological resource harvest (`water`, `flora`, `stone`).
-   * 2. Steps planted Grove organisms top-down (`highest first`), routing upstream leached
-   *    chromophores into downstream groves and applying Pavilion/Pillar prestige bonuses.
-   * 3. Executes natural selection turnover & cross-pollinated seed dispersal into open irrigated Groves.
+   * Advances one plant step of an in-progress or newly started season so live 60 FPS
+   * auto-seasons spread multi-plant growth across consecutive frames without blocking.
    */
-  stepSeason({ onNaturalBirth = null } = {}) {
-    this.season++;
-    recomputeWorldHydrology(this.world);
+  stepSeasonIncremental({ onNaturalBirth = null, onComplete = null } = {}) {
+    if (!this._pendingSeason) {
+      this.season++;
+      recomputeWorldHydrology(this.world);
 
-    let waterGain = 8; // Base river dew
-    let floraGain = 0;
-    let stoneGain = 6; // Base quarry yield
+      let waterGain = 8; // Base river dew
+      let floraGain = 0;
+      let stoneGain = 6; // Base quarry yield
 
-    for (const tile of this.tiles) {
-      if (!tile.unlocked) continue;
-      const def = getBlockDef(tile.blockType);
-      const flowFactor = def.waterConductive ? Math.max(0.25, tile.waterFlow) : 1.0;
-      waterGain += def.yieldPerSeason.water * flowFactor;
-      stoneGain += def.yieldPerSeason.stone;
-      if (tile.blockType !== 'grove') {
-        floraGain += def.yieldPerSeason.flora * flowFactor;
-      }
-    }
-
-    // Step occupied groves from highest elevation down to lowest (0)
-    const activeGroves = [...this.specimensByTile.values()]
-      .filter((s) => s.flower && this.tiles[s.tileIndex]?.unlocked && this.tiles[s.tileIndex]?.blockType === 'grove')
-      .sort((a, b) => this.tiles[b.tileIndex].elevation - this.tiles[a.tileIndex].elevation);
-
-    const exudateByTile = new Map();
-    const outlets = new Uint8Array(this.tiles.length);
-    for (const slot of activeGroves) {
-      for (const index of this.tiles[slot.tileIndex].upstreamIndices) outlets[index]++;
-    }
-
-    for (const slot of activeGroves) {
-      const tile = this.tiles[slot.tileIndex];
-      const cascade = new Map();
-      for (const upIdx of tile.upstreamIndices) {
-        const upEx = exudateByTile.get(upIdx);
-        if (!upEx) continue;
-        for (const [sk, entry] of upEx.entries()) {
-          const cur = cascade.get(sk);
-          if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5 / outlets[upIdx]);
-          else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 / outlets[upIdx] });
+      for (const tile of this.tiles) {
+        if (!tile.unlocked) continue;
+        const def = getBlockDef(tile.blockType);
+        const flowFactor = def.waterConductive ? Math.max(0.25, tile.waterFlow) : 1.0;
+        waterGain += def.yieldPerSeason.water * flowFactor;
+        stoneGain += def.yieldPerSeason.stone;
+        if (tile.blockType !== 'grove') {
+          floraGain += def.yieldPerSeason.flora * flowFactor;
         }
       }
 
-      const effectiveMoisture = clamp01(tile.irrigation + (slot.soilEnrichment || 0) * 0.2 + tile.prestigeBonus * 0.25);
-      slot.soilEnrichment = (slot.soilEnrichment || 0) * 0.9;
+      // Step occupied groves from highest elevation down to lowest (0)
+      const activeGroves = [...this.specimensByTile.values()]
+        .filter((s) => s.flower && this.tiles[s.tileIndex]?.unlocked && this.tiles[s.tileIndex]?.blockType === 'grove')
+        .sort((a, b) => this.tiles[b.tileIndex].elevation - this.tiles[a.tileIndex].elevation);
 
-      slot.flower.grow(1, {
-        terraceLight: tile.sunlight,
-        terraceMoisture: effectiveMoisture,
-        upstreamCascade: cascade,
-        physicsStepsPerGrow: 8,
-      });
-
-      if (slot.flower.exudateBuffer.size > 0 && tile.irrigation > 0.35) {
-        exudateByTile.set(tile.index, new Map(slot.flower.exudateBuffer));
+      const exudateByTile = new Map();
+      const outlets = new Uint8Array(this.tiles.length);
+      for (const slot of activeGroves) {
+        for (const index of this.tiles[slot.tileIndex].upstreamIndices) outlets[index]++;
       }
 
-      // Cultivated beds turn reliable irrigation into construction income.
-      if (!this.naturalSelectionEnabled && tile.irrigation >= 0.45) stoneGain += 2;
-
-      const prestigeMult = 1 + tile.prestigeBonus;
-      const bloomMult = 0.6 + slot.flower.fitness.reproductiveBloom * 0.9;
-      floraGain += (8 + slot.flower.fitness.score * 14) * prestigeMult * bloomMult;
+      this._pendingSeason = {
+        waterGain,
+        floraGain,
+        stoneGain,
+        activeGroves,
+        exudateByTile,
+        outlets,
+        cursor: 0,
+        onNaturalBirth,
+        onComplete,
+      };
     }
+
+    const job = this._pendingSeason;
+    if (job.cursor < job.activeGroves.length) {
+      const slot = job.activeGroves[job.cursor++];
+      if (slot.flower && this.specimensByTile.get(slot.tileIndex)?.flower === slot.flower) {
+        const tile = this.tiles[slot.tileIndex];
+        const cascade = new Map();
+        for (const upIdx of tile.upstreamIndices) {
+          const upEx = job.exudateByTile.get(upIdx);
+          if (!upEx) continue;
+          for (const [sk, entry] of upEx.entries()) {
+            const cur = cascade.get(sk);
+            if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5 / job.outlets[upIdx]);
+            else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 / job.outlets[upIdx] });
+          }
+        }
+
+        const effectiveMoisture = clamp01(tile.irrigation + (slot.soilEnrichment || 0) * 0.2 + tile.prestigeBonus * 0.25);
+        slot.soilEnrichment = (slot.soilEnrichment || 0) * 0.9;
+
+        slot.flower.grow(1, {
+          terraceLight: tile.sunlight,
+          terraceMoisture: effectiveMoisture,
+          upstreamCascade: cascade,
+          physicsStepsPerGrow: 8,
+        });
+
+        if (slot.flower.exudateBuffer.size > 0 && tile.irrigation > 0.35) {
+          job.exudateByTile.set(tile.index, new Map(slot.flower.exudateBuffer));
+        }
+
+        // Cultivated beds turn reliable irrigation into construction income.
+        if (!this.naturalSelectionEnabled && tile.irrigation >= 0.45) job.stoneGain += 2;
+
+        const prestigeMult = 1 + tile.prestigeBonus;
+        const bloomMult = 0.6 + slot.flower.fitness.reproductiveBloom * 0.9;
+        job.floraGain += (8 + slot.flower.fitness.score * 14) * prestigeMult * bloomMult;
+      }
+
+      if (job.cursor < job.activeGroves.length) {
+        return { done: false, result: null };
+      }
+    }
+
+    // Clear pending marker before post-growth turnover/dispersal mutations
+    this._pendingSeason = null;
 
     // Natural selection: withering on severely dry/maladapted groves & seed dispersal into empty irrigated groves
     if (this.naturalSelectionEnabled) {
-      for (const slot of activeGroves) {
-        if (slot.pinned || !slot.flower) continue;
+      for (const slot of job.activeGroves) {
+        if (slot.pinned || !slot.flower || this.specimensByTile.get(slot.tileIndex)?.flower !== slot.flower) continue;
         const flw = slot.flower;
         const starved = flw.age >= 14 && flw.fitness.vitality < config.selection.starvationThreshold;
         const senescent = flw.age >= config.selection.maxNaturalAge;
@@ -354,7 +396,7 @@ export class EdenicaModularEcosystem {
       );
 
       if (openIrrigatedGroves.length > 0 && this.season % 2 === 0) {
-        const fertile = activeGroves.filter(
+        const fertile = job.activeGroves.filter(
           (s) => this.specimensByTile.get(s.tileIndex)?.flower === s.flower && s.flower
             && s.flower.age >= config.selection.matureAge
             && (s.flower.fitness.score >= 0.48 || s.pinned),
@@ -390,8 +432,8 @@ export class EdenicaModularEcosystem {
           });
 
           let newNodeId = seedling.id;
-          if (typeof onNaturalBirth === 'function') {
-            const reg = onNaturalBirth({
+          if (typeof job.onNaturalBirth === 'function') {
+            const reg = job.onNaturalBirth({
               tileIndex: targetTile.index,
               flower: seedling,
               genotypeHex: childGeno.toHexString(),
@@ -411,14 +453,35 @@ export class EdenicaModularEcosystem {
     }
 
     this._recordHistory();
-    return {
+    const result = {
       season: this.season,
       harvest: {
-        water: Math.round(waterGain),
-        flora: Math.round(floraGain),
-        stone: Math.round(stoneGain),
+        water: Math.round(job.waterGain),
+        flora: Math.round(job.floraGain),
+        stone: Math.round(job.stoneGain),
       },
     };
+    if (typeof job.onComplete === 'function') {
+      job.onComplete(result);
+    }
+    return { done: true, result };
+  }
+
+  /**
+   * Advances one Edenica season:
+   * 1. Computes architectural & hydrological resource harvest (`water`, `flora`, `stone`).
+   * 2. Steps planted Grove organisms top-down (`highest first`), routing upstream leached
+   *    chromophores into downstream groves and applying Pavilion/Pillar prestige bonuses.
+   * 3. Executes natural selection turnover & cross-pollinated seed dispersal into open irrigated Groves.
+   */
+  stepSeason({ onNaturalBirth = null } = {}) {
+    this._flushPendingSeason();
+    let finalResult = null;
+    while (!finalResult) {
+      const step = this.stepSeasonIncremental({ onNaturalBirth });
+      if (step.done) finalResult = step.result;
+    }
+    return finalResult;
   }
 
   _logEvent(message) {
@@ -483,13 +546,14 @@ export class EdenicaModularEcosystem {
   }
 
   toSnapshot() {
+    this._flushPendingSeason();
     return {
       version: 'edenica-modular-1',
       seed: this.seed,
       vertical: this.world.vertical,
       season: this.season,
       naturalSelectionEnabled: this.naturalSelectionEnabled,
-      aqueductContext: JSON.parse(serializeCanonicalContext(this.aqueductContext)),
+      aqueductContext: toCanonicalContextObject(this.aqueductContext),
       tiles: this.tiles.map((t) => ({
         index: t.index,
         x: t.x,
@@ -513,6 +577,7 @@ export class EdenicaModularEcosystem {
   }
 
   hydrateFromSnapshot(snap) {
+    this._pendingSeason = null;
     if (!snap || snap.version !== 'edenica-modular-1' || !Array.isArray(snap.tiles)) return false;
     if (snap.tiles.length !== this.tiles.length) return false;
 

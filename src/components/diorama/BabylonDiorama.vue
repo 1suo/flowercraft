@@ -353,8 +353,12 @@ function syncFlowerGeometries(nowMs, dt = 0) {
 
     if (buffers.bloomAnchors.length > 0) {
       const n = buffers.bloomAnchors.length;
-      const bPos = new Float32Array(n * 3);
-      const bCol = new Float32Array(n * 3);
+      const bGeo = handle.bloomPoints.geometry;
+      const bPosAttr = bGeo.getAttribute('position');
+      const bColAttr = bGeo.getAttribute('color');
+      const reuse = bPosAttr && bColAttr && bPosAttr.array.length === n * 3;
+      const bPos = reuse ? bPosAttr.array : new Float32Array(n * 3);
+      const bCol = reuse ? bColAttr.array : new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         const a = buffers.bloomAnchors[i];
         bPos[i * 3] = a.x;
@@ -364,8 +368,14 @@ function syncFlowerGeometries(nowMs, dt = 0) {
         bCol[i * 3 + 1] = Math.min(1, a.g * 1.25 + 0.12);
         bCol[i * 3 + 2] = Math.min(1, a.b * 1.25 + 0.15);
       }
-      handle.bloomPoints.geometry.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
-      handle.bloomPoints.geometry.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+      if (!reuse) {
+        bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+        bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+      } else {
+        bPosAttr.needsUpdate = true;
+        bColAttr.needsUpdate = true;
+      }
+      bGeo.computeBoundingSphere();
       handle.bloomPoints.userData.indices = buffers.bloomAnchors.map(a => a.index);
       handle.bloomPoints.visible = true;
     } else {
@@ -650,12 +660,16 @@ onMounted(() => {
     const dt = Math.min(0.08, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
 
-    if (uiStore.activeScreen === 'garden' && !store.layoutPreview && store.simSpeed > 0 && store.authStatus === 'ready') {
-      const interval = store.simSpeed >= 3 ? 1.0 : store.caring ? 8 : 2.4;
-      simAccumulator += dt;
-      if (simAccumulator >= interval) {
-        simAccumulator = 0;
-        store.stepSeason(1);
+    if (uiStore.activeScreen === 'garden' && !store.layoutPreview && store.authStatus === 'ready') {
+      if (store.hasPendingAutoSeason()) {
+        store.stepAutoSeasonFrame();
+      } else if (store.simSpeed > 0) {
+        const interval = store.simSpeed >= 3 ? 1.0 : store.caring ? 8 : 2.4;
+        simAccumulator += dt;
+        if (simAccumulator >= interval) {
+          simAccumulator = 0;
+          store.stepAutoSeasonFrame();
+        }
       }
     }
 
