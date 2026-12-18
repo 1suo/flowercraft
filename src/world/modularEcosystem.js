@@ -5,7 +5,7 @@ import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSelection.js';
-import { getBlockDef } from './blocks.js';
+import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
 export const GROVE_LEDGE_RADIUS = 0.44;
@@ -16,14 +16,14 @@ export const GROVE_LEDGE_RADIUS = 0.44;
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
 export class EdenicaModularEcosystem {
-  constructor({ seed = 2026, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
+  constructor({ seed = 2026, vertical = false, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
     this.aqueductContext = normalizeContext(aqueductContext);
     this.naturalSelectionEnabled = true;
     this.season = 0;
     this._rng = new DeterministicRng(seed);
 
-    this.world = generateModularWorld({ seed, size: WORLD_GRID_SIZE });
+    this.world = generateModularWorld({ seed, vertical, size: WORLD_GRID_SIZE });
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
     this.history = [];
     this.recentEvents = [];
@@ -104,12 +104,12 @@ export class EdenicaModularEcosystem {
    * Regenerates a brand-new seeded Hanging Gardens layout while optionally
    * replanting existing living flowers onto the new world's Grove beds!
    */
-  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true } = {}) {
+  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical } = {}) {
     const preserved = keepExistingFlora
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
-    const nextWorld = generateModularWorld({ seed: newSeed, size: WORLD_GRID_SIZE });
+    const nextWorld = generateModularWorld({ seed: newSeed, vertical, size: WORLD_GRID_SIZE });
     if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
     this._rng = new DeterministicRng(newSeed);
@@ -219,7 +219,7 @@ export class EdenicaModularEcosystem {
   raiseOrLowerTileElevation(tileIndex, delta) {
     const tile = this.tiles[tileIndex];
     if (!tile || !tile.unlocked) return false;
-    const next = Math.max(0, Math.min(3, tile.elevation + delta));
+    const next = Math.max(0, Math.min(MAX_ELEVATION, tile.elevation + delta));
     if (next === tile.elevation) return false;
     tile.elevation = next;
     recomputeWorldHydrology(this.world);
@@ -262,7 +262,7 @@ export class EdenicaModularEcosystem {
   /**
    * Advances one Edenica season:
    * 1. Computes architectural & hydrological resource harvest (`water`, `flora`, `stone`).
-   * 2. Steps planted Grove organisms top-down (`elevation 3 -> 0`), routing upstream leached
+   * 2. Steps planted Grove organisms top-down (`highest first`), routing upstream leached
    *    chromophores into downstream groves and applying Pavilion/Pillar prestige bonuses.
    * 3. Executes natural selection turnover & cross-pollinated seed dispersal into open irrigated Groves.
    */
@@ -285,7 +285,7 @@ export class EdenicaModularEcosystem {
       }
     }
 
-    // Step occupied groves from highest elevation (3) down to lowest (0)
+    // Step occupied groves from highest elevation down to lowest (0)
     const activeGroves = [...this.specimensByTile.values()]
       .filter((s) => s.flower && this.tiles[s.tileIndex]?.unlocked && this.tiles[s.tileIndex]?.blockType === 'grove')
       .sort((a, b) => this.tiles[b.tileIndex].elevation - this.tiles[a.tileIndex].elevation);
@@ -486,6 +486,7 @@ export class EdenicaModularEcosystem {
     return {
       version: 'edenica-modular-1',
       seed: this.seed,
+      vertical: this.world.vertical,
       season: this.season,
       naturalSelectionEnabled: this.naturalSelectionEnabled,
       aqueductContext: JSON.parse(serializeCanonicalContext(this.aqueductContext)),
@@ -516,6 +517,7 @@ export class EdenicaModularEcosystem {
     if (snap.tiles.length !== this.tiles.length) return false;
 
     this.seed = Number.isFinite(Number(snap.seed)) ? Number(snap.seed) : 2026;
+    this.world.vertical = snap.vertical === true;
     this.season = Math.max(0, Number(snap.season) || 0);
     this.naturalSelectionEnabled = snap.naturalSelectionEnabled !== false;
     if (snap.aqueductContext) {
@@ -525,7 +527,7 @@ export class EdenicaModularEcosystem {
     for (let i = 0; i < snap.tiles.length; i++) {
       const src = snap.tiles[i];
       const dst = this.tiles[i];
-      dst.elevation = Math.max(0, Math.min(3, Number(src.elevation) || 0));
+      dst.elevation = Math.max(0, Math.min(MAX_ELEVATION, Math.trunc(Number(src.elevation)) || 0));
       dst.blockType = getBlockDef(src.blockType).id;
       dst.facing = (Number(src.facing) || 0) & 3;
       dst.unlocked = Boolean(src.unlocked);

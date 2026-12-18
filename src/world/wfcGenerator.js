@@ -1,5 +1,5 @@
 import { clamp01, DeterministicRng } from '../flower/determinism.js';
-import { getBlockDef } from './blocks.js';
+import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { generateSteppedElevationGrid } from './noise.js';
 
 export const WORLD_GRID_SIZE = 7;
@@ -94,7 +94,7 @@ function collapseChannels(world, route, rng) {
 
 // Construct the catchment and circulation before allocating planting beds.
 // Distances here are in plots from the high corner of the unlocked court.
-export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, initialUnlockedRadius = 2 } = {}) {
+export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = 2 } = {}) {
   const rng = new DeterministicRng(seed);
   if (size !== WORLD_GRID_SIZE || initialUnlockedRadius !== 2) throw new RangeError('The sanctuary requires a 5 by 5 court in a 7 by 7 world.');
   const center = Math.floor(size / 2);
@@ -109,7 +109,7 @@ export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, init
     const elevation = unlocked ? Math.min(3, end - start - ring) : relief[z][x];
     return { index, x, z, elevation, unlocked, blockType: 'plaza', facing: 2 };
   });
-  const world = { version: 'edenica-world-1', seed, size, tiles };
+  const world = { version: 'edenica-world-1', seed, size, tiles, vertical };
   const mirror = rng.chance(0.5);
   const at = (u, v) => tiles[(mirror ? u : v) * size + (mirror ? v : u)];
   const set = (u, v, block, facing = 2) => {
@@ -129,7 +129,8 @@ export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, init
       const t = at(u, v);
       const westSlope = end - v + setback;
       const eastSlope = end - u + relief[t.z][t.x] - 2;
-      t.elevation = Math.max(0, Math.min(3, westSlope, eastSlope));
+      const slope = Math.max(0, Math.min(3, westSlope, eastSlope));
+      t.elevation = vertical ? Math.round(slope*MAX_ELEVATION/3) : slope;
     }
   }
   set(lane, landing, 'pavilion');
@@ -150,11 +151,14 @@ export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, init
     }
   }
   const drops = new Set();
-  while (drops.size < 3) drops.add(rng.int(0,route.length - 2));
-  let level = 3;
+  while (!vertical && drops.size < 3) drops.add(rng.int(0,route.length - 2));
+  let level = vertical ? MAX_ELEVATION : 3;
   route.forEach((t,i) => {
+    // Keep the summit and basin fixed. Distribute the extra drop along
+    // the actual race before solving branch elevations and reciprocal ports.
+    if (vertical) level = Math.round(MAX_ELEVATION*(1-i/(route.length-1)));
     t.elevation = level;
-    t.blockType = !i ? 'shrine' : !level ? 'canal' : drops.has(i) ? 'sluice' : 'aqueduct';
+    t.blockType = !i ? 'shrine' : !level ? 'canal' : (vertical || drops.has(i)) ? 'sluice' : 'aqueduct';
     if (drops.has(i)) level--;
     const next = route[i+1];
     if (next) t.facing = next.x > t.x ? 1 : 2;

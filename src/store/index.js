@@ -112,7 +112,7 @@ export const useStore = defineStore('edenica', () => {
   const simRevision = ref(0);
   const simSpeed = ref(1); // Gentle seasons
   const inspectorOpen = ref(false);
-  const gardenView = ref('care');
+  const gardenView = ref('garden');
   const feedCost = { flora: 8 };
   const lastCare = shallowRef(null);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
@@ -664,9 +664,9 @@ export const useStore = defineStore('edenica', () => {
     }
   }
 
-  function previewLayout(seed = Math.floor(Math.random() * 1000000)) {
+  function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
     const current = ecosystemRef.value;
-    const preview = new EdenicaModularEcosystem({ seed, aqueductContext: current.aqueductContext });
+    const preview = new EdenicaModularEcosystem({ seed, vertical, aqueductContext: current.aqueductContext });
     const beds = preview.tiles.filter(t => t.unlocked && t.blockType === 'grove')
       .sort((a,b) => b.elevation - a.elevation);
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
@@ -680,7 +680,7 @@ export const useStore = defineStore('edenica', () => {
 
   function generateNewProceduralWorld() {
     const seed = layoutPreview.value?.seed ?? Date.now();
-    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true })) {
+    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, vertical: layoutPreview.value?.world.vertical })) {
       uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
       return;
     }

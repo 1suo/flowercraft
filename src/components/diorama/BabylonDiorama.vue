@@ -31,6 +31,9 @@ import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef } from '../../world/blocks.js';
 
+import { createIdleCompute } from '../../flower/idleCompute.js';
+let computeOwner;
+const compute = createIdleCompute();
 const store = useStore();
 const uiStore = useUiStore();
 
@@ -291,6 +294,12 @@ function syncFlowerGeometries(nowMs, dt = 0) {
   }
 
   updateTargets(eco);
+  const selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
+  if (computeOwner !== selected) {
+    // Cancel late GPU writes before the previous plant returns to CPU steps.
+    compute.dispose();
+    computeOwner = selected;
+  }
 
   // Position selection frame on active tile
   if (selectionFrameMesh) {
@@ -316,7 +325,8 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     const stateKey = `${store.lastCare?.index === tileIndex ? store.lastCare.time : 0}:${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
     if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
     const lerp = growthProgress(slot.flower, nowMs, handle.fast);
-    const moved = slot.flower.tickIdlePhysics(dt);
+    const focused = store.caring && store.selectedTileIndex === tileIndex;
+    const moved = slot.flower.physics.relax(dt, focused ? compute : undefined);
     if (handle.stateKey === stateKey) {
       if (moved || !handle.unfolded) {
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp);
@@ -389,7 +399,7 @@ function onPointerDown(event) {
 }
 
 function onPointerMove(event) {
-  if (store.layoutPreview || event.pointerType === 'touch') return;
+  if (store.caring || store.layoutPreview || event.pointerType === 'touch') return;
   const idx = raycastTile(event.clientX, event.clientY);
   if (idx === null) {
     hoveredInfo.value = null;
@@ -422,7 +432,9 @@ function onPointerUp(event) {
   if (Math.hypot(dx, dy) > 7 || elapsed > 450) return;
 
   const idx = raycastTile(event.clientX, event.clientY);
-  if (idx !== null) {
+  if (store.caring && (idx === null || !store.tilesView[idx]?.hasFlower)) {
+    store.gardenView = 'garden';
+  } else if (idx !== null) {
     store.handleTileClick(idx);
   }
 }
@@ -497,6 +509,48 @@ defineExpose({
   captureLineagePortraitBlob,
 });
 
+// Keep the same scene, orbit and live tissue when moving between beds.
+let overview, focusKey, flight, overviewHeight = 2.27;
+const shift = new THREE.Vector3();
+function updateFocus(dt) {
+  const view = store.layoutPreview || store.ecosystemRef;
+  if (!view) return;
+  const mesh = store.caring && flowerMeshByTile.get(store.selectedTileIndex)?.mesh;
+  const key = mesh ? mesh.uuid : builtArchitectureSig;
+  if (key !== focusKey) {
+    focusKey = key;
+    hoveredInfo.value = null;
+    if (mesh) {
+      overview ??= { target:controls.target.clone(), zoom:camera.zoom };
+      const sphere = mesh.geometry.boundingSphere;
+      const center = mesh.localToWorld(sphere.center.clone());
+      const radius = Math.max(.54,sphere.radius*plantScale);
+      flight = { target:center, zoom:Math.min(controls.maxZoom, .76*Math.min(camera.right,camera.top)/radius) };
+    } else {
+      const highest = Math.max(...view.tiles.filter(t=>t.unlocked).map(t=>t.elevation));
+      const height = 2.27 + Math.max(0,highest-3)*TIER_HEIGHT*.5;
+      const dest = overview || { target:controls.target.clone(), zoom:camera.zoom };
+      dest.target.y += height-overviewHeight;
+      overviewHeight=height;
+      flight=dest;
+      overview=null;
+    }
+  }
+  if (!flight) return;
+  const t=1-Math.exp(-dt*12);
+  shift.subVectors(flight.target,controls.target);
+  if (shift.lengthSq()<.00001 && Math.abs(camera.zoom-flight.zoom)<.005) {
+    camera.zoom=flight.zoom;
+    flight=null;
+  } else {
+    shift.multiplyScalar(t);
+    camera.zoom += (flight.zoom-camera.zoom)*t;
+  }
+  camera.position.add(shift);
+  controls.target.add(shift);
+  camera.updateProjectionMatrix();
+}
+
 function updateOrthographicFrustum() {
   if (!containerRef.value || !renderer || !camera) return;
   const w = Math.max(64, containerRef.value.clientWidth);
@@ -506,6 +560,7 @@ function updateOrthographicFrustum() {
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
   const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
+  if (store.caring) focusKey = undefined;
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
   camera.top = frustumHalfHeight;
@@ -542,10 +597,11 @@ onMounted(() => {
 
   controls = new OrbitControls(camera, canvas);
   controls.target.set(0, 2.27, 0);
+  controls.addEventListener('start', () => { flight=null; });
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minZoom = 0.45;
-  controls.maxZoom = 2.4;
+  controls.maxZoom = 18;
   controls.minPolarAngle = 0.38;
   controls.maxPolarAngle = Math.PI * 0.44;
   controls.update();
@@ -603,10 +659,11 @@ onMounted(() => {
       }
     }
 
-    if (uiStore.activeScreen === 'garden' && !store.caring) {
-      controls.update();
+    if (uiStore.activeScreen === 'garden') {
       seasonTime.value += dt;
       syncFlowerGeometries(now, dt);
+      updateFocus(dt);
+      controls.update();
       renderer.render(scene, camera);
     }
   };
@@ -616,6 +673,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (animFrameId) cancelAnimationFrame(animFrameId);
   if (resizeObserver) resizeObserver.disconnect();
+  compute.dispose();
   if (controls) controls.dispose();
   disposeWorld();
   if (renderer) renderer.dispose();

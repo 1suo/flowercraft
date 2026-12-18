@@ -239,3 +239,40 @@ it('offers a spring compound to the selected plant and charges only for accepted
   expect(projectCjmState({blocksBuilt: 1}).activeChapter?.step).toBe(1);
   expect(projectCjmState({claimedIds:['channel-waters']}).activeChapter?.step).toBe(2);
 });
+
+it('preserves planted terraces when raised and applies the vertical preview exactly', () => {
+  setActivePinia(createPinia());
+  const store=useStore();
+  const garden=store.ecosystemRef;
+  garden.populateFounderGroves({initialAge:4});
+  const first=[...garden.specimensByTile.values()][0];
+  expect(store.caring).toBe(false);
+  store.handleTileClick(first.tileIndex);
+  expect(store.caring).toBe(true);
+  store.gardenView='build';
+  store.handleTileClick(first.tileIndex);
+  expect(store.caring).toBe(false);
+  expect(store.inspectorOpen).toBe(true);
+  const tile=garden.tiles[first.tileIndex];
+  while(tile.elevation<7) expect(garden.raiseOrLowerTileElevation(tile.index,1)).toBe(true);
+  expect(garden.raiseOrLowerTileElevation(tile.index,1)).toBe(false);
+  const copy=new EdenicaModularEcosystem();
+  expect(copy.hydrateFromSnapshot(garden.toSnapshot())).toBe(true);
+  expect(copy.tiles[tile.index].elevation).toBe(7);
+  expect(copy.getSpecimenSlot(tile.index)?.flower.id).toBe(first.flower.id);
+  store.previewLayout(2026,true);
+  const expected=store.layoutPreview!.tiles.map(t=>[t.elevation,t.blockType]);
+  store.generateNewProceduralWorld();
+  expect(garden.tiles.map(t=>[t.elevation,t.blockType])).toEqual(expected);
+  expect(garden.world.vertical).toBe(true);
+});
+
+it('keeps vertical channels connected from the summit to the basin', () => {
+  for(let seed=0;seed<64;seed++){
+    const {tiles}=generateModularWorld({seed,vertical:true});
+    const wet=tiles.filter(t=>t.unlocked && ['shrine','sluice','canal','aqueduct'].includes(t.blockType));
+    expect(wet.find(t=>t.blockType==='shrine')?.elevation).toBe(7);
+    expect(wet.some(t=>t.elevation===0)).toBe(true);
+    expect(wet.every(t=>t.waterFlow>0)).toBe(true);
+  }
+});

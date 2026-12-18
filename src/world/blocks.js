@@ -1,3 +1,5 @@
+export const MAX_ELEVATION = 7;
+
 /**
  * Modular architectural, hydrological, and botanical block definitions for Edenica.
  * Styled in Neo-Mesopotamian Luxe (carved obsidian masonry, brushed gold friezes, turquoise water).

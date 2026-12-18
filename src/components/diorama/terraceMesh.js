@@ -238,7 +238,15 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     }
     if (floor-bottom > .8 && !tile.waterConnections[dir] && n?.blockType !== 'stair'
-      && (channel || floor-bottom > 1.5 || detail.chance(.38))) arcade(bottom+.08,floor-.17);
+      && (channel || floor-bottom > 1.5 || detail.chance(.38))) {
+      const stories = Math.max(1,Math.ceil((floor-bottom)/(2*TIER_HEIGHT)));
+      const pitch = (floor-bottom)/stories;
+      for (let level=0; level<stories; level++) {
+        const base=bottom+level*pitch;
+        arcade(base+.08,base+pitch-.17);
+        if (level) slab(0,base-.06,wall,2*wall,.09,.09,course);
+      }
+    }
     // Keep the projecting foot and cornice out of the falling sheet.
     if (tile.waterConnections[dir]) continue;
     slab(0,bottom,wall,2*wall,0.065,0.10,course);

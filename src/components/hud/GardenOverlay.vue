@@ -5,6 +5,10 @@
       <div class="flex items-center justify-between text-sm font-bold">
         <label>Layout <input aria-label="Layout seed" class="rounded-md w-24 px-2 py-1 bg-transparent border" type="number" min="0" max="4294967295"
           :value="store.layoutPreview.seed" @change="changeSeed" /></label>
+        <select aria-label="Garden height" class="bg-transparent" :value="store.layoutPreview.world.vertical ? 'tall' : 'low'"
+          @change="store.previewLayout(store.layoutPreview.seed, $event.target.value === 'tall')">
+          <option value="low">Low</option><option value="tall">Vertical</option>
+        </select>
         <button class="ed-btn" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <p class="mt-2 text-xs">{{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles</p>
@@ -115,23 +119,12 @@
             >
               ↻ Rotate
             </button>
-            <button
-              type="button"
-              class="ed-btn !py-1 !px-2 !text-[11px]"
-              :disabled="tile.elevation >= 3"
-              @click="store.sculptSelectedElevation(1)"
-            >
-              ▲ Tier +1
-            </button>
-            <button
-              type="button"
-              class="ed-btn !py-1 !px-2 !text-[11px]"
-              :disabled="tile.elevation <= 0"
-              @click="store.sculptSelectedElevation(-1)"
-            >
-              ▼ Tier -1
-            </button>
           </template>
+          <div v-if="store.gardenView === 'build'" class="flex items-center gap-2 w-full">
+            <button class="ed-btn flex-1" :disabled="tile.elevation <= 0" @click="store.sculptSelectedElevation(-1)">Lower</button>
+            <span class="text-xs">20 stone</span>
+            <button class="ed-btn flex-1" :disabled="tile.elevation >= MAX_ELEVATION" @click="store.sculptSelectedElevation(1)">Raise</button>
+          </div>
         </div>
       </template>
 
@@ -190,7 +183,7 @@
 
   <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="fixed z-30 bottom-16 inset-x-0 flex justify-center gap-2">
     <button v-if="store.worldStats.plantedCount" class="ed-btn ed-btn-lapis" @click="store.showCare()">My plants</button>
-    <button v-else class="ed-btn ed-btn-lapis" @click="store.createRandomSeed()">Create random seed</button>
+    <button class="ed-btn" @click="store.createRandomSeed()">Random seed</button>
     <button class="ed-btn" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
   </div>
   <!-- Build palette -->
@@ -265,7 +258,7 @@
 import { computed } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
-import { BUILDABLE_BLOCK_LIST, parcelUnlockCost } from '../../world/blocks.js';
+import { BUILDABLE_BLOCK_LIST, MAX_ELEVATION, parcelUnlockCost } from '../../world/blocks.js';
 import PlantCare from './PlantCare.vue';
 import BlockIsoIcon from './BlockIsoIcon.vue';
 
@@ -298,7 +291,7 @@ const unlockCost = computed(() => {
 });
 
 function romanTier(elev) {
-  return ['I', 'II', 'III', 'IV'][elev] || 'I';
+  return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][elev] || 'I';
 }
 
 function formatCost(cost) {

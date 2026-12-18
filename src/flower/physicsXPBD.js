@@ -445,7 +445,7 @@ export class PhysicsXPBD {
       const dx = this.px[b] - this.px[a];
       const dy = this.py[b] - this.py[a];
       const dz = this.pz[b] - this.pz[a];
-      const dist = Math.hypot(dx, dy, dz);
+      const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
       if (dist < 1e-6) continue;
 
       const corr = ((dist - this.edgeRest[e]) / dist) * (strength * 0.78 / wSum);
@@ -469,7 +469,7 @@ export class PhysicsXPBD {
       const dx = this.px[d] - this.px[c];
       const dy = this.py[d] - this.py[c];
       const dz = this.pz[d] - this.pz[c];
-      const dist = Math.hypot(dx, dy, dz);
+      const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
       if (dist < 1e-6) continue;
 
       const corr = ((dist - this.hingeRest[h]) / dist) * (strength * 0.22 / wSum);
@@ -487,10 +487,26 @@ export class PhysicsXPBD {
       const {heads, next, px, py, pz} = this;
       const hash = (x,y,z) => (Math.imul(x,73856093) ^ Math.imul(y,19349663) ^ Math.imul(z,83492791)) & (heads.length-1);
       heads.fill(-1);
-      // Insert after querying so every pair is processed once. Keep the
-      // original bucket coordinates while corrections move a vertex.
+      // For small meshes a direct scan costs less than 27 hash probes.
       const bins = this.bins;
+      const separatePair = (i,j) => {
+        const dx=px[i]-px[j];
+        if (Math.abs(dx)>=repulseR) return;
+        const dy=py[i]-py[j], dz=pz[i]-pz[j];
+        const d2=dx*dx+dy*dy+dz*dz;
+        if (d2>=repulseR2 || this.adjacent.has(j*n+i)) return;
+        const d=Math.sqrt(d2);
+        const push=(repulseR-d)*pushScale;
+        const sx=d ? dx/d*push : push, sy=d ? dy/d*push : 0, sz=d ? dz/d*push : 0;
+        px[i]+=sx; py[i]+=sy; pz[i]+=sz;
+        if (j) { px[j]-=sx; py[j]-=sy; pz[j]-=sz; }
+      };
       for (let i=0; i<n; i++) {
+        if (n<=96) {
+          for (let j=0;j<i;j++) separatePair(i,j);
+          continue;
+        }
+        // Insert after querying so every pair is processed once.
         const x = bins[3*i] = Math.floor(px[i]/repulseR);
         const y = bins[3*i+1] = Math.floor(py[i]/repulseR);
         const z = bins[3*i+2] = Math.floor(pz[i]/repulseR);
@@ -498,15 +514,7 @@ export class PhysicsXPBD {
         for (let v=y-1; v<=y+1; v++)
         for (let w=z-1; w<=z+1; w++) {
           for (let j=heads[hash(u,v,w)]; j>=0; j=next[j]) {
-            if (bins[3*j]!==u || bins[3*j+1]!==v || bins[3*j+2]!==w) continue;
-            const dx=px[i]-px[j], dy=py[i]-py[j], dz=pz[i]-pz[j];
-            const d2=dx*dx+dy*dy+dz*dz;
-            if (d2>=repulseR2 || this.adjacent.has(j*n+i)) continue;
-            const d=Math.sqrt(d2);
-            const push=(repulseR-d)*pushScale;
-            const sx=d ? dx/d*push : push, sy=d ? dy/d*push : 0, sz=d ? dz/d*push : 0;
-            px[i]+=sx; py[i]+=sy; pz[i]+=sz;
-            if (j) { px[j]-=sx; py[j]-=sy; pz[j]-=sz; }
+            if (bins[3*j]===u && bins[3*j+1]===v && bins[3*j+2]===w) separatePair(i,j);
           }
         }
         const key=hash(x,y,z);
