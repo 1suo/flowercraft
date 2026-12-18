@@ -42,7 +42,7 @@
             <span>Cell {{ selectedCell.id }} · {{ selectedCell.neighbors }} neighbors</span>
             <span>{{ selectedCell.gene }}</span>
           </div>
-          <div>Age {{ selectedCell.age }} · Energy {{ selectedCell.energy }}% · Moisture {{ selectedCell.moisture }}%</div>
+          <div>Age {{ selectedCell.age }} · Energy {{ selectedCell.energy }}% · Turgor {{ selectedCell.turgor }}%</div>
           <div class="grid grid-cols-2 gap-1">
             <span v-for="item in selectedCell.contents" :key="item.id" class="flex items-center gap-1">
               <i class="h-3 w-3 rounded-sm border border-black/10" :style="{background:item.color}" />
@@ -338,6 +338,8 @@
 </template>
 
 <script setup>
+import { createIdleCompute } from "../../flower/idleCompute.js";
+const compute = createIdleCompute();
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
 import * as THREE from 'three';
@@ -364,7 +366,7 @@ const selectedCell = computed(() => {
   return {
     id: cell.id, age: cell.age, neighbors: plant.hypergraph.degree(cell.id),
     gene: cell.age && cell.lastGeneIndex >= 0 ? 'Primary gene ' + (cell.lastGeneIndex + 1) : 'No expression yet',
-    energy: Math.round(cell.energy*100), moisture: Math.round(cell.moisture*100),
+    energy: Math.round(cell.energy*100), turgor: Math.round(cell.turgor*100),
     contents: [...cell.chemicals.values()].sort((a,b) => b.amount - a.amount).map(({chemical,amount}) => ({
       id: chemical.id, name: chemical.name, amount: Number(amount.toPrecision(2)),
       color: new THREE.Color(...chemical.optics.rgb).getStyle(),
@@ -506,7 +508,7 @@ function syncStudioSpecimen(now, dt = 0) {
 
   const lerp = growthProgress(flw, now);
   const sig = `${flw.id}:${flw.age}:${store.simRevision}`;
-  const moved = flw.tickIdlePhysics(dt);
+  const moved = flw.physics.relax(dt, compute);
   if (sig === lastSignature && flowerMesh) {
     if (moved || !unfolded) updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp);
     unfolded = lerp >= 1;
@@ -669,6 +671,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  compute.dispose();
   if (rafId) cancelAnimationFrame(rafId);
   if (resizeObserver) resizeObserver.disconnect();
   if (controls) controls.dispose();

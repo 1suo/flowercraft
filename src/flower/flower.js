@@ -73,7 +73,6 @@ export class Flower {
       const cell = new Cell(v, {
         generation: 0,
         energy: v === 0 ? 0.75 : 0.68,
-        moisture: 0.8,
         structuralMass: v === 0 ? 0.65 : 0.34,
       });
       cell.absorbFromReservoir(this.basinReservoir, 0.4, this.genotype.getCompiledContracts()[0]);
@@ -193,7 +192,7 @@ export class Flower {
         }
       }
 
-      // 2. Vascular chemical & hydraulic transport across hypergraph edges
+      // 2. Vascular chemical & energy transport across hypergraph edges
       this._transportAcrossTissue(rootDistances);
 
       // 3. Apply top meristematic closed-manifold hypergraph rewrites
@@ -281,14 +280,9 @@ export class Flower {
         if (!nb) continue;
         const hopNb = rootDistances.get(nbId) || 0;
 
-        // Hydraulic moisture & energy vascular equilibration (biased upward from root -> tips)
+        // Vascular energy equilibration (biased upward from root -> tips)
         const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
         const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
-        const mFlux = Math.max(-nb.moisture, cell.moisture-1,
-          Math.min(cell.moisture, 1-nb.moisture, (cell.moisture - nb.moisture) * 0.16 + upSign * 0.025));
-        cell.moisture = clamp01(cell.moisture - mFlux);
-        nb.moisture = clamp01(nb.moisture + mFlux);
-
         const eFlux = Math.max(-nb.energy, cell.energy-1,
           Math.min(cell.energy, 1-nb.energy, (cell.energy - nb.energy) * 0.12 + pumpBias));
         cell.energy = clamp01(cell.energy - eFlux);
@@ -323,7 +317,7 @@ export class Flower {
     if (n === 0) return this.fitness;
 
     let sumEnergy = 0;
-    let sumMoisture = 0;
+    let sumTurgor = 0;
     let sumBloom = 0;
     let sumStiff = 0;
     let sumPhoto = 0;
@@ -335,7 +329,7 @@ export class Flower {
 
     for (const [v, cell] of this.cells.entries()) {
       sumEnergy += cell.energy;
-      sumMoisture += cell.moisture;
+      sumTurgor += cell.turgor;
       sumBloom += cell.bloom;
       sumStiff += cell.structuralMass;
       sumPhoto += cell.state8[4] * cell.lightExposure;
@@ -349,10 +343,10 @@ export class Flower {
     }
 
     const avgEnergy = sumEnergy / n;
-    const avgMoisture = sumMoisture / n;
+    const avgTurgor = sumTurgor / n;
     const avgStiff = sumStiff / n;
     const solarCapture = clamp01((sumPhoto / n) * 1.45 + (maxR * 0.22) * terraceLight);
-    const hydraulicBalance = clamp01(avgMoisture * 0.75 + terraceMoisture * 0.25);
+    const hydraulicBalance = clamp01(avgTurgor * 0.75 + terraceMoisture * 0.25);
 
     // Over-extended reach without commensurate structural stiffness lowers mechanical integrity
     const span = (maxY - minY) + maxR;

@@ -1,5 +1,5 @@
 import { buildFounderLineages } from '../../src/data/babylonSeeds.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../src/flower/contextChemistry.js';
 import { Flower } from '../../src/flower/flower.js';
 import { Genotype } from '../../src/flower/genotype.js';
@@ -158,4 +158,62 @@ it('streams relaxed tissue and bloom positions after unfolding, then grows repro
   expect(flower.toRenderBuffers().positions).toEqual(control.toRenderBuffers().positions);
   mesh.geometry.dispose();
   points.geometry.dispose();
+});
+
+it('grows beyond the old cap and separates overlapping non-neighbors above 200 vertices', () => {
+  const flower = new Flower({
+    genotype: Genotype.createArchetype('hanging-vine',3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+  });
+  flower.grow(80,{terraceLight:.9,terraceMoisture:.95,physicsStepsPerGrow:2});
+  const p = flower.physics;
+  expect(p.count).toBeGreaterThan(200);
+  expect(flower.hypergraph.validateManifold().valid).toBe(true);
+  expect(p.adjacent.size).toBe(3*p.count-6);
+  const a=1, b=p.count-1;
+  expect(p.adjacent.has(a*p.count+b)).toBe(false);
+  p.px[a]=p.px[b]=20;
+  p.py[a]=p.py[b]=1;
+  p.pz[a]=p.pz[b]=0;
+  p.edgeCount=p.hingeCount=0;
+  p.projectConstraints(1,true,1);
+  expect(Math.abs(p.px[a]-p.px[b])).toBeGreaterThan(.01);
+});
+
+it('discards late GPU poses after growth and continues on CPU after device loss', async () => {
+  const {createIdleCompute} = await import('../../src/flower/idleCompute.js');
+  const compute = createIdleCompute();
+  const worker = {postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn()};
+  vi.stubGlobal('navigator',{gpu:{}});
+  vi.stubGlobal('Worker',class { constructor(){return worker;} });
+  try {
+    const flower = new Flower({
+      genotype: Genotype.createArchetype('hanging-vine',3317),
+      context: BABYLON_AQUEDUCT_PRESETS[0],
+    });
+    const p = flower.physics;
+    // Isolate scheduling from growth cost with a full-size flat vertex buffer.
+    p._ensureCapacity(512);
+    p.count=512;
+    p.next=new Int32Array(512);
+    for(let i=4;i<512;i++) p.px[i]=i;
+    p.relax(1/60,compute);
+    worker.onmessage({data:{ready:true}});
+    p.relax(1/60,compute);
+    const state=worker.postMessage.mock.calls[1][0].init.state;
+    const before=p.px[1];
+    state[8]=42;
+    p.solveVersion++;
+    worker.onmessage({data:state});
+    expect(p.px[1]).toBe(before);
+    p.relax(1/60,compute);
+    expect(worker.postMessage.mock.calls[2][0].init).toBeTruthy();
+    worker.onmessage({data:{error:'device lost'}});
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(p.relax(1/60,compute)).toBe(true);
+    expect(p.px[1]).not.toBe(before);
+  } finally {
+    compute.dispose();
+    vi.unstubAllGlobals();
+  }
 });

@@ -44,7 +44,7 @@ export class PhysicsXPBD {
 
     this.faceIndices = new Uint16Array(0);
     this.faceCount = 0;
-    this.adjMatrix = new Uint8Array(0);
+    this.adjacent = new Set();
 
     this._syncedRevision = -1;
     this._ensureCapacity(64);
@@ -71,6 +71,7 @@ export class PhysicsXPBD {
     this.invMass = grow(this.invMass);
     this.tropism = grow(this.tropism);
     this.turgor = grow(this.turgor);
+    this.bins = new Int32Array(nextCap*3);
     this.capacity = nextCap;
   }
 
@@ -116,7 +117,7 @@ export class PhysicsXPBD {
     }
   }
 
-  relax(dt) {
+  relax(dt, accelerator) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
     const h = 1 / 60;
     this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
@@ -140,6 +141,7 @@ export class PhysicsXPBD {
       };
     }
     const pose = this.reference;
+    if (accelerator?.advance(this)) return true;
     while (this.accumulator >= h) {
       this.accumulator -= h;
       // Dissipate stored strain without injecting periodic forces. Turgid
@@ -150,9 +152,9 @@ export class PhysicsXPBD {
         const strainSq = ((x-pose.x[i])**2 + (y-pose.y[i])**2 + (z-pose.z[i])**2)
           / (this.baseEdgeLength*this.baseEdgeLength);
         const spring = (.3 + .6*this.turgor[i] + 2*strainSq) * h*h;
-        this.px[i] += .55*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
-        this.py[i] += .55*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
-        this.pz[i] += .55*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
+        this.px[i] += .25*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
+        this.py[i] += .25*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
+        this.pz[i] += .25*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
         pose.lastX[i] = x;
         pose.lastY[i] = y;
         pose.lastZ[i] = z;
@@ -258,6 +260,7 @@ export class PhysicsXPBD {
    * Synchronizes SoA constraint arrays with hypergraph topology & cell morphogenesis.
    */
   syncFromFlower(hypergraph, cellsById) {
+    this.solveVersion = (this.solveVersion ?? 0) + 1;
     for (const v of hypergraph.vertexSet) {
       if (!this.idToIndex.has(v)) {
         const nbrs = hypergraph.getNeighbors(v).filter((n) => this.idToIndex.has(n));
@@ -272,7 +275,7 @@ export class PhysicsXPBD {
       // Anchor root vertex 0 firmly; give basal frame 1..3 heavier mass for a sturdy stem base
       this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.45 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.5);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
-      this.turgor[i] = cell ? clamp(cell.moisture * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
+      this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
 
     const L = this.baseEdgeLength;
@@ -286,16 +289,16 @@ export class PhysicsXPBD {
       this.edgeB = new Uint16Array(this.edgeCount);
       this.edgeRest = new Float32Array(this.edgeCount);
 
-      this.adjMatrix = new Uint8Array(n * n);
-      for (let i = 0; i < n; i++) this.adjMatrix[i * n + i] = 1;
+      this.adjacent.clear();
+      this.heads = new Int32Array(2 ** Math.ceil(Math.log2(4*n)));
+      this.next = new Int32Array(n);
 
       for (let e = 0; e < this.edgeCount; e++) {
         const ia = this.idToIndex.get(edges[e][0]);
         const ib = this.idToIndex.get(edges[e][1]);
         this.edgeA[e] = ia;
         this.edgeB[e] = ib;
-        this.adjMatrix[ia * n + ib] = 1;
-        this.adjMatrix[ib * n + ia] = 1;
+        this.adjacent.add(Math.min(ia,ib) * n + Math.max(ia,ib));
       }
 
       this.hingeCount = hinges.length;
@@ -341,14 +344,14 @@ export class PhysicsXPBD {
       this.edgeRest[e] = rest;
       const lo = ia < ib ? ia : ib;
       const hi = ia < ib ? ib : ia;
-      edgeLengthLookup.set(lo * 4096 + hi, rest);
+      edgeLengthLookup.set(lo * n + hi, rest);
     }
 
     // 2. Compute frustration-free cross-hinge rest spans from actual triangle edge lengths!
     const getRest = (u, v) => {
       const lo = u < v ? u : v;
       const hi = u < v ? v : u;
-      return edgeLengthLookup.get(lo * 4096 + hi) || L;
+      return edgeLengthLookup.get(lo * n + hi) || L;
     };
 
     for (let h = 0; h < this.hingeCount; h++) {
@@ -479,32 +482,36 @@ export class PhysicsXPBD {
     }
 
     // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
-    if (separate && n <= 200) {
-      const pushScale = strength * 0.24 * (0.35 + alpha * 0.65);
-      for (let i = 1; i < n; i++) {
-        const xi = this.px[i];
-        const yi = this.py[i];
-        const zi = this.pz[i];
-        const row = i * n;
-        for (let j = i + 1; j < n; j++) {
-          if (this.adjMatrix[row + j]) continue;
-          const dx = this.px[j] - xi;
-          if (Math.abs(dx) >= repulseR) continue;
-          const dy = this.py[j] - yi;
-          if (Math.abs(dy) >= repulseR) continue;
-          const dz = this.pz[j] - zi;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= repulseR2 || d2 < 1e-8) continue;
-
-          const d = Math.sqrt(d2);
-          const push = ((repulseR - d) / d) * pushScale;
-          this.px[i] -= dx * push;
-          this.py[i] -= dy * push;
-          this.pz[i] -= dz * push;
-          this.px[j] += dx * push;
-          this.py[j] += dy * push;
-          this.pz[j] += dz * push;
+    if (separate && this.heads) {
+      const pushScale = strength * .24 * (.35 + alpha * .65);
+      const {heads, next, px, py, pz} = this;
+      const hash = (x,y,z) => (Math.imul(x,73856093) ^ Math.imul(y,19349663) ^ Math.imul(z,83492791)) & (heads.length-1);
+      heads.fill(-1);
+      // Insert after querying so every pair is processed once. Keep the
+      // original bucket coordinates while corrections move a vertex.
+      const bins = this.bins;
+      for (let i=0; i<n; i++) {
+        const x = bins[3*i] = Math.floor(px[i]/repulseR);
+        const y = bins[3*i+1] = Math.floor(py[i]/repulseR);
+        const z = bins[3*i+2] = Math.floor(pz[i]/repulseR);
+        for (let u=x-1; u<=x+1; u++)
+        for (let v=y-1; v<=y+1; v++)
+        for (let w=z-1; w<=z+1; w++) {
+          for (let j=heads[hash(u,v,w)]; j>=0; j=next[j]) {
+            if (bins[3*j]!==u || bins[3*j+1]!==v || bins[3*j+2]!==w) continue;
+            const dx=px[i]-px[j], dy=py[i]-py[j], dz=pz[i]-pz[j];
+            const d2=dx*dx+dy*dy+dz*dz;
+            if (d2>=repulseR2 || this.adjacent.has(j*n+i)) continue;
+            const d=Math.sqrt(d2);
+            const push=(repulseR-d)*pushScale;
+            const sx=d ? dx/d*push : push, sy=d ? dy/d*push : 0, sz=d ? dz/d*push : 0;
+            px[i]+=sx; py[i]+=sy; pz[i]+=sz;
+            if (j) { px[j]-=sx; py[j]-=sy; pz[j]-=sz; }
+          }
         }
+        const key=hash(x,y,z);
+        next[i]=heads[key];
+        heads[key]=i;
       }
     }
 

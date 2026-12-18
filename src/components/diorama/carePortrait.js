@@ -1,3 +1,4 @@
+import { createIdleCompute } from "../../flower/idleCompute.js";
 import * as THREE from 'three';
 import { DeterministicRng } from '../../flower/determinism.js';
 import { growthProgress } from './tissueMotion.js';
@@ -5,6 +6,7 @@ import { growthProgress } from './tissueMotion.js';
 // The portrait uses the planted flower's vertex slots directly. Shared vertices
 // give the folded surface continuous normals without altering its topology.
 export function createCarePortrait(canvas) {
+  const compute = createIdleCompute();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -12,6 +14,9 @@ export function createCarePortrait(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
+  const view = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  let halfWidth, halfHeight, zoom;
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,20);
   camera.position.set(0,1.42,5);
   camera.lookAt(0,.15,0);
@@ -111,15 +116,14 @@ export function createCarePortrait(canvas) {
       if (!width || !height) return;
       renderer.setSize(width,height,false);
       const half = Math.max(.94,.97*height/width);
-      camera.top = half;
-      camera.bottom = -half;
-      camera.right = half*width/height;
-      camera.left = -camera.right;
-      camera.updateProjectionMatrix();
+      halfHeight = half;
+      halfWidth = half*width/height;
+      zoom = null;
     }
     const p = flower.physics;
-    flower.tickIdlePhysics(dt);
+    p.relax(dt, compute);
     if (current !== flower || revision !== change) {
+      if (current !== flower) zoom = null;
       fast = speed >= 3;
       current = flower;
       revision = change;
@@ -141,11 +145,34 @@ export function createCarePortrait(canvas) {
     const progress = growthProgress(flower,now,fast);
     const t = progress*progress*(3-2*progress);
     const position = plant.geometry.attributes.position;
-    for (let i=0;i<p.count;i++) position.setXYZ(i,
-      p.prevPx[i]*(1-t)+p.px[i]*t,p.prevPy[i]*(1-t)+p.py[i]*t,p.prevPz[i]*(1-t)+p.pz[i]*t);
+    // Include the pot and the rotated canopy in camera space. A trailing
+    // branch can extend much farther on one side than the other.
+    plant.updateWorldMatrix(true,false);
+    camera.updateMatrixWorld();
+    view.multiplyMatrices(camera.matrixWorldInverse, plant.matrixWorld);
+    let left=-.58, right=.58, bottom=-.72, top=.08;
+    for (let i=0;i<p.count;i++) {
+      point.set(p.prevPx[i]*(1-t)+p.px[i]*t,p.prevPy[i]*(1-t)+p.py[i]*t,p.prevPz[i]*(1-t)+p.pz[i]*t);
+      position.setXYZ(i,point.x,point.y,point.z);
+      point.applyMatrix4(view);
+      left=Math.min(left,point.x);
+      right=Math.max(right,point.x);
+      bottom=Math.min(bottom,point.y);
+      top=Math.max(top,point.y);
+    }
     position.needsUpdate = true;
     plant.geometry.computeVertexNormals();
     plant.geometry.computeBoundingSphere();
+    const fit = Math.min(1,1.72*halfWidth/(right-left),1.72*halfHeight/(top-bottom));
+    if (zoom == null || fit < zoom) zoom = fit;
+    const w=halfWidth/zoom, h=halfHeight/zoom;
+    const x=THREE.MathUtils.clamp(0,right-.86*w,left+.86*w);
+    const y=THREE.MathUtils.clamp(0,top-.86*h,bottom+.86*h);
+    camera.left=x-w;
+    camera.right=x+w;
+    camera.bottom=y-h;
+    camera.top=y+h;
+    camera.updateProjectionMatrix();
     const elapsed = event ? (now-event.time)/1000 : Infinity;
     droplets.visible = elapsed < 1;
     if (droplets.visible) {
@@ -168,6 +195,7 @@ export function createCarePortrait(canvas) {
     render,
     turn(dx) { model.rotation.y += dx*.012; },
     dispose() {
+      compute.dispose();
       scene.traverse(o => {
         if (o.isInstancedMesh) o.dispose();
         o.geometry?.dispose();

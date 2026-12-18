@@ -158,13 +158,13 @@ it('prevents copy number mutations from bypassing protected opcodes', () => {
 });
 
 it('shares a single division budget across two daughters without creating material', () => {
-  const parent = new Cell(1,{energy:.6,moisture:.36,structuralMass:.54});
+  const parent = new Cell(1,{energy:.6,structuralMass:.54});
   const chemical = generateAqueductContext(0).molecules[0].chemical;
   parent.storeChemical(chemical,1.2);
   const cells = [parent,parent.spawnDaughter(2,2),parent.spawnDaughter(3,1,false)];
   for (const cell of cells) {
     expect(cell.energy).toBeCloseTo(.14);
-    expect(cell.moisture).toBeCloseTo(.12);
+    expect(cell.turgor).toBeCloseTo(.4*chemical.traits.mobility/(.4*chemical.traits.mobility+.18));
     expect(cell.structuralMass).toBeCloseTo(.18);
     expect(cell.totalChemicalAmount()).toBeCloseTo(.4);
   }

@@ -48,7 +48,7 @@ export const config = {
     transitionCacheLimit: 2048,
   },
   hypergraph: {
-    maxVertices: 160,
+    maxVertices: 30000,
     minVertexDegree: 3,
     maxVertexDegree: 9,
     baseEdgeLength: 0.24,

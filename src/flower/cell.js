@@ -10,7 +10,6 @@ export class Cell {
   constructor(id, {
     generation = 0,
     energy = 0.58,
-    moisture = 0.72,
     structuralMass = 0.32,
     epigenetic = null,
   } = {}) {
@@ -18,7 +17,6 @@ export class Cell {
     this.age = 0;
     this.generation = generation;
     this.energy = energy;
-    this.moisture = moisture;
     this.lightExposure = 0.7;
     this.structuralMass = structuralMass;
     this.permeability = 0.55;
@@ -69,6 +67,19 @@ export class Cell {
     return this.storeChemical(chemical, amount, config.chemistry.maxCellSpecies - 2);
   }
 
+  // Mobile inventory supplies pressure against the local structural load.
+  // Proportional division preserves the ratio without copying a second pool.
+  get turgor() {
+    if (this._pressureRevision !== this._chemRevision) {
+      this._mobile = 0;
+      for (const {chemical,amount} of this.chemicals.values()) {
+        this._mobile += amount * chemical.traits.mobility;
+      }
+      this._pressureRevision = this._chemRevision;
+    }
+    return this._mobile / Math.max(1e-8, this._mobile + this.structuralMass);
+  }
+
   totalChemicalAmount() {
     let sum = 0;
     for (const entry of this.chemicals.values()) sum += entry.amount;
@@ -110,7 +121,6 @@ export class Cell {
       if (draw > 0.002) {
         const accepted = this.importChemical(chem, draw);
         entry.amount -= accepted;
-        this.moisture = clamp01(this.moisture + accepted * chem.traits.mobility * 0.36);
       }
     }
   }
@@ -132,7 +142,7 @@ export class Cell {
     const inv = 1 / Math.max(0.25, total);
     for (let i=0; i<4; i++) this.ligands[i] /= total + 0.25;
     this.state8[0] = clamp01(this.lightExposure);
-    this.state8[1] = clamp01(this.moisture);
+    this.state8[1] = clamp01(this.turgor);
     this.state8[2] = clamp01(this.energy);
     this.state8[3] = clamp01(this.structuralMass);
     this.state8[4] = clamp01((chromoLoad + photoLoad) * inv * 0.65);
@@ -172,11 +182,10 @@ export class Cell {
       rigidLoad += amount * chemical.traits.rigidity;
     }
 
-    const hydrationEfficiency = 0.32 + this.moisture * 0.68;
-    const solarGain = this.lightExposure * Math.min(0.42, photoCapacity) * hydrationEfficiency;
+    const pressureEfficiency = 0.32 + this.turgor * 0.68;
+    const solarGain = this.lightExposure * Math.min(0.42, photoCapacity) * pressureEfficiency;
     const upkeep = 0.032 + this.structuralMass * 0.025 + this.bloom * 0.018;
     this.energy = clamp01(this.energy + solarGain - upkeep);
-    this.moisture = clamp01(this.moisture - 0.024 * (0.5 + this.lightExposure * 0.7));
     this.structuralMass = clamp(this.structuralMass + 0.024 * rigidLoad / (1 + rigidLoad), 0, 0.95);
 
     // 3. Catalyzed molecular-graph reaction
@@ -285,7 +294,7 @@ export class Cell {
   canDivide(meristemGate = 0.42) {
     if (this.id === 0) return false;
     if (this.divisionCooldown > 0) return false;
-    return this.energy >= meristemGate && this.moisture >= 0.18 && this.totalChemicalAmount() >= 0.04;
+    return this.energy >= meristemGate && this.turgor >= 0.18 && this.totalChemicalAmount() >= 0.04;
   }
 
   /**
@@ -297,17 +306,14 @@ export class Cell {
     if (first) this.energy = clamp01(this.energy - 0.18);
     const share = 1 / (1 + siblingsLeft);
     const sharedEnergy = this.energy * share;
-    const sharedMoisture = this.moisture * share;
     const structuralMass = this.structuralMass * share;
     this.energy -= sharedEnergy;
-    this.moisture -= sharedMoisture;
     this.structuralMass -= structuralMass;
     this.divisionCooldown = 4;
 
     const daughter = new Cell(newId, {
       generation: this.generation + 1,
       energy: sharedEnergy,
-      moisture: sharedMoisture,
       structuralMass,
       epigenetic: this.epigenetic,
     });
@@ -331,7 +337,7 @@ export class Cell {
    */
   getAppearance() {
     if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision
-        && this._cachedBloom === this.bloom && this._cachedVitality === this.energy + this.moisture) {
+        && this._cachedBloom === this.bloom && this._cachedVitality === this.energy + this.turgor) {
       return this._cachedAppearance;
     }
 
@@ -367,7 +373,7 @@ export class Cell {
     }
 
     // Hydration/vitality dim when wilting
-    const vitalityShade = 0.58 + clamp01(this.energy * 0.5 + this.moisture * 0.5) * 0.42;
+    const vitalityShade = 0.58 + clamp01(this.energy * 0.5 + this.turgor * 0.5) * 0.42;
     const out = {
       r: clamp01(r * vitalityShade),
       g: clamp01(g * vitalityShade),
@@ -378,7 +384,7 @@ export class Cell {
     this._cachedAppearance = out;
     this._cachedAppearanceRev = this._chemRevision;
     this._cachedBloom = this.bloom;
-    this._cachedVitality = this.energy + this.moisture;
+    this._cachedVitality = this.energy + this.turgor;
     return out;
   }
 
@@ -389,7 +395,6 @@ export class Cell {
       age: this.age,
       generation: this.generation,
       energy: Number(this.energy.toFixed(4)),
-      moisture: Number(this.moisture.toFixed(4)),
       structuralMass: Number(this.structuralMass.toFixed(4)),
       permeability: Number(this.permeability.toFixed(4)),
       bloom: Number(this.bloom.toFixed(4)),
@@ -412,7 +417,6 @@ export class Cell {
     const cell = new Cell(Number(data?.id) || 0, {
       generation: Number(data?.generation) || 0,
       energy: Number(data?.energy) ?? 0.5,
-      moisture: Number(data?.moisture) ?? 0.6,
       structuralMass: Number(data?.structuralMass) ?? 0.3,
       epigenetic: data?.epigenetic,
     });
