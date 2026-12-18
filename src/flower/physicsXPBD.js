@@ -107,6 +107,7 @@ export class PhysicsXPBD {
     this.prevPx.set(this.px);
     this.prevPy.set(this.py);
     this.prevPz.set(this.pz);
+    this.previousReference = this.reference;
     if (this.reference) {
       this.px.set(this.reference.x);
       this.py.set(this.reference.y);
@@ -120,17 +121,35 @@ export class PhysicsXPBD {
     const h = 1 / 60;
     this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
     if (this.accumulator < h) return false;
-    const pose = this.reference ??= {
-      x: this.px.slice(), y: this.py.slice(), z: this.pz.slice(),
-      lastX: this.px.slice(), lastY: this.py.slice(), lastZ: this.pz.slice(),
-    };
+    if (!this.reference) {
+      const x = this.px.slice(), y = this.py.slice(), z = this.pz.slice();
+      const old = this.previousReference;
+      if (old) {
+        // Vertex slots are append-only. Preserve existing tissue displacement
+        // through a growth step without letting it enter the biological solve.
+        for (let i=1; i<old.count; i++) {
+          this.px[i] += this.prevPx[i] - old.x[i];
+          this.py[i] += this.prevPy[i] - old.y[i];
+          this.pz[i] += this.prevPz[i] - old.z[i];
+        }
+        this.previousReference = null;
+      }
+      this.reference = {
+        x, y, z, count: this.count,
+        lastX: this.px.slice(), lastY: this.py.slice(), lastZ: this.pz.slice(),
+      };
+    }
+    const pose = this.reference;
     while (this.accumulator >= h) {
       this.accumulator -= h;
       // Dissipate stored strain without injecting periodic forces. Turgid
       // tissue resists displacement more strongly than dehydrated tissue.
       for (let i=1; i<this.count; i++) {
         const x = this.px[i], y = this.py[i], z = this.pz[i];
-        const spring = (.3 + .6*this.turgor[i]) * h*h;
+        // Strain stiffening limits deflection without a hard position clamp.
+        const strainSq = ((x-pose.x[i])**2 + (y-pose.y[i])**2 + (z-pose.z[i])**2)
+          / (this.baseEdgeLength*this.baseEdgeLength);
+        const spring = (.3 + .6*this.turgor[i] + 2*strainSq) * h*h;
         this.px[i] += .55*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
         this.py[i] += .55*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
         this.pz[i] += .55*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
@@ -138,7 +157,10 @@ export class PhysicsXPBD {
         pose.lastY[i] = y;
         pose.lastZ[i] = z;
       }
-      this.projectConstraints(.12, true, .015);
+      // Growth loads persist between divisions. Let the tissue creep toward
+      // equilibrium under the same local light, turgor and tropism signals.
+      this.applyTropism(this.baseEdgeLength * h*h * 18);
+      this.projectConstraints(.12, true, .075);
     }
     return true;
   }
@@ -359,44 +381,47 @@ export class PhysicsXPBD {
     const n = this.count;
     if (n <= 1) return;
 
+    this.lightDirectionY = lightDirectionY;
     const totalIters = Math.max(4, iterations * 3);
     for (let iter = 0; iter < totalIters; iter++) {
       const progress = iter / Math.max(1, totalIters - 1);
       const alpha = 1.0 - progress * 0.88;
 
-      // 1. Gentle botanical tropism & radial opening (scaled by alpha so forces decay cleanly as constraints lock)
-      const forceScale = alpha * this.baseEdgeLength / 30;
-      for (let i = 1; i < n; i++) {
-        const w = this.invMass[i];
-        if (w === 0) continue;
-        const trop = this.tropism[i];
-        const turg = this.turgor[i];
-        const r = Math.hypot(this.px[i], this.pz[i]);
+      this.applyTropism(alpha * this.baseEdgeLength / 30);
+      this.projectConstraints(alpha, iter % 2 === 0, 1);
+    }
+  }
 
-        // Phototropism (>0 reaches upward) vs Hanging Vine cascade (<0 arches out and drapes over stone ledge!)
-        if (trop >= 0) {
-          this.py[i] += forceScale * (0.25 + trop * 0.9) * lightDirectionY * turg;
-          if (r > 1e-4) {
-            this.px[i] += (this.px[i] / r) * forceScale * 0.18;
-            this.pz[i] += (this.pz[i] / r) * forceScale * 0.18;
-          }
+  applyTropism(forceScale) {
+    const lightDirectionY = this.lightDirectionY ?? 1;
+    for (let i = 1; i < this.count; i++) {
+      const w = this.invMass[i];
+      if (w === 0) continue;
+      const trop = this.tropism[i];
+      const turg = this.turgor[i];
+      const r = Math.hypot(this.px[i], this.pz[i]);
+
+      // Phototropism (>0 reaches upward) vs Hanging Vine cascade (<0 arches out and drapes over stone ledge!)
+      if (trop >= 0) {
+        this.py[i] += forceScale * (0.25 + trop * 0.9) * lightDirectionY * turg;
+        if (r > 1e-4) {
+          this.px[i] += (this.px[i] / r) * forceScale * 0.18;
+          this.pz[i] += (this.pz[i] / r) * forceScale * 0.18;
+        }
+      } else {
+        // Arch outward past the stone basin rim first, then cascade gracefully downward!
+        if (r < this.ledgeRadius + 0.08) {
+          const rx = r > 1e-4 ? this.px[i] / r : Math.cos(i * 2.4);
+          const rz = r > 1e-4 ? this.pz[i] / r : Math.sin(i * 2.4);
+          this.px[i] += rx * forceScale * 0.95;
+          this.pz[i] += rz * forceScale * 0.95;
+          this.py[i] += forceScale * 0.12;
         } else {
-          // Arch outward past the stone basin rim first, then cascade gracefully downward!
-          if (r < this.ledgeRadius + 0.08) {
-            const rx = r > 1e-4 ? this.px[i] / r : Math.cos(i * 2.4);
-            const rz = r > 1e-4 ? this.pz[i] / r : Math.sin(i * 2.4);
-            this.px[i] += rx * forceScale * 0.95;
-            this.pz[i] += rz * forceScale * 0.95;
-            this.py[i] += forceScale * 0.12;
-          } else {
-            this.py[i] += forceScale * (trop * 1.15 - 0.35);
-            this.px[i] += (this.px[i] / r) * forceScale * 0.22;
-            this.pz[i] += (this.pz[i] / r) * forceScale * 0.22;
-          }
+          this.py[i] += forceScale * (trop * 1.15 - 0.35);
+          this.px[i] += (this.px[i] / r) * forceScale * 0.22;
+          this.pz[i] += (this.pz[i] / r) * forceScale * 0.22;
         }
       }
-
-      this.projectConstraints(alpha, iter % 2 === 0, 1);
     }
   }
 

@@ -47,8 +47,22 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     expect(frameB.some((x,i) => Math.abs(x-frameA[i]) > .001)).toBe(true);
     const displacement = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x,i) => Math.abs(x-b[i])));
     const lateMotion = displacement(frameB,frameC);
-    expect(lateMotion).toBeGreaterThan(.001);
-    expect(lateMotion).toBeLessThan(displacement(frameA,firstSecond) / 4);
+    // Distinguish sustained deformation from tiny floating-point drift or jitter.
+    expect(lateMotion).toBeGreaterThan(.005);
+    expect(lateMotion).toBeLessThan(displacement(frameA,firstSecond));
+    let peakStep = 0;
+    for (let i = 0; i < 1140; i++) {
+      const previous = vine.physics.py.slice();
+      vine.tickIdlePhysics();
+      peakStep = Math.max(peakStep, displacement(previous, vine.physics.py));
+    }
+    const afterThirtySeconds = vine.toRenderBuffers().positions;
+    expect(peakStep).toBeLessThan(.001);
+    expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(.04);
+    for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
+    const finalMotion = displacement(afterThirtySeconds,vine.toRenderBuffers().positions);
+    expect(finalMotion).toBeGreaterThan(.001);
+    expect(finalMotion).toBeLessThan(lateMotion);
     expect(vine.physics.getVertexPosition(0)).toEqual(root);
     expect(vine.toSnapshot()).toEqual(saved);
 
@@ -119,7 +133,7 @@ it('changes tissue growth when only the spring varies and replays the same input
 
 it('streams relaxed tissue and bloom positions after unfolding, then grows reproducibly', async () => {
   const { BufferGeometry, BufferAttribute, Mesh, Points } = await import('three');
-  const { updateTissuePositions } = await import('../../src/components/diorama/tissueMotion.js');
+  const { growthProgress, updateTissuePositions } = await import('../../src/components/diorama/tissueMotion.js');
   const create = () => new Flower({genotype: new Genotype(null, {seed: 101}), context: BABYLON_AQUEDUCT_PRESETS[0]});
   const flower = create(), control = create();
   for (const f of [flower, control]) f.grow(18);
@@ -129,9 +143,13 @@ it('streams relaxed tissue and bloom positions after unfolding, then grows repro
   mesh.geometry.setAttribute('position', position);
   points.geometry.setAttribute('position', new BufferAttribute(new Float32Array(3), 3));
   points.userData.indices = [1];
+  expect(growthProgress(flower, flower.lastGrowAt + 1100)).toBeCloseTo(.5);
+  expect(growthProgress(flower, flower.lastGrowAt + 900, true)).toBe(1);
   for (let frame=0; frame<300; frame++) {
     flower.tickIdlePhysics(1/30);
-    updateTissuePositions(flower.physics, mesh, points, .04);
+    const t = growthProgress(flower, flower.lastGrowAt + frame*1000/30);
+    updateTissuePositions(flower.physics, mesh, points, .04, t);
+    if (frame === 33) expect(position.array).toEqual(flower.toRenderBuffers(t).positions);
   }
   expect(position.version).toBe(300);
   expect(position.array).toEqual(flower.toRenderBuffers().positions);

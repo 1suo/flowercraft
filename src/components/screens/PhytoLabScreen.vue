@@ -339,10 +339,9 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { updateTissuePositions } from '../diorama/tissueMotion.js';
+import { growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { clamp01 } from '../../flower/determinism.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import SpecimenMiniPreview from '../hud/SpecimenMiniPreview.vue';
@@ -446,6 +445,7 @@ let wire = null;
 let marker = null;
 let bloomPoints = null;
 let lastSignature = '';
+let unfolded = true;
 
 function rebuildPedestalScene() {
   if (!scene) return;
@@ -504,17 +504,16 @@ function syncStudioSpecimen(now, dt = 0) {
   const flw = store.labFlowerRef;
   if (!flw) return;
 
-  const elapsed = now - (flw.lastGrowAt || 0);
-  const lerp = clamp01(elapsed / 420);
-  const isAnimating = lerp < 1;
+  const lerp = growthProgress(flw, now);
   const sig = `${flw.id}:${flw.age}:${store.simRevision}`;
-
   const moved = flw.tickIdlePhysics(dt);
-  if (!isAnimating && sig === lastSignature && flowerMesh) {
-    if (moved) updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03);
+  if (sig === lastSignature && flowerMesh) {
+    if (moved || !unfolded) updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp);
+    unfolded = lerp >= 1;
     return;
   }
-  lastSignature = isAnimating ? '' : sig;
+  lastSignature = sig;
+  unfolded = lerp >= 1;
 
   const buffers = flw.toRenderBuffers(lerp);
 
@@ -658,8 +657,10 @@ onMounted(() => {
     if (wire && store.labFlowerRef) {
       wire.visible = marker.visible = inspect.value;
       if (inspect.value) {
-        const pos = store.labFlowerRef.physics.getVertexPosition(cellId.value);
-        marker.position.set(pos.x,pos.y,pos.z);
+        const physics = store.labFlowerRef.physics;
+        const index = physics.faceIndices.indexOf(physics.idToIndex.get(cellId.value));
+        marker.visible = index >= 0;
+        if (marker.visible) marker.position.fromBufferAttribute(flowerMesh.geometry.attributes.position, index);
       }
     }
     renderer.render(scene, camera);

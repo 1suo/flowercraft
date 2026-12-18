@@ -26,7 +26,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FLOWER_PREVIEW_MAX_BYTES, FLOWER_PREVIEW_QUALITIES, FLOWER_PREVIEW_SIZE } from '../../contracts/preview.js';
-import { clamp01 } from '../../flower/determinism.js';
 import { Flower } from '../../flower/flower.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
@@ -42,7 +41,7 @@ const hoverPos = ref({ x: 0, y: 0 });
 
 import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
-import { updateTissuePositions } from './tissueMotion.js';
+import { growthProgress, updateTissuePositions } from './tissueMotion.js';
 import { terraceMaterial } from './terraceMaterial.js';
 
 const seasonTime = { value: 0 };
@@ -315,12 +314,14 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     if (!slot?.flower) continue;
 
     const stateKey = `${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
-    const elapsed = slot.flower.lastGrowAt > 0 ? nowMs - slot.flower.lastGrowAt : 1000;
-    const lerp = clamp01(elapsed / 420);
-
+    if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
+    const lerp = growthProgress(slot.flower, nowMs, handle.fast);
     const moved = slot.flower.tickIdlePhysics(dt);
-    if (handle.stateKey === stateKey && handle.unfolded) {
-      if (moved) updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04);
+    if (handle.stateKey === stateKey) {
+      if (moved || !handle.unfolded) {
+        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp);
+      }
+      handle.unfolded = lerp >= 1;
       continue;
     }
 
