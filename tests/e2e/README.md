@@ -3,7 +3,7 @@
 ## Scope
 Exercises real serverless API handlers (`api/sync.ts`, `api/lineages.ts`, `api/tonconnect-proof.ts`) over the deterministic in-memory document store (`memoryDatabase.ts`).
 
-- `sanctuaryLifecycleJourney.spec.ts`: Verifies HMAC-signed Telegram Mini App session bootstrap, 14-terrace `hg-sanctuary-1` persistence and Royal Amber accounting, immutable `hg01` + `hg-chem-1` Royal Lineage creation and listing, TonConnect proof challenge issuance, and clean workspace lineage deletion.
+- `sanctuaryLifecycleJourney.spec.ts`: Verifies HMAC-signed Telegram Mini App session bootstrap, `7×7` `edenica-modular-1` sanctuary persistence (`resources`, `cjmProgress`, `tiles`, `specimens`) and Amber progression accounting, immutable `hg01` + `hg-chem-1` Lineage creation and listing, TonConnect proof challenge issuance, and clean workspace lineage deletion.
 
 ## Execution
 - `npm run test:e2e`

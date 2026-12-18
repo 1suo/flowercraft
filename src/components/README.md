@@ -1,33 +1,35 @@
-# UI & 3D Diorama Components (`src/components/`)
+# Solar Lithic UI, Isometric 3D World & CJM Screens (`src/components/`)
 
 ## Overview
-Presents the **Hanging Gardens of Babylon** sanctuary across a full-viewport Three.js 3-tier Mesopotamian Ziggurat rendered through a quantized pixel-art + 4×4 Bayer ordered dither shader, paired with four dedicated, plain-English Babylonian interface screens.
+Implements **Edenica**'s **04 // Solar Lithic (Light)** editorial interface (with optional **02 // Obsidian Luxe** dark theme) across a sunlit isometric Three.js modular block world and four dedicated Customer Journey Map (CJM) screens (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`).
 
 ## Design System
-- `src/designTokens.js` and `src/assets/base.css` define the warm Mesopotamian twilight backdrop (`#110d14`), carved basalt/obsidian panels, Ishtar Gate lapis-lazuli banners, Babylonian gold-ochre & verdigris-jade action buttons (`.babylon-panel`, `.babylon-lapis-banner`, `.babylon-card`, `.babylon-btn`), `Cinzel` display headings, `Inter` body copy, and `JetBrains Mono` numeric readouts.
+- `src/designTokens.js` and `src/assets/base.css` define CSS custom properties for `[data-theme='light']` (default warm alabaster `#F5EFE4`, crisp white cards `#FFFFFF`, Lapis-Lazuli `#264B82` pills/CTAs, Terracotta `#C46D52` pills/friezes) and `[data-theme='dark']`, paired with `Plus Jakarta Sans` UI typography, `Cinzel` display accents, and `JetBrains Mono` numeric readouts.
 
 ## Component Structure
 
-### 1. 3D Ancient Babylon Diorama (`diorama/`)
-- `pixelPostShader.js`: Offscreen `THREE.WebGLRenderTarget` (`NearestFilter` downsampled by `pixelScale` `1× | 2× | 3×`) with `DepthTexture` crease darkening, selective pixel emissive bloom, and 4×4 Bayer ordered dithering.
-- `BabylonDiorama.vue`: Full-viewport Three.js scene hosting:
-  - Stepped sun-baked mudbrick and carved sandstone foundation plinth over a warm torch-amber floor glow.
-  - Glazed Ishtar Gate lapis-lazuli tile friezes, gold trim bands, crenellated merlons, ceremonial stone stairways, vaulted Babylonian brick arcades, and an upper cedar-and-lapis temple spring pergola.
-  - Four flickering bronze corner fire braziers and three stone aqueduct waterfall channels pouring into the lower Euphrates Lotus Canal.
-  - 14 raycast-interactive carved stone planter basins with hover tooltips and equilibrium-locked 2-manifold `Flower` geometries (`syncPlantMeshes` interpolates `prev → target` smoothly over `420 ms` during growth, then locks vertex buffers at exact static equilibrium with zero idle jitter), plus 256×256 `image/webp` (`<= 32 KiB`) portrait capture (`captureSelectedPortraitBlob()`) for TON DNA Store v5 minting.
+### 1. Isometric Modular 3D Diorama (`diorama/`)
+- `BabylonDiorama.vue`: High-DPI anti-aliased `THREE.OrthographicCamera` isometric renderer with `PCFSoftShadowMap` directional sunlight:
+  - Renders all `7×7` (`49`) modular terrace tiles: stepped alabaster foundations with terracotta friezes, locked outer stone parcels, fluted pillars, 4-column colonnade pavilions, summit temple spring shrines, 6-step staircases, `N/E/S/W` auto-joining turquoise aqueduct channels, vertical waterfall sluices with animated foam particles, lotus canal pools, and date-palm clusters on unplanted groves.
+  - Renders living closed-2-manifold `Flower` geometries on planted groves (`syncFlowerGeometries` interpolates `prev → target` smoothly over `420 ms` during growth, then holds exact static equilibrium with zero idle jitter).
+  - Exposes `captureLineagePortraitBlob(lineageRecord)` to render verified 256×256 `<= 32 KiB` `image/webp` portraits for TON DNA Store v5 minting.
 
-### 2. Four Babylonian Interface Screens (`hud/`)
-- `TopSanctuaryBar.vue`: Lapis-and-gold header displaying Season count, planted terrace count, active spring water, navigation tabs for the four primary screens (`1. Terraces`, `2. Royal Nursery`, `3. Aqueduct Spring`, `4. Herbarium & Chain`), primary `Advance Season` trigger, `Auto-Seasons (Off / Gentle / Fast)` toggle, and pixel mosaic resolution switch.
-- `TelemetryHud.vue`: Renders the active screen:
-  - **`1. Terraces` (`gardens`)**: Side/bottom Gardener panel with the 3-tier 14-basin terrace switcher, rotating specimen portrait (`SpecimenMiniPreview.vue`), plain-English adaptation bars (`Sunlight Capture`, `Water & Leaf Turgor`, `Stem & Arch Strength`, `Blossom & Seed Readiness`), synthesized plant pigment swatches, full-word actions (`Crossbreed & Select Offspring in Nursery`, `Nurture (+6 Growth)`, `Protect Plant / Royal Keeper ★`, `Save to Herbarium`, `Uproot & Compost`), 1-click founder seed sowing on empty stone basins, and the Natural Terrace Evolution toggle + Chronicle.
-  - **`2. Royal Nursery` (`nursery`)**: Spacious centered breeding workbench with Seed Parent and optional Pollen Mate selectors, variation strength (`Subtle`, `Balanced`, `Wild`), trait preservation checkboxes, and a 2×2 grid of cultivated k-medoids offspring cards (`Plant on Terrace` or `Choose 3D Basin`).
-  - **`3. Aqueduct Spring` (`aqueduct`)**: Dedicated water-chemistry workbench with the 4 Signature Babylonian Waters, flow-strength slider, procedural spring synthesis, mineral drift, and 2D covalent graph cards (`MoleculeGraphCard.vue`).
-  - **`4. Herbarium & Chain` (`herbarium`)**: Saved Royal Lineages manager, portable `BABYLON1:` Seed Scroll export/import, and TON DNA Store v5 wallet connection (`TonConnectButton`) & on-chain inscription.
-- `SpecimenMiniPreview.vue`: Zero-WebGL-context 2D pixel-canvas renderer projecting settled 3D `Flower` triangle facets and blossom highlights.
-- `MoleculeGraphCard.vue`: Planar spring-relaxed SVG molecular graph card displaying element atoms, covalent bond orders, plain-English biological roles, and graph-orbital pigment bars.
-- `ToastTicker.vue`: Warm bottom-left status toast stack.
+### 2. Persistent Bars, Garden HUD & Shared Visual Cards (`hud/`)
+- `TopSanctuaryBar.vue`: Editorial top bar with `EDENICA · LVL 0X`, `WATER`, `FLORA`, and `STONE` resource pills, `Season · Grow` trigger, and `☰` sanctuary menu (`Auto-Seasons`, `Solar Lithic / Obsidian Luxe` theme toggle, `Natural Selection` toggle, and `Generate New World (WFC)`).
+- `GardenOverlay.vue`: Floating top-right `TERRACE I..IV · +m` tile inspector & parcel-unlock card, guided CJM milestone card, planting target banner, and bottom `BUILD COSTS` horizontal modular architecture dock.
+- `BlockIsoIcon.vue`: Illustrated isometric SVG icons for `inspect`, `pillar`, `aqueduct`, `grove`, `sluice`, `stair`, `canal`, `pavilion`, and `shrine`.
+- `BottomCjmNav.vue`: 4-tab bottom navigation bar (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`).
+- `SpecimenMiniPreview.vue`: Zero-WebGL-context 2D canvas projection of settled 3D `Flower` triangle facets on an alabaster plinth for 2×2 breeding cards.
+- `MoleculeGraphCard.vue`: Force-directed 2D SVG covalent molecular graph card showing element nodes, bond orders, Hill formula, botanical role, and Beer-Lambert chromophore bar.
+- `ToastTicker.vue`: Editorial top-left status toast stack.
+
+### 3. Dedicated CJM Screens (`screens/`)
+- `PhytoLabScreen.vue` (`lab`): Split-view 3D perspective specimen pedestal studio (`OrbitControls`, `+1 / +5 Steps`, `Regrow`, `Plant in Garden`) + workbench switching between **Ontogenesis & GeneVM** (4 ecological fitness bars, `hg01` operon activity chips, expressed cellular chromophores) and **Artificial Selection** (1- or 2-parent homologous crossover, `Subtle / Balanced / Wild` stride, trait locks, and 2×2 `SpecimenMiniPreview` seedling cards with `Keep in Lab` & `Keep & Plant`).
+- `AlchemyScreen.vue` (`alchemy`): Active `hg-chem-1` spring inspector & concentration slider, 4 Signature Sanctuary Waters, procedural spring synthesis, live **Stoichiometric Reaction Crucible** (`condense`, `cyclize`, `chelate`, `cleave`), and `MoleculeGraphCard` grid.
+- `LineageScreen.vue` (`lineage`): Interactive SVG phylogenetic ancestry DAG laid out by generation with Bezier parent links, saved lineage manager (`Lab`, `Plant`, `Seed`, `Mint TON`, `Delete`), 5-chapter Sanctuary CJM checklist, `EDENICA1:` seed exchange, and `TonConnectButton` wallet verification.
 
 ## Related Components
+- [`../world/README.md`](../world/README.md)
 - [`../flower/README.md`](../flower/README.md)
 - [`../store/README.md`](../store/README.md)
 - [`../tonconnect/README.md`](../tonconnect/README.md)

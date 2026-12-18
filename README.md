@@ -1,27 +1,30 @@
-# System Architecture — Hanging Gardens of Babylon (Edenica)
+# System Architecture — Edenica
 
 ## Project Overview
-Hanging Gardens of Babylon (Edenica) is a real-time generative botanical ecosystem and breeding sanctuary built around three core simulation pillars:
-1. **Procedural Molecular-Graph Chemistry (`hg-chem-1`)** — stoichiometry-conserving molecular reactions and Beer-Lambert graph-orbital chromophore optics.
-2. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact 2-nucleotide bytecode with promoter/repressor competition, 4-slot epigenetic inheritance, and homologous 2-parent crossover.
-3. **Closed 2-Manifold Mesh Hypergraph + SoA XPBD Physics** — exact genus-0 oriented triangular tissue rewrites (`tip-extrude`, `ridge-split`, `petal-fan`, `edge-flip`) relaxed at 60 FPS across 14 simultaneous terrace basins.
+**Edenica** is a sunlit isometric Hanging Gardens world-builder, procedural chemistry studio, and generative botanical breeding sanctuary built around four core pillars:
+1. **Procedural Modular World & Hydrology (`edenica-modular-1`)** — 2D multi-octave Noise stepped terraces (`7×7`), Wave Function Collapse (WFC) modular Mesopotamian architecture, live downhill river/aqueduct/sluice hydrology, and unlockable/purchasable architectural units & outer parcels.
+2. **Procedural Molecular-Graph Chemistry (`hg-chem-1`)** — 10-element covalent graphs with 3-round Weisfeiler-Lehman canonical signatures, atom- and charge-conserving reactions (`condense`, `cyclize`, `chelate`, `cleave`), and Beer-Lambert graph-orbital chromophore optics.
+3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
+4. **Closed 2-Manifold Mesh Hypergraph + Static-Equilibrium XPBD Physics** — exact genus-0 oriented triangular tissue rewrites ($\chi = V - E + F = 2$) annealed to zero-jitter static equilibrium during `grow()` (`~0.33 ms/frame` at 60 FPS).
 
-The application renders an authentic Ancient Babylonian 3-tier stepped Ziggurat sanctuary (sun-baked mudbrick vaulted arcades, glazed Ishtar lapis-lazuli tile friezes, flickering bronze braziers, and stone aqueduct waterfalls) through a Three.js quantized pixel-art + 4×4 ordered Bayer dither shader alongside four clear, plain-English Babylonian screens (`1. Terraces`, `2. Royal Nursery`, `3. Aqueduct Spring`, `4. Herbarium & Chain`). It runs frictionlessly in standalone web browsers (`localStorage` + portable `BABYLON1:` seed scrolls) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain persistence.
+Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`localStorage` + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 
 ## Tech Stack
-- **Frontend:** Vue 3 (Composition API) + Vite + Pinia + Tailwind CSS (`JetBrains Mono` diegetic HUD)
-- **3D & Shaders:** Three.js (`WebGLRenderTarget` quantized pixel pass, 4×4 Bayer ordered dithering, linear-depth silhouette darkening, selective emissive pixel bloom)
-- **Simulation Engine:** Pure ESM + typed arrays (`Float32Array` / `Uint16Array` SoA XPBD solver; ~2.1 ms/frame across 13–14 live 3D manifold plants)
+- **Frontend:** Vue 3 (Composition API) + Vite + Pinia + Tailwind CSS (`Plus Jakarta Sans`, `Cinzel`, `JetBrains Mono`)
+- **3D Rendering:** Three.js (`THREE.OrthographicCamera` sunlit isometric modular block renderer with `PCFSoftShadowMap` + dedicated perspective `Phyto-Lab` 3D specimen pedestal studio)
+- **Simulation & World Engine:** Pure ESM + typed arrays (`Float32Array` / `Uint16Array` SoA XPBD + Noise/WFC hydrology)
 - **Backend Container:** Node.js 24 TypeScript Vercel Serverless Functions (`fra1`) + Supabase Postgres JSONB & Storage (`eu-central-1`) + grammY Telegram Bot
-- **Blockchain:** TON (`@ton/core`, `@ton/ton`, `@tonconnect/ui`, cryptographic `ton_proof` sessions, DNA Store v5 smart contract)
+- **Blockchain:** TON (`@ton/core`, `@ton/ton`, `@tonconnect/ui`, cryptographic `ton_proof` sessions (`x-edenica-wallet-session`), DNA Store v5 smart contract)
 
 ## Containers & Components
 
 ```mermaid
 flowchart LR
-  UI["3D Pixel Diorama & Telemetry HUD\n(src/components/)"] --> Store["Unified Sanctuary Store\n(src/store/)"]
-  Store --> Engine["Simulation & Ecology Engine\n(src/flower/)"]
-  Store --> Contracts["Shared Domain Contracts\n(src/contracts/)"]
+  UI["Solar Lithic 3D Isometric World & 4 CJM Screens\n(src/components/)"] --> Store["Unified Edenica Store\n(src/store/)"]
+  Store --> World["Noise + WFC Modular World & Hydrology\n(src/world/)"]
+  World --> Engine["Chemistry, GeneVM, Manifold & XPBD\n(src/flower/)"]
+  Store --> Engine
+  Store --> Contracts["CJM & Domain Contracts\n(src/contracts/)"]
   Store --> TONUI["TonConnect Provider\n(src/tonconnect/)"]
   Store <--> API["Serverless API\n(api/)"]
   API <--> DB["Supabase Postgres & Storage\n(supabase/)"]
@@ -30,28 +33,25 @@ flowchart LR
 ```
 
 ### 1. Frontend Application (`src/`)
-- **Simulation & Ecology Engine** ([`src/flower/README.md`](src/flower/README.md)): Procedural molecular graphs, `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, SoA XPBD physics, 14-basin Babylon terrace ecology, and k-medoids artificial selection funnel.
-- **3D Pixel Diorama & Diegetic HUD** ([`src/components/README.md`](src/components/README.md)): `BabylonDiorama.vue` + `pixelPostShader.js` and the floating `TelemetryHud.vue` (`Inspect`, `Breed`, `Aqueduct`, `Archive`).
-- **State Management** ([`src/store/README.md`](src/store/README.md)): Dual local/Telegram session lifecycle, `markRaw` zero-proxy 60 FPS ecosystem hosting, `BABYLON1:` seed codes, and TonConnect proof/mint orchestration.
-- **Shared Contracts** ([`src/contracts/README.md`](src/contracts/README.md)): Environment-neutral UUID-v4 <-> `uint128` TON node identity, workspace ownership, user snapshots, sanctuary terrace state, WebP preview digests, and TON RPC pacing.
-- **TonConnect Adapter** ([`src/tonconnect/README.md`](src/tonconnect/README.md)): Singleton TonConnect UI provider and server-challenged `ton_proof` verification lifecycle.
-- **Founder Seeds** ([`src/data/README.md`](src/data/README.md)): Curated `hg01` founder archetypes and Babylonian aqueduct pairings.
+- **Modular World & WFC Hydrology** ([`src/world/README.md`](src/world/README.md)): Stepped Noise elevation, WFC modular block placement, live downhill shrine-to-canal hydrology, unlockable/purchasable blocks & parcels, and `EdenicaModularEcosystem`.
+- **Biological Simulation Engine** ([`src/flower/README.md`](src/flower/README.md)): Procedural molecular graphs (`hg-chem-1`), `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, zero-jitter annealed XPBD physics, and k-medoids 4-offspring artificial selection screening.
+- **Solar Lithic UI, Isometric 3D Diorama & CJM Screens** ([`src/components/README.md`](src/components/README.md)): `BabylonDiorama.vue`, `TopSanctuaryBar.vue`, `GardenOverlay.vue`, `BottomCjmNav.vue`, and dedicated screens (`PhytoLabScreen.vue`, `AlchemyScreen.vue`, `LineageScreen.vue`).
+- **State Management** ([`src/store/README.md`](src/store/README.md)): Resource economy (`water`, `flora`, `stone`), CJM milestone progression, dual local/Telegram persistence, `EDENICA1:` seed exchange, and TON DNA Store v5 minting.
+- **Shared Contracts** ([`src/contracts/README.md`](src/contracts/README.md)): 5-chapter CJM progression (`cjm.js`), `edenica-modular-1` 49-tile sanctuary records, UUID-v4 <-> `uint128` TON node identity, WebP preview rules, and TON RPC pacing.
+- **TonConnect Adapter** ([`src/tonconnect/README.md`](src/tonconnect/README.md)) & **Founder Seeds** ([`src/data/README.md`](src/data/README.md)).
 
 ### 2. Backend Serverless Container (`api/`)
-- **Vercel Functions** ([`api/README.md`](api/README.md)) & **Shared Utilities** ([`api/_utils/README.md`](api/_utils/README.md)): 7 strictly typed endpoints (`sync`, `lineages`, `market`, `previews`, `tonconnect-proof`, `tonconnect-manifest` + `/api/readiness`, and `bot`).
-- **Database Schema** ([`supabase/README.md`](supabase/README.md)): Path-addressed Postgres JSONB document store and content-addressed WebP preview buckets.
+- **Vercel Functions** ([`api/README.md`](api/README.md)) & **Shared Utilities** ([`api/_utils/README.md`](api/_utils/README.md)): 7 typed endpoints (`sync`, `lineages`, `market`, `previews`, `tonconnect-proof`, `tonconnect-manifest` + `/api/readiness`, and `bot`).
+- **Database Schema** ([`supabase/README.md`](supabase/README.md)): Path-addressed Postgres JSONB store and content-addressed WebP preview bucket.
 
 ### 3. Diagnostics & Test Suites (`scripts/`, `tests/`)
 - **Simulation Invariants & Profiler** ([`scripts/README.md`](scripts/README.md)): `npm run test:core`, `npm run profile:chemistry`, and `npm run test:staging-readiness`.
-- **Contract & Lifecycle Suites** ([`tests/mvp/README.md`](tests/mvp/README.md), [`tests/e2e/README.md`](tests/e2e/README.md)): `npm run test:mvp` (50 deterministic specs) and `npm run test:e2e` (API lifecycle over `memoryDatabase`).
+- **Contract & Lifecycle Suites** ([`tests/mvp/README.md`](tests/mvp/README.md), [`tests/e2e/README.md`](tests/e2e/README.md)): `npm run test:mvp` and `npm run test:e2e`.
 
 ## Critical System Workflows
 
-### 1. Hybrid "Royal Gardener" Selection Loop
-1. **Top-Down Babylonian Aqueduct Hydrology:** The Summit Fountain infuses an active `hg-chem-1` molecular context into **Tier 3 (`Crown Aqueduct`, 3 basins, light `1.0`)**, which cascades with leached plant secondary metabolites into **Tier 2 (`Hanging Arcade`, 5 basins, light `0.76`)**, and finally enriches **Tier 1 (`Sanctuary Canal`, 6 paludarium waterline basins, light `0.52`, moisture `1.0`)**.
-2. **Natural Selection:** Every ecological season steps organisms top-down. Fitness emerges from solar chromophore capture, hydraulic turgor, structural stiffness vs. span, and floral bloom. Non-pinned maladapted or senescent plants compost back into basin enrichment, while thriving mature bloomers cross-pollinate and disperse mutated `hg01` seedlings into open terrace basins.
-3. **Artificial Selection (Human Judgement):** From the floating Telemetry HUD, the player crowns **Royal Keepers** (`♛`, immune to natural turnover and favored in pollination), prunes unwanted specimens, tunes or brews procedural Summit Aqueduct chemistry, and synthesizes **4 phenotypically diverse k-medoids offspring** (via 1-parent mutation or 2-parent homologous crossover with `Refine / Explore / Wild` stride and `Lock Form / Lock Color` filters) for immediate terrace placement.
-
-### 2. Portable Seeds & TON DNA Store v5 Persistence
-1. Any specimen or archived lineage exports instantaneously as a self-contained `BABYLON1:<base64url>` seed string bundling its `hg01` genotype and `hg-chem-1` aqueduct chemistry.
-2. When authenticated inside Telegram with a `ton_proof`-verified wallet, archiving and minting uploads a verified 256×256 WebP portrait (`<= 32 KiB`), publishes its SHA-256 digest to Supabase Storage, and submits `DeployDna` (`uint128` UUID-v4 node ID + `hg01` DNA + `hg-chem-1` canonical JSON + SHA-256 thumbnail hash) to TON DNA Store v5.
+### 1. Four-Screen Customer Journey Map (CJM)
+1. **`Garden` (Modular Architecture & Natural Selection):** Inspect and sculpt the isometric `7×7` Hanging Gardens. Spend harvested `Stone`, `Water`, and `Flora` in the bottom `BUILD COSTS` dock to build `Pillar`, `Aqueduct`, `Palm Grove`, `Sluice`, `Stairway`, `Canal`, `Colonnade Pavilion` (LVL 02), and `Temple Spring Shrine` (LVL 03) blocks or unlock outer parcels. Advancing seasons routes spring water and upstream plant metabolites downhill while natural selection disperses fit seedlings into irrigated groves.
+2. **`Phyto-Lab` (Ontogenesis, GeneVM & Artificial Selection):** Inspect any specimen on a close-up 3D pedestal (`+1 / +5 Steps`, `Regrow`), view live `hg01` GeneVM operon expression and ecological fitness, crossbreed 1 or 2 parents into **4 diverse k-medoids seedlings**, and keep or plant your chosen heir directly into the Garden.
+3. **`Alchemy` (Molecular Graphs & Stoichiometric Crucible):** Tune spring concentration, infuse signature Mesopotamian waters, or run live atom/charge-conserving reactions (`condense`, `cyclize`, `chelate`, `cleave`) between dissolved molecular graphs to synthesize novel floral chromophores.
+4. **`Lineage` (Phylogenetic Tree, `EDENICA1:` Seeds & TON Chain):** Explore the interactive SVG ancestry DAG, track the 5 CJM architect milestones, exchange offline-verifiable `EDENICA1:<base64url>` seed strings, and mint immutable `DeployDna` records + 256×256 WebP portraits to TON DNA Store v5.
