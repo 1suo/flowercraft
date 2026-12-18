@@ -39,7 +39,27 @@ export function packTissue(p) {
       links[cb + 2] = edge;
     }
   }
-  const params=new Float32Array([p.baseEdgeLength,p.ledgeRadius,p.maxCascadeDrop,p.lightDirectionY ?? 1]);
+  const maxBoxes = 48;
+  const params = new Float32Array(8 + maxBoxes * 8);
+  params[0] = p.baseEdgeLength;
+  params[1] = p.ledgeRadius;
+  params[2] = p.maxCascadeDrop;
+  params[3] = p.lightDirectionY ?? 1;
+  params[4] = Math.min(-0.02, p.groundFloorY ?? -p.maxCascadeDrop);
+  const boxCount = Math.min(maxBoxes, p.envBoxCount || 0);
+  params[5] = boxCount;
+  params[6] = p.envSafeRadiusSq || 0;
+  for (let b = 0; b < boxCount; b++) {
+    const src = b * 7;
+    const dst = 8 + b * 8;
+    params[dst] = p.envBoxes[src];
+    params[dst + 1] = p.envBoxes[src + 1];
+    params[dst + 2] = p.envBoxes[src + 2];
+    params[dst + 3] = p.envBoxes[src + 6];
+    params[dst + 4] = p.envBoxes[src + 3];
+    params[dst + 5] = p.envBoxes[src + 4];
+    params[dst + 6] = p.envBoxes[src + 5];
+  }
   return {state,traits,offsets,links,params};
 }
 

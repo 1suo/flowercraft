@@ -12,6 +12,10 @@ export class PhysicsXPBD {
     this.baseEdgeLength = baseEdgeLength;
     this.ledgeRadius = ledgeRadius;
     this.maxCascadeDrop = maxCascadeDrop;
+    this.groundFloorY = -maxCascadeDrop;
+    this.envBoxes = new Float32Array(0);
+    this.envBoxCount = 0;
+    this.envSafeRadiusSq = 0;
 
     this.capacity = 0;
     this.count = 0;
@@ -161,29 +165,86 @@ export class PhysicsXPBD {
     }
   }
 
+  setEnvironmentColliders({
+    groundFloorY = -this.maxCascadeDrop,
+    boxes = null,
+    count = 0,
+    safeRadius = 0,
+  } = {}) {
+    this.groundFloorY = Number.isFinite(groundFloorY) ? groundFloorY : -this.maxCascadeDrop;
+    this.envBoxes = boxes instanceof Float32Array ? boxes : new Float32Array(0);
+    this.envBoxCount = Math.min(Math.max(0, count | 0), Math.floor(this.envBoxes.length / 7));
+    this.envSafeRadiusSq = safeRadius > 0 ? safeRadius * safeRadius : 0;
+    this.solveVersion = (this.solveVersion ?? 0) + 1;
+  }
+
   relax(dt, accelerator) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
     const h = 1 / 60;
-    this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
-    if (this.accumulator < h) return false;
+    let initializedPose = false;
     if (!this.reference) {
       const x = this.px.slice(), y = this.py.slice(), z = this.pz.slice();
       const old = this.previousReference;
       if (old) {
         // Vertex slots are append-only. Preserve existing tissue displacement
-        // through a growth step without letting it enter the biological solve.
-        for (let i=1; i<old.count; i++) {
-          this.px[i] += this.prevPx[i] - old.x[i];
-          this.py[i] += this.prevPy[i] - old.y[i];
-          this.pz[i] += this.prevPz[i] - old.z[i];
+        // through a growth step and propagate local tip displacement to newly
+        // divided daughter vertices so budding never snaps back or tears.
+        const n = this.count;
+        const dx = new Float32Array(n);
+        const dy = new Float32Array(n);
+        const dz = new Float32Array(n);
+        const existing = Math.min(old.count, n);
+        for (let i = 1; i < existing; i++) {
+          const ox = this.prevPx[i] - old.x[i];
+          const oy = this.prevPy[i] - old.y[i];
+          const oz = this.prevPz[i] - old.z[i];
+          dx[i] = ox;
+          dy[i] = oy;
+          dz[i] = oz;
+          this.px[i] += ox;
+          this.py[i] += oy;
+          this.pz[i] += oz;
+        }
+        for (let i = existing; i < n; i++) {
+          const start = this.adjOffsets[i];
+          const end = this.adjOffsets[i + 1];
+          let sx = 0, sy = 0, sz = 0, cnt = 0;
+          for (let k = start; k < end; k++) {
+            const nb = this.adjTargets[k];
+            if (nb < i) {
+              sx += dx[nb];
+              sy += dy[nb];
+              sz += dz[nb];
+              cnt++;
+            }
+          }
+          if (cnt > 0) {
+            const inv = 1 / cnt;
+            const ox = sx * inv;
+            const oy = sy * inv;
+            const oz = sz * inv;
+            dx[i] = ox;
+            dy[i] = oy;
+            dz[i] = oz;
+            this.px[i] += ox;
+            this.py[i] += oy;
+            this.pz[i] += oz;
+            this.prevPx[i] += ox;
+            this.prevPy[i] += oy;
+            this.prevPz[i] += oz;
+          }
         }
         this.previousReference = null;
+        this._poseRevision++;
+        initializedPose = true;
       }
       this.reference = {
         x, y, z, count: this.count,
         lastX: this.px.slice(), lastY: this.py.slice(), lastZ: this.pz.slice(),
       };
     }
+    this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
+    if (this.accumulator < h) return initializedPose;
     const pose = this.reference;
     if (accelerator?.advance(this)) return true;
     while (this.accumulator >= h) {
@@ -206,7 +267,7 @@ export class PhysicsXPBD {
       // Growth loads persist between divisions. Let the tissue creep toward
       // equilibrium under the same local light, turgor and tropism signals.
       this.applyTropism(this.baseEdgeLength * h*h * 18);
-      this.projectConstraints(.12, true, .075);
+      this.projectConstraints(.12, true, .075, 1);
     }
     this._poseRevision++;
     return true;
@@ -527,7 +588,7 @@ export class PhysicsXPBD {
       const alpha = 1.0 - progress * 0.88;
 
       this.applyTropism(alpha * this.baseEdgeLength / 30);
-      this.projectConstraints(alpha, iter % 4 === 0 || iter === totalIters - 1, 1);
+      this.projectConstraints(alpha, iter % 4 === 0 || iter === totalIters - 1, 1, 3);
     }
     this._poseRevision++;
   }
@@ -536,34 +597,42 @@ export class PhysicsXPBD {
     const lightDirectionY = this.lightDirectionY ?? 1;
     const { px, py, pz, invMass, tropism, turgor, count } = this;
     const rim = this.ledgeRadius + 0.08;
+    const coreR = this.baseEdgeLength * 1.5;
     for (let i = 1; i < count; i++) {
       const w = invMass[i];
       if (w === 0) continue;
       const trop = tropism[i];
       const turg = turgor[i];
       const x = px[i];
+      const y = py[i];
       const z = pz[i];
       const r = Math.sqrt(x * x + z * z);
 
-      // Phototropism (>0 reaches upward) vs Hanging Vine cascade (<0 arches out and drapes over stone ledge!)
+      // Downward gravitational acceleration increases as turgor falls; active
+      // phototropic lift scales by invMass (F/m) and hydraulic head loss with height
+      // so heavy or tall canopies naturally arch under their own weight.
+      const grav = 0.30 + 0.24 * (1 - turg);
       if (trop >= 0) {
-        py[i] += forceScale * (0.25 + trop * 0.9) * lightDirectionY * turg;
-        if (r > 1e-4) {
-          const s = (forceScale * 0.18) / r;
+        const head = 1 / (1 + Math.max(0, y) * 1.8);
+        const lift = (0.34 + trop * 0.92) * lightDirectionY * turg * Math.min(1.1, w) * head;
+        py[i] = y + forceScale * (lift - grav);
+        if (r > 1e-4 && r < coreR) {
+          const s = (forceScale * 0.08 * (1 - r / coreR)) / r;
           px[i] = x + x * s;
           pz[i] = z + z * s;
         }
       } else {
-        // Arch outward past the stone basin rim first, then cascade gracefully downward!
+        // Arch outward past the stone basin rim first, then cascade downward under gravity!
         if (r < rim) {
           const rx = r > 1e-4 ? x / r : Math.cos(i * 2.4);
           const rz = r > 1e-4 ? z / r : Math.sin(i * 2.4);
-          px[i] = x + rx * forceScale * 0.95;
-          pz[i] = z + rz * forceScale * 0.95;
-          py[i] += forceScale * 0.12;
+          const archFade = 0.45 + 0.55 * (1 - r / rim);
+          px[i] = x + rx * forceScale * 0.90 * archFade;
+          pz[i] = z + rz * forceScale * 0.90 * archFade;
+          py[i] = y + forceScale * (0.14 * turg - grav * 0.4);
         } else {
-          const s = (forceScale * 0.22) / r;
-          py[i] += forceScale * (trop * 1.15 - 0.35);
+          const s = (forceScale * 0.08 / (1 + (r - rim) * 2.5)) / r;
+          py[i] = y + forceScale * (trop * 1.05 - grav);
           px[i] = x + x * s;
           pz[i] = z + z * s;
         }
@@ -571,7 +640,7 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength) {
+  projectConstraints(alpha, separate, strength, edgePasses = 1) {
     const n = this.count;
     const repulseR = this.baseEdgeLength * 0.52;
     const repulseR2 = repulseR * repulseR;
@@ -579,29 +648,31 @@ export class PhysicsXPBD {
 
     // 2. Structural edge distance constraints (primary shape authority)
     const edgeStiff = strength * 0.78;
-    for (let e = 0; e < edgeCount; e++) {
-      const a = edgeA[e];
-      const b = edgeB[e];
-      const wA = invMass[a];
-      const wB = invMass[b];
-      const wSum = wA + wB;
-      if (wSum === 0) continue;
+    for (let pass = 0; pass < edgePasses; pass++) {
+      for (let e = 0; e < edgeCount; e++) {
+        const a = edgeA[e];
+        const b = edgeB[e];
+        const wA = invMass[a];
+        const wB = invMass[b];
+        const wSum = wA + wB;
+        if (wSum === 0) continue;
 
-      const dx = px[b] - px[a];
-      const dy = py[b] - py[a];
-      const dz = pz[b] - pz[a];
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (dist < 1e-6) continue;
+        const dx = px[b] - px[a];
+        const dy = py[b] - py[a];
+        const dz = pz[b] - pz[a];
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist < 1e-6) continue;
 
-      const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
-      const cA = corr * wA;
-      const cB = corr * wB;
-      px[a] += dx * cA;
-      py[a] += dy * cA;
-      pz[a] += dz * cA;
-      px[b] -= dx * cB;
-      py[b] -= dy * cB;
-      pz[b] -= dz * cB;
+        const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
+        const cA = corr * wA;
+        const cB = corr * wB;
+        px[a] += dx * cA;
+        py[a] += dy * cA;
+        pz[a] += dz * cA;
+        px[b] -= dx * cB;
+        py[b] -= dy * cB;
+        pz[b] -= dz * cB;
+      }
     }
 
     // 3. Soft frustration-free cross-hinge bending constraints
@@ -695,26 +766,76 @@ export class PhysicsXPBD {
       }
     }
 
-    // 5. Stone planter basin & Babylonian masonry wall cascade boundary
+    // 5. Stone planter basin, masonry wall cascade boundary & surrounding architectural colliders
     px[0] = 0;
     py[0] = 0.02;
     pz[0] = 0;
     const ledgeR = this.ledgeRadius;
     const wallR = ledgeR + 0.06;
-    const minDrop = -this.maxCascadeDrop;
+    const floorY = Math.min(-0.02, this.groundFloorY);
+    const boxCount = this.envBoxCount;
+    const boxes = this.envBoxes;
+    const safeR2 = this.envSafeRadiusSq;
     for (let i = 1; i < n; i++) {
-      const x = px[i];
-      const z = pz[i];
-      const r = Math.sqrt(x * x + z * z);
+      let x = px[i];
+      let z = pz[i];
+      const r2 = x * x + z * z;
+      const r = Math.sqrt(r2);
       if (r < ledgeR) {
         if (py[i] < 0.03) py[i] = 0.03;
       } else {
-        if (py[i] < minDrop) py[i] = minDrop;
+        if (py[i] < floorY) py[i] = floorY;
         if (py[i] < 0.02 && r < wallR) {
           const scaleOut = wallR / Math.max(1e-4, r);
-          px[i] = x * scaleOut;
-          pz[i] = z * scaleOut;
+          x *= scaleOut;
+          z *= scaleOut;
+          px[i] = x;
+          pz[i] = z;
         }
+      }
+
+      if (boxCount > 0 && !(py[i] >= 0.03 && x * x + z * z < safeR2)) {
+        let y = py[i];
+        for (let b = 0; b < boxCount; b++) {
+          const o = b * 7;
+          const minX = boxes[o];
+          if (x <= minX) continue;
+          const maxX = boxes[o + 3];
+          if (x >= maxX) continue;
+          const minY = boxes[o + 1];
+          if (y <= minY) continue;
+          const maxY = boxes[o + 4];
+          if (y >= maxY) continue;
+          const minZ = boxes[o + 2];
+          if (z <= minZ) continue;
+          const maxZ = boxes[o + 5];
+          if (z >= maxZ) continue;
+
+          let best = x - minX;
+          let axis = 0;
+          const dxHi = maxX - x;
+          if (dxHi < best) { best = dxHi; axis = 1; }
+          if (boxes[o + 6] > 0.5) {
+            const dyLo = y - minY;
+            if (dyLo < best) { best = dyLo; axis = 2; }
+          }
+          const dyHi = maxY - y;
+          if (dyHi < best) { best = dyHi; axis = 3; }
+          const dzLo = z - minZ;
+          if (dzLo < best) { best = dzLo; axis = 4; }
+          const dzHi = maxZ - z;
+          if (dzHi < best) { axis = 5; }
+
+          if (axis === 0) x = minX;
+          else if (axis === 1) x = maxX;
+          else if (axis === 2) y = minY;
+          else if (axis === 3) y = maxY;
+          else if (axis === 4) z = minZ;
+          else z = maxZ;
+        }
+        px[i] = x;
+        py[i] = y;
+        pz[i] = z;
       }
     }
   }

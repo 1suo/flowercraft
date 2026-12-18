@@ -30,6 +30,7 @@ import { Flower } from '../../flower/flower.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef } from '../../world/blocks.js';
+import { PLANT_WORLD_SCALE } from '../../world/environmentColliders.js';
 
 import { createIdleCompute } from '../../flower/idleCompute.js';
 let computeOwner;
@@ -63,8 +64,8 @@ let fillLight = null;
 
 let pickableMeshes = [];
 let selectionFrameMesh = null;
-const plantScale = .56;
-const flowerMeshByTile = new Map(); // tileIndex -> { mesh, bloomPoints, stateKey, unfolded }
+const plantScale = PLANT_WORLD_SCALE;
+const flowerMeshByTile = new Map(); // tileIndex -> { flower, mesh, bloomPoints, stateKey, unfolded, fast }
 let builtArchitectureSig = '';
 let targetGroup;
 let builtTargetSig = '';
@@ -114,6 +115,23 @@ function getThemePalette(isDark = false) {
   };
 }
 
+function disposeFlowerHandle(handle) {
+  if (!handle) return;
+  handle.mesh?.removeFromParent();
+  handle.bloomPoints?.removeFromParent();
+  handle.mesh?.geometry?.dispose();
+  handle.mesh?.material?.dispose();
+  handle.bloomPoints?.geometry?.dispose();
+  handle.bloomPoints?.material?.dispose();
+}
+
+function disposeAllFlowerHandles() {
+  for (const handle of flowerMeshByTile.values()) {
+    disposeFlowerHandle(handle);
+  }
+  flowerMeshByTile.clear();
+}
+
 function disposeWorld() {
   if (!worldGroup) return;
   const resources = new Set();
@@ -144,12 +162,25 @@ function rebuildModularArchitecture() {
     sunLight.color.setHex(pal.sunColor);
   }
 
+  // Detach live flower meshes before disposing masonry so surviving organisms
+  // retain their vertex buffers, camera focus identity, and unfolding state.
+  const previousByFlower = new Map();
+  for (const handle of flowerMeshByTile.values()) {
+    handle.mesh?.removeFromParent();
+    handle.bloomPoints?.removeFromParent();
+    if (handle.flower && !previousByFlower.has(handle.flower)) {
+      previousByFlower.set(handle.flower, handle);
+    } else {
+      disposeFlowerHandle(handle);
+    }
+  }
+  flowerMeshByTile.clear();
+
   disposeWorld();
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
   pickableMeshes = [];
-  flowerMeshByTile.clear();
 
   const surface = terraceMaterial(seasonTime, eco.seed);
   const lockedMat = new THREE.MeshBasicMaterial({ color: pal.lockedPlate, transparent: true,
@@ -188,45 +219,62 @@ function rebuildModularArchitecture() {
     if (tile.blockType === 'grove') {
       const slot = eco.getSpecimenSlot(tile.index);
       if (slot?.flower) {
-        // Mount live equilibrium-settled 3D procedural hypergraph Flower!
-        const flwGeo = new THREE.BufferGeometry();
-        const flwMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.58,
-          metalness: 0.04,
-          side: THREE.DoubleSide,
-          flatShading: true,
-        });
-        const flwMesh = new THREE.Mesh(flwGeo, flwMat);
-        flwMesh.position.y = topY + 0.06;
-        flwMesh.scale.setScalar(plantScale);
-        flwMesh.castShadow = true;
-        flwMesh.receiveShadow = true;
-        flwMesh.userData = { tileIndex: tile.index };
-        tileGroup.add(flwMesh);
-        pickableMeshes.push(flwMesh);
+        const reused = previousByFlower.get(slot.flower);
+        if (reused) {
+          previousByFlower.delete(slot.flower);
+          reused.mesh.position.y = topY + 0.06;
+          reused.mesh.userData = { tileIndex: tile.index };
+          reused.bloomPoints.position.y = topY + 0.06;
+          tileGroup.add(reused.mesh);
+          pickableMeshes.push(reused.mesh);
+          tileGroup.add(reused.bloomPoints);
+          flowerMeshByTile.set(tile.index, reused);
+        } else {
+          // Mount live equilibrium-settled 3D procedural hypergraph Flower!
+          const flwGeo = new THREE.BufferGeometry();
+          const flwMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.58,
+            metalness: 0.04,
+            side: THREE.DoubleSide,
+            flatShading: true,
+          });
+          const flwMesh = new THREE.Mesh(flwGeo, flwMat);
+          flwMesh.position.y = topY + 0.06;
+          flwMesh.scale.setScalar(plantScale);
+          flwMesh.castShadow = true;
+          flwMesh.receiveShadow = true;
+          flwMesh.userData = { tileIndex: tile.index };
+          tileGroup.add(flwMesh);
+          pickableMeshes.push(flwMesh);
 
-        const bloomGeo = new THREE.BufferGeometry();
-        const bloomMat = new THREE.PointsMaterial({
-          size: 2,
-          sizeAttenuation: false,
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.92,
-        });
-        const bloomPts = new THREE.Points(bloomGeo, bloomMat);
-        bloomPts.position.y = topY + 0.06;
-        bloomPts.scale.setScalar(plantScale);
-        tileGroup.add(bloomPts);
+          const bloomGeo = new THREE.BufferGeometry();
+          const bloomMat = new THREE.PointsMaterial({
+            size: 2,
+            sizeAttenuation: false,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.92,
+          });
+          const bloomPts = new THREE.Points(bloomGeo, bloomMat);
+          bloomPts.position.y = topY + 0.06;
+          bloomPts.scale.setScalar(plantScale);
+          tileGroup.add(bloomPts);
 
-        flowerMeshByTile.set(tile.index, {
-          mesh: flwMesh,
-          bloomPoints: bloomPts,
-          stateKey: '',
-          unfolded: false,
-        });
+          flowerMeshByTile.set(tile.index, {
+            flower: slot.flower,
+            mesh: flwMesh,
+            bloomPoints: bloomPts,
+            stateKey: '',
+            unfolded: false,
+          });
+        }
       }
     }
+  }
+
+  for (const retired of previousByFlower.values()) {
+    disposeFlowerHandle(retired);
   }
 
   // Crisp Selection Outline Frame
@@ -689,6 +737,7 @@ onBeforeUnmount(() => {
   if (resizeObserver) resizeObserver.disconnect();
   compute.dispose();
   if (controls) controls.dispose();
+  disposeAllFlowerHandles();
   disposeWorld();
   if (renderer) renderer.dispose();
 });

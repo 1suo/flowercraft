@@ -6,6 +6,7 @@ import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSelection.js';
 import { getBlockDef, MAX_ELEVATION } from './blocks.js';
+import { buildGroveEnvironmentColliders } from './environmentColliders.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
 export const GROVE_LEDGE_RADIUS = 0.44;
@@ -85,6 +86,7 @@ export class EdenicaModularEcosystem {
         generation: 0,
         ledgeRadius: GROVE_LEDGE_RADIUS,
       });
+      this.syncFlowerEnvironment(tile.index, flower);
       flower.grow(initialAge, {
         terraceLight: tile.sunlight,
         terraceMoisture: Math.max(0.55, tile.irrigation),
@@ -151,6 +153,20 @@ export class EdenicaModularEcosystem {
     return true;
   }
 
+  syncFlowerEnvironment(tileIndex, flower) {
+    if (!flower?.physics) return;
+    flower.physics.ledgeRadius = GROVE_LEDGE_RADIUS;
+    flower.physics.setEnvironmentColliders(buildGroveEnvironmentColliders(this.world, tileIndex));
+  }
+
+  _syncAllEnvironmentColliders() {
+    for (const slot of this.specimensByTile.values()) {
+      if (slot.flower) {
+        this.syncFlowerEnvironment(slot.tileIndex, slot.flower);
+      }
+    }
+  }
+
   canPlant(tileIndex) {
     const tile = this.tiles[tileIndex];
     return tile?.unlocked && tile.blockType === 'grove' && !this.specimensByTile.get(tileIndex)?.flower;
@@ -159,7 +175,7 @@ export class EdenicaModularEcosystem {
   placeSpecimenOnTile(tileIndex, flower, { nodeId = null, pinned = false } = {}) {
     this._flushPendingSeason();
     if (!this.canPlant(tileIndex)) return false;
-    flower.physics.ledgeRadius = GROVE_LEDGE_RADIUS;
+    this.syncFlowerEnvironment(tileIndex, flower);
     this.specimensByTile.set(tileIndex, {
       tileIndex,
       nodeId: nodeId || flower.id,
@@ -221,6 +237,7 @@ export class EdenicaModularEcosystem {
     }
 
     recomputeWorldHydrology(this.world);
+    this._syncAllEnvironmentColliders();
     return { ok: true, tile };
   }
 
@@ -230,6 +247,7 @@ export class EdenicaModularEcosystem {
     if (!tile || !tile.unlocked) return false;
     tile.facing = (tile.facing + 1) & 3;
     recomputeWorldHydrology(this.world);
+    this._syncAllEnvironmentColliders();
     return true;
   }
 
@@ -241,6 +259,7 @@ export class EdenicaModularEcosystem {
     if (next === tile.elevation) return false;
     tile.elevation = next;
     recomputeWorldHydrology(this.world);
+    this._syncAllEnvironmentColliders();
     return true;
   }
 
@@ -250,6 +269,7 @@ export class EdenicaModularEcosystem {
     if (!tile || tile.unlocked) return false;
     tile.unlocked = true;
     recomputeWorldHydrology(this.world);
+    this._syncAllEnvironmentColliders();
     this._logEvent(`Unlocked outer terrace parcel (${tile.x + 1}, ${tile.z + 1})`);
     return true;
   }
@@ -375,6 +395,7 @@ export class EdenicaModularEcosystem {
 
     // Natural selection: withering on severely dry/maladapted groves & seed dispersal into empty irrigated groves
     if (this.naturalSelectionEnabled) {
+      const uprootedThisSeason = new Set();
       for (const slot of job.activeGroves) {
         if (slot.pinned || !slot.flower || this.specimensByTile.get(slot.tileIndex)?.flower !== slot.flower) continue;
         const flw = slot.flower;
@@ -385,6 +406,7 @@ export class EdenicaModularEcosystem {
             slot.tileIndex,
             starved ? 'withered from low irrigation' : 'completed natural lifecycle',
           );
+          uprootedThisSeason.add(slot.tileIndex);
         }
       }
 
@@ -392,6 +414,7 @@ export class EdenicaModularEcosystem {
         (t) => t.unlocked
           && t.blockType === 'grove'
           && t.irrigation >= 0.38
+          && !uprootedThisSeason.has(t.index)
           && !this.specimensByTile.get(t.index)?.flower,
       );
 
@@ -425,7 +448,8 @@ export class EdenicaModularEcosystem {
             parentIds,
             ledgeRadius: GROVE_LEDGE_RADIUS,
           });
-          seedling.grow(6, {
+          this.syncFlowerEnvironment(targetTile.index, seedling);
+          seedling.grow(2, {
             terraceLight: targetTile.sunlight,
             terraceMoisture: targetTile.irrigation,
             physicsStepsPerGrow: 8,
@@ -618,6 +642,7 @@ export class EdenicaModularEcosystem {
       }
     }
 
+    this._syncAllEnvironmentColliders();
     this._recordHistory();
     return true;
   }

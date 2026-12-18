@@ -245,3 +245,87 @@ it('uses the smaller 0.16 reference edge length and deduplicates specimen snapsh
   };
   expect(Flower.fromSnapshot(legacySnap).toSnapshot()).toEqual(Flower.fromSnapshot(snap).toSnapshot());
 });
+
+it('balances gravity and hydraulic head without hyper-stretching stems, preserves daughter displacement on division, and collides with environment AABBs', async () => {
+  const { packTissue } = await import('../../src/flower/idleCompute.js');
+  const plant = new Flower({
+    genotype: buildFounderLineages()[0].genotypeHex,
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.44,
+  });
+  plant.grow(48, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 8 });
+  for (let i = 0; i < 120; i++) plant.tickIdlePhysics();
+
+  const p = plant.physics;
+  let maxY = -Infinity;
+  let maxStretch = 0;
+  let maxBasalStretch = 0;
+  for (let i = 1; i < p.count; i++) {
+    if (p.py[i] > maxY) maxY = p.py[i];
+  }
+  for (let e = 0; e < p.edgeCount; e++) {
+    const a = p.edgeA[e];
+    const b = p.edgeB[e];
+    const dist = Math.hypot(p.px[b] - p.px[a], p.py[b] - p.py[a], p.pz[b] - p.pz[a]);
+    const ratio = dist / p.edgeRest[e];
+    maxStretch = Math.max(maxStretch, ratio);
+    if (a === 0 || b === 0) maxBasalStretch = Math.max(maxBasalStretch, ratio);
+  }
+  expect(maxY).toBeLessThan(1.6);
+  expect(maxBasalStretch).toBeLessThan(1.35);
+  expect(maxStretch).toBeLessThan(2.1);
+
+  // Sub-60Hz display frame immediately after division must preserve live parent displacement on daughters
+  const oldCount = p.count;
+  // Apply a coherent lateral sway to the live pose before growing so displacement inheritance is exercised
+  for (let i = 1; i < oldCount; i++) {
+    p.px[i] += 0.09;
+  }
+  plant.grow(2, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 6 });
+  expect(p.count).toBeGreaterThan(oldCount);
+  expect(p.relax(1 / 144)).toBe(true);
+  expect(p.reference).toBeTruthy();
+  for (let i = oldCount; i < p.count; i++) {
+    expect(p.px[i] - p.reference!.x[i]).toBeGreaterThan(0.04);
+  }
+
+  // Dehydrated canopy sags downward under gravity relative to turgid pose
+  const meanYBeforeWilting = Array.from({ length: p.count - 1 }, (_, k) => p.py[k + 1]).reduce((a, b) => a + b, 0) / (p.count - 1);
+  for (let i = 1; i < p.count; i++) p.turgor[i] = 0.2;
+  for (let f = 0; f < 90; f++) p.relax(1 / 60);
+  const meanYAfterWilting = Array.from({ length: p.count - 1 }, (_, k) => p.py[k + 1]).reduce((a, b) => a + b, 0) / (p.count - 1);
+  expect(meanYAfterWilting).toBeLessThan(meanYBeforeWilting);
+
+  // Environment AABB collider deflects both growth and live relaxation and packs into WebGPU uniform layout
+  const walled = new Flower({
+    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.42,
+  });
+  const wallBox = new Float32Array([0.14, -1.5, -2.0, 2.0, 2.5, 2.0, 0]);
+  walled.physics.setEnvironmentColliders({
+    groundFloorY: -0.9,
+    boxes: wallBox,
+    count: 1,
+    safeRadius: 0.1,
+  });
+  walled.grow(24, { terraceLight: 0.85, terraceMoisture: 0.92, physicsStepsPerGrow: 8 });
+  for (let f = 0; f < 90; f++) walled.tickIdlePhysics();
+
+  for (let i = 1; i < walled.physics.count; i++) {
+    const inside = walled.physics.px[i] > 0.14 + 1e-5
+      && walled.physics.px[i] < 2.0 - 1e-5
+      && walled.physics.py[i] > -1.5 + 1e-5
+      && walled.physics.py[i] < 2.5 - 1e-5
+      && walled.physics.pz[i] > -2.0 + 1e-5
+      && walled.physics.pz[i] < 2.0 - 1e-5;
+    expect(inside).toBe(false);
+    expect(walled.physics.py[i]).toBeGreaterThanOrEqual(-0.9 - 1e-5);
+  }
+
+  const packed = packTissue(walled.physics);
+  expect(packed.params.length).toBe(392);
+  expect(packed.params[4]).toBeCloseTo(-0.9, 5);
+  expect(packed.params[5]).toBe(1);
+  expect(packed.params.slice(8, 15)).toEqual(new Float32Array([0.14, -1.5, -2.0, 0, 2.0, 2.5, 2.0]));
+});

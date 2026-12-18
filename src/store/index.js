@@ -812,6 +812,7 @@ export const useStore = defineStore('edenica', () => {
       generation: 0,
       ledgeRadius: GROVE_LEDGE_RADIUS,
     });
+    ecosystemRef.value.syncFlowerEnvironment(tileIndex, flw);
     flw.grow(16, {
       terraceLight: tile.sunlight,
       terraceMoisture: Math.max(0.55, tile.irrigation),
@@ -994,6 +995,7 @@ export const useStore = defineStore('edenica', () => {
       parentIds: item.parentNodeIds,
       ledgeRadius: GROVE_LEDGE_RADIUS,
     });
+    ecosystemRef.value.syncFlowerEnvironment(tileIndex, flw);
     flw.grow(18, {
       terraceLight: tile.sunlight,
       terraceMoisture: Math.max(0.55, tile.irrigation),

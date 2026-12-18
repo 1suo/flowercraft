@@ -73,7 +73,7 @@ export const config = {
   },
   selection: {
     matureAge: 16,
-    maxNaturalAge: 88,
+    maxNaturalAge: 220,
     seedDispersalThreshold: 0.56,
     starvationThreshold: 0.08,
     candidatePreviewAge: 22,

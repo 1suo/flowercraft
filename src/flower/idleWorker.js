@@ -2,11 +2,13 @@
 // and reads only immutable predicted positions during the Jacobi pass.
 const code=`
 struct Pose { pos:vec4f, prev:vec4f }
+struct Box { lo:vec4f, hi:vec4f }
+struct Env { params:vec4f, extra:vec4f, boxes:array<Box,48> }
 @group(0) @binding(0) var<storage,read_write> state:array<Pose>;
 @group(0) @binding(1) var<storage,read> traits:array<Pose>;
 @group(0) @binding(2) var<storage,read> offsets:array<u32>;
 @group(0) @binding(3) var<storage,read> links:array<vec4f>;
-@group(0) @binding(4) var<uniform> params:vec4f;
+@group(0) @binding(4) var<uniform> env:Env;
 @group(0) @binding(5) var<storage,read_write> predicted:array<vec4f>;
 @group(0) @binding(6) var<storage,read_write> heads:array<atomic<u32>>;
 @group(0) @binding(7) var<storage,read_write> chain:array<u32>;
@@ -14,27 +16,48 @@ fn hash(c:vec3i)->u32 {
   let h=vec3u(c)*vec3u(73856093,19349663,83492791);
   return (h.x^h.y^h.z)%arrayLength(&heads);
 }
-fn bin(p:vec3f)->vec3i { return vec3i(floor(p/(params.x*.52))); }
+fn bin(p:vec3f)->vec3i { return vec3i(floor(p/(env.params.x*.52))); }
 @compute @workgroup_size(64)
 fn predict(@builtin(global_invocation_id) id:vec3u) {
   let i=id.x;
   if(i>=arrayLength(&state)){return;}
   let x=state[i].pos.xyz;
+  let w=traits[i].pos.w;
   let t=traits[i].prev.xy;
   let delta=traits[i].pos.xyz-x;
-  let strain=delta/params.x;
+  let strain=delta/env.params.x;
   var p=x+.25*(x-state[i].prev.xyz)+delta*((.3+.6*t.x+2.*dot(strain,strain))/3600.);
-  let r=length(p.xz);
-  var dir=p.xz/max(r,.0001);
-  var lift=(.25+t.y*.9)*params.w*t.x;
-  var radial=select(0.,.18,r>.0001);
-  if(t.y<0.){
-    if(r<params.y+.08){
-      if(r<=.0001){dir=vec2f(cos(f32(i)*2.4),sin(f32(i)*2.4));}
-      lift=.12; radial=.95;
-    }else{lift=t.y*1.15-.35; radial=.22;}
+  if(i>0u && w>0.){
+    let f=env.params.x/200.;
+    let r=length(p.xz);
+    let grav=.30+.24*(1.-t.x);
+    if(t.y>=0.){
+      let head=1./(1.+max(0.,p.y)*1.8);
+      let lift=(.34+t.y*.92)*env.params.w*t.x*min(1.1,w)*head;
+      p.y+=f*(lift-grav);
+      let coreR=env.params.x*1.5;
+      if(r>.0001 && r<coreR){
+        let s=(f*.08*(1.-r/coreR))/r;
+        p.x+=p.x*s;
+        p.z+=p.z*s;
+      }
+    }else{
+      let rim=env.params.y+.08;
+      if(r<rim){
+        var dir=p.xz/max(r,.0001);
+        if(r<=.0001){dir=vec2f(cos(f32(i)*2.4),sin(f32(i)*2.4));}
+        let archFade=.45+.55*(1.-r/rim);
+        p.x+=dir.x*f*.90*archFade;
+        p.z+=dir.y*f*.90*archFade;
+        p.y+=f*(.14*t.x-grav*.4);
+      }else{
+        let s=(f*.08/(1.+(r-rim)*2.5))/r;
+        p.y+=f*(t.y*1.05-grav);
+        p.x+=p.x*s;
+        p.z+=p.z*s;
+      }
+    }
   }
-  p+=vec3f(dir.x*radial,lift,dir.y*radial)*(params.x/200.);
   if(i==0u){p=x;}
   predicted[i]=vec4f(p,0.);
   chain[i]=atomicExchange(&heads[hash(bin(p))],i+1u);
@@ -63,7 +86,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     }
   }
   let cell=bin(x);
-  let radius=params.x*.52;
+  let radius=env.params.x*.52;
   for(var a=0;a<27;a++){
     let c=cell+vec3i(a%3,(a/3)%3,a/9)-vec3i(1);
     var head=atomicLoad(&heads[hash(c)]);
@@ -81,10 +104,38 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
   }
   var p=x+correction;
   let r=length(p.xz);
-  p.y=max(p.y,select(-params.z,.03,r<params.y));
-  if(p.y<.02 && r<params.y+.06){
-    let scale=(params.y+.06)/max(.0001,r);
+  p.y=max(p.y,select(env.extra.x,.03,r<env.params.y));
+  if(p.y<.02 && r<env.params.y+.06){
+    let scale=(env.params.y+.06)/max(.0001,r);
     p.x*=scale; p.z*=scale;
+  }
+  let boxCount=u32(env.extra.y);
+  if(boxCount>0u && !(p.y>=.03 && dot(p.xz,p.xz)<env.extra.z)){
+    for(var b=0u;b<boxCount;b++){
+      let lo=env.boxes[b].lo;
+      let hi=env.boxes[b].hi;
+      if(p.x<=lo.x || p.x>=hi.x || p.y<=lo.y || p.y>=hi.y || p.z<=lo.z || p.z>=hi.z){continue;}
+      var best=p.x-lo.x;
+      var axis=0u;
+      let dxHi=hi.x-p.x;
+      if(dxHi<best){best=dxHi;axis=1u;}
+      if(lo.w>.5){
+        let dyLo=p.y-lo.y;
+        if(dyLo<best){best=dyLo;axis=2u;}
+      }
+      let dyHi=hi.y-p.y;
+      if(dyHi<best){best=dyHi;axis=3u;}
+      let dzLo=p.z-lo.z;
+      if(dzLo<best){best=dzLo;axis=4u;}
+      let dzHi=hi.z-p.z;
+      if(dzHi<best){axis=5u;}
+      if(axis==0u){p.x=lo.x;}
+      else if(axis==1u){p.x=hi.x;}
+      else if(axis==2u){p.y=lo.y;}
+      else if(axis==3u){p.y=hi.y;}
+      else if(axis==4u){p.z=lo.z;}
+      else{p.z=hi.z;}
+    }
   }
   state[i]=Pose(vec4f(p,0.),state[i].pos);
 }`;

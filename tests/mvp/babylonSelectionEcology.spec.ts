@@ -305,3 +305,75 @@ it('steps auto-seasons one plant per frame with identical state to atomic season
   baseline.stepSeason();
   expect(flushedSnap).toEqual(baseline.toSnapshot());
 });
+
+it('collides growing garden specimens against adjacent architectural structures and rests uprooted Succession beds for a fallow cycle', async () => {
+  const { config } = await import('../../src/config.js');
+  expect(config.selection.maxNaturalAge).toBeGreaterThanOrEqual(200);
+
+  const eco = new EdenicaModularEcosystem({ seed: 2026 });
+  eco.naturalSelectionEnabled = false;
+  eco.populateFounderGroves({ initialAge: 10 });
+
+  // Pick a planted grove and erect a raised shrine directly beside it
+  const targetSlot = [...eco.specimensByTile.values()].find((s) => s.flower)!;
+  const groveTile = eco.tiles[targetSlot.tileIndex];
+  const neighbor = eco.tiles.find(
+    (t) => t.unlocked
+      && Math.abs(t.x - groveTile.x) + Math.abs(t.z - groveTile.z) === 1
+      && !eco.getSpecimenSlot(t.index)?.flower,
+  )!;
+  neighbor.elevation = Math.min(7, groveTile.elevation + 1);
+  expect(eco.setTileBlock(neighbor.index, 'shrine').ok).toBe(true);
+  expect(targetSlot.flower!.physics.envBoxCount).toBeGreaterThan(4);
+
+  for (let s = 0; s < 10; s++) eco.stepSeason();
+  for (let f = 0; f < 60; f++) targetSlot.flower!.tickIdlePhysics();
+
+  const p = targetSlot.flower!.physics;
+  for (let i = 1; i < p.count; i++) {
+    const x = p.px[i];
+    const y = p.py[i];
+    const z = p.pz[i];
+    if (y >= 0.03 && x * x + z * z < p.envSafeRadiusSq) continue;
+    for (let b = 0; b < p.envBoxCount; b++) {
+      const o = b * 7;
+      const strictlyInside = x > p.envBoxes[o] + 1e-4
+        && x < p.envBoxes[o + 3] - 1e-4
+        && y > p.envBoxes[o + 1] + 1e-4
+        && y < p.envBoxes[o + 4] - 1e-4
+        && z > p.envBoxes[o + 2] + 1e-4
+        && z < p.envBoxes[o + 5] - 1e-4;
+      expect(strictlyInside).toBe(false);
+    }
+  }
+
+  // Succession mortality leaves a bed fallow on the death season instead of instantaneously re-growing
+  const succ = new EdenicaModularEcosystem({ seed: 2026 });
+  succ.naturalSelectionEnabled = true;
+  succ.populateFounderGroves({ initialAge: 16 });
+  for (const tile of succ.tiles) {
+    if (tile.unlocked && tile.blockType === 'grove' && !succ.getSpecimenSlot(tile.index)?.flower) {
+      tile.blockType = 'plaza';
+    }
+  }
+  const slots = [...succ.specimensByTile.values()].filter((s) => s.flower);
+  for (const s of slots) s.pinned = true;
+  const dyingSlot = slots[slots.length - 1];
+  dyingSlot.pinned = false;
+  dyingSlot.flower!.age = config.selection.maxNaturalAge;
+  succ.season = 1; // next stepSeason() is even season 2 (seed dispersal eligible)
+
+  succ.stepSeason();
+  expect(succ.getSpecimenSlot(dyingSlot.tileIndex)?.flower).toBeNull();
+
+  // After resting, the open irrigated bed receives a young dispersed seedling on the next dispersal season
+  succ.tiles[dyingSlot.tileIndex].irrigation = 0.85;
+  succ.stepSeason(); // season 3
+  succ.tiles[dyingSlot.tileIndex].irrigation = 0.85;
+  succ.stepSeason(); // season 4
+  const dispersed = succ.getSpecimenSlot(dyingSlot.tileIndex)?.flower;
+  if (succ.tiles[dyingSlot.tileIndex].irrigation >= 0.38) {
+    expect(dispersed).toBeTruthy();
+    expect(dispersed!.age).toBeLessThanOrEqual(4);
+  }
+});
