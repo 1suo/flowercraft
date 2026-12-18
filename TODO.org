@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-18] Scale live relaxation and derive cell pressure from native chemistry
+    Files changed: src/config.js, src/flower/{idleCompute,idleWorker,physicsXPBD,cell,flower}.js, src/components/{diorama/carePortrait.js,screens/PhytoLabScreen.vue}, scripts/idle-gpu.html, tests/mvp/{manifoldAndPhysics,proceduralChemistryAndVm}.spec.ts
+    Docs updated: system, flower, components, diorama, scripts and MVP READMEs
+    Notes: WAITING for review. 74 MVP tests, core, API journey and types. Vine 3317 grew to 536 cells at age 160. Checked mobile framing and software WebGPU through 29,994 synthetic vertices. Hardware speed unverified.
+
     [2026-12-18] Center the garden on individual plants and receptor-mediated feeding
     Files changed: src/components/{hud/{PlantCare,GardenOverlay}.vue,diorama/{carePortrait.js,BabylonDiorama.vue}}, src/flower/{cell,flower}.js, src/store/index.js, src/contracts/cjm.js, scripts/core-invariants.mjs, tests/mvp/babylonSelectionEcology.spec.ts
     Docs updated: system, components, diorama, flower, store, contracts, scripts and MVP READMEs

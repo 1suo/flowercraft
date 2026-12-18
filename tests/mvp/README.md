@@ -1,5 +1,7 @@
 # MVP Contract & Engine Tests (`tests/mvp/`)
 
+The physics suite grows a vine above 200 cells, tests coincident non-neighbor separation, rejects stale worker results and simulates device loss. The [browser comparison](../../scripts/idle-gpu.html) exercises the actual compute shader.
+
 babylonSelectionEcology.spec.ts checks feeding costs, rejected doses and persistence.
 
 ## Scope

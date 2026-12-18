@@ -1,5 +1,7 @@
 # Solar Lithic UI, Isometric 3D World & CJM Screens (`src/components/`)
 
+Lab displays the selected cell’s turgor. Lab and Care each dispose their [idle compute worker](../flower/README.md) when unmounted.
+
 GardenOverlay opens PlantCare for occupied beds. Switch specimens, inspect telemetry and offer spring compounds here. Terraces opens the map and its optional build tools.
 
 ## Garden

@@ -1,5 +1,7 @@
 # Garden rendering
 
+The portrait keeps its initial scale until the projected canopy and planter exceed the available frame. Rotation changes the projected bounds. The view pans to include asymmetric branches and resets zoom when switching specimens.
+
 carePortrait.js renders the selected live mesh and glazed planter. BabylonDiorama continues the season clock but suspends terrace drawing and idle updates while the portrait owns physics.
 
 `BabylonDiorama.vue` owns the camera, picking, shared material and resource disposal. The architecture signature tracks layout, theme, outer visibility and bed occupancy. Selection targets and [living tissue](../../flower/README.md) update separately.

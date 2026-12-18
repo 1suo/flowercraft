@@ -1,5 +1,13 @@
 # Biological Simulation Engine (`src/flower/`)
 
+## Tissue pressure and idle computation
+
+Turgor is the sum of quantity times mobility divided by that sum plus structural mass. Empty cells have zero pressure. Uptake, reactions, transport and division change the inventory. Older saves can still load because the obsolete moisture field is ignored.
+
+The 30,000 vertex ceiling fits the 16-bit index buffers. CPU growth and idle relaxation use a spatial hash for non-neighbor vertex contacts with sparse edge exclusions. This does not detect every triangle intersection.
+
+Care and Lab pass idleCompute.js to PhysicsXPBD.relax. At 512 vertices the view starts idleWorker.js and continues CPU steps while compiling. Hardware WebGPU performs prediction, grid insertion and Jacobi projection. The worker keeps buffers between updates, returning one pose at a time. Growth or feeding changes solveVersion, invalidating pending results. Device failure falls back to CPU. The terrace overview stays on CPU. See the [browser comparison](../../scripts/idle-gpu.html).
+
 Flower.offerCompound offers a finite copy of one context compound through normal membrane uptake with the complete competitor set. It returns the accepted amount without advancing age or changing the spring.
 
 ## From genome to visible tissue
@@ -19,7 +27,7 @@ The solver uses a 0.24 reference edge. Flower.tickIdlePhysics integrates damped 
 
 A compiled promoter and a registered molecule share a cached binding score. Each cell projects its concentration-weighted binding profile into four channels. GeneVM compares these with promoter and repressor fields before selecting the two active programs. Rigidity is weighted by local quantity.
 
-Uptake and membrane transfer debit only accepted amounts. Imports reserve two species slots for reactions. Reaction batches check product capacity before withdrawal, including repeated products and direct export to a bounded exudate buffer. Light contributes through photosynthesis. Division pays once per source cell and splits remaining energy, moisture and structural mass across daughters. Trace chemicals below the split threshold stay with the parent. Lateral competition uses post-transport neighbor energies.
+Uptake and membrane transfer debit only accepted amounts. Imports reserve two species slots for reactions. Reaction batches check product capacity before withdrawal, including repeated products and direct export to a bounded exudate buffer. Light contributes through photosynthesis. Division pays once per source cell and splits remaining energy and structural mass across daughters. Trace chemicals below the split threshold stay with the parent. Lateral competition uses post-transport neighbor energies.
 
 ## Selection and verification
 

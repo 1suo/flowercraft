@@ -1,5 +1,7 @@
 # Diagnostic & Verification Scripts (`scripts/`)
 
+Open [idle-gpu.html](idle-gpu.html) in a secure context with module worker access. It compares 11 idle steps on triangulated tubes against CPU positions, checks coincident vertex separation, and reports elapsed milliseconds per step including GPU readback. The diagnostic permits software adapters.
+
 ## Overview
 Node-side deterministic invariant, performance benchmark, and deployment readiness scripts for **Edenica**.
 
