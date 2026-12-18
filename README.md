@@ -2,8 +2,8 @@
 
 ## Project Overview
 **Edenica** is a sunlit isometric Hanging Gardens world-builder, procedural chemistry studio, and generative botanical breeding sanctuary built around four core pillars:
-1. **Procedural Modular World & Hydrology (`edenica-modular-1`)** — 2D multi-octave Noise stepped terraces (`7×7`), Wave Function Collapse (WFC) modular Mesopotamian architecture, live downhill river/aqueduct/sluice hydrology, and unlockable/purchasable architectural units & outer parcels.
-2. **Procedural Molecular-Graph Chemistry (`hg-chem-1`)** — 10-element covalent graphs with 3-round Weisfeiler-Lehman canonical signatures, atom- and charge-conserving reactions (`condense`, `cyclize`, `chelate`, `cleave`), and Beer-Lambert graph-orbital chromophore optics.
+1. Seeded terraces connect a spring to lower pools across a 7×7 buildable world.
+2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
 3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
 4. **Closed 2-Manifold Mesh Hypergraph + Static-Equilibrium XPBD Physics** — exact genus-0 oriented triangular tissue rewrites ($\chi = V - E + F = 2$) annealed to zero-jitter static equilibrium during `grow()` (`~0.33 ms/frame` at 60 FPS).
 
@@ -21,7 +21,7 @@ Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lap
 ```mermaid
 flowchart LR
   UI["Solar Lithic 3D Isometric World & 4 CJM Screens\n(src/components/)"] --> Store["Unified Edenica Store\n(src/store/)"]
-  Store --> World["Noise + WFC Modular World & Hydrology\n(src/world/)"]
+  Store --> World["Seeded Modular World & Hydrology\n(src/world/)"]
   World --> Engine["Chemistry, GeneVM, Manifold & XPBD\n(src/flower/)"]
   Store --> Engine
   Store --> Contracts["CJM & Domain Contracts\n(src/contracts/)"]
@@ -33,7 +33,7 @@ flowchart LR
 ```
 
 ### 1. Frontend Application (`src/`)
-- **Modular World & WFC Hydrology** ([`src/world/README.md`](src/world/README.md)): Stepped Noise elevation, WFC modular block placement, live downhill shrine-to-canal hydrology, unlockable/purchasable blocks & parcels, and `EdenicaModularEcosystem`.
+- [World and hydrology](src/world/README.md) generate connected courts and manage planted organisms.
 - **Biological Simulation Engine** ([`src/flower/README.md`](src/flower/README.md)): Procedural molecular graphs (`hg-chem-1`), `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, zero-jitter annealed XPBD physics, and viability and diversity screening for four offspring.
 - **Solar Lithic UI, Isometric 3D Diorama & CJM Screens** ([`src/components/README.md`](src/components/README.md)): `BabylonDiorama.vue`, `TopSanctuaryBar.vue`, `GardenOverlay.vue`, `BottomCjmNav.vue`, and dedicated screens (`PhytoLabScreen.vue`, `AlchemyScreen.vue`, `LineageScreen.vue`).
 - **State Management** ([`src/store/README.md`](src/store/README.md)): Resource economy (`water`, `flora`, `stone`), CJM milestone progression, dual local/Telegram persistence, `EDENICA1:` seed exchange, and TON DNA Store v5 minting.
@@ -54,7 +54,7 @@ flowchart LR
 
 The guide starts with building, then leads through growth, selection, spring chemistry and expansion. Actions count in any order. Garden seasons advance the planted population. Lab steps advance a separate specimen. Keeping a seedling preserves its genotype and chemistry, while planting tests that genotype under current garden conditions.
 
-1. **`Garden` (Modular Architecture & Natural Selection):** Inspect and sculpt the isometric `7×7` Hanging Gardens. Spend harvested `Stone`, `Water`, and `Flora` in the build palette to build `Pillar`, `Aqueduct`, `Palm Grove`, `Sluice`, `Stairway`, `Canal`, `Colonnade Pavilion` (LVL 02), and `Temple Spring Shrine` (LVL 03) blocks or unlock outer parcels. Advancing seasons routes spring water and upstream plant metabolites downhill while natural selection disperses fit seedlings into irrigated groves.
-2. **`Phyto-Lab` (Ontogenesis, GeneVM & Artificial Selection):** Inspect any specimen on a close-up 3D pedestal (`+1 / +5 Steps`, `Regrow`), view the last growth step’s gene activity and ecological fitness, crossbreed 1 or 2 parents into **4 seedlings selected for viability and diversity**, and keep or plant your chosen heir in an empty grove.
-3. **`Alchemy` (Molecular Graphs & Stoichiometric Crucible):** Tune spring concentration, infuse signature Mesopotamian waters, or run live atom/charge-conserving reactions (`condense`, `cyclize`, `chelate`, `cleave`) between dissolved molecular graphs to synthesize novel floral chromophores.
+1. **Garden** — Place a grove on a highlighted terrace. Preview another seed in Layouts before replacing buildings and parcel unlocks.
+2. **Lab** — Grow an isolated copy, inspect cells on the mesh or breed and select offspring.
+3. **Spring** — Generate a mixture or change concentrations and apply it to the garden and lab.
 4. **`Lineage` (Phylogenetic Tree, `EDENICA1:` Seeds & TON Chain):** Explore the interactive SVG ancestry DAG, track the 5 CJM architect milestones, exchange offline-verifiable `EDENICA1:<base64url>` seed strings, and mint immutable `DeployDna` records + 256×256 WebP portraits to TON DNA Store v5.

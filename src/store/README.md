@@ -5,11 +5,11 @@ Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen 
 
 ## Modules
 - `index.js` (`useStore`):
-  - **Dual-Mode Session Bootstrap (`initializeSession`)**: Detects Telegram Mini App `initData` via `retrieveRawInitData()`. Inside Telegram, syncs `/api/sync` and hydrates cloud `edenica-modular-1` sanctuary + `hg01` lineage records from `/api/lineages`. In standalone browsers, hydrates immediately from `localStorage` (`edenica:world:v2`, `edenica:lineages:v2`) or populates founder groves on a fresh `7×7` WFC world.
+  - **Dual-Mode Session Bootstrap (`initializeSession`)**: Detects Telegram Mini App `initData` via `retrieveRawInitData()`. Inside Telegram, syncs `/api/sync` and hydrates cloud `edenica-modular-1` sanctuary + `hg01` lineage records from `/api/lineages`. In standalone browsers, hydrates immediately from `localStorage` (`edenica:world:v2`, `edenica:lineages:v2`) or populates founder groves on a fresh `7×7` seeded world.
   - **Sanctuary Economy & CJM Milestones**: Tracks `resources` (`water`, `flora`, `stone`), `cjmProgress`, and reactive `cjmState` / `sanctuaryLevel`, automatically granting resource rewards as each of the 5 CJM chapters completes.
   - **Zero-Proxy Modular World & Phyto-Lab Hosting**: Wraps both `EdenicaModularEcosystem` (`ecosystemRef`) and the close-up `Phyto-Lab` specimen (`labFlowerRef`) in `shallowRef(markRaw(...))`, driving projections (`worldStats`, `tilesView`, `selectedTile`, `aqueductSummary`, `labTelemetry`) through `simRevision`.
   - **4-Screen CJM Actions**:
-    - *Garden:* Modular block placement (`buildBlockOnTile`), rotation, tier sculpting, outer parcel purchase (`unlockSelectedParcel`), WFC world regeneration (`generateNewProceduralWorld`), seasonal stepping (`stepSeason`), and specimen pinning/uprooting/sowing.
+    - *Garden:* Modular block placement (`buildBlockOnTile`), rotation, tier sculpting, outer parcel purchase (`unlockSelectedParcel`), seeded world regeneration (`generateNewProceduralWorld`), seasonal stepping (`stepSeason`), and specimen pinning/uprooting/sowing.
     - *Phyto-Lab:* `openTileInLab`, `openLineageInLab`, `growLabSpecimen`, `regrowLabSpecimen`, 1- or 2-parent `generateLabBreedingBatch`, `adoptBredCandidate`, and `beginPlantingLineageInGarden`.
     - *Alchemy:* Signature water presets (`selectSpringPreset`), procedural brewing (`brewNewMolecularSpring`), live stoichiometric crucible catalysis (`catalyzeCrucibleReaction`), mineral drift, and flow concentration.
     - *Lineage & TON:* Portable `EDENICA1:<base64url>` seed export/import (with backward-compatible `BABYLON1:` import), TonConnect proof session callbacks (`x-edenica-wallet-session`), and `mintLineageToTon()`.
@@ -27,3 +27,7 @@ Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen 
 Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves the planted organism untouched. Lineage records store a genotype and canonical context, while planting starts a new organism under garden conditions.
 
 `followChapter` routes both garden guidance and lineage milestones to the same workbench. Changing parents, breeding settings or spring invalidates previews. Regrowth and breeding use the lab context. Adoption saves the selected candidate’s context without changing the garden. Explicit Alchemy actions use `applySpring` to update both environments.
+
+## Layout ownership
+
+previewLayout builds a separate layoutPreview with references to living specimens for display. Cancel discards it. generateNewProceduralWorld reapplies its seed to the active ecosystem and schedules persistence only if there are enough groves. Regeneration replaces buildings and parcel unlocks.

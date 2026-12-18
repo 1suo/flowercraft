@@ -4,7 +4,7 @@
 Provides deterministic biological founder lineages for new Hanging Gardens of Babylon sanctuaries.
 
 ## Modules
-- `babylonSeeds.js`: Exports `buildFounderLineages()`, producing 6 curated `hg01` GeneVM founder genotypes (`Ishtar Star Lotus`, `Marduk Solar Frond`, `Euphrates Hanging Vine`, `Chaldean Lapis Fern`, `Akitu Coral Plume`, `Nocturne Canal Calyx`) paired with their signature `hg-chem-1` Babylonian aqueduct infusions across Tiers 3, 2, and 1.
+- `babylonSeeds.js` exports buildFounderLineages(seed = 2026). Each of six genomes samples a nucleotide distribution and variable gene lengths. Seed numbers identify records only.
 - `exampleGenotypes.json`: Legacy evaluator checkpoint archive retained for historical reference; active sanctuary seeding uses `babylonSeeds.js`.
 
 ## Related Components

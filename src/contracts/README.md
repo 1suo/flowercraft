@@ -5,7 +5,7 @@ Environment-neutral executable contracts shared by the Vue client (`src/store/`)
 
 ## Modules
 - `SPEC.md`: Normative immutability, workspace ownership, and TON DNA Store v5 composition identity rules.
-- `cjm.js`: Defines the 5 independently credited **Edenica** Customer Journey Map milestones (`CJM_CHAPTERS`: `Aqueduct Ascent`, `Phyto-Lab Ontogenesis`, `Artificial Selection`, `Molecular Spring`, `Hanging Gardens Expansion`), sanctuary level formula (`computeSanctuaryLevel`, `LVL 01..12`), and pure state projector (`projectCjmState`). The active chapter is the first incomplete milestone or `null` after completion.
+- `cjm.js` credits building, growth, breeding, spring use and expansion independently. The first unfinished chapter supplies the guide.
 - `sanctuaryState.js`: Normalizes the `49`-tile (`7×7`) `edenica-modular-1` sanctuary persistence record (`version`, `revision`, `seed`, `season`, `amberYield`, `naturalSelectionEnabled`, `resources: { water, flora, stone }`, `cjmProgress`, `aqueductContext`, `tiles[0..48]`, `specimens`).
 - `lineage.js`: Immutable workspace lineage and context constructors (`createLineageObject`, `createContextObject`), reversible UUID-v4 <-> unsigned 128-bit TON node encoding (`nodeIdToUint128`, `nodeIdFromUint128`), and the 16,000-byte genotype cap (`MAX_CHAIN_GENOTYPE_BYTES`).
 - `userState.js`: Normalizes and validates the revisioned `UserSnapshot` (`id`, `telegramId`, `name`, `username`, `photoUrl`, `walletAddress`, `stateRevision`, `amber`, `mintedLineages`, `updatedAt`).
