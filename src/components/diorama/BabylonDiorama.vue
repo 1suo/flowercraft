@@ -8,7 +8,7 @@
   >
     <canvas ref="canvasRef" class="block h-full w-full" />
 
-    <!-- Subtle Editorial Hover Pill over Modular Tiles -->
+    <!-- Subtle Hover Pill over Modular Tiles -->
     <div
       v-if="hoveredInfo"
       class="pointer-events-none fixed z-20 ed-surface rounded-full px-3 py-1 text-xs font-semibold"
@@ -31,6 +31,9 @@ import { Flower } from '../../flower/flower.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef } from '../../world/blocks.js';
+import { GARDEN_FLOWER_SCALE } from '../../world/modularEcosystem.js';
+import { terraceMaterial } from './terraceMaterial.js';
+import { BASE_FOUNDATION, terraceMesh, TIER_HEIGHT, TILE_SIZE } from './terraceMesh.js';
 
 const store = useStore();
 const uiStore = useUiStore();
@@ -40,11 +43,10 @@ const canvasRef = ref(null);
 const hoveredInfo = ref(null);
 const hoverPos = ref({ x: 0, y: 0 });
 
-import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
-
-import { terraceMaterial } from './terraceMaterial.js';
-
 const seasonTime = { value: 0 };
+const sharedRaycaster = new THREE.Raycaster();
+const sharedNdc = new THREE.Vector2();
+
 let renderer = null;
 let scene = null;
 let camera = null;
@@ -58,33 +60,31 @@ let ambientHemi = null;
 let sunLight = null;
 let fillLight = null;
 
-let pickableMeshes = [];
+let tilePickMeshes = [];
+let clickPickMeshes = [];
 let selectionFrameMesh = null;
-let foamParticles = null;
-let foamMeta = [];
-const flowerMeshByTile = new Map(); // tileIndex -> { mesh, bloomPoints, stateKey, locked }
+const flowerMeshByTile = new Map();
 let builtArchitectureSig = '';
-let targetGroup;
+let targetGroup = null;
 let builtTargetSig = '';
 
 let pointerDownPos = { x: 0, y: 0, time: 0 };
+let isPointerDown = false;
 let simAccumulator = 0;
 let lastFrameTime = performance.now();
 
 function getThemePalette(isDark = false) {
   if (isDark) {
-    // 02 // NEO-MESOPOTAMIAN LUXE (Obsidian & Brushed Gold)
     return {
-      bg: 0x171b22,
-      stoneMain: 0x444854,
-      stoneCourse: 0x32353e,
-      stoneCap: 0x65626a,
-      trimFrieze: 0xd8ad63,
-      pillarStone: 0xdcc08a,
+      bg: 0x151920,
+      stoneMain: 0x454a56,
+      stoneCourse: 0x333741,
+      stoneCap: 0x626069,
+      trimFrieze: 0xd5a95e,
+      pillarStone: 0xdcc28e,
       soil: 0x2a2018,
-      water: 0x3b9aa6,
-      waterDeep: 0x226873,
-      lockedPlate: 0x181c23,
+      water: 0x278394,
+      lockedPlate: 0x1c212a,
       palmTrunk: 0x734c2d,
       palmLeaf: 0x3b7a44,
       selectRing: 0xe6b865,
@@ -93,20 +93,18 @@ function getThemePalette(isDark = false) {
       sunColor: 0xffe3b3,
     };
   }
-  // 04 // SOLAR LITHIC (LIGHT — Warm Alabaster, Terracotta & Lapis)
   return {
     bg: 0xf5efe4,
     stoneMain: 0xe5d1b0,
-    stoneCourse: 0xd4bc95,
-    stoneCap: 0xf1e4cc,
-    trimFrieze: 0xc57857,
-    pillarStone: 0xf3e7d1,
-    soil: 0x5c4430,
-    water: 0x49b8b8,
-    waterDeep: 0x3d95a0,
+    stoneCourse: 0xd2b990,
+    stoneCap: 0xf2e6cf,
+    trimFrieze: 0xc47353,
+    pillarStone: 0xf4e9d4,
+    soil: 0x58402c,
+    water: 0x2d8d9c,
     lockedPlate: 0xeae1d1,
-    palmTrunk: 0x8c5e3b,
-    palmLeaf: 0x458548,
+    palmTrunk: 0x8a5c3a,
+    palmLeaf: 0x448347,
     selectRing: 0x264b82,
     hemiSky: 0xfffcf5,
     hemiGround: 0xd8c3a3,
@@ -117,12 +115,12 @@ function getThemePalette(isDark = false) {
 function disposeWorld() {
   if (!worldGroup) return;
   const resources = new Set();
-  worldGroup.traverse(object => {
+  worldGroup.traverse((object) => {
     if (object.geometry) resources.add(object.geometry);
     if (object.material) resources.add(object.material);
   });
   scene.remove(worldGroup);
-  resources.forEach(resource => resource.dispose());
+  resources.forEach((resource) => resource.dispose());
   worldGroup = null;
 }
 
@@ -148,119 +146,177 @@ function rebuildModularArchitecture() {
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
-  pickableMeshes = [];
-  foamMeta = [];
+  tilePickMeshes = [];
+  clickPickMeshes = [];
   flowerMeshByTile.clear();
 
+  // Shared materials & helper geometries across all 49 parcels (minimal GPU state & memory churn)
   const surface = terraceMaterial(seasonTime, eco.seed);
-  const lockedMat = new THREE.MeshBasicMaterial({ color: pal.lockedPlate, transparent: true,
-    opacity: store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter ? 0.6 : 0, depthWrite: false });
+  const showOuter = store.activeBuildTool === 'expand'
+    || store.cjmState.activeChapter?.step === 5
+    || !store.cjmState.activeChapter;
+  const lockedMat = new THREE.MeshBasicMaterial({
+    color: pal.lockedPlate,
+    transparent: true,
+    opacity: showOuter ? 0.58 : 0,
+    depthWrite: false,
+  });
+  const sharedLockedGeo = showOuter
+    ? new THREE.BoxGeometry(TILE_SIZE * 0.92, 0.10, TILE_SIZE * 0.92)
+    : null;
+  const sharedFlowerMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.56,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    flatShading: true,
+  });
+  const sharedBloomMat = new THREE.PointsMaterial({
+    size: 2,
+    sizeAttenuation: false,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.9,
+  });
 
   const size = eco.size;
   const halfOffset = ((size - 1) * TILE_SIZE) * 0.5;
+
+  // Batch all unlocked parcel geometry into ONE merged courtMesh (1 main draw call + 1 shadow draw call!)
+  // and all visible locked outer plates into ONE merged lockedMesh, with O(1) triangle -> tileIndex lookup.
+  const courtChunks = [];
+  let totalCourtVerts = 0;
+  const lockedTiles = [];
 
   for (const tile of eco.tiles) {
     const wx = tile.x * TILE_SIZE - halfOffset;
     const wz = tile.z * TILE_SIZE - halfOffset;
     const topY = BASE_FOUNDATION + tile.elevation * TIER_HEIGHT;
 
-    const tileGroup = new THREE.Group();
-    tileGroup.position.set(wx, 0, wz);
-    worldGroup.add(tileGroup);
-
-    // Locked Outer Expansion Parcel
     if (!tile.unlocked) {
-      if (!lockedMat.opacity) continue;
-      const plate = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE_SIZE * 0.92, 0.12, TILE_SIZE * 0.92),
-        lockedMat,
-      );
-      plate.position.y = 0.06;
-      plate.receiveShadow = true;
-      plate.userData = { tileIndex: tile.index };
-      tileGroup.add(plate);
-      pickableMeshes.push(plate);
+      if (showOuter) lockedTiles.push({ tileIndex: tile.index, wx, wz });
       continue;
     }
 
-    const falls = [];
-    const mesh = terraceMesh(eco, tile, pal, Boolean(eco.getSpecimenSlot(tile.index)?.flower), surface, falls);
-    tileGroup.add(mesh);
-    pickableMeshes.push(mesh);
-    for (const { dir, y, drop } of falls) {
-      for (let p = 0; p < 12; p++) {
-        foamMeta.push({ wx, wz, topY: y, fallH: drop, facing: dir,
-          t: p / 12, jitter: ((p * 7) % 12 - 5.5) * 0.048, speed: 0.84 + p * 0.04 });
-      }
-    }
+    const slot = eco.getSpecimenSlot(tile.index);
+    const hasFlower = Boolean(slot?.flower);
+    const parcelMesh = terraceMesh(eco, tile, pal, hasFlower, surface);
+    const geo = parcelMesh.geometry;
+    const vCount = geo.attributes.position.count;
+    courtChunks.push({ tileIndex: tile.index, wx, wz, geo, vCount });
+    totalCourtVerts += vCount;
 
-    if (tile.blockType === 'grove') {
-      const slot = eco.getSpecimenSlot(tile.index);
-      if (slot?.flower) {
-        // Mount live equilibrium-settled 3D procedural hypergraph Flower!
-        const flwGeo = new THREE.BufferGeometry();
-        const flwMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.58,
-          metalness: 0.04,
-          side: THREE.DoubleSide,
-          flatShading: true,
-        });
-        const flwMesh = new THREE.Mesh(flwGeo, flwMat);
-        flwMesh.position.y = topY + 0.06;
-        flwMesh.scale.setScalar(0.68);
-        flwMesh.castShadow = true;
-        flwMesh.receiveShadow = true;
-        flwMesh.userData = { tileIndex: tile.index };
-        tileGroup.add(flwMesh);
-        pickableMeshes.push(flwMesh);
+    if (tile.blockType === 'grove' && hasFlower) {
+      const flwGeo = new THREE.BufferGeometry();
+      const flwMesh = new THREE.Mesh(flwGeo, sharedFlowerMat);
+      flwMesh.position.set(wx, topY + 0.045, wz);
+      flwMesh.scale.setScalar(GARDEN_FLOWER_SCALE);
+      flwMesh.castShadow = true;
+      flwMesh.receiveShadow = true;
+      flwMesh.userData = { tileIndex: tile.index };
+      worldGroup.add(flwMesh);
+      clickPickMeshes.push(flwMesh);
 
-        const bloomGeo = new THREE.BufferGeometry();
-        const bloomMat = new THREE.PointsMaterial({
-          size: 2,
-          sizeAttenuation: false,
-          vertexColors: true,
-          transparent: true,
-          opacity: 0.92,
-        });
-        const bloomPts = new THREE.Points(bloomGeo, bloomMat);
-        bloomPts.position.y = topY + 0.06;
-        bloomPts.scale.setScalar(0.68);
-        tileGroup.add(bloomPts);
+      const bloomGeo = new THREE.BufferGeometry();
+      const bloomPts = new THREE.Points(bloomGeo, sharedBloomMat);
+      bloomPts.position.set(wx, topY + 0.045, wz);
+      bloomPts.scale.setScalar(GARDEN_FLOWER_SCALE);
+      bloomPts.visible = false;
+      worldGroup.add(bloomPts);
 
-        flowerMeshByTile.set(tile.index, {
-          mesh: flwMesh,
-          bloomPoints: bloomPts,
-          stateKey: '',
-          locked: false,
-        });
-      }
+      flowerMeshByTile.set(tile.index, {
+        mesh: flwMesh,
+        bloomPoints: bloomPts,
+        stateKey: '',
+        locked: false,
+      });
     }
   }
 
-  // Waterfall splash foam particle layer
-  if (foamMeta.length > 0) {
-    const fPos = new Float32Array(foamMeta.length * 3);
-    const fGeo = new THREE.BufferGeometry();
-    fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3));
-    foamParticles = new THREE.Points(
-      fGeo,
-      new THREE.PointsMaterial({
-        color: 0xffffff,
-        size: 1.8,
-        sizeAttenuation: false,
-        transparent: true,
-        opacity: 0.85,
-      }),
-    );
-    worldGroup.add(foamParticles);
-  } else {
-    foamParticles = null;
+  if (totalCourtVerts > 0) {
+    const mergedPos = new Float32Array(totalCourtVerts * 3);
+    const mergedNrm = new Float32Array(totalCourtVerts * 3);
+    const mergedCol = new Float32Array(totalCourtVerts * 3);
+    const mergedSrf = new Float32Array(totalCourtVerts * 2);
+    const tileByTriangle = new Uint8Array(totalCourtVerts / 3);
+
+    let vOffset = 0;
+    for (const chunk of courtChunks) {
+      const pArr = chunk.geo.attributes.position.array;
+      const nArr = chunk.geo.attributes.normal.array;
+      const cArr = chunk.geo.attributes.color.array;
+      const sArr = chunk.geo.attributes.surface.array;
+
+      for (let i = 0; i < chunk.vCount; i++) {
+        const p3 = (vOffset + i) * 3;
+        const src3 = i * 3;
+        mergedPos[p3] = pArr[src3] + chunk.wx;
+        mergedPos[p3 + 1] = pArr[src3 + 1];
+        mergedPos[p3 + 2] = pArr[src3 + 2] + chunk.wz;
+      }
+      mergedNrm.set(nArr, vOffset * 3);
+      mergedCol.set(cArr, vOffset * 3);
+      mergedSrf.set(sArr, vOffset * 2);
+
+      const triStart = vOffset / 3;
+      const triCount = chunk.vCount / 3;
+      tileByTriangle.fill(chunk.tileIndex, triStart, triStart + triCount);
+      vOffset += chunk.vCount;
+      chunk.geo.dispose();
+    }
+
+    const courtGeo = new THREE.BufferGeometry();
+    courtGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+    courtGeo.setAttribute('normal', new THREE.BufferAttribute(mergedNrm, 3));
+    courtGeo.setAttribute('color', new THREE.BufferAttribute(mergedCol, 3));
+    courtGeo.setAttribute('surface', new THREE.BufferAttribute(mergedSrf, 2));
+    courtGeo.computeBoundingSphere();
+
+    const courtMesh = new THREE.Mesh(courtGeo, surface);
+    courtMesh.castShadow = true;
+    courtMesh.receiveShadow = true;
+    courtMesh.userData = { tileByTriangle };
+    worldGroup.add(courtMesh);
+    tilePickMeshes.push(courtMesh);
+    clickPickMeshes.push(courtMesh);
   }
 
-  // Crisp Selection Outline Frame
+  if (showOuter && sharedLockedGeo && lockedTiles.length > 0) {
+    const nonIndexedBox = sharedLockedGeo.toNonIndexed();
+    sharedLockedGeo.dispose();
+    const boxPos = nonIndexedBox.attributes.position.array;
+    const boxVerts = nonIndexedBox.attributes.position.count;
+    const boxTris = boxVerts / 3;
+    const totalLockedVerts = lockedTiles.length * boxVerts;
+    const lPos = new Float32Array(totalLockedVerts * 3);
+    const lTileByTri = new Uint8Array(lockedTiles.length * boxTris);
+
+    for (let k = 0; k < lockedTiles.length; k++) {
+      const { tileIndex, wx, wz } = lockedTiles[k];
+      const base = k * boxVerts * 3;
+      for (let i = 0; i < boxVerts; i++) {
+        lPos[base + i * 3] = boxPos[i * 3] + wx;
+        lPos[base + i * 3 + 1] = boxPos[i * 3 + 1] + 0.05;
+        lPos[base + i * 3 + 2] = boxPos[i * 3 + 2] + wz;
+      }
+      lTileByTri.fill(tileIndex, k * boxTris, (k + 1) * boxTris);
+    }
+    nonIndexedBox.dispose();
+
+    const lockedGeo = new THREE.BufferGeometry();
+    lockedGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
+    lockedGeo.computeBoundingSphere();
+    const lockedMesh = new THREE.Mesh(lockedGeo, lockedMat);
+    lockedMesh.userData = { tileByTriangle: lTileByTri };
+    worldGroup.add(lockedMesh);
+    tilePickMeshes.push(lockedMesh);
+    clickPickMeshes.push(lockedMesh);
+  } else if (sharedLockedGeo) {
+    sharedLockedGeo.dispose();
+  }
+
   selectionFrameMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.84, 0.92, 4),
+    new THREE.RingGeometry(0.84, 0.91, 4),
     new THREE.MeshBasicMaterial({
       color: pal.selectRing,
       side: THREE.DoubleSide,
@@ -271,6 +327,7 @@ function rebuildModularArchitecture() {
   selectionFrameMesh.rotation.x = -Math.PI / 2;
   selectionFrameMesh.rotation.z = Math.PI / 4;
   worldGroup.add(selectionFrameMesh);
+
   targetGroup = new THREE.Group();
   worldGroup.add(targetGroup);
   builtTargetSig = '';
@@ -280,17 +337,36 @@ function updateTargets(eco) {
   const sig = store.pendingPlantNodeId ? 'plant' : store.activeBuildTool || 'idle';
   if (sig === builtTargetSig) return;
   builtTargetSig = sig;
+  targetGroup.traverse((obj) => {
+    if (obj.isInstancedMesh) obj.dispose();
+  });
   targetGroup.clear();
-  const halfOffset = ((eco.size - 1) * TILE_SIZE) * .5;
+  const halfOffset = ((eco.size - 1) * TILE_SIZE) * 0.5;
   if (store.pendingPlantNodeId || (store.activeBuildTool && store.activeBuildTool !== 'expand')) {
-    const targets = eco.tiles.filter(t => store.pendingPlantNodeId
-      ? eco.canPlant(t.index) : t.unlocked && t.blockType === 'plaza');
-    for (const tile of targets) {
-      const marker = selectionFrameMesh.clone();
-      marker.position.set(tile.x * TILE_SIZE - halfOffset,
-        BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12, tile.z * TILE_SIZE - halfOffset);
-      marker.visible = true;
-      targetGroup.add(marker);
+    const targets = eco.tiles.filter((t) => (
+      store.pendingPlantNodeId
+        ? eco.canPlant(t.index)
+        : t.unlocked && t.blockType === 'plaza'
+    ));
+    if (targets.length > 0 && selectionFrameMesh) {
+      const instanced = new THREE.InstancedMesh(
+        selectionFrameMesh.geometry,
+        selectionFrameMesh.material,
+        targets.length,
+      );
+      const dummy = new THREE.Object3D();
+      dummy.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
+      targets.forEach((tile, idx) => {
+        dummy.position.set(
+          tile.x * TILE_SIZE - halfOffset,
+          BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.10,
+          tile.z * TILE_SIZE - halfOffset,
+        );
+        dummy.updateMatrix();
+        instanced.setMatrixAt(idx, dummy.matrix);
+      });
+      instanced.instanceMatrix.needsUpdate = true;
+      targetGroup.add(instanced);
     }
   }
 }
@@ -305,14 +381,12 @@ const architectureSignature = computed(() => {
       return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${hasFlw}`;
     })
     .join('|');
-  const showOuter = store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter;
+  const showOuter = store.activeBuildTool === 'expand'
+    || store.cjmState.activeChapter?.step === 5
+    || !store.cjmState.activeChapter;
   return `${showOuter}::${uiStore.theme}::${eco.seed}::${tileSig}`;
 });
 
-/**
- * Updates procedural flower vertex buffers ONLY during their 420ms growth unfold,
- * then locks them 100% still at static equilibrium (zero jitter!).
- */
 function syncFlowerGeometries(nowMs) {
   const eco = store.layoutPreview || store.ecosystemRef;
   if (!eco) return;
@@ -325,7 +399,6 @@ function syncFlowerGeometries(nowMs) {
 
   updateTargets(eco);
 
-  // Position selection frame on active tile
   if (selectionFrameMesh) {
     const selTile = eco.tiles[store.selectedTileIndex];
     if (selTile) {
@@ -333,8 +406,8 @@ function syncFlowerGeometries(nowMs) {
       const wx = selTile.x * TILE_SIZE - halfOffset;
       const wz = selTile.z * TILE_SIZE - halfOffset;
       const topY = selTile.unlocked
-        ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.12
-        : 0.14;
+        ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.10
+        : 0.12;
       selectionFrameMesh.position.set(wx, topY, wz);
       selectionFrameMesh.visible = store.inspectorOpen && !store.layoutPreview;
     } else {
@@ -368,21 +441,35 @@ function syncFlowerGeometries(nowMs) {
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
 
-    if (buffers.bloomAnchors.length > 0) {
-      const n = buffers.bloomAnchors.length;
-      const bPos = new Float32Array(n * 3);
-      const bCol = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
+    const nBloom = buffers.bloomAnchors.length;
+    if (nBloom > 0) {
+      const bGeo = handle.bloomPoints.geometry;
+      const existingPos = bGeo.getAttribute('position');
+      const bPos = existingPos && existingPos.array.length === nBloom * 3
+        ? existingPos.array
+        : new Float32Array(nBloom * 3);
+      const existingCol = bGeo.getAttribute('color');
+      const bCol = existingCol && existingCol.array.length === nBloom * 3
+        ? existingCol.array
+        : new Float32Array(nBloom * 3);
+
+      for (let i = 0; i < nBloom; i++) {
         const a = buffers.bloomAnchors[i];
         bPos[i * 3] = a.x;
-        bPos[i * 3 + 1] = a.y + 0.04;
+        bPos[i * 3 + 1] = a.y + 0.035;
         bPos[i * 3 + 2] = a.z;
         bCol[i * 3] = Math.min(1, a.r * 1.25 + 0.15);
         bCol[i * 3 + 1] = Math.min(1, a.g * 1.25 + 0.12);
         bCol[i * 3 + 2] = Math.min(1, a.b * 1.25 + 0.15);
       }
-      handle.bloomPoints.geometry.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
-      handle.bloomPoints.geometry.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+
+      if (!existingPos || existingPos.array !== bPos) {
+        bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+        bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+      } else {
+        existingPos.needsUpdate = true;
+        existingCol.needsUpdate = true;
+      }
       handle.bloomPoints.visible = true;
     } else {
       handle.bloomPoints.visible = false;
@@ -393,53 +480,38 @@ function syncFlowerGeometries(nowMs) {
   }
 }
 
-function animateWaterfallFoam(dt) {
-  if (!foamParticles || !foamMeta.length) return;
-  const posAttr = foamParticles.geometry.getAttribute('position');
-  const arr = posAttr.array;
-
-  for (let i = 0; i < foamMeta.length; i++) {
-    const m = foamMeta[i];
-    m.t = (m.t + dt * m.speed) % 1;
-    let dx = 0;
-    let dz = 0;
-    const out = 0.625 + m.t * 0.235;
-    if (m.facing === 0) { dx = m.jitter; dz = -out; }
-    else if (m.facing === 1) { dx = out; dz = m.jitter; }
-    else if (m.facing === 2) { dx = m.jitter; dz = out; }
-    else { dx = -out; dz = m.jitter; }
-
-    arr[i * 3] = m.wx + dx;
-    arr[i * 3 + 1] = m.topY - m.t * m.t * m.fallH + 0.01;
-    arr[i * 3 + 2] = m.wz + dz;
-  }
-  posAttr.needsUpdate = true;
-}
-
-function raycastTile(clientX, clientY) {
+function raycastTile(clientX, clientY, includeFlowers = true) {
   if (!containerRef.value || !camera) return null;
   const rect = containerRef.value.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
+  sharedNdc.set(
     ((clientX - rect.left) / rect.width) * 2 - 1,
     -((clientY - rect.top) / rect.height) * 2 + 1,
   );
-  const raycaster = new THREE.Raycaster();
-  raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects(pickableMeshes, false);
+  sharedRaycaster.setFromCamera(sharedNdc, camera);
+  const targets = includeFlowers ? clickPickMeshes : tilePickMeshes;
+  const hits = sharedRaycaster.intersectObjects(targets, false);
   if (hits.length > 0) {
-    const idx = hits[0].object?.userData?.tileIndex;
-    if (Number.isInteger(idx)) return idx;
+    const hit = hits[0];
+    const ud = hit.object?.userData;
+    if (ud?.tileByTriangle && Number.isInteger(hit.faceIndex)) {
+      return ud.tileByTriangle[hit.faceIndex];
+    }
+    if (Number.isInteger(ud?.tileIndex)) return ud.tileIndex;
   }
   return null;
 }
 
 function onPointerDown(event) {
+  isPointerDown = true;
   pointerDownPos = { x: event.clientX, y: event.clientY, time: performance.now() };
 }
 
 function onPointerMove(event) {
-  if (store.layoutPreview || event.pointerType === 'touch') return;
-  const idx = raycastTile(event.clientX, event.clientY);
+  if (isPointerDown || store.layoutPreview || event.pointerType === 'touch') {
+    if (isPointerDown && hoveredInfo.value) hoveredInfo.value = null;
+    return;
+  }
+  const idx = raycastTile(event.clientX, event.clientY, false);
   if (idx === null) {
     hoveredInfo.value = null;
     return;
@@ -450,8 +522,8 @@ function onPointerMove(event) {
 
   if (!tile.unlocked) {
     hoveredInfo.value = {
-      title: `Locked Parcel (${tile.x + 1},${tile.z + 1})`,
-      detail: 'Click to inspect unlock cost',
+      title: `Outer Parcel (${tile.x + 1},${tile.z + 1})`,
+      detail: 'Tap to inspect unlock cost',
     };
     return;
   }
@@ -459,26 +531,24 @@ function onPointerMove(event) {
   const def = getBlockDef(tile.blockType);
   hoveredInfo.value = {
     title: slot?.flower ? slot.flower.name : def.name,
-    detail: `Tier ${tile.elevation + 1} · ${Math.round(tile.irrigation * 100)}% Water`,
+    detail: `Tier ${tile.elevation + 1} · ${Math.round(tile.irrigation * 100)}% water`,
   };
 }
 
 function onPointerUp(event) {
+  isPointerDown = false;
   if (store.layoutPreview) return;
   const dx = event.clientX - pointerDownPos.x;
   const dy = event.clientY - pointerDownPos.y;
   const elapsed = performance.now() - pointerDownPos.time;
   if (Math.hypot(dx, dy) > 7 || elapsed > 450) return;
 
-  const idx = raycastTile(event.clientX, event.clientY);
+  const idx = raycastTile(event.clientX, event.clientY, true);
   if (idx !== null) {
     store.handleTileClick(idx);
   }
 }
 
-/**
- * Captures a verified 256x256 <= 32 KiB WebP portrait of any lineage for TON DNA Store v5 minting.
- */
 async function captureLineagePortraitBlob(lineageRecord) {
   let flw = store.labFlowerRef;
   if (lineageRecord?.genotypeHex && lineageRecord.nodeId !== store.labActiveNodeId) {
@@ -559,7 +629,7 @@ function updateOrthographicFrustum() {
 
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
-  const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
+  const frustumHalfHeight = Math.max(5.5, (coreWidth * 0.54) / aspect);
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
   camera.top = frustumHalfHeight;
@@ -583,19 +653,18 @@ onMounted(() => {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.05;
   renderer.setClearColor(pal.bg, 1);
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(pal.bg);
 
-  // True 45° Isometric Orthographic Camera matching the Solar Lithic & Luxe mockups!
   camera = new THREE.OrthographicCamera(-6, 6, 6, -6, -30, 60);
   camera.position.set(13.5, 13.4, 13.5);
   camera.zoom = 1.0;
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 2.27, 0);
+  controls.target.set(0, 1.85, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minZoom = 0.45;
@@ -604,11 +673,10 @@ onMounted(() => {
   controls.maxPolarAngle = Math.PI * 0.44;
   controls.update();
 
-  // Sunlit Editorial Mesopotamian Lighting with Soft Architectural Shadows
-  ambientHemi = new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, 1.35);
+  ambientHemi = new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, 1.32);
   scene.add(ambientHemi);
 
-  sunLight = new THREE.DirectionalLight(pal.sunColor, 2.45);
+  sunLight = new THREE.DirectionalLight(pal.sunColor, 2.38);
   sunLight.position.set(-5, 12, 9);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 1024;
@@ -620,7 +688,7 @@ onMounted(() => {
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0008;
+  sunLight.shadow.bias = -0.0006;
   scene.add(sunLight);
 
   fillLight = new THREE.DirectionalLight(0xd9eef7, 0.45);
@@ -629,7 +697,7 @@ onMounted(() => {
 
   groundShadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 26),
-    new THREE.ShadowMaterial({ opacity: 0.20 }),
+    new THREE.ShadowMaterial({ opacity: 0.18 }),
   );
   groundShadowPlane.rotation.x = -Math.PI / 2;
   groundShadowPlane.position.y = 0.0;
@@ -660,7 +728,6 @@ onMounted(() => {
     if (uiStore.activeScreen === 'garden') {
       controls.update();
       seasonTime.value += dt;
-      animateWaterfallFoam(dt);
       syncFlowerGeometries(now);
       renderer.render(scene, camera);
     }

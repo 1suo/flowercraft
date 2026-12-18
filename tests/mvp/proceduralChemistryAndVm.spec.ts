@@ -185,3 +185,22 @@ it('balances reaction products across intracellular and exported inventories', (
     .reduce((n,e) => n + e.amount*e.chemical.nodes.length,0);
   expect(sites).toBeCloseTo(1);
 });
+
+it('conserves exact state-function reaction energy across bond formation and cleavage and exchanges saturated bridges', () => {
+  const dimerA = new Chemical({ nodes: [{ type: 256 }, { type: 273 }], edges: [[0, 1, 1]] });
+  const dimerB = new Chemical({ nodes: [{ type: 305 }, { type: 320 }], edges: [[0, 1, 1]] });
+  const condensed = ChemicalRegistry.react(dimerA, dimerB, 'condense');
+  expect(condensed?.products).toHaveLength(1);
+  const cleaved = ChemicalRegistry.react(condensed!.products[0], null, 'cleave');
+  expect(cleaved?.products).toHaveLength(2);
+  expect(condensed!.energyDelta + cleaved!.energyDelta).toBeCloseTo(0, 4);
+
+  // Fully valence-saturated 2-atom molecules (valence 1 sites: 256 & 272, 288 & 304) still undergo metathesis exchange
+  const satA = new Chemical({ nodes: [{ type: 256 }, { type: 272 }], edges: [[0, 1, 1]] });
+  const satB = new Chemical({ nodes: [{ type: 288 }, { type: 304 }], edges: [[0, 1, 1]] });
+  expect(satA.freeValence).toBe(0);
+  expect(satB.freeValence).toBe(0);
+  const exchanged = ChemicalRegistry.react(satA, satB, 'chelate');
+  expect(exchanged?.products).toHaveLength(2);
+  expect(atomBag(exchanged!.products)).toEqual(atomBag([satA, satB]));
+});

@@ -1,15 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { MeshStandardMaterial } from 'three';
-import { terraceMesh } from '../../src/components/diorama/terraceMesh.js';
+import { terraceMesh, BASE_FOUNDATION, TIER_HEIGHT, TILE_SIZE } from '../../src/components/diorama/terraceMesh.js';
 import { CARDINAL_DIRS, generateModularWorld, recomputeWorldHydrology } from '../../src/world/wfcGenerator.js';
+
+const palette = Object.fromEntries(['stoneMain','stoneCourse','trimFrieze','stoneCap','pillarStone',
+  'water','soil','palmTrunk','palmLeaf'].map(key => [key,0x999999]));
 
 describe('Channel constraints and parametric architecture', () => {
   it('builds reciprocal live junctions with finite geometry across roof and channel variations', () => {
     const material = new MeshStandardMaterial();
     const finishes = new Set<number>();
     const junctions = new Set<number>();
-    const palette = Object.fromEntries(['stoneMain','stoneCourse','trimFrieze','stoneCap','pillarStone',
-      'water','waterDeep','soil','palmTrunk','palmLeaf'].map(key => [key,0x999999]));
     for (const seed of [0,1,7,9,2026]) {
       const world = generateModularWorld({ seed });
       for (const t of world.tiles.filter(t => t.unlocked)) {
@@ -19,13 +20,27 @@ describe('Channel constraints and parametric architecture', () => {
         for (const d of CARDINAL_DIRS) {
           if (ports[d.dir]) expect(world.tiles[t.index + d.dx + d.dz*world.size].waterConnections[d.opp]).toBe(true);
         }
-        const { geometry } = terraceMesh(world,t,palette,false,material,[]);
-        const { position, surface, color } = geometry.attributes;
+        const { geometry } = terraceMesh(world,t,palette,false,material);
+        const { position, surface, color, normal } = geometry.attributes;
         expect(position.count).toBe(surface.count);
         expect(position.count).toBe(color.count);
         expect(position.array.every(Number.isFinite)).toBe(true);
         expect(color.array.every(Number.isFinite)).toBe(true);
-        for (let i=0;i<surface.count;i+=3) finishes.add(surface.getX(i));
+        const limit = TILE_SIZE / 2 + 1e-4;
+        const top = BASE_FOUNDATION + t.elevation * TIER_HEIGHT;
+        for (let i=0;i<surface.count;i++) {
+          const tag = surface.getX(i);
+          if (i % 3 === 0) finishes.add(tag);
+          if (tag !== 2) {
+            expect(Math.abs(position.getX(i))).toBeLessThanOrEqual(limit);
+            expect(Math.abs(position.getZ(i))).toBeLessThanOrEqual(limit);
+          }
+          if (tag === 1) expect(normal.getY(i)).toBeGreaterThan(0.95);
+          if (tag === 2) expect(normal.getY(i)).toBeGreaterThanOrEqual(-0.05);
+          if (t.blockType === 'plaza' && Math.abs(position.getY(i) - top) < 1e-4 && Math.abs(normal.getY(i)) > 0.5) {
+            expect(normal.getY(i)).toBeGreaterThan(0.95);
+          }
+        }
         geometry.dispose();
       }
     }
@@ -47,4 +62,40 @@ describe('Channel constraints and parametric architecture', () => {
     recomputeWorldHydrology(world);
     expect(world.tiles[32].upstreamIndices).toEqual([]);
   });
+});
+
+it('seats a bridge only across a live straight channel with two level landings', () => {
+  const world = generateModularWorld({ seed: 1 });
+  for (const t of world.tiles) Object.assign(t,{blockType:'plaza',elevation:1});
+  world.tiles[17].blockType='shrine';
+  world.tiles[24].blockType='aqueduct';
+  world.tiles[31].blockType='canal';
+  world.tiles[31].elevation=0;
+  const material = new MeshStandardMaterial();
+  function vertices(tag:number) {
+    recomputeWorldHydrology(world);
+    const { geometry } = terraceMesh(world,world.tiles[24],palette,false,material);
+    const { surface, position } = geometry.attributes;
+    const points = [];
+    for(let i=0;i<position.count;i++) {
+      if(surface.getX(i) === tag) points.push([position.getX(i),position.getY(i),position.getZ(i)]);
+    }
+    geometry.dispose();
+    return points;
+  }
+  const deck = vertices(4);
+  expect(deck.length).toBeGreaterThan(0);
+  expect(Math.min(...deck.map(p=>p[1]))).toBeCloseTo(BASE_FOUNDATION+TIER_HEIGHT+.004);
+  expect(Math.max(...deck.map(p=>Math.abs(p[0])))).toBeLessThan(TILE_SIZE/2);
+  const fall = vertices(2);
+  const level = Math.max(...vertices(1).map(p=>p[1]));
+  expect(Math.max(...fall.map(p=>p[1]))).toBeCloseTo(level);
+  expect(Math.min(...fall.map(p=>p[1]))).toBeCloseTo(level-TIER_HEIGHT);
+  expect(Math.min(...fall.map(p=>p[2]))).toBeCloseTo(TILE_SIZE/2);
+  world.tiles[23].elevation=0;
+  expect(vertices(4)).toHaveLength(0);
+  world.tiles[17].blockType='plaza';
+  expect(vertices(1)).toHaveLength(0);
+  expect(vertices(2)).toHaveLength(0);
+  material.dispose();
 });

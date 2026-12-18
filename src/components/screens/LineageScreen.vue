@@ -1,24 +1,16 @@
 <template>
   <section
-    class="fixed inset-x-0 top-[54px] bottom-[52px] z-20 overflow-y-auto"
+    class="fixed inset-x-0 top-[48px] bottom-[52px] z-20 overflow-y-auto"
     style="background: var(--ed-bg)"
   >
-    <div class="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-4 p-3 sm:p-5">
-      <!-- Left Column: Phylogenetic Ancestry Tree (SVG DAG) & Saved Lineages -->
-      <div class="lg:col-span-7 flex flex-col gap-3.5">
-        <!-- Interactive Phylogenetic Ancestry Tree -->
-        <div class="ed-card p-4 space-y-2.5">
+    <div class="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-3.5 p-3 sm:p-5">
+      <!-- Left Column: Ancestry Tree & Saved Lineages -->
+      <div class="lg:col-span-7 flex flex-col gap-3">
+        <div class="ed-card p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
-                Phylogenetic Lineage Tree
-              </div>
-              <div class="text-xs" style="color: var(--ed-text-muted)">
-                Click any node to inspect ancestry, plant on terraces, or mint on TON
-              </div>
-            </div>
+            <span class="text-xs font-extrabold uppercase tracking-wider">Ancestry</span>
             <span class="ed-pill-stone px-2.5 py-0.5 text-[11px] font-mono-num">
-              {{ store.lineages.length }} Lineages
+              {{ store.lineages.length }} saved
             </span>
           </div>
 
@@ -28,10 +20,9 @@
           >
             <svg
               :viewBox="`0 0 ${treeGraph.width} ${treeGraph.height}`"
-              class="min-w-[440px] w-full"
-              :style="{ height: `${Math.min(230, Math.max(135, treeGraph.height))}px` }"
+              class="min-w-[420px] w-full"
+              :style="{ height: `${Math.min(220, Math.max(130, treeGraph.height))}px` }"
             >
-              <!-- Parent -> Offspring Bezier Edges -->
               <path
                 v-for="(edge, eIdx) in treeGraph.edges"
                 :key="eIdx"
@@ -41,7 +32,6 @@
                 stroke-width="1.8"
               />
 
-              <!-- Lineage Nodes -->
               <g
                 v-for="node in treeGraph.nodes"
                 :key="node.nodeId"
@@ -81,12 +71,12 @@
           </div>
         </div>
 
-        <!-- Saved Lineage Specimen Cards -->
+        <!-- Saved Lineage Cards -->
         <div class="space-y-2 pb-3">
           <div
             v-for="item in store.lineages"
             :key="item.nodeId"
-            class="ed-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all"
+            class="ed-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all"
             :style="selectedNodeId === item.nodeId ? { borderColor: 'var(--ed-lapis)' } : {}"
             @click="selectedNodeId = item.nodeId"
           >
@@ -101,11 +91,11 @@
                   class="rounded-full px-2 py-0.5 text-[10px] font-extrabold"
                   style="background: rgba(198, 146, 68, 0.2); color: var(--ed-gold)"
                 >
-                  ✦ TON DNA #{{ item.tonDnaId }}
+                  TON #{{ item.tonDnaId }}
                 </span>
               </div>
-              <div class="mt-1 text-[11px] font-mono-num truncate" style="color: var(--ed-text-muted)">
-                {{ item.genotypeHex.slice(0, 26) }}… · {{ Math.floor((item.genotypeHex.length - 4) / 2) }}B DNA · {{ item.parentNodeIds?.length || 0 }} parent(s)
+              <div class="mt-0.5 text-[11px] truncate" style="color: var(--ed-text-muted)">
+                {{ formatParentage(item) }} · {{ item.context?.title || 'Spring mixture' }}
               </div>
             </div>
 
@@ -115,21 +105,21 @@
                 class="ed-btn !py-1 !px-2.5 !text-[11px]"
                 @click.stop="store.openLineageInLab(item.nodeId)"
               >
-                🧬 Lab
+                Lab
               </button>
               <button
                 type="button"
                 class="ed-btn ed-btn-terracotta !py-1 !px-2.5 !text-[11px]"
                 @click.stop="store.beginPlantingLineageInGarden(item.nodeId)"
               >
-                🌱 Plant
+                Plant
               </button>
               <button
                 type="button"
                 class="ed-btn !py-1 !px-2.5 !text-[11px]"
                 @click.stop="copyLineageSeed(item.nodeId)"
               >
-                ⎘ Seed
+                Share
               </button>
               <button
                 type="button"
@@ -137,13 +127,13 @@
                 :disabled="store.mintBusyNodeId === item.nodeId"
                 @click.stop="requestMint(item.nodeId)"
               >
-                {{ store.mintBusyNodeId === item.nodeId ? 'Minting…' : '💎 Mint TON' }}
+                {{ store.mintBusyNodeId === item.nodeId ? 'Minting…' : 'Mint' }}
               </button>
               <button
                 v-if="store.lineages.length > 1"
                 type="button"
                 class="ed-btn !py-1 !px-2 !text-[11px]"
-                title="Remove lineage"
+                aria-label="Remove lineage"
                 @click.stop="store.deleteLineage(item.nodeId)"
               >
                 ✕
@@ -153,19 +143,11 @@
         </div>
       </div>
 
-      <!-- Right Column: Sanctuary CJM Milestones, EDENICA1 Seed Exchange & TON DNA Store v5 -->
-      <div class="lg:col-span-5 flex flex-col gap-3.5 pb-3">
-        <!-- Sanctuary Progression (5 CJM Chapters) -->
-        <div class="ed-card p-4 space-y-2.5">
+      <!-- Right Column: Milestones, Seed Code & TON Wallet -->
+      <div class="lg:col-span-5 flex flex-col gap-3 pb-3">
+        <div class="ed-card p-3.5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <div>
-              <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                Garden milestones
-              </div>
-              <div class="text-sm font-extrabold">
-                EDENICA · LVL {{ String(store.sanctuaryLevel).padStart(2, '0') }}
-              </div>
-            </div>
+            <span class="text-xs font-extrabold uppercase tracking-wider">Milestones</span>
             <span class="ed-pill-lapis px-2.5 py-0.5 text-[11px] font-mono-num">
               {{ store.cjmState.completedCount }}/{{ store.cjmState.totalChapters }}
             </span>
@@ -200,20 +182,20 @@
           </div>
         </div>
 
-        <!-- Portable EDENICA1: Genotype + Chemistry Seed Exchange -->
-        <div class="ed-card p-4 space-y-2.5">
+        <!-- Seed Exchange -->
+        <div class="ed-card p-3.5 space-y-2">
           <div class="text-xs font-extrabold uppercase tracking-wider">
-            Portable EDENICA1 Seed Exchange
+            Seed Code
           </div>
           <p class="text-xs" style="color: var(--ed-text-muted)">
-            Share deterministic `hg01` DNA + `hg-chem-1` spring chemistry in a single offline-verifiable seed string.
+            Import a shared plant code, or use Share on any saved lineage to copy yours.
           </p>
 
           <div class="flex gap-1.5">
             <input
               v-model="seedInput"
               type="text"
-              placeholder="Paste EDENICA1:... seed code here"
+              placeholder="Paste EDENICA1:... code"
               class="flex-1 rounded-xl px-3 py-1.5 text-xs font-mono-num outline-none"
               style="background: var(--ed-card-muted); color: var(--ed-text); border: 1px solid var(--ed-border)"
             />
@@ -228,29 +210,27 @@
           </div>
         </div>
 
-        <!-- TON Blockchain DNA Store v5 Wallet & Inscription -->
-        <div class="ed-card p-4 space-y-3">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-gold)">
-                TON DNA Store v5 Inscription
-              </div>
-              <div class="text-xs mt-0.5" style="color: var(--ed-text-muted)">
-                Inscribe `hg01` genotype, canonical `hg-chem-1` spring hash, and 256×256 WebP portrait permanently on TON.
-              </div>
+        <!-- TON Wallet & On-Chain Archive -->
+        <div class="ed-card p-3.5 space-y-2.5">
+          <div>
+            <div class="text-xs font-extrabold uppercase tracking-wider">
+              On-Chain Archive (TON)
             </div>
+            <p class="text-xs mt-0.5" style="color: var(--ed-text-muted)">
+              Connect a TON wallet to mint a permanent record and portrait of any lineage.
+            </p>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 ed-card-muted p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 ed-card-muted p-2.5">
             <div class="text-xs">
               <div class="font-bold">
-                Wallet Proof:
+                Wallet:
                 <span
                   :style="{
                     color: store.tonProofStatus === 'ready' ? 'var(--ed-emerald)' : 'var(--ed-text-muted)',
                   }"
                 >
-                  {{ store.tonProofStatus === 'ready' ? 'Verified' : 'Connect Wallet' }}
+                  {{ store.tonProofStatus === 'ready' ? 'Verified' : 'Not connected' }}
                 </span>
               </div>
               <div v-if="store.tonProofError" class="text-[11px]" style="color: var(--ed-terracotta)">
@@ -279,6 +259,15 @@ const { tonConnectUI } = useTonConnectUI();
 
 const selectedNodeId = ref(store.labActiveNodeId || store.lineages[0]?.nodeId || null);
 const seedInput = ref('');
+
+const nameById = computed(() => new Map(store.lineages.map((l) => [l.nodeId, l.name])));
+
+function formatParentage(item) {
+  const parents = Array.isArray(item.parentNodeIds) ? item.parentNodeIds.filter(Boolean) : [];
+  if (!parents.length) return 'Founder';
+  const labels = parents.map((id) => nameById.value.get(id) || 'Parent');
+  return labels.join(' × ');
+}
 
 const treeGraph = computed(() => {
   const items = store.lineages;
@@ -347,15 +336,15 @@ async function copyLineageSeed(nodeId) {
     await navigator.clipboard.writeText(code);
     uiStore.addToast({
       type: 'success',
-      title: 'EDENICA1 Seed Copied',
-      message: 'Share this seed code or paste it into any Edenica sanctuary.',
+      title: 'Seed code copied',
+      message: 'Paste this EDENICA1 code into any sanctuary to import.',
     });
   } catch {
     seedInput.value = code;
     uiStore.addToast({
       type: 'info',
-      title: 'Seed Placed in Input Box',
-      message: 'Copy the EDENICA1 seed code from the exchange input.',
+      title: 'Seed code ready',
+      message: 'Copy the code from the Seed Code field.',
     });
   }
 }
@@ -367,7 +356,7 @@ function onImportSeed() {
   } catch (err) {
     uiStore.addToast({
       type: 'error',
-      title: 'Invalid Seed Code',
+      title: 'Invalid seed code',
       message: err instanceof Error ? err.message : 'Could not decode EDENICA1 seed.',
     });
   }

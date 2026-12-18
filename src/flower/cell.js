@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { Chemical, ChemicalRegistry } from './chemical.js';
 import { clamp, clamp01 } from './determinism.js';
+import { evaluateReceptorLobe } from './genevm.js';
 
 // Compiled genes and registered molecules are immutable between mutations.
 // Share binding calculations across all cells that express the same gene.
@@ -13,6 +14,7 @@ export class Cell {
     moisture = 0.72,
     structuralMass = 0.32,
     epigenetic = null,
+    polarity = null,
   } = {}) {
     this.id = id;
     this.age = 0;
@@ -32,11 +34,18 @@ export class Cell {
       for (let i = 0; i < 4; i++) this.epigenetic[i] = clamp(Number(epigenetic[i]) || 0, -1, 1);
     }
 
+    this.polarity = {
+      x: Number(polarity?.x) || 0,
+      y: Number.isFinite(Number(polarity?.y)) ? Number(polarity.y) : 1,
+      z: Number(polarity?.z) || 0,
+    };
+
     this.morphogenesis = {
       edgeScale: 1.0,
       anisotropy: 1.0,
       curvature: 0.0,
       tropism: 0.25,
+      divisionAngle: 0.0,
     };
 
     this.chemicals = new Map(); // structuralKey -> { chemical, amount }
@@ -76,7 +85,7 @@ export class Cell {
   }
 
   /**
-   * Selective membrane uptake from the terrace basin reservoir.
+   * Selective membrane binding affinity against a compiled gene's primary receptor pocket.
    */
   affinity(chemical, contract) {
     if (!contract) return 1;
@@ -84,20 +93,19 @@ export class Cell {
     if (!sites) receptorCache.set(contract, sites = new WeakMap());
     const cached = sites.get(chemical);
     if (cached !== undefined) return cached;
+    const lobe = contract.receptors ? contract.receptors[0] : contract.promoter;
     let distance = 0;
-    for (let i=0; i<chemical.binding.length; i++) {
-      const delta = chemical.binding[i] - contract.promoter[i];
+    for (let i = 0; i < chemical.binding.length; i++) {
+      const delta = chemical.binding[i] - lobe[i];
       distance += delta * delta;
     }
-    const binding = Math.exp(-12 * distance);
+    const binding = Math.exp(-10 * distance);
     sites.set(chemical, binding);
     return binding;
   }
 
   absorbFromReservoir(reservoir, uptakeFactor = 0.2, contract = null) {
     if (this.permeability <= 0.05 || uptakeFactor <= 0) return;
-    // Competing species share finite membrane access. Normalize by the
-    // strongest available ligand so a poorly matched spring still feeds cells.
     let peak = 1e-8;
     for (const entry of reservoir.values()) {
       if (entry.amount > 0.01) peak = Math.max(peak, this.affinity(entry.chemical, contract));
@@ -105,7 +113,7 @@ export class Cell {
     for (const entry of reservoir.values()) {
       if (entry.amount <= 0.01) continue;
       const chem = entry.chemical;
-      const selectivity = (0.09 + 2.4 * this.affinity(chem, contract) / peak) * this.permeability * (0.35 + chem.traits.permeability * 0.65);
+      const selectivity = (0.08 + 2.5 * this.affinity(chem, contract) / peak) * this.permeability * (0.35 + chem.traits.permeability * 0.65);
       const draw = Math.min(entry.amount * 0.18, entry.amount * uptakeFactor * selectivity);
       if (draw > 0.002) {
         const accepted = this.importChemical(chem, draw);
@@ -116,36 +124,37 @@ export class Cell {
   }
 
   /**
-   * Computes the 8-channel input vector consumed by cis-regulatory promoters and GeneVM.
+   * Computes the 8-channel local input vector consumed by cis-regulatory promoters and GeneVM.
+   * Uses strictly local acropetal morphogen decay & 1-hop neighbor lateral contrast (no global maxHop oracle!).
    */
-  updateStateVector(apexSignal, degree) {
+  updateStateVector(localMorphogen, lateralContrast = 0.5) {
     this.ligands.fill(0);
     let photoLoad = 0;
     let chromoLoad = 0;
     let total = 0;
     for (const { chemical, amount } of this.chemicals.values()) {
       total += amount;
-      for (let i=0; i<4; i++) this.ligands[i] += amount * chemical.binding[i];
+      for (let i = 0; i < 4; i++) this.ligands[i] += amount * chemical.binding[i];
       photoLoad += chemical.traits.photosynthetic * amount;
       chromoLoad += chemical.optics.chromophore * amount;
     }
     const inv = 1 / Math.max(0.25, total);
-    for (let i=0; i<4; i++) this.ligands[i] /= total + 0.25;
+    for (let i = 0; i < 4; i++) this.ligands[i] /= total + 0.25;
     this.state8[0] = clamp01(this.lightExposure);
     this.state8[1] = clamp01(this.moisture);
     this.state8[2] = clamp01(this.energy);
     this.state8[3] = clamp01(this.structuralMass);
-    this.state8[4] = clamp01((chromoLoad + photoLoad) * inv * 0.65);
-    this.state8[5] = clamp01(apexSignal);
-    this.state8[6] = clamp01((degree - 3) / 6);
+    this.state8[4] = clamp01((chromoLoad + photoLoad) * inv * 0.68);
+    this.state8[5] = clamp01(localMorphogen);
+    this.state8[6] = clamp01(lateralContrast);
     this.state8[7] = clamp01(this.epigenetic[0] * 0.5 + 0.5);
     return this.state8;
   }
 
   /**
-   * Executes cellular photosynthesis, basal respiration, and GeneVM-catalyzed molecular reactions.
+   * Executes cellular photosynthesis, basal respiration, and receptor-specific molecular reactions.
    */
-  metabolize(intent, exudateSink = null) {
+  metabolize(intent, exudateSink = null, activeContract = null) {
     this.age++;
     this._cachedAppearance = null;
     if (this.divisionCooldown > 0 && this.id !== 0) this.divisionCooldown--;
@@ -154,10 +163,11 @@ export class Cell {
     this.lastGeneIndex = intent.primaryGene;
     this.permeability = clamp(this.permeability * 0.55 + intent.permeability * 0.45, 0.08, 0.96);
     this.polarPump = clamp(this.polarPump * 0.5 + intent.polarPump * 0.5, -1, 1);
-    this.morphogenesis.edgeScale = clamp(this.morphogenesis.edgeScale * 0.65 + intent.edgeScale * 0.35, 0.70, 1.40);
-    this.morphogenesis.anisotropy = clamp(this.morphogenesis.anisotropy * 0.65 + intent.anisotropy * (0.24 + 0.22 * this.state8[4]), 0.68, 1.55);
-    this.morphogenesis.curvature = clamp(this.morphogenesis.curvature * 0.6 + intent.curvature * 0.4, -0.9, 0.9);
-    this.morphogenesis.tropism = clamp(this.morphogenesis.tropism * 0.65 + intent.tropism * 0.35, -0.9, 0.95);
+    this.morphogenesis.edgeScale = clamp(this.morphogenesis.edgeScale * 0.62 + intent.edgeScale * 0.38, 0.72, 1.38);
+    this.morphogenesis.anisotropy = clamp(this.morphogenesis.anisotropy * 0.62 + intent.anisotropy * (0.28 + 0.16 * this.state8[4]), 0.70, 1.42);
+    this.morphogenesis.curvature = clamp(this.morphogenesis.curvature * 0.58 + intent.curvature * 0.42, -0.9, 0.9);
+    this.morphogenesis.tropism = clamp(this.morphogenesis.tropism * 0.64 + intent.tropism * 0.36, -0.9, 0.95);
+    this.morphogenesis.divisionAngle = Number.isFinite(intent.divisionAngle) ? intent.divisionAngle : 0;
 
     this.epigenetic[0] = clamp(this.epigenetic[0] * 0.88 + intent.epigeneticDelta0, -1, 1);
     this.epigenetic[1] = clamp(this.epigenetic[1] * 0.88 + intent.epigeneticDelta1, -1, 1);
@@ -168,66 +178,89 @@ export class Cell {
     let photoCapacity = 0;
     let rigidLoad = 0;
     for (const { chemical, amount } of this.chemicals.values()) {
-      photoCapacity += chemical.traits.photosynthetic * Math.sqrt(amount) * 0.28;
+      photoCapacity += chemical.traits.photosynthetic * Math.sqrt(amount) * 0.30;
       rigidLoad += amount * chemical.traits.rigidity;
     }
 
     const hydrationEfficiency = 0.32 + this.moisture * 0.68;
-    const solarGain = this.lightExposure * Math.min(0.42, photoCapacity) * hydrationEfficiency;
-    const upkeep = 0.032 + this.structuralMass * 0.025 + this.bloom * 0.018;
+    const solarGain = this.lightExposure * Math.min(0.44, photoCapacity) * hydrationEfficiency;
+    const upkeep = 0.030 + this.structuralMass * 0.024 + this.bloom * 0.018;
     this.energy = clamp01(this.energy + solarGain - upkeep);
-    this.moisture = clamp01(this.moisture - 0.024 * (0.5 + this.lightExposure * 0.7));
+    this.moisture = clamp01(this.moisture - 0.023 * (0.5 + this.lightExposure * 0.7));
     this.structuralMass = clamp(this.structuralMass + 0.024 * rigidLoad / (1 + rigidLoad), 0, 0.95);
 
-    // 3. Catalyzed molecular-graph reaction
-    if (intent.reactionMode !== 'none' && intent.reactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink);
+    // 3. Receptor-guided catalyzed molecular-graph reaction
+    const lobeVec = activeContract?.receptors?.[intent.reactionLobe & 3] || null;
+    if (intent.reactionMode !== 'none' && intent.reactionRate > 0.12 && this.chemicals.size > 0) {
+      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, lobeVec);
     }
 
     // 4. Reproductive bloom accumulation on chromophore-rich mature tissue
-    if (this.age >= 4 && intent.bloomDrive > 0.18 && this.energy > 0.3) {
-      this.bloom = clamp01(this.bloom * 0.86 + intent.bloomDrive * (0.35 + this.state8[4] * 0.65) * 0.32);
+    if (this.age >= 4 && intent.bloomDrive > 0.16 && this.energy > 0.28) {
+      this.bloom = clamp01(this.bloom * 0.86 + intent.bloomDrive * (0.32 + this.state8[4] * 0.68) * 0.34);
     } else {
       this.bloom = clamp01(this.bloom * 0.95);
     }
   }
 
-  _runCatalyzedReaction(mode, rate, exudateSink) {
-    const entries = [...this.chemicals.values()].filter((e) => e.amount > 0.08);
+  _runCatalyzedReaction(mode, rate, exudateSink, receptorLobe = null) {
+    const entries = [...this.chemicals.values()].filter((e) => e.amount > 0.06);
     if (!entries.length) return;
-    entries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
+    if (mode === 'cyclize' && this.lightExposure < 0.2) return;
+
+    // Score substrates by concentration * reactivity * enzyme receptor-pocket complementarity
+    const substrateWeight = (entry) => {
+      const pocket = receptorLobe ? 0.35 + 1.65 * evaluateReceptorLobe(receptorLobe, entry.chemical.binding) : 1.0;
+      return entry.amount * (0.35 + entry.chemical.traits.reactivity) * pocket;
+    };
+    entries.sort((a, b) => substrateWeight(b) - substrateWeight(a));
 
     const isUnary = mode === 'cyclize' || mode === 'cleave';
-    if (mode === 'cyclize' && this.lightExposure < 0.2) return;
-    let primary, secondary, transition;
-    // A highly concentrated inert species must not silence the whole cell.
-    search: for (let i=0; i<entries.length; i++) {
-      primary = entries[i];
-      for (let j=i; j<(isUnary ? i+1 : entries.length); j++) {
-        secondary = entries[j];
-        transition = ChemicalRegistry.react(primary.chemical, isUnary ? null : secondary.chemical, mode);
-        if (transition) break search;
+    let bestPrimary = null;
+    let bestSecondary = null;
+    let bestTransition = null;
+    let bestScore = -Infinity;
+
+    const cap = Math.min(entries.length, 6);
+    for (let i = 0; i < cap; i++) {
+      const p = entries[i];
+      for (let j = i; j < (isUnary ? i + 1 : cap); j++) {
+        const s = entries[j];
+        const cand = ChemicalRegistry.react(p.chemical, isUnary ? null : s.chemical, mode);
+        if (!cand?.products?.length) continue;
+        // Photochemical coupling allows solar flux to drive endothermic ring/pi synthesis
+        const solarAssist = mode === 'cyclize' ? this.lightExposure * 0.18 : this.lightExposure * 0.06;
+        const prodAffinity = receptorLobe
+          ? evaluateReceptorLobe(receptorLobe, cand.products[0].binding) * 0.25
+          : 0;
+        const score = (substrateWeight(p) + (isUnary ? 0 : substrateWeight(s) * 0.6))
+          * (1 + cand.energyDelta + solarAssist + prodAffinity);
+        if (score > bestScore) {
+          bestScore = score;
+          bestPrimary = p;
+          bestSecondary = s;
+          bestTransition = cand;
+        }
       }
     }
 
-    if (!transition || !transition.products?.length) return;
+    if (!bestTransition || !bestPrimary) return;
 
     const avail = isUnary
-      ? primary.amount
-      : primary.chemical === secondary.chemical
-        ? primary.amount * 0.5
-        : Math.min(primary.amount, secondary.amount);
-    const extent = Math.min(avail * 0.28, 0.22 * rate);
+      ? bestPrimary.amount
+      : bestPrimary.chemical === bestSecondary.chemical
+        ? bestPrimary.amount * 0.5
+        : Math.min(bestPrimary.amount, bestSecondary.amount);
+    const extent = Math.min(avail * 0.30, 0.24 * rate);
     if (extent < 0.008) return;
 
-    // Check thermodynamic / solar energy budget for endothermic synthesis
-    const netEnergyCost = -transition.energyDelta * extent;
-    if (netEnergyCost > 0 && this.energy < netEnergyCost) return;
+    // Photochemical energy helps pay endothermic bond upgrades; remainder comes from cellular ATP/energy
+    const photoCredit = mode === 'cyclize' ? this.lightExposure * 0.16 * extent : 0;
+    const netEnergyDelta = bestTransition.energyDelta * extent + photoCredit;
+    if (netEnergyDelta < 0 && this.energy < -netEnergyDelta) return;
 
-    // Check the whole batch before withdrawing substrates. Repeated products
-    // share one storage slot but each contributes to its concentration.
     const products = new Map();
-    for (const product of transition.products) {
+    for (const product of bestTransition.products) {
       const key = product.getStructuralKey();
       products.set(key, (products.get(key) || 0) + extent);
     }
@@ -237,8 +270,6 @@ export class Cell {
       if (!entry) slots++;
       if ((entry?.amount || 0) + quantity > 12) return;
     }
-    // A saturated membrane can export a new product directly. Reject the
-    // batch if even one product would have nowhere to go.
     const exportNew = slots > config.chemistry.maxCellSpecies;
     if (exportNew) {
       if (!exudateSink) return;
@@ -252,25 +283,27 @@ export class Cell {
     }
 
     if (isUnary) {
-      primary.amount -= extent;
-    } else if (primary.chemical === secondary.chemical) {
-      primary.amount -= extent * 2;
+      bestPrimary.amount -= extent;
+    } else if (bestPrimary.chemical === bestSecondary.chemical) {
+      bestPrimary.amount -= extent * 2;
     } else {
-      primary.amount -= extent;
-      secondary.amount -= extent;
+      bestPrimary.amount -= extent;
+      bestSecondary.amount -= extent;
     }
 
-    // Reserve export slots before optional diffusion of existing products.
-    const output = exportNew ? [...transition.products].sort((a,b) =>
-      Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())))
-      : transition.products;
+    const output = exportNew
+      ? [...bestTransition.products].sort((a, b) =>
+        Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())))
+      : bestTransition.products;
+
     for (const prod of output) {
       let leak = 0;
       if (exudateSink) {
         const key = prod.getStructuralKey();
         const current = exudateSink.get(key);
         if (current || exudateSink.size < 8) {
-          leak = exportNew && !this.chemicals.has(key) ? extent
+          leak = exportNew && !this.chemicals.has(key)
+            ? extent
             : Math.min(4 - (current?.amount || 0), extent * this.permeability * prod.traits.mobility);
           if (current) current.amount += leak;
           else if (leak > 0) exudateSink.set(key, { chemical: prod, amount: leak });
@@ -279,7 +312,7 @@ export class Cell {
       this.storeChemical(prod, extent - leak);
     }
 
-    this.energy = clamp01(this.energy + transition.energyDelta * extent);
+    this.energy = clamp01(this.energy + netEnergyDelta);
     this._chemRevision++;
   }
 
@@ -290,11 +323,9 @@ export class Cell {
   }
 
   /**
-   * Splits resources & epigenetic memory into a newly divided daughter cell.
+   * Splits resources, rotated tangent-plane polarity & epigenetic memory into a daughter cell.
    */
   spawnDaughter(newId, siblingsLeft = 1, first = true) {
-    // Charge once per mesh edit. Split the remaining budget equally even
-    // when an edit inserts two vertices at once.
     if (first) this.energy = clamp01(this.energy - 0.18);
     const share = 1 / (1 + siblingsLeft);
     const sharedEnergy = this.energy * share;
@@ -305,12 +336,25 @@ export class Cell {
     this.structuralMass -= structuralMass;
     this.divisionCooldown = 4;
 
+    // Rotate inherited polarity vector by the gene-steered divisionAngle
+    const theta = this.morphogenesis.divisionAngle + (siblingsLeft - 1) * 1.0472;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const px = this.polarity.x;
+    const py = this.polarity.y;
+    const pz = this.polarity.z;
+    const rx = px * cosT - pz * sinT + sinT * 0.24;
+    const rz = px * sinT + pz * cosT + cosT * 0.24;
+    const ry = py * 0.82 + this.morphogenesis.tropism * 0.32;
+    const pLen = Math.hypot(rx, ry, rz) || 1;
+
     const daughter = new Cell(newId, {
       generation: this.generation + 1,
       energy: sharedEnergy,
       moisture: sharedMoisture,
       structuralMass,
       epigenetic: this.epigenetic,
+      polarity: { x: rx / pLen, y: ry / pLen, z: rz / pLen },
     });
     daughter.lastGeneIndex = this.lastGeneIndex;
     daughter.permeability = this.permeability;
@@ -328,7 +372,7 @@ export class Cell {
   }
 
   /**
-   * O(1) cached Beer-Lambert chromophore RGB + bioluminescence projection.
+   * O(1) cached Beer-Lambert chromophore optical-depth RGB + luminescence projection.
    */
   getAppearance() {
     if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision + Math.round(this.bloom * 20)) {
@@ -343,31 +387,29 @@ export class Cell {
 
     for (const { chemical, amount } of this.chemicals.values()) {
       const opt = chemical.optics;
-      // Each species adds absorption to the optical path through the cell.
-      const weight = amount * opt.chromophore;
-      rAcc -= Math.log(Math.max(0.001,opt.rgb[0])) * weight;
-      gAcc -= Math.log(Math.max(0.001,opt.rgb[1])) * weight;
-      bAcc -= Math.log(Math.max(0.001,opt.rgb[2])) * weight;
+      const weight = amount * (0.04 + opt.chromophore);
+      rAcc -= Math.log(Math.max(0.002, opt.rgb[0])) * weight;
+      gAcc -= Math.log(Math.max(0.002, opt.rgb[1])) * weight;
+      bAcc -= Math.log(Math.max(0.002, opt.rgb[2])) * weight;
       wAcc += weight;
       lumAcc += opt.luminescence * weight;
     }
 
-    let r = 0.52;
-    let g = 0.52;
-    let b = 0.52;
+    let r = 0.50;
+    let g = 0.56;
+    let b = 0.48;
     let lum = 0;
 
     if (wAcc > 1e-4) {
-      const depth = Math.log1p(12*wAcc)/wAcc;
-      const base = Math.min(rAcc,gAcc,bAcc) * 0.8;
-      r = Math.exp((base-rAcc)*depth);
-      g = Math.exp((base-gAcc)*depth);
-      b = Math.exp((base-bAcc)*depth);
+      const depth = Math.log1p(10 * wAcc) / wAcc;
+      const base = Math.min(rAcc, gAcc, bAcc) * 0.72;
+      r = Math.exp((base - rAcc) * depth);
+      g = Math.exp((base - gAcc) * depth);
+      b = Math.exp((base - bAcc) * depth);
       lum = clamp01((lumAcc / wAcc) * (0.55 + this.bloom * 0.75));
     }
 
-    // Hydration/vitality dim when wilting
-    const vitalityShade = 0.58 + clamp01(this.energy * 0.5 + this.moisture * 0.5) * 0.42;
+    const vitalityShade = 0.60 + clamp01(this.energy * 0.5 + this.moisture * 0.5) * 0.40;
     const out = {
       r: clamp01(r * vitalityShade),
       g: clamp01(g * vitalityShade),
@@ -393,11 +435,17 @@ export class Cell {
       bloom: Number(this.bloom.toFixed(4)),
       divisionCooldown: this.divisionCooldown,
       epigenetic: Array.from(this.epigenetic, (v) => Number(v.toFixed(4))),
+      polarity: {
+        x: Number(this.polarity.x.toFixed(4)),
+        y: Number(this.polarity.y.toFixed(4)),
+        z: Number(this.polarity.z.toFixed(4)),
+      },
       morphogenesis: {
         edgeScale: Number(this.morphogenesis.edgeScale.toFixed(4)),
         anisotropy: Number(this.morphogenesis.anisotropy.toFixed(4)),
         curvature: Number(this.morphogenesis.curvature.toFixed(4)),
         tropism: Number(this.morphogenesis.tropism.toFixed(4)),
+        divisionAngle: Number((this.morphogenesis.divisionAngle || 0).toFixed(4)),
       },
       chemicals: [...this.chemicals.values()].map(({ chemical, amount }) => ({
         molecule: chemical.serialize(),
@@ -413,6 +461,7 @@ export class Cell {
       moisture: Number(data?.moisture) ?? 0.6,
       structuralMass: Number(data?.structuralMass) ?? 0.3,
       epigenetic: data?.epigenetic,
+      polarity: data?.polarity,
     });
     cell.lastGeneIndex = Number.isInteger(data?.lastGeneIndex) ? data.lastGeneIndex : -1;
     cell.age = Number(data?.age) || 0;
@@ -421,10 +470,11 @@ export class Cell {
     cell.divisionCooldown = Number(data?.divisionCooldown) || 0;
     if (data?.morphogenesis) {
       cell.morphogenesis = {
-        edgeScale: clamp(Number(data.morphogenesis.edgeScale) || 1, 0.7, 1.4),
-        anisotropy: clamp(Number(data.morphogenesis.anisotropy) || 1, 0.74, 1.36),
+        edgeScale: clamp(Number(data.morphogenesis.edgeScale) || 1, 0.72, 1.38),
+        anisotropy: clamp(Number(data.morphogenesis.anisotropy) || 1, 0.70, 1.42),
         curvature: clamp(Number(data.morphogenesis.curvature) || 0, -0.9, 0.9),
         tropism: clamp(Number(data.morphogenesis.tropism) ?? 0.2, -0.9, 0.95),
+        divisionAngle: Number(data.morphogenesis.divisionAngle) || 0,
       };
     }
     if (Array.isArray(data?.chemicals)) {

@@ -5,31 +5,27 @@
       class="relative h-[100dvh] w-full overflow-hidden transition-colors duration-200"
       style="background: var(--ed-bg); color: var(--ed-text)"
     >
-      <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
-      <!-- Screen 1: Isometric Modular Hanging Gardens World & Architecture Dock -->
-      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[54px] pb-[216px]">
+      <!-- Screen 1: Full-Viewport Isometric Garden Sanctuary -->
+      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[48px] pb-[52px]">
         <BabylonDiorama ref="dioramaRef" />
       </div>
       <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />
 
-      <!-- Screen 2: Phyto-Lab (3D Specimen Studio, GeneVM & Artificial Selection Breeding) -->
+      <!-- Screen 2: Lab (3D Specimen Studio & Breeding) -->
       <PhytoLabScreen v-else-if="uiStore.activeScreen === 'lab'" />
 
-      <!-- Screen 3: Alchemy (Procedural Molecular Graphs & Stoichiometric Crucible) -->
+      <!-- Screen 3: Spring (Molecular Mixtures & Reactions) -->
       <AlchemyScreen v-else-if="uiStore.activeScreen === 'alchemy'" />
 
-      <!-- Screen 4: Lineage (Phylogenetic Tree, EDENICA1 Seeds & TON DNA Store v5) -->
+      <!-- Screen 4: Lineage (Ancestry, Seed Sharing & TON Archive) -->
       <LineageScreen
         v-else-if="uiStore.activeScreen === 'lineage'"
         @mint-lineage="onMintLineage"
       />
 
-      <!-- Bottom 4-Screen Customer Journey Navigation -->
       <BottomCjmNav />
-
-      <!-- Non-Intrusive Top-Left Editorial Feedback Toasts -->
       <ToastTicker />
     </main>
   </TonConnectUIProvider>

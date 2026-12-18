@@ -1,9 +1,9 @@
 <template>
-  <div class="ed-card p-3 flex items-center gap-3">
-    <!-- 2D Force-Directed SVG Molecular Graph -->
+  <div class="ed-card p-2.5 flex items-center gap-3">
+    <!-- 2D Molecular Graph -->
     <div
-      class="relative h-16 w-20 shrink-0 rounded-xl flex items-center justify-center"
-      style="background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
+      class="relative h-14 w-18 shrink-0 rounded-xl flex items-center justify-center"
+      style="width: 4.5rem; background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
     >
       <svg viewBox="-26 -22 52 44" class="h-full w-full">
         <g v-for="(bond, bIdx) in layout.bonds" :key="bIdx">
@@ -12,8 +12,8 @@
             :y1="bond.y1"
             :x2="bond.x2"
             :y2="bond.y2"
-            stroke="rgba(118, 94, 64, 0.62)"
-            :stroke-width="bond.order >= 2 ? 2.3 : 1.35"
+            stroke="rgba(128, 104, 72, 0.68)"
+            :stroke-width="bond.order >= 2 ? 2.4 : 1.35"
           />
           <line
             v-if="bond.order >= 2"
@@ -22,7 +22,7 @@
             :x2="bond.x2"
             :y2="bond.y2"
             stroke="var(--ed-card-muted)"
-            stroke-width="0.75"
+            stroke-width="0.8"
           />
         </g>
 
@@ -32,14 +32,14 @@
             :cy="atom.y"
             :r="atom.r"
             :fill="atom.color"
-            stroke="rgba(44, 35, 25, 0.22)"
+            stroke="rgba(36, 28, 20, 0.25)"
             stroke-width="0.45"
           />
           <text
             :x="atom.x"
-            :y="atom.y + 1.35"
+            :y="atom.y + 1.3"
             text-anchor="middle"
-            font-size="4.1"
+            font-size="3.9"
             font-weight="800"
             fill="#1f1810"
           >
@@ -49,32 +49,27 @@
       </svg>
     </div>
 
-    <!-- Molecule Formula, Botanical Role & Beer-Lambert Chromophore Bar -->
+    <!-- Formula, Amount & Optical Pigment -->
     <div class="min-w-0 flex-1">
       <div class="flex items-center justify-between gap-2">
-        <span class="truncate text-xs font-extrabold">{{ chemical.name }}</span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span
+            class="inline-block h-3 w-3 rounded-full border border-black/15 shrink-0"
+            :style="{ backgroundColor: rgbCss }"
+          />
+          <span class="truncate text-xs font-extrabold font-mono-num">{{ chemical.formula }}</span>
+        </div>
         <span
-          class="rounded-full px-2 py-0.5 text-[10.5px] font-bold font-mono-num"
+          class="rounded-full px-2 py-0.5 text-[10.5px] font-bold font-mono-num shrink-0"
           style="background: var(--ed-card-muted); color: var(--ed-lapis)"
         >
-          {{ amount.toFixed(2) }} M
+          × {{ amount.toFixed(2) }}
         </span>
       </div>
-      <div class="mt-0.5 flex items-center justify-between text-[11px]" style="color: var(--ed-text-muted)">
-        <span class="font-mono-num font-semibold">{{ chemical.formula }}</span>
-        <span>{{ roleLabel }}</span>
-      </div>
-      <div class="mt-2 flex items-center gap-2">
-        <span class="text-[10px] font-semibold" style="color: var(--ed-text-muted)">Pigment</span>
-        <div class="h-2 flex-1 rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
-          <div
-            class="h-full rounded-full"
-            :style="{
-              width: `${Math.max(24, Math.round(chemical.optics.chromophore * 100))}%`,
-              backgroundColor: rgbCss,
-            }"
-          />
-        </div>
+
+      <div class="mt-1 flex items-center justify-between text-[11px]" style="color: var(--ed-text-muted)">
+        <span>{{ chemical.atomCount }} sites{{ chemical.ringCount ? ` · ${chemical.ringCount} ring${chemical.ringCount > 1 ? 's' : ''}` : '' }}</span>
+        <span>{{ chemical.freeValence ? `${chemical.freeValence} open` : 'Saturated' }}</span>
       </div>
     </div>
   </div>
@@ -92,10 +87,6 @@ const props = defineProps({
 const rgbCss = computed(() => {
   const [r, g, b] = props.chemical.optics.rgb;
   return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
-});
-
-const roleLabel = computed(() => {
-  return props.chemical.freeValence + ' open sites';
 });
 
 const layout = computed(() => {
@@ -153,7 +144,7 @@ const layout = computed(() => {
   }
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
-  const scale = Math.min(1.2, 34 / Math.max(12, maxX - minX), 28 / Math.max(12, maxY - minY));
+  const scale = Math.min(1.18, 34 / Math.max(12, maxX - minX), 28 / Math.max(12, maxY - minY));
 
   const atoms = nodes.map((node, idx) => {
     const info = elementInfo(node.type);
@@ -162,8 +153,8 @@ const layout = computed(() => {
       symbol: info.symbol,
       x: (pos[idx].x - cx) * scale,
       y: (pos[idx].y - cy) * scale,
-      r: info.symbol === 'H' ? 2.6 : info.metal ? 4.4 : 3.7,
-      color: `hsl(${Math.round(info.en*85)} 48% 58%)`,
+      r: info.symbol === 'H' ? 2.8 : 4.0,
+      color: `hsl(${Math.round(info.en * 78 + 18)} 46% 66%)`,
     };
   });
 

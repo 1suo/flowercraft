@@ -14,7 +14,7 @@
       class="absolute inset-0 flex items-center justify-center text-xs font-medium"
       style="color: var(--ed-text-muted)"
     >
-      Empty Stone Basin
+      No specimen
     </div>
   </div>
 </template>
@@ -26,13 +26,23 @@ const props = defineProps({
   flower: { type: Object, default: null },
   revision: { type: Number, default: 0 },
   pixelWidth: { type: Number, default: 220 },
-  pixelHeight: { type: Number, default: 148 },
+  pixelHeight: { type: Number, default: 140 },
   autoRotate: { type: Boolean, default: true },
 });
 
 const canvasRef = ref(null);
 let rafId = 0;
 let angle = 0.55;
+let cachedBuffers = null;
+let cachedSig = '';
+
+function getSettledBuffers(flw) {
+  const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}`;
+  if (cachedBuffers && cachedSig === sig) return cachedBuffers;
+  cachedSig = sig;
+  cachedBuffers = flw.toRenderBuffers(1.0);
+  return cachedBuffers;
+}
 
 function drawFrame() {
   const canvas = canvasRef.value;
@@ -44,16 +54,15 @@ function drawFrame() {
   const H = props.pixelHeight;
   ctx.clearRect(0, 0, W, H);
 
-  // Sunlit carved alabaster plinth baseline
-  ctx.fillStyle = 'rgba(182, 146, 98, 0.28)';
+  ctx.fillStyle = 'rgba(182, 146, 98, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(W * 0.5, H - 14, W * 0.28, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(W * 0.5, H - 13, W * 0.26, 6, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const flw = props.flower;
   if (!flw) return;
 
-  const buffers = flw.toRenderBuffers(1.0);
+  const buffers = getSettledBuffers(flw);
   const pos = buffers.positions;
   const col = buffers.colors;
   const fCount = buffers.faceCount;
@@ -84,54 +93,55 @@ function drawFrame() {
 
   const spanX = Math.max(0.46, maxX - minX);
   const spanY = Math.max(0.46, maxY - minY);
-  const scale = Math.min((W - 28) / spanX, (H - 26) / spanY);
+  const scale = Math.min((W - 26) / spanX, (H - 24) / spanY);
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
 
-  const tris = new Array(fCount);
+  const order = new Int32Array(fCount);
+  const depths = new Float32Array(fCount);
+  const projX = new Float32Array(fCount * 3);
+  const projY = new Float32Array(fCount * 3);
+  const facings = new Float32Array(fCount);
+
   for (let f = 0; f < fCount; f++) {
+    order[f] = f;
     const b = f * 9;
-    const pts = [0, 1, 2].map((k) => {
+    const pBase = f * 3;
+    let dSum = 0;
+    for (let k = 0; k < 3; k++) {
       const x = pos[b + k * 3];
       const y = pos[b + k * 3 + 1];
       const z = pos[b + k * 3 + 2];
       const rx = x * cosA - z * sinA;
       const rz = x * sinA + z * cosA;
       const ry = y * pitchCos - rz * pitchSin;
-      const depth = rz * pitchCos + y * pitchSin;
-      return {
-        sx: W * 0.5 + (rx - cx) * scale,
-        sy: H * 0.52 - (ry - cy) * scale,
-        depth,
-      };
-    });
-
-    const ux = pts[1].sx - pts[0].sx;
-    const uy = pts[1].sy - pts[0].sy;
-    const vx = pts[2].sx - pts[0].sx;
-    const vy = pts[2].sy - pts[0].sy;
-    const facing = ux * vy - uy * vx >= 0 ? 1.07 : 0.82;
-
-    const r = Math.min(255, Math.round(((col[b] + col[b + 3] + col[b + 6]) / 3) * 255 * facing));
-    const g = Math.min(255, Math.round(((col[b + 1] + col[b + 4] + col[b + 7]) / 3) * 255 * facing));
-    const bl = Math.min(255, Math.round(((col[b + 2] + col[b + 5] + col[b + 8]) / 3) * 255 * facing));
-
-    tris[f] = {
-      pts,
-      z: (pts[0].depth + pts[1].depth + pts[2].depth) / 3,
-      fill: `rgb(${r},${g},${bl})`,
-    };
+      dSum += rz * pitchCos + y * pitchSin;
+      projX[pBase + k] = W * 0.5 + (rx - cx) * scale;
+      projY[pBase + k] = H * 0.52 - (ry - cy) * scale;
+    }
+    depths[f] = dSum;
+    const ux = projX[pBase + 1] - projX[pBase];
+    const uy = projY[pBase + 1] - projY[pBase];
+    const vx = projX[pBase + 2] - projX[pBase];
+    const vy = projY[pBase + 2] - projY[pBase];
+    facings[f] = ux * vy - uy * vx >= 0 ? 1.07 : 0.82;
   }
 
-  tris.sort((a, b) => a.z - b.z);
+  order.sort((a, b) => depths[a] - depths[b]);
 
-  for (let i = 0; i < tris.length; i++) {
-    const t = tris[i];
-    ctx.fillStyle = t.fill;
+  for (let i = 0; i < fCount; i++) {
+    const f = order[i];
+    const b = f * 9;
+    const pBase = f * 3;
+    const fac = facings[f];
+    const r = Math.min(255, Math.round(((col[b] + col[b + 3] + col[b + 6]) / 3) * 255 * fac));
+    const g = Math.min(255, Math.round(((col[b + 1] + col[b + 4] + col[b + 7]) / 3) * 255 * fac));
+    const bl = Math.min(255, Math.round(((col[b + 2] + col[b + 5] + col[b + 8]) / 3) * 255 * fac));
+    ctx.fillStyle = `rgb(${r},${g},${bl})`;
     ctx.beginPath();
-    ctx.moveTo(t.pts[0].sx, t.pts[0].sy);
-    ctx.lineTo(t.pts[1].sx, t.pts[1].sy);
-    ctx.lineTo(t.pts[2].sx, t.pts[2].sy);
+    ctx.moveTo(projX[pBase], projY[pBase]);
+    ctx.lineTo(projX[pBase + 1], projY[pBase + 1]);
+    ctx.lineTo(projX[pBase + 2], projY[pBase + 2]);
     ctx.closePath();
     ctx.fill();
   }
@@ -147,7 +157,7 @@ function drawFrame() {
     const b = Math.min(255, Math.round(anc.b * 255 + 45));
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 2.1, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -158,8 +168,8 @@ onMounted(() => {
     let last = performance.now();
     const tick = (now) => {
       rafId = requestAnimationFrame(tick);
-      if (now - last >= 55) {
-        angle += 0.02;
+      if (now - last >= 60) {
+        angle += 0.018;
         last = now;
         drawFrame();
       }
@@ -170,7 +180,10 @@ onMounted(() => {
 
 watch(
   () => [props.flower, props.revision],
-  () => drawFrame(),
+  () => {
+    cachedSig = '';
+    drawFrame();
+  },
 );
 
 onBeforeUnmount(() => {

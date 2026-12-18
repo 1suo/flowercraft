@@ -711,6 +711,7 @@ export const useStore = defineStore('edenica', () => {
       context: ecosystemRef.value.aqueductContext,
       generation: 0,
       ledgeRadius: 0.44,
+      ...ecosystemRef.value.getTileTerraceBounds(tileIndex),
     });
     flw.grow(16, {
       terraceLight: tile.sunlight,
@@ -731,7 +732,12 @@ export const useStore = defineStore('edenica', () => {
 
   // --- Phyto-Lab Actions (Screen 2) ---
   function loadFlowerIntoLab(flower, nodeId = null) {
-    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), { ledgeRadius: 0.5 });
+    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), {
+      ledgeRadius: 0.5,
+      tileHalf: 0,
+      openDropMask: 15,
+      wallMask: 0,
+    });
     labFlowerRef.value = markRaw(cloned);
     breedingCandidates.value = [];
     labMateNodeId.value = null;
@@ -878,6 +884,7 @@ export const useStore = defineStore('edenica', () => {
       generation: item.generation,
       parentIds: item.parentNodeIds,
       ledgeRadius: 0.44,
+      ...ecosystemRef.value.getTileTerraceBounds(tileIndex),
     });
     flw.grow(18, {
       terraceLight: tile.sunlight,
@@ -926,22 +933,22 @@ export const useStore = defineStore('edenica', () => {
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
-      message: `Synthesized ${brewed.molecules.length} procedural molecular graphs.`,
+      message: `${brewed.molecules.length} compounds mixed into the spring.`,
     });
   }
 
   function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense') {
     const result = reactSpring(ecosystemRef.value.aqueductContext, molIndexA, molIndexB, mode);
     if (!result) {
-      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The spring is unchanged.' });
+      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or pathway.' });
       return null;
     }
     applySpring(result.context);
     const mainProd = result.product;
     uiStore.addToast({
       type: 'success',
-      title: `Synthesized ${mainProd.formula}`,
-      message: 'Stoichiometric product infused into the Edenica Spring.',
+      title: `Formed ${mainProd.formula}`,
+      message: 'Spring mixture updated.',
     });
     return mainProd;
   }

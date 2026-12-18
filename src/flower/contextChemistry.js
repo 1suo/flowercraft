@@ -72,9 +72,16 @@ export function generateAqueductContext(seed = Date.now(), {
     version: CONTEXT_VERSION, infusionRate, molecules });
 }
 
-export const BABYLON_AQUEDUCT_PRESETS = [781, 2026, 405, 912].map(seed => {
-  const spring = generateAqueductContext(seed);
-  return { ...spring, key: 'spring-' + seed, subtitle: spring.molecules.length + ' clusters · 32 sites' };
+const PRESET_DEFS = [
+  { seed: 781, title: 'Highland Spring' },
+  { seed: 2026, title: 'Limestone Well' },
+  { seed: 405, title: 'Sunlit Cistern' },
+  { seed: 912, title: 'Deep Conduit' },
+];
+
+export const BABYLON_AQUEDUCT_PRESETS = PRESET_DEFS.map(({ seed, title }) => {
+  const spring = generateAqueductContext(seed, { title });
+  return { ...spring, key: 'spring-' + seed, subtitle: spring.molecules.length + ' compounds · 32 sites' };
 });
 
 /**
@@ -263,5 +270,10 @@ export function reactSpring(context, indexA, indexB, mode) {
     molecules.push({ chemical, amount: units / 10000 });
   }
   if (molecules.length > 16) return null;
-  return { context: normalizeContext({ ...context, molecules }), product: reaction.products[0] };
+  return {
+    context: normalizeContext({ ...context, molecules }),
+    product: reaction.products[0],
+    products: reaction.products,
+    energyDelta: reaction.energyDelta,
+  };
 }

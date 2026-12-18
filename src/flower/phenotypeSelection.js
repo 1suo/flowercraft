@@ -34,18 +34,18 @@ export function phenotypeDistance(vecA, vecB) {
 
 function describeCandidateTraits(candidateFlower, parentSummary, novelty) {
   const sum = candidateFlower.getTelemetrySummary();
-  const badges = [sum.formLabel];
+  const badges = [`${sum.cellCount} cells`];
 
   const fitDelta = Math.round((sum.fitness.score - parentSummary.fitness.score) * 100);
-  if (fitDelta >= 4) badges.push(`+${fitDelta}% Fit`);
-  else if (sum.fitness.reproductiveBloom >= 0.42) badges.push('Lush Bloom');
+  if (fitDelta >= 4) badges.push(`+${fitDelta}% vitality`);
+  else if (fitDelta <= -4) badges.push(`${fitDelta}% vitality`);
 
-  if (sum.span.cascade >= 0.22) badges.push('Weeping Vine');
-  else if (sum.spectrum[0]?.luminescence >= 0.25) badges.push('Bioluminescent');
+  const novPct = Math.round(clamp01(novelty * 2.4) * 100);
+  if (novPct >= 12) badges.push(`${novPct}% distinct`);
 
   return {
     formLabel: sum.formLabel,
-    noveltyPercent: Math.round(clamp01(novelty * 2.4) * 100),
+    noveltyPercent: novPct,
     traitBadges: badges.slice(0, 3),
     summary: sum,
   };
@@ -177,6 +177,7 @@ export function screenDiverseMutationBatch({
       slot,
       id: entry.flower.id,
       name: entry.flower.name,
+      generation: entry.flower.generation,
       flower: entry.flower,
       genotypeHex: entry.genotype.toHexString(),
       context: entry.context,
