@@ -1,1278 +1,530 @@
-import { PHYSICS_CONFIG } from './physicsConfig.js';
-import { separateVertices } from './vertexSeparation.js';
-import { orientTriangleIndices } from './triangleOrientation.js';
-import {
-  computeMorphogeneticEdgeRestLength,
-  computeMorphogeneticHingeRest,
-  computeMorphogeneticTriangleRestArea,
-  computeMorphogeneticVolumeRelief,
-  hasActiveMorphogenesis,
-  readNodeMorphogenesis,
-} from './topologyHandoff.js';
+import { config } from '../config.js';
+import { clamp } from './determinism.js';
 
-function finiteOr(value, fallback = 0) {
-  return Number.isFinite(value) ? value : fallback;
-}
-
-function vec(x = 0, y = 0, z = 0) {
-  return { x, y, z };
-}
-
-function add(a, b) {
-  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
-}
-
-function sub(a, b) {
-  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
-}
-
-function mul(a, s) {
-  return { x: a.x * s, y: a.y * s, z: a.z * s };
-}
-
-function dot(a, b) {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-function cross(a, b) {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
-
-function length(a) {
-  return Math.hypot(a.x, a.y, a.z);
-}
-
-function normalize(a) {
-  const len = length(a);
-  return len > 1e-9 ? mul(a, 1 / len) : vec(0, 1, 0);
-}
-
-function distance(a, b) {
-  return length(sub(a, b));
-}
-
-function deterministicDirection(a, b) {
-  const seed = ((a + 1) * 1103515245 + (b + 1) * 12345) >>> 0;
-  const x = ((seed & 255) / 255) - 0.5;
-  const y = (((seed >>> 8) & 255) / 255) - 0.5;
-  const z = (((seed >>> 16) & 255) / 255) - 0.5;
-  return normalize({ x, y, z });
-}
-
-function pairKey(a, b) {
-  return a < b ? `${a}-${b}` : `${b}-${a}`;
-}
-
-function pairCode(a, b, stride) {
-  return a < b ? a * stride + b : b * stride + a;
-}
-
-function nodeIsFixed(node, options = PHYSICS_CONFIG.xpbd) {
-  return node?.xpbdFreeze || (!options.ignoreFixedVertices && (node?.fx !== undefined || node?.fy !== undefined || node?.fz !== undefined));
-}
-
-function inverseMass(node, options = PHYSICS_CONFIG.xpbd) {
-  if (!node || nodeIsFixed(node, options)) return 0;
-  const mass = Math.max(1e-6, finiteOr(node.mass, 1));
-  const stiffness = Math.max(0, Math.min(1, finiteOr(node.stiffness, 0)));
-  return (1 - stiffness) / mass;
-}
-
-function signedVolume(nodes, triangles) {
-  let total = 0;
-  for (const tri of triangles) {
-    const a = nodes[tri.a];
-    const b = nodes[tri.b];
-    const c = nodes[tri.c];
-    if (!a || !b || !c) continue;
-    total += dot(a, cross(b, c)) / 6;
-  }
-  return total;
-}
-
-function triangleArea(a, b, c) {
-  return 0.5 * length(cross(sub(b, a), sub(c, a)));
-}
-
-function targetTriangleArea() {
-  return (Math.sqrt(3) / 4) * PHYSICS_CONFIG.linkDistance * PHYSICS_CONFIG.linkDistance;
-}
-
-function targetVolumeFromArea(area) {
-  if (!Number.isFinite(area) || area <= 0) return 0;
-  return Math.pow(area, 1.5) / (6 * Math.sqrt(Math.PI));
-}
-
-function fibonacciDirection(index, count) {
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const y = count <= 1 ? 0 : 1 - (2 * index) / (count - 1);
-  const radius = Math.sqrt(Math.max(0, 1 - y * y));
-  const theta = index * goldenAngle;
-  return {
-    x: Math.cos(theta) * radius,
-    y,
-    z: Math.sin(theta) * radius,
-  };
-}
-
-function segmentClosestParameters(p1, q1, p2, q2) {
-  const d1 = sub(q1, p1);
-  const d2 = sub(q2, p2);
-  const r = sub(p1, p2);
-  const a = dot(d1, d1);
-  const e = dot(d2, d2);
-  const f = dot(d2, r);
-  let s = 0;
-  let t = 0;
-
-  if (a <= 1e-12 && e <= 1e-12) return { s: 0, t: 0 };
-  if (a <= 1e-12) {
-    t = Math.max(0, Math.min(1, f / e));
-    return { s: 0, t };
-  }
-
-  const c = dot(d1, r);
-  if (e <= 1e-12) {
-    s = Math.max(0, Math.min(1, -c / a));
-    return { s, t: 0 };
-  }
-
-  const b = dot(d1, d2);
-  const denom = a * e - b * b;
-  if (denom !== 0) s = Math.max(0, Math.min(1, (b * f - c * e) / denom));
-  t = (b * s + f) / e;
-
-  if (t < 0) {
-    t = 0;
-    s = Math.max(0, Math.min(1, -c / a));
-  } else if (t > 1) {
-    t = 1;
-    s = Math.max(0, Math.min(1, (b - c) / a));
-  }
-  return { s, t };
-}
-
-function segmentTriangleIntersection(p0, p1, a, b, c) {
-  const epsilon = 1e-7;
-  const direction = sub(p1, p0);
-  const edge1 = sub(b, a);
-  const edge2 = sub(c, a);
-  const h = cross(direction, edge2);
-  const det = dot(edge1, h);
-  if (Math.abs(det) < epsilon) return null;
-  const invDet = 1 / det;
-  const s = sub(p0, a);
-  const u = invDet * dot(s, h);
-  if (u <= epsilon || u >= 1 - epsilon) return null;
-  const q = cross(s, edge1);
-  const v = invDet * dot(direction, q);
-  if (v <= epsilon || u + v >= 1 - epsilon) return null;
-  const t = invDet * dot(edge2, q);
-  if (t <= epsilon || t >= 1 - epsilon) return null;
-  return { t, normal: normalize(cross(edge1, edge2)) };
-}
-
-function closestPointOnTriangle(p, a, b, c) {
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const ap = sub(p, a);
-  const d1 = dot(ab, ap);
-  const d2 = dot(ac, ap);
-  if (d1 <= 0 && d2 <= 0) return a;
-
-  const bp = sub(p, b);
-  const d3 = dot(ab, bp);
-  const d4 = dot(ac, bp);
-  if (d3 >= 0 && d4 <= d3) return b;
-
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    return add(a, mul(ab, v));
-  }
-
-  const cp = sub(p, c);
-  const d5 = dot(ab, cp);
-  const d6 = dot(ac, cp);
-  if (d6 >= 0 && d5 <= d6) return c;
-
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    return add(a, mul(ac, w));
-  }
-
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return add(b, mul(sub(c, b), w));
-  }
-
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom;
-  const w = vc * denom;
-  return add(a, add(mul(ab, v), mul(ac, w)));
-}
-
-function applyConstraint(nodes, indices, gradients, constraint, compliance, dt, stiffness = 1, lambda = 0) {
-  const alpha = compliance / (dt * dt);
-  let denom = alpha;
-  for (let i = 0; i < indices.length; i++) {
-    denom += inverseMass(nodes[indices[i]]) * dot(gradients[i], gradients[i]);
-  }
-  if (denom <= 1e-12) return { adjusted: 0, lambda };
-
-  const deltaLambda = (-constraint - alpha * lambda) / denom;
-  const nextLambda = lambda + deltaLambda;
-  let adjusted = 0;
-  for (let i = 0; i < indices.length; i++) {
-    const node = nodes[indices[i]];
-    const w = inverseMass(node);
-    if (w <= 0) continue;
-    const correction = mul(gradients[i], deltaLambda * w * stiffness);
-    node.x += correction.x;
-    node.y += correction.y;
-    node.z += correction.z;
-    adjusted++;
-  }
-  return { adjusted, lambda: nextLambda };
-}
-
+/**
+ * Ultra-fast Structure-of-Arrays (SoA) Float32Array XPBD solver for closed botanical meshes.
+ *
+ * Designed so 14+ simultaneous Hanging Gardens plants relax smoothly at 60 FPS on CPU
+ * without worker-serialization overhead or WebGPU device limits.
+ *
+ * Features:
+ * - Morphogenetic edge rest lengths (cell edgeScale & anisotropy)
+ * - Momentum-conserving cross-hinge bending & petal cupping (cell curvature)
+ * - Turgor surface inflation modulated by cell hydration & energy
+ * - Phototropism (upward sun reach) vs Babylonian hanging-vine gravitropism (cascading over terrace rims!)
+ * - Non-adjacent spatial repulsion preventing self-intersection
+ */
 export class PhysicsXPBD {
-  constructor(options = {}) {
-    this.options = { ...PHYSICS_CONFIG.xpbd, ...options };
-    this.nodes = [];
-    this.links = [];
-    this.linkPairs = new Set();
-    this.graphDistances = [];
-    this.triangles = [];
-    this.hinges = [];
-    this.hingeRestDistances = [];
-    this.morphogeneticVolumeRelief = 0;
-    this.restVolume = 0;
-    this.anchorCenter = vec(0, 0, 0);
-    this.growthLockTicksRemaining = 0;
-    this.alpha = this.options.initialAlpha;
-    this.tickCount = 0;
+  constructor({
+    baseEdgeLength = config.hypergraph.baseEdgeLength,
+    ledgeRadius = 0.52,
+    maxCascadeDrop = 1.45,
+  } = {}) {
+    this.baseEdgeLength = baseEdgeLength;
+    this.ledgeRadius = ledgeRadius;
+    this.maxCascadeDrop = maxCascadeDrop;
+
+    this.capacity = 0;
+    this.count = 0;
+    this.idToIndex = new Map();
+    this.indexToId = [];
+
+    this.px = new Float32Array(0);
+    this.py = new Float32Array(0);
+    this.pz = new Float32Array(0);
+    this.ox = new Float32Array(0);
+    this.oy = new Float32Array(0);
+    this.oz = new Float32Array(0);
+    this.vx = new Float32Array(0);
+    this.vy = new Float32Array(0);
+    this.vz = new Float32Array(0);
+    this.invMass = new Float32Array(0);
+    this.tropism = new Float32Array(0);
+    this.turgor = new Float32Array(0);
+    this.nx = new Float32Array(0);
+    this.ny = new Float32Array(0);
+    this.nz = new Float32Array(0);
+
+    this.edgeA = new Uint16Array(0);
+    this.edgeB = new Uint16Array(0);
+    this.edgeRest = new Float32Array(0);
+    this.edgeCount = 0;
+
+    this.hingeA = new Uint16Array(0);
+    this.hingeB = new Uint16Array(0);
+    this.hingeC = new Uint16Array(0);
+    this.hingeD = new Uint16Array(0);
+    this.hingeRest = new Float32Array(0);
+    this.hingeCurve = new Float32Array(0);
+    this.hingeCount = 0;
+
+    this.faceIndices = new Uint16Array(0);
+    this.faceCount = 0;
+    this.adjMatrix = new Uint8Array(0);
+
+    this._syncedRevision = -1;
+    this._ensureCapacity(64);
+    this._seedBootstrapPositions();
   }
 
-  init(nodes, links = [], indices = []) {
-    const previousById = new Map(this.nodes.map((node) => [node.id ?? node.index, node]));
-    const hadPreviousState = previousById.size > 0;
-    this.nodes = (nodes || []).map((node, index) => ({
-      ...node,
-      index,
-      isNew: hadPreviousState && !previousById.has(node.id ?? index),
-      rootFrameAnchor: node.rootFrame
-        ? { x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z) }
-        : null,
-      ...this.preservedState(node, index, previousById),
-    }));
-    this.links = this.buildLinks(links);
-    this.linkPairs = new Set(this.links.map((link) => pairCode(link.a, link.b, this.nodes.length)));
-    this.graphDistances = this.buildGraphDistances();
-    this.triangles = this.buildTriangles(indices);
-    if (hadPreviousState) this.placeNewNodesFromSurface();
-    if (!hadPreviousState) this.reseedClosedSurface();
-    this.refreshMorphogeneticLinkRestLengths();
-    this.anchorCenter = hadPreviousState ? this.anchorCenter : this.currentCenter();
-    this.hinges = this.buildHinges();
-    this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
-    this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
-    this.updateRestVolume();
-    if (hadPreviousState) {
-      this.preRelaxGrowthPatch();
-      this.updateRestVolume();
-    }
-    this.configureGrowthPatchLock();
-    this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
-    this.tickCount = 0;
+  _ensureCapacity(needed) {
+    if (needed <= this.capacity) return;
+    let nextCap = Math.max(64, this.capacity || 64);
+    while (nextCap < needed) nextCap *= 2;
+
+    const grow = (old) => {
+      const arr = new Float32Array(nextCap);
+      arr.set(old);
+      return arr;
+    };
+
+    this.px = grow(this.px);
+    this.py = grow(this.py);
+    this.pz = grow(this.pz);
+    this.ox = grow(this.ox);
+    this.oy = grow(this.oy);
+    this.oz = grow(this.oz);
+    this.vx = grow(this.vx);
+    this.vy = grow(this.vy);
+    this.vz = grow(this.vz);
+    this.invMass = grow(this.invMass);
+    this.tropism = grow(this.tropism);
+    this.turgor = grow(this.turgor);
+    this.nx = new Float32Array(nextCap);
+    this.ny = new Float32Array(nextCap);
+    this.nz = new Float32Array(nextCap);
+    this.capacity = nextCap;
   }
 
-  growthPatchMovableIndices(depth) {
-    const newIndices = this.nodes.filter((node) => node.isNew).map((node) => node.index);
-    const movable = new Set(newIndices);
-    if (newIndices.length === 0) return movable;
+  _seedBootstrapPositions() {
+    const L = this.baseEdgeLength;
+    const r = L * 0.58;
+    const h = L * 0.68;
+    const init = [
+      [0, 0, 0],
+      [r, h, 0],
+      [-r * 0.5, h, r * 0.8660254],
+      [-r * 0.5, h, -r * 0.8660254],
+    ];
+    this.idToIndex.clear();
+    this.indexToId = [0, 1, 2, 3];
+    this.count = 4;
+    for (let i = 0; i < 4; i++) {
+      this.idToIndex.set(i, i);
+      this.px[i] = init[i][0];
+      this.py[i] = init[i][1];
+      this.pz[i] = init[i][2];
+      this.invMass[i] = i === 0 ? 0 : 1;
+      this.tropism[i] = 0.25;
+      this.turgor[i] = 0.7;
+    }
+  }
 
-    const adjacency = new Map(this.nodes.map((_, index) => [index, new Set()]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.add(link.b);
-      adjacency.get(link.b)?.add(link.a);
+  hasVertex(id) {
+    return this.idToIndex.has(id);
+  }
+
+  getVertexPosition(id) {
+    const idx = this.idToIndex.get(id);
+    if (idx === undefined) return { x: 0, y: 0.2, z: 0 };
+    return { x: this.px[idx], y: this.py[idx], z: this.pz[idx] };
+  }
+
+  /**
+   * Places a newly divided daughter vertex smoothly outward from its parent triangle or edge
+   * before constraint relaxation runs, avoiding zero-origin pops or inverted triangles.
+   */
+  seedNewVertex(newId, parents = [], extrudeOutward = 0.16, tropismBias = 0.15) {
+    if (this.idToIndex.has(newId)) return;
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this.idToIndex.set(newId, idx);
+    this.indexToId[idx] = newId;
+
+    let cx = 0;
+    let cy = 0.25;
+    let cz = 0;
+    let validParents = 0;
+
+    for (const pid of parents) {
+      const pIdx = this.idToIndex.get(pid);
+      if (pIdx !== undefined) {
+        cx += this.px[pIdx];
+        cy += this.py[pIdx];
+        cz += this.pz[pIdx];
+        validParents++;
+      }
     }
 
-    let frontier = new Set(newIndices);
-    for (let i = 0; i < Math.max(0, depth || 0); i++) {
-      const next = new Set();
-      for (const index of frontier) {
-        for (const neighbor of adjacency.get(index) || []) {
-          if (!movable.has(neighbor)) next.add(neighbor);
-          movable.add(neighbor);
+    if (validParents > 0) {
+      cx /= validParents;
+      cy /= validParents;
+      cz /= validParents;
+    }
+
+    // Compute local outward normal if 3 triangle vertices are provided
+    let outX = cx;
+    let outY = 0.45 + tropismBias * 0.4;
+    let outZ = cz;
+    if (parents.length >= 3) {
+      const i0 = this.idToIndex.get(parents[0]);
+      const i1 = this.idToIndex.get(parents[1]);
+      const i2 = this.idToIndex.get(parents[2]);
+      if (i0 !== undefined && i1 !== undefined && i2 !== undefined) {
+        const ax = this.px[i1] - this.px[i0];
+        const ay = this.py[i1] - this.py[i0];
+        const az = this.pz[i1] - this.pz[i0];
+        const bx = this.px[i2] - this.px[i0];
+        const by = this.py[i2] - this.py[i0];
+        const bz = this.pz[i2] - this.pz[i0];
+        outX = ay * bz - az * by;
+        outY = az * bx - ax * bz;
+        outZ = ax * by - ay * bx;
+      }
+    }
+
+    const norm = Math.hypot(outX, outY, outZ) || 1;
+    const step = this.baseEdgeLength * extrudeOutward;
+    this.px[idx] = cx + (outX / norm) * step;
+    this.py[idx] = cy + (outY / norm) * step + tropismBias * 0.04;
+    this.pz[idx] = cz + (outZ / norm) * step;
+    this.vx[idx] = 0;
+    this.vy[idx] = 0;
+    this.vz[idx] = 0;
+    this.invMass[idx] = newId === 0 ? 0 : 1;
+    this.tropism[idx] = tropismBias;
+    this.turgor[idx] = 0.7;
+  }
+
+  /**
+   * Synchronizes SoA constraint buffers whenever hypergraph topology or cell morphogenesis updates.
+   */
+  syncFromFlower(hypergraph, cellsById) {
+    // Ensure every vertex has a coordinate slot
+    for (const v of hypergraph.vertexSet) {
+      if (!this.idToIndex.has(v)) {
+        const nbrs = hypergraph.getNeighbors(v).filter((n) => this.idToIndex.has(n));
+        this.seedNewVertex(v, nbrs, 0.2);
+      }
+    }
+
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      const id = this.indexToId[i];
+      const cell = cellsById.get(id);
+      this.invMass[i] = id === 0 ? 0 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.5);
+      this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
+      this.turgor[i] = cell ? clamp(cell.moisture * 0.55 + cell.energy * 0.45, 0.1, 1.0) : 0.6;
+    }
+
+    const topologyChanged = this._syncedRevision !== hypergraph.topologyRevision;
+    if (topologyChanged) {
+      const { edges, hinges } = hypergraph.extractConstraintTopology();
+      this.edgeCount = edges.length;
+      this.edgeA = new Uint16Array(this.edgeCount);
+      this.edgeB = new Uint16Array(this.edgeCount);
+      this.edgeRest = new Float32Array(this.edgeCount);
+
+      this.adjMatrix = new Uint8Array(n * n);
+      for (let i = 0; i < n; i++) this.adjMatrix[i * n + i] = 1;
+
+      for (let e = 0; e < this.edgeCount; e++) {
+        const ia = this.idToIndex.get(edges[e][0]);
+        const ib = this.idToIndex.get(edges[e][1]);
+        this.edgeA[e] = ia;
+        this.edgeB[e] = ib;
+        this.adjMatrix[ia * n + ib] = 1;
+        this.adjMatrix[ib * n + ia] = 1;
+      }
+
+      this.hingeCount = hinges.length;
+      this.hingeA = new Uint16Array(this.hingeCount);
+      this.hingeB = new Uint16Array(this.hingeCount);
+      this.hingeC = new Uint16Array(this.hingeCount);
+      this.hingeD = new Uint16Array(this.hingeCount);
+      this.hingeRest = new Float32Array(this.hingeCount);
+      this.hingeCurve = new Float32Array(this.hingeCount);
+
+      for (let h = 0; h < this.hingeCount; h++) {
+        const ia = this.idToIndex.get(hinges[h][0]);
+        const ib = this.idToIndex.get(hinges[h][1]);
+        const ic = this.idToIndex.get(hinges[h][2]);
+        const id = this.idToIndex.get(hinges[h][3]);
+        this.hingeA[h] = ia;
+        this.hingeB[h] = ib;
+        this.hingeC[h] = ic;
+        this.hingeD[h] = id;
+      }
+
+      this.faceCount = hypergraph.faces.length;
+      this.faceIndices = new Uint16Array(this.faceCount * 3);
+      for (let f = 0; f < this.faceCount; f++) {
+        const face = hypergraph.faces[f];
+        this.faceIndices[f * 3] = this.idToIndex.get(face[0]);
+        this.faceIndices[f * 3 + 1] = this.idToIndex.get(face[1]);
+        this.faceIndices[f * 3 + 2] = this.idToIndex.get(face[2]);
+      }
+
+      this._syncedRevision = hypergraph.topologyRevision;
+    }
+
+    // Refresh morphogenetic rest targets from live cell tensors
+    const L = this.baseEdgeLength;
+    for (let e = 0; e < this.edgeCount; e++) {
+      const cA = cellsById.get(this.indexToId[this.edgeA[e]]);
+      const cB = cellsById.get(this.indexToId[this.edgeB[e]]);
+      const scaleA = cA ? cA.morphogenesis.edgeScale : 1.0;
+      const scaleB = cB ? cB.morphogenesis.edgeScale : 1.0;
+      const aniso = cA && cB ? (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) * 0.5 : 1.0;
+      this.edgeRest[e] = L * clamp((scaleA + scaleB) * 0.5 * (0.85 + aniso * 0.15), 0.65, 1.45);
+    }
+
+    const flatSpanFactor = 1.62; // sqrt(3) slightly relaxed for organic curvature
+    for (let h = 0; h < this.hingeCount; h++) {
+      const cC = cellsById.get(this.indexToId[this.hingeC[h]]);
+      const cD = cellsById.get(this.indexToId[this.hingeD[h]]);
+      const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
+      const scale = cC && cD ? (cC.morphogenesis.edgeScale + cD.morphogenesis.edgeScale) * 0.5 : 1.0;
+      this.hingeCurve[h] = curve;
+      // Higher |curvature| folds the wing span inward cleanly while obeying triangle inequality
+      this.hingeRest[h] = L * scale * flatSpanFactor * clamp(1 - Math.abs(curve) * 0.34, 0.62, 1.06);
+    }
+  }
+
+  _computeVertexNormals() {
+    const n = this.count;
+    this.nx.fill(0, 0, n);
+    this.ny.fill(0, 0, n);
+    this.nz.fill(0, 0, n);
+
+    for (let f = 0; f < this.faceCount; f++) {
+      const i0 = this.faceIndices[f * 3];
+      const i1 = this.faceIndices[f * 3 + 1];
+      const i2 = this.faceIndices[f * 3 + 2];
+      const ax = this.px[i1] - this.px[i0];
+      const ay = this.py[i1] - this.py[i0];
+      const az = this.pz[i1] - this.pz[i0];
+      const bx = this.px[i2] - this.px[i0];
+      const by = this.py[i2] - this.py[i0];
+      const bz = this.pz[i2] - this.pz[i0];
+      const fnx = ay * bz - az * by;
+      const fny = az * bx - ax * bz;
+      const fnz = ax * by - ay * bx;
+      this.nx[i0] += fnx; this.ny[i0] += fny; this.nz[i0] += fnz;
+      this.nx[i1] += fnx; this.ny[i1] += fny; this.nz[i1] += fnz;
+      this.nx[i2] += fnx; this.ny[i2] += fny; this.nz[i2] += fnz;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const len = Math.hypot(this.nx[i], this.ny[i], this.nz[i]);
+      if (len > 1e-6) {
+        this.nx[i] /= len;
+        this.ny[i] /= len;
+        this.nz[i] /= len;
+      }
+    }
+  }
+
+  /**
+   * Advances XPBD physical relaxation by `steps` iterations.
+   */
+  step(steps = 1, { lightDirectionY = 1.0, windPhase = 0, windStrength = 0 } = {}) {
+    const n = this.count;
+    if (n <= 1) return;
+
+    const substeps = Math.max(1, config.physics.substeps);
+    const damping = config.physics.damping;
+    const turgorStrength = config.physics.turgorPressure;
+    const gravityBase = config.physics.gravityBase;
+    const repulseR = this.baseEdgeLength * 0.78;
+    const repulseR2 = repulseR * repulseR;
+
+    for (let s = 0; s < steps; s++) {
+      this._computeVertexNormals();
+
+      for (let sub = 0; sub < substeps; sub++) {
+        // 1. Predict positions with environmental & morphogenetic forces
+        for (let i = 0; i < n; i++) {
+          this.ox[i] = this.px[i];
+          this.oy[i] = this.py[i];
+          this.oz[i] = this.pz[i];
+          if (this.invMass[i] === 0) {
+            this.px[i] = 0;
+            this.py[i] = 0;
+            this.pz[i] = 0;
+            continue;
+          }
+
+          const trop = this.tropism[i];
+          const turg = this.turgor[i];
+          const radial = Math.hypot(this.px[i], this.pz[i]);
+
+          // Phototropism (>0 climbs sunward) vs hanging vine gravitropism (<0 cascades over rim!)
+          const verticalDrive = trop >= 0
+            ? trop * 0.016 * lightDirectionY * turg - gravityBase * (1 - turg * 0.55)
+            : trop * 0.022 - gravityBase * 0.75;
+
+          // Gentle outward radial flare when hanging or branching so foliage drapes over the planter rim
+          let radialPushX = 0;
+          let radialPushZ = 0;
+          if (radial > 1e-4) {
+            const flare = trop < 0 ? 0.0085 : 0.0025;
+            radialPushX = (this.px[i] / radial) * flare;
+            radialPushZ = (this.pz[i] / radial) * flare;
+          }
+
+          const windX = windStrength > 0
+            ? Math.sin(windPhase + this.py[i] * 1.8 + i * 0.3) * windStrength * 0.004 * Math.min(1.5, Math.abs(this.py[i]) + radial)
+            : 0;
+
+          const inflation = turgorStrength * turg * 0.25;
+          this.px[i] += this.vx[i] * damping + this.nx[i] * inflation + radialPushX + windX;
+          this.py[i] += this.vy[i] * damping + this.ny[i] * inflation + verticalDrive;
+          this.pz[i] += this.vz[i] * damping + this.nz[i] * inflation + radialPushZ;
         }
-      }
-      frontier = next;
-    }
-    return movable;
-  }
 
-  updateRestVolume() {
-    const signedRestVolume = signedVolume(this.nodes, this.triangles);
-    const targetArea = this.triangles.reduce((sum, tri) => sum + tri.restArea, 0);
-    const morphogeneticVolumeRelief = Math.max(
-      0,
-      Math.min(0.80, this.morphogeneticVolumeRelief ?? computeMorphogeneticVolumeRelief(this.nodes)),
-    );
-    const minimumVolume = targetVolumeFromArea(targetArea) * (1 - morphogeneticVolumeRelief);
-    const sign = signedRestVolume < 0 ? -1 : 1;
-    this.restVolume = sign * Math.max(Math.abs(signedRestVolume), minimumVolume);
-  }
+        // 2. Solve structural edge length constraints
+        const edgeStiff = 1 / (1 + config.physics.edgeCompliance * 12);
+        for (let e = 0; e < this.edgeCount; e++) {
+          const a = this.edgeA[e];
+          const b = this.edgeB[e];
+          const wA = this.invMass[a];
+          const wB = this.invMass[b];
+          const wSum = wA + wB;
+          if (wSum === 0) continue;
 
-  preRelaxGrowthPatch() {
-    const steps = Math.max(0, Math.round(this.options.growthPatchPreRelaxSteps || 0));
-    if (steps <= 0 || !this.nodes.some((node) => node.isNew)) return;
-    const movable = this.growthPatchMovableIndices(this.options.growthPatchPreRelaxNeighborDepth || 0);
-    if (movable.size === 0 || movable.size === this.nodes.length) return;
+          const dx = this.px[b] - this.px[a];
+          const dy = this.py[b] - this.py[a];
+          const dz = this.pz[b] - this.pz[a];
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist < 1e-6) continue;
 
-    for (const node of this.nodes) node.xpbdFreeze = !movable.has(node.index);
-    for (let step = 0; step < steps; step++) {
-      this.resetLambdas();
-      for (let pass = 0; pass < Math.max(1, this.options.iterations); pass++) {
-        this.solveEdges();
-        this.solveAreas();
-        this.solveHinges();
-        this.solveVolume();
-        if (pass <= 1) this.solveVertexSeparation();
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          this.solveEdges();
+          const corr = ((dist - this.edgeRest[e]) / dist) * (edgeStiff / wSum);
+          this.px[a] += dx * corr * wA;
+          this.py[a] += dy * corr * wA;
+          this.pz[a] += dz * corr * wA;
+          this.px[b] -= dx * corr * wB;
+          this.py[b] -= dy * corr * wB;
+          this.pz[b] -= dz * corr * wB;
         }
-      }
-    }
-    for (const node of this.nodes) {
-      node.xpbdFreeze = false;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      if (node.isNew || movable.has(node.index)) {
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
-      }
-    }
-  }
 
-  configureGrowthPatchLock() {
-    for (const node of this.nodes) node.xpbdAnchor = null;
-    const newIndices = this.nodes.filter((node) => node.isNew).map((node) => node.index);
-    if (newIndices.length === 0 || this.options.growthPatchSettleTicks <= 0) {
-      this.growthLockTicksRemaining = 0;
-      return;
-    }
+        // 3. Solve cross-wing hinge bending constraints (Newton's 3rd law conserved!)
+        const bendStiff = 1 / (1 + config.physics.bendCompliance * 18);
+        for (let h = 0; h < this.hingeCount; h++) {
+          const c = this.hingeC[h];
+          const d = this.hingeD[h];
+          const wC = this.invMass[c];
+          const wD = this.invMass[d];
+          const wSum = wC + wD;
+          if (wSum === 0) continue;
 
-    const movable = this.growthPatchMovableIndices(this.options.growthPatchNeighborDepth || 0);
+          const dx = this.px[d] - this.px[c];
+          const dy = this.py[d] - this.py[c];
+          const dz = this.pz[d] - this.pz[c];
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist < 1e-6) continue;
 
-    for (const node of this.nodes) {
-      node.xpbdAnchor = movable.has(node.index)
-        ? null
-        : { x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z) };
-    }
-    this.growthLockTicksRemaining = this.options.growthPatchSettleTicks;
-  }
+          const corr = ((dist - this.hingeRest[h]) / dist) * (bendStiff / wSum) * 0.45;
+          this.px[c] += dx * corr * wC;
+          this.py[c] += dy * corr * wC;
+          this.pz[c] += dz * corr * wC;
+          this.px[d] -= dx * corr * wD;
+          this.py[d] -= dy * corr * wD;
+          this.pz[d] -= dz * corr * wD;
+        }
 
-  placeNewNodesFromSurface() {
-    const newNodes = this.nodes.filter((node) => node.isNew);
-    if (newNodes.length === 0) return;
-    const shellCenter = this.currentCenter();
-    const adjacency = new Map(this.nodes.map((_, index) => [index, new Set()]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.add(link.b);
-      adjacency.get(link.b)?.add(link.a);
-    }
-    const incidentTriangles = new Map(newNodes.map((node) => [node.index, []]));
-    for (const tri of this.triangles) {
-      if (incidentTriangles.has(tri.a)) incidentTriangles.get(tri.a).push(tri);
-      if (incidentTriangles.has(tri.b)) incidentTriangles.get(tri.b).push(tri);
-      if (incidentTriangles.has(tri.c)) incidentTriangles.get(tri.c).push(tri);
-    }
+        // 4. Non-adjacent vertex self-repulsion (prevents branch/petal collapse)
+        if (sub === substeps - 1 && n <= 200) {
+          for (let i = 1; i < n; i++) {
+            const xi = this.px[i];
+            const yi = this.py[i];
+            const zi = this.pz[i];
+            const row = i * n;
+            for (let j = i + 1; j < n; j++) {
+              if (this.adjMatrix[row + j]) continue;
+              const dx = this.px[j] - xi;
+              if (Math.abs(dx) >= repulseR) continue;
+              const dy = this.py[j] - yi;
+              if (Math.abs(dy) >= repulseR) continue;
+              const dz = this.pz[j] - zi;
+              const d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 >= repulseR2 || d2 < 1e-8) continue;
 
-    for (const node of newNodes) {
-      const incident = incidentTriangles.get(node.index) || [];
-      const fanNeighborIndices = new Set();
-      for (const tri of incident) {
-        if (tri.a !== node.index && !this.nodes[tri.a]?.isNew) fanNeighborIndices.add(tri.a);
-        if (tri.b !== node.index && !this.nodes[tri.b]?.isNew) fanNeighborIndices.add(tri.b);
-        if (tri.c !== node.index && !this.nodes[tri.c]?.isNew) fanNeighborIndices.add(tri.c);
-      }
-      const neighborIndices = fanNeighborIndices.size > 0
-        ? Array.from(fanNeighborIndices)
-        : Array.from(adjacency.get(node.index) || []);
-      const neighbors = neighborIndices
-        .map((index) => this.nodes[index])
-        .filter((candidate) => candidate && !candidate.isNew);
-      if (neighbors.length === 0) continue;
-
-      const centroid = mul(neighbors.reduce((acc, neighbor) => add(acc, neighbor), vec(0, 0, 0)), 1 / neighbors.length);
-      let normal = deterministicDirection(node.id ?? node.index, neighbors[0].id ?? neighbors[0].index);
-      const fanNormal = incident.reduce((acc, tri) => {
-        const vertices = [tri.a, tri.b, tri.c].filter((index) => index !== node.index && !this.nodes[index]?.isNew);
-        if (vertices.length !== 2) return acc;
-        return add(acc, cross(sub(this.nodes[vertices[0]], centroid), sub(this.nodes[vertices[1]], centroid)));
-      }, vec(0, 0, 0));
-      if (length(fanNormal) > 1e-6) {
-        normal = normalize(fanNormal);
-      }
-      if (neighbors.length >= 3) {
-        if (length(fanNormal) <= 1e-6) {
-          for (let i = 1; i + 1 < neighbors.length; i++) {
-            const candidate = cross(sub(neighbors[i], neighbors[0]), sub(neighbors[i + 1], neighbors[0]));
-            if (length(candidate) > 1e-6) {
-              normal = normalize(candidate);
-              break;
+              const d = Math.sqrt(d2);
+              const push = ((repulseR - d) / d) * 0.22;
+              this.px[i] -= dx * push;
+              this.py[i] -= dy * push;
+              this.pz[i] -= dz * push;
+              this.px[j] += dx * push;
+              this.py[j] += dy * push;
+              this.pz[j] += dz * push;
             }
           }
         }
-      } else if (neighbors.length === 2) {
-        const edge = sub(neighbors[1], neighbors[0]);
-        const fallback = deterministicDirection(node.id ?? node.index, neighbors[0].id ?? neighbors[0].index);
-        const candidate = cross(edge, fallback);
-        if (length(candidate) > 1e-6) normal = normalize(candidate);
-      }
-      const outward = sub(centroid, shellCenter);
-      if (dot(normal, outward) < 0) normal = mul(normal, -1);
-      if (length(outward) > 1e-6) normal = normalize(add(normal, mul(normalize(outward), 0.35)));
 
-      let seedScale = 1;
-      if (hasActiveMorphogenesis(node)) {
-        const morph = readNodeMorphogenesis(node);
-        seedScale = Math.min(1.65, Math.max(0.55, finiteOr(node?.morphogenesis?.restScale, morph.restScale)));
-        const polarityLength = length(morph.polarity);
-        if (polarityLength > 1e-6 && Math.abs(morph.anisotropy) > 1e-3) {
-          const polarityUnit = mul(morph.polarity, 1 / polarityLength);
-          normal = normalize(add(normal, mul(polarityUnit, morph.anisotropy * 0.28)));
-        }
-      }
-      const targetEdgeDistance = PHYSICS_CONFIG.linkDistance * seedScale;
-      let offset = targetEdgeDistance * (fanNeighborIndices.size >= 3 ? 0.6 : 0.9);
-      if (fanNeighborIndices.size >= 3) {
-        const radiusToNeighbors = neighbors.reduce((sum, neighbor) => sum + length(sub(neighbor, centroid)), 0) / neighbors.length;
-        const height = Math.sqrt(Math.max(0, targetEdgeDistance ** 2 - radiusToNeighbors ** 2));
-        if (Number.isFinite(height) && height > offset) offset = height;
-      }
-      node.x = centroid.x + normal.x * offset;
-      node.y = centroid.y + normal.y * offset;
-      node.z = centroid.z + normal.z * offset;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      node.vx = 0;
-      node.vy = 0;
-      node.vz = 0;
-      node.ivx = 0;
-      node.ivy = 0;
-      node.ivz = 0;
-    }
-  }
-
-  currentCenter() {
-    if (this.nodes.length === 0) return vec(0, 0, 0);
-    const sum = this.nodes.reduce((acc, node) => ({
-      x: acc.x + finiteOr(node.x),
-      y: acc.y + finiteOr(node.y),
-      z: acc.z + finiteOr(node.z),
-    }), vec(0, 0, 0));
-    return mul(sum, 1 / this.nodes.length);
-  }
-
-  preservedState(node, index, previousById) {
-    const previous = previousById.get(node.id ?? index);
-    const source = previous || node;
-    const velocitySource = previous || node;
-    const x = finiteOr(source.x);
-    const y = finiteOr(source.y);
-    const z = finiteOr(source.z);
-    return {
-      x,
-      y,
-      z,
-      px: x,
-      py: y,
-      pz: z,
-      vx: finiteOr(velocitySource.vx) * this.options.topologyVelocityRetention,
-      vy: finiteOr(velocitySource.vy) * this.options.topologyVelocityRetention,
-      vz: finiteOr(velocitySource.vz) * this.options.topologyVelocityRetention,
-      ivx: finiteOr(velocitySource.ivx, finiteOr(velocitySource.vx)) * this.options.topologyVelocityRetention,
-      ivy: finiteOr(velocitySource.ivy, finiteOr(velocitySource.vy)) * this.options.topologyVelocityRetention,
-      ivz: finiteOr(velocitySource.ivz, finiteOr(velocitySource.vz)) * this.options.topologyVelocityRetention,
-    };
-  }
-
-  reseedClosedSurface() {
-    if (!this.options.reseedClosedSurfaceOnInit || this.triangles.length === 0 || this.nodes.length < 4) return;
-    const movable = this.nodes.filter((node) => inverseMass(node, this.options) > 0);
-    if (movable.length === 0) return;
-
-    const fixedRoot = this.nodes.find((node) => !this.options.ignoreFixedVertices && inverseMass(node, this.options) === 0) || this.nodes[0];
-    const center = vec(
-      finiteOr(fixedRoot?.x),
-      finiteOr(fixedRoot?.y),
-      finiteOr(fixedRoot?.z),
-    );
-    const radius = Math.max(
-      PHYSICS_CONFIG.linkDistance * 1.25,
-      PHYSICS_CONFIG.linkDistance * Math.sqrt(Math.max(1, this.nodes.length)) * 0.72,
-    );
-    const blend = Math.max(0, Math.min(1, this.options.reseedBlend ?? 1));
-    const ordered = movable.slice().sort((a, b) => (a.id ?? a.index) - (b.id ?? b.index));
-
-    for (let i = 0; i < ordered.length; i++) {
-      const node = ordered[i];
-      const direction = fibonacciDirection(i, ordered.length);
-      const target = {
-        x: center.x + direction.x * radius,
-        y: center.y + (direction.y + 0.35) * radius,
-        z: center.z + direction.z * radius,
-      };
-      node.x = finiteOr(node.x) * (1 - blend) + target.x * blend;
-      node.y = finiteOr(node.y) * (1 - blend) + target.y * blend;
-      node.z = finiteOr(node.z) * (1 - blend) + target.z * blend;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      node.vx = 0;
-      node.vy = 0;
-      node.vz = 0;
-    }
-  }
-
-  buildLinks(links) {
-    const byId = new Map(this.nodes.map((node, index) => [node.id ?? index, index]));
-    const seen = new Set();
-    const result = [];
-    const endpointIndex = (endpoint) => {
-      const value = endpoint?.id ?? endpoint;
-      if (byId.has(value)) return byId.get(value);
-      return Number.isInteger(value) && value >= 0 && value < this.nodes.length ? value : -1;
-    };
-    for (const link of links || []) {
-      const a = endpointIndex(link.source);
-      const b = endpointIndex(link.target);
-      if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) continue;
-      const key = pairKey(a, b);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push({
-        a,
-        b,
-        restLength: computeMorphogeneticEdgeRestLength(this.nodes[a], this.nodes[b], PHYSICS_CONFIG.linkDistance),
-        lambda: 0,
-      });
-    }
-    return result;
-  }
-
-  refreshMorphogeneticLinkRestLengths() {
-    for (const link of this.links) {
-      link.restLength = computeMorphogeneticEdgeRestLength(
-        this.nodes[link.a],
-        this.nodes[link.b],
-        PHYSICS_CONFIG.linkDistance,
-      );
-    }
-  }
-
-  updateMorphogeneticTargets(nodes = []) {
-    if (!Array.isArray(nodes) || nodes.length === 0) return;
-    const byId = new Map(nodes.map((node, index) => [node.id ?? index, node]));
-    for (const localNode of this.nodes) {
-      const updated = byId.get(localNode.id ?? localNode.index);
-      if (!updated) continue;
-      if (updated.morphogenesis !== undefined) localNode.morphogenesis = updated.morphogenesis;
-      if (updated.polarity !== undefined) localNode.polarity = updated.polarity;
-    }
-    this.refreshMorphogeneticLinkRestLengths();
-    for (const tri of this.triangles) {
-      tri.restArea = computeMorphogeneticTriangleRestArea(
-        this.nodes[tri.a],
-        this.nodes[tri.b],
-        this.nodes[tri.c],
-        PHYSICS_CONFIG.linkDistance,
-      );
-    }
-    const stride = this.nodes.length;
-    for (const hinge of this.hinges) {
-      const linkedOpposites = this.linkPairs.has(pairCode(hinge.a, hinge.b, stride));
-      const { restLength, curvature } = computeMorphogeneticHingeRest(
-        this.nodes[hinge.a],
-        this.nodes[hinge.b],
-        this.nodes[hinge.e0],
-        this.nodes[hinge.e1],
-        linkedOpposites,
-        PHYSICS_CONFIG.linkDistance,
-      );
-      hinge.restLength = restLength;
-      hinge.curvature = curvature;
-    }
-    this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
-    this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
-    this.updateRestVolume();
-  }
-
-  buildGraphDistances(maxDepth = 2) {
-    const distances = Array.from({ length: this.nodes.length }, () => new Map());
-    const adjacency = new Map(this.nodes.map((_, index) => [index, []]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.push(link.b);
-      adjacency.get(link.b)?.push(link.a);
-    }
-    for (let start = 0; start < this.nodes.length; start++) {
-      distances[start].set(start, 0);
-      const queue = [{ index: start, distance: 0 }];
-      for (let cursor = 0; cursor < queue.length; cursor++) {
-        const item = queue[cursor];
-        if (item.distance >= maxDepth) continue;
-        for (const next of adjacency.get(item.index) || []) {
-          if (distances[start].has(next)) continue;
-          distances[start].set(next, item.distance + 1);
-          queue.push({ index: next, distance: item.distance + 1 });
-        }
-      }
-    }
-    return distances;
-  }
-
-  isLocalPair(a, b, maxDepth = 2) {
-    return (this.graphDistances[a]?.get(b) ?? Infinity) <= maxDepth;
-  }
-
-  isLocalEdgeTriangle(edgeA, edgeB, tri, maxDepth = 2) {
-    return this.isLocalPair(edgeA, tri.a, maxDepth)
-      || this.isLocalPair(edgeA, tri.b, maxDepth)
-      || this.isLocalPair(edgeA, tri.c, maxDepth)
-      || this.isLocalPair(edgeB, tri.a, maxDepth)
-      || this.isLocalPair(edgeB, tri.b, maxDepth)
-      || this.isLocalPair(edgeB, tri.c, maxDepth);
-  }
-
-  buildTriangles(indices) {
-    const orientedIndices = orientTriangleIndices(this.nodes, indices || []);
-    const triangles = [];
-    for (let i = 0; i + 2 < orientedIndices.length; i += 3) {
-      const a = orientedIndices[i];
-      const b = orientedIndices[i + 1];
-      const c = orientedIndices[i + 2];
-      if (!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(c)) continue;
-      if (a === b || b === c || a === c) continue;
-      if (!this.nodes[a] || !this.nodes[b] || !this.nodes[c]) continue;
-      triangles.push({
-        a,
-        b,
-        c,
-        restArea: computeMorphogeneticTriangleRestArea(
-          this.nodes[a],
-          this.nodes[b],
-          this.nodes[c],
-          PHYSICS_CONFIG.linkDistance,
-        ),
-        lambda: 0,
-      });
-    }
-    return triangles;
-  }
-
-  buildHinges() {
-    const edgeFaces = new Map();
-    this.triangles.forEach((tri, faceIndex) => {
-      for (const [a, b, opposite] of [[tri.a, tri.b, tri.c], [tri.b, tri.c, tri.a], [tri.c, tri.a, tri.b]]) {
-        const key = pairKey(a, b);
-        const bucket = edgeFaces.get(key) || [];
-        bucket.push({ faceIndex, opposite, e0: a, e1: b });
-        edgeFaces.set(key, bucket);
-      }
-    });
-
-    const hinges = [];
-    for (const faces of edgeFaces.values()) {
-      if (faces.length !== 2) continue;
-      const a = faces[0].opposite;
-      const b = faces[1].opposite;
-      if (a === b) continue;
-      const e0 = faces[0].e0;
-      const e1 = faces[0].e1;
-      const flipSign = faces[1].e0 === e1 ? 1 : -1;
-      const linkedOpposites = this.linkPairs.has(pairCode(a, b, this.nodes.length));
-      const { restLength, curvature } = computeMorphogeneticHingeRest(
-        this.nodes[a],
-        this.nodes[b],
-        this.nodes[e0],
-        this.nodes[e1],
-        linkedOpposites,
-        PHYSICS_CONFIG.linkDistance,
-      );
-      hinges.push({ a, b, e0, e1, flipSign, restLength, curvature, lambda: 0 });
-    }
-    return hinges;
-  }
-
-  setAlpha(alpha) {
-    this.alpha = Math.max(this.alpha, Number(alpha) || 0);
-  }
-
-  restart(alpha = this.options.resetAlpha) {
-    this.setAlpha(alpha);
-  }
-
-  tick(steps = 1) {
-    const count = Math.max(1, Math.round(steps || 1));
-    let adjusted = 0;
-    for (let i = 0; i < count; i++) {
-      adjusted += this.step();
-    }
-    return {
-      positions: this.nodes.map((node) => ({ x: node.x, y: node.y, z: node.z })),
-      velocities: this.nodes.map((node) => ({ x: node.vx || 0, y: node.vy || 0, z: node.vz || 0 })),
-      adjusted,
-    };
-  }
-
-  step() {
-    const substeps = Math.max(1, Math.round(this.options.substeps || 1));
-    let adjusted = 0;
-    for (let substep = 0; substep < substeps; substep++) {
-      this.integrate();
-      this.resetLambdas();
-      for (let pass = 0; pass < Math.max(1, this.options.iterations); pass++) {
-        adjusted += this.solveEdges();
-        adjusted += this.solveAreas();
-        adjusted += this.solveHinges();
-        adjusted += this.solveVolume();
-        adjusted += this.solveCollisions(pass, Math.max(1, this.options.iterations));
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          adjusted += this.solveEdges();
-        }
-      }
-      this.applyCentroidAnchor();
-      this.applyGrowthPatchAnchors();
-      this.applyRootFrameAnchors();
-      const cleaned = this.cleanupIntersections(substep);
-      if (cleaned > 0) {
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          adjusted += this.solveEdges();
-        }
-        for (const node of this.nodes) {
-          node.px = node.x;
-          node.py = node.y;
-          node.pz = node.z;
-          node.ivx = 0;
-          node.ivy = 0;
-          node.ivz = 0;
-          node.vx = 0;
-          node.vy = 0;
-          node.vz = 0;
-        }
-      }
-      this.updateVelocities();
-      this.dampAngularVelocityAroundRoot();
-    }
-    if (this.growthLockTicksRemaining > 0) {
-      this.growthLockTicksRemaining -= 1;
-      if (this.growthLockTicksRemaining === 0) {
-        for (const node of this.nodes) node.xpbdAnchor = null;
-      }
-    }
-    this.tickCount += 1;
-    this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
-    return adjusted;
-  }
-
-  applyCentroidAnchor() {
-    const strength = Math.max(0, Math.min(1, this.options.centroidAnchorStrength ?? 0));
-    if (strength <= 0 || this.nodes.length === 0) return;
-    const center = this.currentCenter();
-    const correction = mul(sub(this.anchorCenter, center), strength);
-    for (const node of this.nodes) {
-      if (inverseMass(node, this.options) <= 0) continue;
-      node.x += correction.x;
-      node.y += correction.y;
-      node.z += correction.z;
-    }
-  }
-
-  applyGrowthPatchAnchors() {
-    if (this.growthLockTicksRemaining <= 0) return;
-    const strength = Math.max(0, Math.min(1, this.options.growthPatchAnchorStrength ?? 0));
-    if (strength <= 0) return;
-    for (const node of this.nodes) {
-      if (!node.xpbdAnchor || inverseMass(node, this.options) <= 0) continue;
-      node.x += (node.xpbdAnchor.x - node.x) * strength;
-      node.y += (node.xpbdAnchor.y - node.y) * strength;
-      node.z += (node.xpbdAnchor.z - node.z) * strength;
-    }
-  }
-
-  applyRootFrameAnchors() {
-    const strength = Math.max(0, Math.min(1, this.options.rootFrameAnchorStrength ?? 0));
-    if (strength <= 0) return;
-    for (const node of this.nodes) {
-      if (!node.rootFrameAnchor || inverseMass(node, this.options) <= 0) continue;
-      node.x += (node.rootFrameAnchor.x - node.x) * strength;
-      node.y += (node.rootFrameAnchor.y - node.y) * strength;
-      node.z += (node.rootFrameAnchor.z - node.z) * strength;
-    }
-  }
-
-  resetLambdas() {
-    for (const edge of this.links) edge.lambda = 0;
-    for (const tri of this.triangles) tri.lambda = 0;
-    for (const hinge of this.hinges) hinge.lambda = 0;
-    this.volumeLambda = 0;
-  }
-
-  integrate() {
-    const dt = this.options.dt;
-    const maxVelocity = this.options.maxVelocity;
-    for (const node of this.nodes) {
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      if (inverseMass(node, this.options) <= 0) {
-        node.x = finiteOr(node.fx, node.x);
-        node.y = finiteOr(node.fy, node.y);
-        node.z = finiteOr(node.fz, node.z);
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
-        continue;
-      }
-      const mass = finiteOr(node.mass, 1);
-      const gravityScale = Math.max(0, finiteOr(this.options.gravityStrength, 0))
-        / Math.max(1e-9, PHYSICS_CONFIG.xpbd.gravityStrength);
-      const gravity = (PHYSICS_CONFIG.gravityBase + mass * PHYSICS_CONFIG.gravityMassInfluence) * gravityScale * this.alpha;
-      node.ivx = finiteOr(node.ivx, finiteOr(node.vx));
-      node.ivy = finiteOr(node.ivy, finiteOr(node.vy));
-      node.ivz = finiteOr(node.ivz, finiteOr(node.vz));
-      node.ivy += (PHYSICS_CONFIG.gravityY - node.y) * gravity;
-      node.y += (PHYSICS_CONFIG.gravityY - node.y) * (this.options.gravityPositionBias || 0) * gravityScale * this.alpha;
-      const speed = Math.hypot(node.ivx, node.ivy, node.ivz);
-      if (speed > maxVelocity) {
-        const scale = maxVelocity / speed;
-        node.ivx *= scale;
-        node.ivy *= scale;
-        node.ivz *= scale;
-      }
-      node.x += node.ivx * dt * 60;
-      node.y += node.ivy * dt * 60;
-      node.z += node.ivz * dt * 60;
-    }
-  }
-
-  updateVelocities() {
-    const damping = this.options.velocityDamping;
-    const outputScale = this.alpha < 0.05 ? Math.max(0.05, this.alpha / 0.05) : 1;
-    const rootFrameVelocityDamping = Math.max(0, Math.min(1, this.options.rootFrameVelocityDamping ?? 0));
-    const invDt = 1 / this.options.dt / 60;
-    for (const node of this.nodes) {
-      if (inverseMass(node, this.options) <= 0) continue;
-      node.ivx = (node.x - node.px) * invDt * damping;
-      node.ivy = (node.y - node.py) * invDt * damping;
-      node.ivz = (node.z - node.pz) * invDt * damping;
-      if (node.rootFrame && rootFrameVelocityDamping > 0) {
-        node.ivx *= 1 - rootFrameVelocityDamping;
-        node.ivy *= 1 - rootFrameVelocityDamping;
-        node.ivz *= 1 - rootFrameVelocityDamping;
-      }
-      node.vx = node.ivx * outputScale;
-      node.vy = node.ivy * outputScale;
-      node.vz = node.ivz * outputScale;
-    }
-  }
-
-  dampAngularVelocityAroundRoot() {
-    const damping = Math.max(0, Math.min(1, this.options.angularDampingAroundRoot ?? 0));
-    if (damping <= 0) return;
-    const frameNodes = this.nodes.filter((node) => node.rootFrame);
-    const anchorNodes = frameNodes.length >= 3
-      ? frameNodes
-      : this.nodes.filter((node) => nodeIsFixed(node, this.options));
-    if (anchorNodes.length === 0) return;
-    const origin = mul(anchorNodes.reduce((acc, node) => add(acc, vec(
-      finiteOr(node.x),
-      finiteOr(node.y),
-      finiteOr(node.z),
-    )), vec(0, 0, 0)), 1 / anchorNodes.length);
-    const fixedSet = new Set(this.nodes.filter((node) => nodeIsFixed(node, this.options)));
-    for (const node of this.nodes) {
-      if (fixedSet.has(node) || inverseMass(node, this.options) <= 0) continue;
-      const radial = sub(node, origin);
-      const radius2 = dot(radial, radial);
-      if (radius2 < 1e-9) continue;
-      const velocity = vec(
-        finiteOr(node.ivx, finiteOr(node.vx)),
-        finiteOr(node.ivy, finiteOr(node.vy)),
-        finiteOr(node.ivz, finiteOr(node.vz)),
-      );
-      const radialVelocity = mul(radial, dot(velocity, radial) / radius2);
-      const tangentialVelocity = sub(velocity, radialVelocity);
-      node.ivx = radialVelocity.x + tangentialVelocity.x * (1 - damping);
-      node.ivy = radialVelocity.y + tangentialVelocity.y * (1 - damping);
-      node.ivz = radialVelocity.z + tangentialVelocity.z * (1 - damping);
-      const outputScale = this.alpha < 0.05 ? Math.max(0.05, this.alpha / 0.05) : 1;
-      node.vx = node.ivx * outputScale;
-      node.vy = node.ivy * outputScale;
-      node.vz = node.ivz * outputScale;
-    }
-  }
-
-  solveEdges() {
-    let adjusted = 0;
-    for (const edge of this.links) {
-      const a = this.nodes[edge.a];
-      const b = this.nodes[edge.b];
-      let delta = sub(b, a);
-      let len = length(delta);
-      if (len < 1e-9) {
-        delta = deterministicDirection(edge.a, edge.b);
-        len = 1;
-      }
-      const constraint = len - edge.restLength;
-      const result = applyConstraint(
-        this.nodes,
-        [edge.a, edge.b],
-        [mul(delta, -1 / len), mul(delta, 1 / len)],
-        constraint,
-        this.options.edgeCompliance,
-        this.options.dt,
-        1,
-        edge.lambda || 0,
-      );
-      edge.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveAreas() {
-    let adjusted = 0;
-    for (const tri of this.triangles) {
-      const a = this.nodes[tri.a];
-      const b = this.nodes[tri.b];
-      const c = this.nodes[tri.c];
-      const normal = cross(sub(b, a), sub(c, a));
-      const area = 0.5 * length(normal);
-      if (area < 1e-9) continue;
-      const unit = normalize(normal);
-      const ga = mul(cross(sub(b, c), unit), 0.5);
-      const gb = mul(cross(sub(c, a), unit), 0.5);
-      const gc = mul(cross(sub(a, b), unit), 0.5);
-      const result = applyConstraint(
-        this.nodes,
-        [tri.a, tri.b, tri.c],
-        [ga, gb, gc],
-        area - tri.restArea,
-        this.options.areaCompliance,
-        this.options.dt,
-        this.options.areaStiffness,
-        tri.lambda || 0,
-      );
-      tri.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveHinges() {
-    let adjusted = 0;
-    for (const hinge of this.hinges) {
-      const a = this.nodes[hinge.a];
-      const b = this.nodes[hinge.b];
-      const delta = sub(b, a);
-      const len = length(delta);
-      if (len < 1e-9) continue;
-      const result = applyConstraint(
-        this.nodes,
-        [hinge.a, hinge.b],
-        [mul(delta, -1 / len), mul(delta, 1 / len)],
-        len - hinge.restLength,
-        this.options.bendingCompliance,
-        this.options.dt,
-        this.options.bendingStiffness,
-        hinge.lambda || 0,
-      );
-      hinge.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveVolume() {
-    if (this.triangles.length === 0 || Math.abs(this.restVolume) < 1e-9) return 0;
-    const morphogeneticVolumeRelief = Math.max(
-      0,
-      Math.min(0.80, this.morphogeneticVolumeRelief ?? computeMorphogeneticVolumeRelief(this.nodes)),
-    );
-    const effectiveVolumeStiffness = this.options.volumeStiffness * Math.max(0.2, 1 - morphogeneticVolumeRelief);
-    if (effectiveVolumeStiffness <= 1e-9) return 0;
-    const gradients = this.nodes.map(() => vec(0, 0, 0));
-    for (const tri of this.triangles) {
-      const a = this.nodes[tri.a];
-      const b = this.nodes[tri.b];
-      const c = this.nodes[tri.c];
-      gradients[tri.a] = add(gradients[tri.a], mul(cross(b, c), 1 / 6));
-      gradients[tri.b] = add(gradients[tri.b], mul(cross(c, a), 1 / 6));
-      gradients[tri.c] = add(gradients[tri.c], mul(cross(a, b), 1 / 6));
-    }
-    const result = applyConstraint(
-      this.nodes,
-      this.nodes.map((_, index) => index),
-      gradients,
-      signedVolume(this.nodes, this.triangles) - this.restVolume,
-      this.options.volumeCompliance,
-      this.options.dt,
-      effectiveVolumeStiffness,
-      this.volumeLambda || 0,
-    );
-    this.volumeLambda = result.lambda;
-    return result.adjusted;
-  }
-
-  solveCollisions(pass, totalPasses) {
-    let adjusted = 0;
-    if (pass <= 1) {
-      adjusted += this.solveVertexSeparation();
-      adjusted += this.solveVertexFaceCollisions();
-      adjusted += this.solveEdgeEdgeCollisions();
-    }
-    if (pass % 4 === 0 || pass >= totalPasses - 1) {
-      adjusted += this.solveIntersectionRepairs();
-    }
-    return adjusted;
-  }
-
-  solveVertexSeparation() {
-    const stride = this.nodes.length;
-    const ignoredPairs = new Set(this.links.map((link) => pairCode(link.a, link.b, stride)));
-    return separateVertices(this.nodes, {
-      minDistance: this.options.collisionThickness,
-      iterations: 1,
-      ignoredPairs,
-      ignoredPairStride: stride,
-    }).adjusted;
-  }
-
-  solveVertexFaceCollisions() {
-    const maxNodes = this.options.maxCollisionVertices;
-    if (this.nodes.length > maxNodes || this.triangles.length === 0) return 0;
-
-    const thickness = this.options.collisionThickness;
-    const thickness2 = thickness * thickness;
-    const maxTests = this.options.maxVertexFaceTests;
-    let tests = 0;
-    let adjusted = 0;
-
-    for (let i = 0; i < this.nodes.length; i++) {
-      const p = this.nodes[i];
-      if (inverseMass(p, this.options) <= 0) continue;
-      for (const tri of this.triangles) {
-        if (tests++ > maxTests) return adjusted;
-        if (i === tri.a || i === tri.b || i === tri.c) continue;
-        if (this.isLocalPair(i, tri.a) || this.isLocalPair(i, tri.b) || this.isLocalPair(i, tri.c)) continue;
-        const a = this.nodes[tri.a];
-        const b = this.nodes[tri.b];
-        const c = this.nodes[tri.c];
-        const closest = closestPointOnTriangle(p, a, b, c);
-        const delta = sub(p, closest);
-        const dist2 = dot(delta, delta);
-        if (dist2 >= thickness2) continue;
-
-        const normal = dist2 > 1e-12 ? normalize(delta) : normalize(cross(sub(b, a), sub(c, a)));
-        const constraint = Math.sqrt(Math.max(dist2, 1e-12)) - thickness;
-        const result = applyConstraint(
-          this.nodes,
-          [i],
-          [normal],
-          constraint,
-          this.options.collisionCompliance,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  solveEdgeEdgeCollisions() {
-    if (this.nodes.length > this.options.maxCollisionVertices || this.links.length < 2) return 0;
-    const thickness = this.options.collisionThickness;
-    const thickness2 = thickness * thickness;
-    const maxTests = this.options.maxEdgeEdgeTests;
-    let tests = 0;
-    let adjusted = 0;
-
-    for (let i = 0; i < this.links.length; i++) {
-      const e1 = this.links[i];
-      const a = this.nodes[e1.a];
-      const b = this.nodes[e1.b];
-      if (!a || !b) continue;
-
-      for (let j = i + 1; j < this.links.length; j++) {
-        if (tests++ > maxTests) return adjusted;
-        const e2 = this.links[j];
-        if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
-        const c = this.nodes[e2.a];
-        const d = this.nodes[e2.b];
-        if (!c || !d) continue;
-
-        const { s, t } = segmentClosestParameters(a, b, c, d);
-        const p = add(a, mul(sub(b, a), s));
-        const q = add(c, mul(sub(d, c), t));
-        const delta = sub(p, q);
-        const dist2 = dot(delta, delta);
-        if (dist2 >= thickness2) continue;
-
-        const normal = dist2 > 1e-12 ? normalize(delta) : deterministicDirection(e1.a + e1.b, e2.a + e2.b);
-        const constraint = Math.sqrt(Math.max(dist2, 1e-12)) - thickness;
-        const result = applyConstraint(
-          this.nodes,
-          [e1.a, e1.b, e2.a, e2.b],
-          [
-            mul(normal, 1 - s),
-            mul(normal, s),
-            mul(normal, -(1 - t)),
-            mul(normal, -t),
-          ],
-          constraint,
-          this.options.collisionCompliance,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  solveIntersectionRepairs() {
-    if (this.triangles.length === 0 || this.links.length === 0) return 0;
-    const maxTests = this.options.maxIntersectionRepairTests;
-    const strength = Math.max(0, Math.min(1, this.options.intersectionRepairStrength ?? 0));
-    if (strength <= 0) return 0;
-
-    let tests = 0;
-    let adjusted = 0;
-    const pushDistance = PHYSICS_CONFIG.linkDistance * 0.15 * strength;
-
-    for (const link of this.links) {
-      const p0 = this.nodes[link.a];
-      const p1 = this.nodes[link.b];
-      if (!p0 || !p1) continue;
-
-      for (const tri of this.triangles) {
-        if (tests++ > maxTests) return adjusted;
-        if (tri.a === link.a || tri.a === link.b || tri.b === link.a || tri.b === link.b || tri.c === link.a || tri.c === link.b) continue;
-        if (this.isLocalEdgeTriangle(link.a, link.b, tri)) continue;
-        const a = this.nodes[tri.a];
-        const b = this.nodes[tri.b];
-        const c = this.nodes[tri.c];
-        const hit = segmentTriangleIntersection(p0, p1, a, b, c);
-        if (!hit) continue;
-
-        let normal = hit.normal;
-        const midpoint = mul(add(p0, p1), 0.5);
-        const triCenter = mul(add(add(a, b), c), 1 / 3);
-        if (dot(sub(midpoint, triCenter), normal) < 0) normal = mul(normal, -1);
-
-        const edgeGrad = normal;
-        const triGrad = mul(normal, -1);
-        const result = applyConstraint(
-          this.nodes,
-          [link.a, link.b, tri.a, tri.b, tri.c],
-          [
-            mul(edgeGrad, 0.5),
-            mul(edgeGrad, 0.5),
-            mul(triGrad, 1 / 3),
-            mul(triGrad, 1 / 3),
-            mul(triGrad, 1 / 3),
-          ],
-          -pushDistance,
-          0,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  cleanupIntersections(substep = 0) {
-    const passes = Math.max(0, Math.round(this.options.finalIntersectionCleanupPasses || 0));
-    if (passes <= 0 || this.triangles.length === 0 || this.links.length === 0) return 0;
-    const interval = Math.max(1, Math.round(this.options.finalIntersectionCleanupInterval || 1));
-    if (substep !== 0 || this.tickCount % interval !== 0) return 0;
-    const distance = PHYSICS_CONFIG.linkDistance * Math.max(0, this.options.finalIntersectionCleanupDistance || 0);
-    const maxTests = Math.max(0, Math.round(this.options.maxFinalIntersectionCleanupTests ?? this.options.maxIntersectionRepairTests ?? 0));
-    let totalRepaired = 0;
-    let tests = 0;
-
-    for (let pass = 0; pass < passes; pass++) {
-      let repaired = 0;
-      const repairedNodes = new Set();
-      for (const link of this.links) {
-        const p0 = this.nodes[link.a];
-        const p1 = this.nodes[link.b];
-        if (!p0 || !p1) continue;
-        for (const tri of this.triangles) {
-          if (maxTests > 0 && tests++ >= maxTests) return totalRepaired;
-          if (tri.a === link.a || tri.a === link.b || tri.b === link.a || tri.b === link.b || tri.c === link.a || tri.c === link.b) continue;
-          if (this.isLocalEdgeTriangle(link.a, link.b, tri)) continue;
-          const a = this.nodes[tri.a];
-          const b = this.nodes[tri.b];
-          const c = this.nodes[tri.c];
-          const hit = segmentTriangleIntersection(p0, p1, a, b, c);
-          if (!hit) continue;
-          let normal = hit.normal;
-          const midpoint = mul(add(p0, p1), 0.5);
-          const triCenter = mul(add(add(a, b), c), 1 / 3);
-          if (dot(sub(midpoint, triCenter), normal) < 0) normal = mul(normal, -1);
-
-          const edgeMove = mul(normal, distance * 0.5);
-          const triMove = mul(normal, -distance / 3);
-          for (const node of [p0, p1]) {
-            if (inverseMass(node, this.options) <= 0) continue;
-            node.x += edgeMove.x;
-            node.y += edgeMove.y;
-            node.z += edgeMove.z;
-            repairedNodes.add(node);
+        // 5. Babylonian terrace stone planter basin & hanging cascade ledge boundary
+        this.px[0] = 0;
+        this.py[0] = 0;
+        this.pz[0] = 0;
+        for (let i = 1; i < n; i++) {
+          const r = Math.hypot(this.px[i], this.pz[i]);
+          if (r < this.ledgeRadius) {
+            // Inside stone basin floor
+            if (this.py[i] < 0.01) this.py[i] = 0.01;
+          } else {
+            // Overhanging the terrace ledge: vines can drape down the masonry wall!
+            if (this.py[i] < -this.maxCascadeDrop) {
+              this.py[i] = -this.maxCascadeDrop;
+            }
+            // Keep cascading tendrils outside the vertical stone wall cylinder
+            if (this.py[i] < 0 && r < this.ledgeRadius + 0.04) {
+              const pushOut = (this.ledgeRadius + 0.04) / Math.max(1e-4, r);
+              this.px[i] *= pushOut;
+              this.pz[i] *= pushOut;
+            }
           }
-          for (const node of [a, b, c]) {
-            if (inverseMass(node, this.options) <= 0) continue;
-            node.x += triMove.x;
-            node.y += triMove.y;
-            node.z += triMove.z;
-            repairedNodes.add(node);
-          }
-          repaired++;
+        }
+
+        // 6. Update velocities
+        for (let i = 1; i < n; i++) {
+          this.vx[i] = clamp(this.px[i] - this.ox[i], -0.25, 0.25);
+          this.vy[i] = clamp(this.py[i] - this.oy[i], -0.25, 0.25);
+          this.vz[i] = clamp(this.pz[i] - this.oz[i], -0.25, 0.25);
         }
       }
-      totalRepaired += repaired;
-      if (repaired === 0) return totalRepaired;
-      for (const node of repairedNodes) {
-        node.px = node.x;
-        node.py = node.y;
-        node.pz = node.z;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
-      }
     }
-    return totalRepaired;
+  }
+
+  exportCoordinatesById() {
+    const out = {};
+    for (let i = 0; i < this.count; i++) {
+      out[this.indexToId[i]] = [
+        Math.round(this.px[i] * 10000) / 10000,
+        Math.round(this.py[i] * 10000) / 10000,
+        Math.round(this.pz[i] * 10000) / 10000,
+      ];
+    }
+    return out;
+  }
+
+  importCoordinatesById(coords = {}) {
+    for (const [key, vec] of Object.entries(coords)) {
+      const id = Number(key);
+      if (!Number.isInteger(id) || !Array.isArray(vec) || vec.length < 3) continue;
+      let idx = this.idToIndex.get(id);
+      if (idx === undefined) {
+        idx = this.count++;
+        this._ensureCapacity(this.count);
+        this.idToIndex.set(id, idx);
+        this.indexToId[idx] = id;
+        this.invMass[idx] = id === 0 ? 0 : 1;
+      }
+      this.px[idx] = Number(vec[0]) || 0;
+      this.py[idx] = Number(vec[1]) || 0;
+      this.pz[idx] = Number(vec[2]) || 0;
+      this.vx[idx] = 0;
+      this.vy[idx] = 0;
+      this.vz[idx] = 0;
+    }
   }
 }

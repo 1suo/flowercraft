@@ -1,67 +1,44 @@
-import { defineStore } from "pinia";
-import { ref } from "vue";
+import { defineStore } from 'pinia';
+import { ref } from 'vue';
 
-export const useUiStore = defineStore("ui", () => {
-  const selectedChemical = ref(null);
-  const isModalOpen = ref(false);
+export const useUiStore = defineStore('ui', () => {
+  const hudTab = ref('inspect'); // 'inspect' | 'breed' | 'aqueduct' | 'archive'
+  const pixelScale = ref(2); // 1 = crisp hi-dpi, 2 = @dmitri_builds pixel shader, 3 = chunky retro pixel
+  const ditherStrength = ref(0.55);
+  const hologramEnabled = ref(true);
+  const mobileHudExpanded = ref(false);
+
   const toasts = ref([]);
-  const simulationStatus = ref({
-    backend: "Init",
-    stopped: true,
-    tickCount: 0,
-    alpha: "0.000",
-  });
-  const simulationRestartToken = ref(0);
-  let toastId = 0;
+  let nextToastId = 1;
 
-  const openChemicalModal = (chemical) => {
-    selectedChemical.value = chemical;
-    isModalOpen.value = true;
-  };
-
-  const closeModal = () => {
-    isModalOpen.value = false;
-    setTimeout(() => {
-      selectedChemical.value = null;
-    }, 300);
-  };
-
-  const dismissToast = (id) => {
-    toasts.value = toasts.value.filter((toast) => toast.id !== id);
-  };
-
-  const addToast = ({ type = "info", title = "", message = "", duration = null } = {}) => {
-    const id = ++toastId;
-    toasts.value.push({ id, type, title, message });
-    const visibleFor = duration === null ? (type === 'error' ? 9000 : 4200) : duration;
-    if (visibleFor > 0) {
-      window.setTimeout(() => dismissToast(id), visibleFor);
+  function addToast({ type = 'info', title = '', message = '', duration = 3600 } = {}) {
+    const id = nextToastId++;
+    toasts.value.unshift({ id, type, title, message });
+    if (toasts.value.length > 3) toasts.value.length = 3;
+    if (duration > 0) {
+      setTimeout(() => {
+        dismissToast(id);
+      }, duration);
     }
-    return id;
-  };
+  }
 
-  const updateSimulationStatus = (status = {}) => {
-    simulationStatus.value = {
-      ...simulationStatus.value,
-      ...status,
-    };
-  };
+  function dismissToast(id) {
+    toasts.value = toasts.value.filter((t) => t.id !== id);
+  }
 
-  const requestSimulationRestart = () => {
-    simulationRestartToken.value += 1;
-  };
+  function cyclePixelScale() {
+    pixelScale.value = pixelScale.value === 2 ? 3 : pixelScale.value === 3 ? 1 : 2;
+  }
 
   return {
-    selectedChemical,
-    isModalOpen,
+    hudTab,
+    pixelScale,
+    ditherStrength,
+    hologramEnabled,
+    mobileHudExpanded,
     toasts,
-    simulationStatus,
-    simulationRestartToken,
-    openChemicalModal,
-    closeModal,
     addToast,
     dismissToast,
-    updateSimulationStatus,
-    requestSimulationRestart,
+    cyclePixelScale,
   };
 });

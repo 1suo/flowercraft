@@ -1,245 +1,140 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-/* 
-   =====================================================================
-   DNA DESIGN SYSTEM - CENTRALIZED TOKENS & UTILITIES
-   =====================================================================
-*/
 
 @layer base {
   * {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
-    font-family: 'JetBrains Mono', monospace !important;
+    font-family: 'JetBrains Mono', monospace;
     -webkit-tap-highlight-color: transparent;
   }
 
-  html, body {
-    @apply h-[100dvh] w-full overflow-hidden bg-void font-sans text-dark-100 antialiased select-none;
-  }
-
+  html,
   body {
-    background: theme('colors.void');
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    background: #070d14;
+    color: #dce7f2;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
   }
 
-  button, input, select, textarea { font: inherit; }
-  button, [role='button'] { touch-action: manipulation; }
-  button:disabled { cursor: not-allowed; }
-  ::selection { @apply bg-primary-500/30 text-white; }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
 
-  /* 
-     =====================================================================
-     DESIGN SYSTEM: TYPOGRAPHY
-     =====================================================================
-  */
-  .text-header { @apply font-sans text-xs font-semibold uppercase tracking-[0.08em] text-white; }
-  .text-label { @apply font-mono text-[9px] font-medium uppercase tracking-[0.08em] text-dark-400; }
-  .text-tiny { @apply font-mono text-[8px] font-medium uppercase; }
-  .text-numeric { @apply font-mono font-medium tabular-nums; }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgba(7, 13, 20, 0.5);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(75, 227, 255, 0.28);
+  }
 }
 
-@layer components {
-  /* 
-     =====================================================================
-     DESIGN SYSTEM: SURFACES
-     =====================================================================
-  */
-  .panel-glass {
-    @apply border border-glass-border bg-dark-950/95 shadow-glass backdrop-blur-xl;
-  }
-  
-  .card-organic {
-    @apply rounded-2xl border border-glass-border bg-dark-900 transition-colors duration-200 hover:bg-dark-850;
-  }
-
-  .pill-status {
-    @apply flex items-center gap-3 rounded-full border border-glass-border bg-dark-950/95 px-4 py-2 shadow-surface;
-  }
-
-  /* 
-     =====================================================================
-     DESIGN SYSTEM: ACTIONS
-     =====================================================================
-  */
-  .btn-dna {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-sans text-[10px] font-semibold uppercase tracking-[0.06em]
-           transition-colors duration-150 active:translate-y-px disabled:opacity-35;
-  }
-
-  .btn-primary { @apply btn-dna bg-primary-500 text-dark-950 hover:bg-primary-400; }
-  .btn-accent { @apply btn-dna bg-pink-500 text-dark-950 hover:bg-pink-400; }
-  .btn-secondary { @apply btn-dna bg-dark-700 text-white hover:bg-dark-600; }
-  .btn-ghost { @apply btn-dna bg-transparent text-dark-200 hover:bg-dark-800; }
-  .btn-outline { @apply btn-dna border border-glass-border bg-dark-950 text-white hover:bg-dark-800; }
-
-  .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-  }
-
-  /*
-     =====================================================================
-     EDENICA APP UI: OVERLAY PRIMITIVES
-     =====================================================================
-
-     These classes are the local app design system for dense gameplay UI.
-     Use them for Lab/Garden overlays instead of hardcoding per-component
-     glass panels, floating buttons, menus, or stat cards.
-  */
-  .fc-surface {
-    @apply rounded-xl border border-glass-border bg-dark-950/95 shadow-surface;
-  }
-
-  .fc-surface-strong {
-    @apply rounded-xl border border-glass-border bg-dark-900 shadow-surface;
-  }
-
-  .fc-control {
-    @apply pointer-events-auto inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg border border-glass-border bg-dark-800 px-2 font-sans text-[10px] font-semibold uppercase leading-none tracking-[0.035em] text-dark-100 shadow-sm transition-colors hover:bg-dark-700 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-  }
-
-  .fc-control-primary {
-    @apply bg-primary-500 text-void hover:bg-primary-400;
-  }
-
-  .fc-control-growth {
-    @apply border-primary-500/55 bg-dark-800 text-primary-300 hover:bg-dark-700;
-    --fc-growth-ring: theme('colors.primary.400');
-    --fc-growth-track: theme('colors.dark.600');
-  }
-
-  .fc-control-accent {
-    @apply border-pink-400/20 bg-pink-500 text-dark-950 hover:bg-pink-400;
-  }
-
-  .fc-control-chain {
-    @apply border-purple-400/25 bg-purple-900/70 text-purple-100 hover:bg-purple-800;
-  }
-
-  .fc-control-chain-primary {
-    @apply border-transparent bg-purple-600 text-white hover:bg-purple-500;
-  }
-
-  .fc-control-commerce,
-  .fc-control-warning {
-    @apply border-orange-400/25 bg-orange-900/40 text-orange-100 hover:bg-orange-900/65;
-  }
-
-  .fc-control-commerce-primary {
-    @apply border-transparent bg-orange-400 text-dark-950 hover:bg-orange-300;
-  }
-
-  .fc-control-danger {
-    @apply border-red-400/25 bg-red-950/55 text-red-200 hover:bg-red-900/70;
-  }
-
-  .fc-control-danger-primary {
-    @apply border-transparent bg-red-600 text-white hover:bg-red-500;
-  }
-
-  .fc-chip {
-    @apply inline-flex min-w-0 items-center justify-center gap-1 rounded-md border border-glass-border bg-dark-800 px-2 py-1 font-mono text-[8px] uppercase leading-none text-dark-200;
-  }
-
-  .fc-menu {
-    @apply fixed z-[95] flex min-w-0 flex-col gap-1 overflow-auto rounded-xl border border-glass-border bg-dark-950 p-1.5 shadow-glass;
-  }
-
-  .fc-menu-row {
-    @apply flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-transparent bg-dark-900 px-2.5 py-2 text-left font-sans text-dark-100 transition-colors hover:bg-dark-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-  }
-
-  .fc-menu-row-title {
-    @apply block truncate text-[10px] font-semibold text-white;
-  }
-
-  .fc-menu-row-meta {
-    @apply mt-0.5 block truncate font-mono text-[8px] text-dark-400;
-  }
-
-  .fc-stat {
-    @apply pointer-events-auto flex min-w-0 flex-col justify-center rounded-lg border border-glass-border bg-dark-950/95 px-2 py-1 font-mono shadow-sm;
-  }
-
-  .fc-page {
-    @apply h-full min-h-0 overflow-y-auto bg-transparent px-3 py-3;
-    overscroll-behavior-y: contain;
-  }
-
-  .fc-toolbar {
-    @apply rounded-xl border border-glass-border bg-dark-950/95 p-1.5 shadow-surface backdrop-blur-xl;
-  }
-
-  .fc-input {
-    @apply min-h-10 min-w-0 rounded-lg border border-glass-border bg-dark-950 px-3 font-sans text-xs text-white outline-none transition-colors placeholder:text-dark-500 focus:border-primary-400/55 focus:ring-2 focus:ring-primary-400/15 disabled:opacity-40;
-  }
-
-  .fc-segmented {
-    @apply grid min-h-10 grid-flow-col auto-cols-fr rounded-lg bg-dark-900 p-1;
-  }
-
-  .fc-segmented > button {
-    @apply min-w-0 rounded-md px-2 py-2 font-sans text-[10px] font-semibold uppercase tracking-[0.04em] text-dark-400 transition-colors disabled:opacity-30;
-  }
-
-  .fc-segmented > button.active,
-  .fc-segmented > button[aria-pressed='true'] {
-    @apply bg-dark-700 text-white shadow-sm;
-  }
-
-  .fc-empty {
-    @apply flex min-h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-glass-border px-6 py-10 text-center text-sm text-dark-400;
-  }
-
-  .fc-dialog-backdrop {
-    @apply fixed inset-0 z-[1000] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center;
-  }
-
-  .fc-dialog {
-    @apply flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-glass-border bg-dark-950 shadow-glass;
-    margin-bottom: env(safe-area-inset-bottom);
-  }
-
-  .fc-icon-button {
-    @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-glass-border bg-dark-800 text-dark-300 transition-colors hover:bg-dark-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70;
-  }
-
-  /* 
-     =====================================================================
-     DESIGN SYSTEM: INPUTS
-     =====================================================================
-  */
-  .slider-dna {
-    @apply appearance-none bg-dark-700 rounded-full h-0.5 outline-none transition-all;
-  }
-  .slider-dna::-webkit-slider-thumb {
-    @apply h-4 w-4 cursor-pointer appearance-none rounded-full border-2 border-dark-950 bg-primary-400 shadow-sm transition-transform active:scale-90;
-  }
-
-  /* 
-     =====================================================================
-     DESIGN SYSTEM: SCROLLBARS
-     =====================================================================
-  */
-  .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
-  .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-  .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full hover:bg-white/20; }
+/* Diegetic @dmitri_builds-style pixel corner bracket HUD surfaces */
+.hg-tablet {
+  position: relative;
+  background: linear-gradient(180deg, rgba(10, 19, 29, 0.91) 0%, rgba(7, 14, 22, 0.94) 100%);
+  border: 1px solid rgba(75, 227, 255, 0.24);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.65),
+    inset 0 0 24px rgba(75, 227, 255, 0.05);
+  backdrop-filter: blur(12px);
 }
 
-@layer utilities {
-  /* Spacing Presets */
-  .p-dna { @apply p-4 sm:p-6; }
-  .m-dna { @apply m-4 sm:m-6; }
-  .gap-dna { @apply gap-4 sm:gap-6; }
-  
-  /* Atomic UI Helpers */
-  .atom-tag { @apply text-[9px] font-black font-mono pointer-events-none uppercase; text-shadow: 0 0 4px rgba(0,0,0,0.9); }
-  
-  /* Layout Presets */
-  .flex-center { @apply flex items-center justify-center; }
-  .abs-center { @apply absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2; }
+.hg-tablet::before,
+.hg-tablet::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+}
+
+.hg-tablet::before {
+  background:
+    linear-gradient(90deg, #e6f4ff 10px, transparent 10px) 0 0 / 100% 2px no-repeat,
+    linear-gradient(180deg, #e6f4ff 10px, transparent 10px) 0 0 / 2px 100% no-repeat,
+    linear-gradient(270deg, #e6f4ff 10px, transparent 10px) 100% 0 / 100% 2px no-repeat,
+    linear-gradient(180deg, #e6f4ff 10px, transparent 10px) 100% 0 / 2px 100% no-repeat;
+}
+
+.hg-tablet::after {
+  background:
+    linear-gradient(90deg, #e6f4ff 10px, transparent 10px) 0 100% / 100% 2px no-repeat,
+    linear-gradient(0deg, #e6f4ff 10px, transparent 10px) 0 100% / 2px 100% no-repeat,
+    linear-gradient(270deg, #e6f4ff 10px, transparent 10px) 100% 100% / 100% 2px no-repeat,
+    linear-gradient(0deg, #e6f4ff 10px, transparent 10px) 100% 100% / 2px 100% no-repeat;
+}
+
+.hg-subcard {
+  background: rgba(13, 24, 36, 0.78);
+  border: 1px solid rgba(75, 227, 255, 0.16);
+}
+
+.hg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.62rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid rgba(75, 227, 255, 0.25);
+  background: rgba(16, 30, 44, 0.85);
+  color: #dce7f2;
+  transition: all 120ms ease;
+  cursor: pointer;
+}
+
+.hg-btn:hover:not(:disabled) {
+  border-color: rgba(75, 227, 255, 0.68);
+  background: rgba(24, 46, 68, 0.95);
+  color: #ffffff;
+}
+
+.hg-btn-cyan {
+  border-color: #4be3ff;
+  background: rgba(75, 227, 255, 0.16);
+  color: #7ef0ff;
+}
+
+.hg-btn-cyan:hover:not(:disabled) {
+  background: rgba(75, 227, 255, 0.28);
+  color: #ffffff;
+}
+
+.hg-btn-amber {
+  border-color: rgba(255, 184, 51, 0.65);
+  background: rgba(255, 184, 51, 0.15);
+  color: #ffd073;
+}
+
+.hg-btn-magenta {
+  border-color: rgba(255, 77, 141, 0.65);
+  background: rgba(255, 77, 141, 0.16);
+  color: #ff8fb8;
+}
+
+.hg-pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }

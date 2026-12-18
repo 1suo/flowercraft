@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
 export interface TelegramUser {
   id: number;
@@ -44,8 +44,13 @@ export function verifyTelegramInitData(initData: string): TelegramUser | null {
 
   const expected = Buffer.from(hash, 'hex');
   const actual = Buffer.from(calculatedHash, 'hex');
-  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-    return null;
+  if (expected.length !== actual.length) return null;
+  if (typeof crypto.timingSafeEqual === 'function') {
+    if (!crypto.timingSafeEqual(expected, actual)) return null;
+  } else {
+    let diff = 0;
+    for (let i = 0; i < expected.length; i++) diff |= expected[i] ^ actual[i];
+    if (diff !== 0) return null;
   }
 
   const userJson = urlParams.get('user');

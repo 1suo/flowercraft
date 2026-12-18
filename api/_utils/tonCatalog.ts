@@ -28,7 +28,7 @@ const ANONYMOUS_CATALOG_REFRESH = 4;
 const LATEST_CATALOG_REFRESH = 20;
 const REFRESH_MS = 30_000;
 const TON_CATALOG_SYNC_TTL_MS = 15_000;
-const CATALOG_VALIDATION_VERSION = 3;
+const CATALOG_VALIDATION_VERSION = 4;
 
 type TonCatalogSyncResult = {
   records: any[];

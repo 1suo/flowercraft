@@ -1,5 +1,5 @@
 export function stableHashUint(value) {
-  const input = String(value ?? "");
+  const input = String(value ?? '');
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -8,13 +8,23 @@ export function stableHashUint(value) {
   return hash >>> 0;
 }
 
+export function hashCombine(seed, value) {
+  let h = (seed >>> 0) ^ ((value >>> 0) + 0x9e3779b9 + ((seed << 6) >>> 0) + (seed >>> 2));
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
 export function stableHashString(value) {
-  return stableHashUint(value).toString(36).padStart(7, "0");
+  return stableHashUint(value).toString(36).padStart(7, '0');
 }
 
 export class DeterministicRng {
-  constructor(seed) {
-    this.state = stableHashUint(seed) || 0x9e3779b9;
+  constructor(seed = 1) {
+    const numeric = typeof seed === 'number' && Number.isFinite(seed)
+      ? (seed >>> 0)
+      : stableHashUint(seed);
+    this.state = numeric || 0x9e3779b9;
   }
 
   next() {
@@ -23,12 +33,34 @@ export class DeterministicRng {
     this.state = (this.state ^ (this.state >>> 16)) >>> 0;
     return this.state / 0x100000000;
   }
+
+  range(min, max) {
+    return min + this.next() * (max - min);
+  }
+
+  int(min, maxInclusive) {
+    if (maxInclusive <= min) return min;
+    return min + Math.floor(this.next() * (maxInclusive - min + 1));
+  }
+
+  pick(list) {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    return list[Math.floor(this.next() * list.length)];
+  }
+
+  chance(probability) {
+    return this.next() < probability;
+  }
+
+  fork(salt = '') {
+    return new DeterministicRng(hashCombine(this.state, stableHashUint(salt)));
+  }
 }
 
 export function structuralKeyOf(value) {
-  if (!value) return "";
-  if (typeof value.getStructuralKey === "function") return value.getStructuralKey();
-  if (typeof value === "object" && value.chemical) return structuralKeyOf(value.chemical);
+  if (!value) return '';
+  if (typeof value.getStructuralKey === 'function') return value.getStructuralKey();
+  if (typeof value === 'object' && value.chemical) return structuralKeyOf(value.chemical);
   return String(value.id ?? value.key ?? value);
 }
 
@@ -36,70 +68,12 @@ export function compareStructuralKey(a, b) {
   return structuralKeyOf(a).localeCompare(structuralKeyOf(b));
 }
 
-export function orderedMapEntries(map, keyFn = ([key, item]) => `${key}:${structuralKeyOf(item)}`) {
-  return Array.from(map?.entries?.() || [])
-    .sort((a, b) => String(keyFn(a)).localeCompare(String(keyFn(b))));
+export function clamp(value, min, max) {
+  if (!Number.isFinite(value)) return min;
+  return value < min ? min : value > max ? max : value;
 }
 
-export function topologyPlacement({
-  parentPosition,
-  neighborPositions = [],
-  topologyBytes = [],
-  siblingIndex = 0,
-  siblingCount = 1,
-  tieKey = "",
-}) {
-  const parent = {
-    x: Number(parentPosition?.x) || 0,
-    y: Number(parentPosition?.y) || 0,
-    z: Number(parentPosition?.z) || 0,
-  };
-  const neighbors = neighborPositions
-    .filter(Boolean)
-    .map((position) => ({
-      x: Number(position.x) || 0,
-      y: Number(position.y) || 0,
-      z: Number(position.z) || 0,
-    }));
-
-  let dx = 0;
-  let dy = 1;
-  if (neighbors.length) {
-    const centroid = neighbors.reduce(
-      (sum, position) => ({
-        x: sum.x + position.x,
-        y: sum.y + position.y,
-      }),
-      { x: 0, y: 0 },
-    );
-    centroid.x /= neighbors.length;
-    centroid.y /= neighbors.length;
-    dx = parent.x - centroid.x;
-    dy = parent.y - centroid.y;
-  }
-
-  let length = Math.hypot(dx, dy);
-  if (length < 1e-6) {
-    const turn = stableHashUint(`${tieKey}:${topologyBytes.join(",")}`) / 0xffffffff;
-    const angle = turn * Math.PI * 2;
-    dx = Math.cos(angle);
-    dy = Math.sin(angle);
-    length = 1;
-  }
-
-  dx /= length;
-  dy /= length;
-  const tx = -dy;
-  const ty = dx;
-  const openRatio = (Number(topologyBytes[5]) || 0) / 255;
-  const distance = 0.08 + openRatio * 0.08;
-  const spread = siblingCount > 1
-    ? ((siblingIndex / Math.max(1, siblingCount - 1)) - 0.5) * 0.14
-    : 0;
-
-  return {
-    x: parent.x + dx * distance + tx * spread,
-    y: parent.y + dy * distance + ty * spread,
-    z: parent.z,
-  };
+export function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return value < 0 ? 0 : value > 1 ? 1 : value;
 }

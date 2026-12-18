@@ -1,630 +1,349 @@
-import { config } from '../config.js';
+import { clamp, clamp01 } from './determinism.js';
 
-const VM_CONTEXT_SIZE = 16;
-const NUCLEOTIDE_VALUE = { A: 0, T: 1, C: 2, G: 3 };
-const PROMOTER_DIMENSIONS = 12;
-const RECEPTOR_DIMENSIONS = 8;
-const RECEPTOR_LOBES = 4;
-const OPCODE_CATEGORIES = ['setup', 'adjust', 'control', 'action'];
+/**
+ * 16 orthogonal 2-nucleotide opcodes ({A, T, C, G}^2 -> 0..15):
+ *   0..3  (AA, AT, AC, AG): Sense environmental, chemical, chromophore & topological channels
+ *   4..7  (TA, TT, TC, TG): Nonlinear Hill gate, phyllotaxis oscillator, lateral contrast, tropism steering
+ *   8..11 (CA, CT, CC, CG): Catalyze condense, cyclize, chelate, cleave + epigenetic commit
+ *  12..15 (GA, GT, GC, GG): Morphogenesis (tip-extrude, ridge-split, petal-fan) & reproductive bloom/seed
+ */
+export const OPCODE_TABLE = Object.freeze([
+  'AA', 'AT', 'AC', 'AG',
+  'TA', 'TT', 'TC', 'TG',
+  'CA', 'CT', 'CC', 'CG',
+  'GA', 'GT', 'GC', 'GG',
+]);
 
-function clamp01(value) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
+const NUC_TO_BITS = Object.freeze({ A: 0, T: 1, C: 2, G: 3 });
+const REACTION_MODES = Object.freeze(['none', 'condense', 'cyclize', 'chelate', 'cleave']);
+const REWRITE_FAMILIES = Object.freeze(['none', 'tip-extrude', 'ridge-split', 'petal-fan']);
+
+export function opcodeToCode(twoChars) {
+  const a = NUC_TO_BITS[twoChars[0]] ?? 0;
+  const b = NUC_TO_BITS[twoChars[1]] ?? 0;
+  return ((a << 2) | b) & 15;
 }
 
-function clampRange(value, min, max) {
-  if (!Number.isFinite(value)) return min;
-  return Math.max(min, Math.min(max, value));
+export function codeToOpcode(code) {
+  return OPCODE_TABLE[code & 15];
 }
 
-function mean(values, fallback = 0.5) {
-  if (!values.length) return fallback;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function normalizedEntropy(values) {
-  if (!values.length) return 0;
-  const counts = new Map();
-  for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
-  let entropy = 0;
-  for (const count of counts.values()) {
-    const p = count / values.length;
-    entropy -= p * Math.log2(p);
-  }
-  return clamp01(entropy / 4);
-}
-
-function contractBucket(target) {
-  let bucket = 0;
-  for (let i = 0; i < 6; i++) {
-    if ((target[i] || 0) >= 0.5) bucket |= 1 << i;
-  }
-  return bucket;
-}
-
-function opcodeCategoryIndex(opcode) {
-  const opcodes = config.vm?.opcodes || {};
-  for (let idx = 0; idx < OPCODE_CATEGORIES.length; idx++) {
-    const list = opcodes[OPCODE_CATEGORIES[idx]];
-    if (list && list.includes(opcode)) return idx;
-  }
-  return 0;
-}
-
+/**
+ * Precompiles a nucleotide sequence into zero-alloc typed arrays:
+ * - promoter (Float32Array(8)): cis-regulatory affinity profile over the 8 cell state channels
+ * - repressor (Float32Array(8)): inhibitory profile
+ * - opcodes (Uint8Array): executable register-VM bytecode
+ */
 export function compileGeneContract(gene, geneIndex = 0) {
-  const sequence = String(gene?.sequence || '');
-  const opcodes = sequence.match(/.{1,2}/g) || [];
-  const values = opcodes.map((opcode) => {
-    const left = NUCLEOTIDE_VALUE[opcode[0]] || 0;
-    const right = NUCLEOTIDE_VALUE[opcode[1]] || 0;
-    return (left * 4 + right) / 15;
-  });
+  const raw = String(gene?.sequence || 'AAATTAAC');
+  const cleanLength = Math.max(4, raw.length - (raw.length % 2));
+  const count = cleanLength >> 1;
+  const opcodes = new Uint8Array(count);
 
-  const promoterTarget = Array.from({ length: PROMOTER_DIMENSIONS }, (_, dimension) => mean(
-    values.filter((_, index) => index % PROMOTER_DIMENSIONS === dimension),
-    ((geneIndex + dimension * 7) % 16) / 15,
-  ));
-
-  const inhibitorTarget = Array.from({ length: PROMOTER_DIMENSIONS }, (_, dimension) => mean(
-    values
-      .filter((_, index) => (index + 5) % PROMOTER_DIMENSIONS === dimension)
-      .map((value) => 1 - value),
-    ((geneIndex * 5 + dimension * 3 + 7) % 16) / 15,
-  ));
-
-  const categoryCounts = [0, 0, 0, 0];
-  for (let i = 0; i < opcodes.length; i++) {
-    categoryCounts[opcodeCategoryIndex(opcodes[i])]++;
+  for (let i = 0; i < count; i++) {
+    const a = NUC_TO_BITS[raw[i * 2]] ?? 0;
+    const b = NUC_TO_BITS[raw[i * 2 + 1]] ?? 0;
+    opcodes[i] = ((a << 2) | b) & 15;
   }
-  let dominantCatIndex = 0;
-  for (let i = 1; i < 4; i++) {
-    if (categoryCounts[i] > categoryCounts[dominantCatIndex]) dominantCatIndex = i;
+
+  const promoter = new Float32Array(8);
+  const repressor = new Float32Array(8);
+  const pCounts = new Uint8Array(8);
+  const rCounts = new Uint8Array(8);
+
+  for (let i = 0; i < count; i++) {
+    const norm = opcodes[i] / 15;
+    const pSlot = i & 7;
+    const rSlot = (i + 3) & 7;
+    promoter[pSlot] += norm;
+    pCounts[pSlot]++;
+    repressor[rSlot] += 1 - norm;
+    rCounts[rSlot]++;
   }
-  const preferredCategory = OPCODE_CATEGORIES[dominantCatIndex];
 
-  const receptorLobes = Array.from({ length: RECEPTOR_LOBES }, (_, lobe) => {
-    const lobeValues = values.filter((_, index) => index % RECEPTOR_LOBES === lobe);
-    const motifTarget = mean(lobeValues, (geneIndex % 16) / 15);
-    const target = Array.from({ length: RECEPTOR_DIMENSIONS }, (_, dimension) => mean(
-      values.filter((_, index) => (index + lobe * 3) % RECEPTOR_DIMENSIONS === dimension),
-      ((geneIndex * 3 + lobe * 5 + dimension * 7) % 16) / 15,
-    ));
-    const lobeMean = mean(target, 0.5);
-    const lobeOps = opcodes.filter((_, index) => index % RECEPTOR_LOBES === lobe);
-    const lobeCatCounts = [0, 0, 0, 0];
-    for (let i = 0; i < lobeOps.length; i++) lobeCatCounts[opcodeCategoryIndex(lobeOps[i])]++;
-    let lobeCatIdx = dominantCatIndex;
-    for (let i = 0; i < 4; i++) {
-      if (lobeCatCounts[i] > lobeCatCounts[lobeCatIdx]) lobeCatIdx = i;
-    }
-    return {
-      target,
-      motifTarget,
-      preferredValence: 1 + (Math.round(lobeMean * 3) % 4),
-      preferredCategory: OPCODE_CATEGORIES[lobeCatIdx],
-      motifBias: clamp01(motifTarget),
-    };
-  });
+  for (let c = 0; c < 8; c++) {
+    promoter[c] = pCounts[c] ? promoter[c] / pCounts[c] : ((geneIndex + c * 3) & 15) / 15;
+    repressor[c] = rCounts[c] ? repressor[c] / rCounts[c] : ((geneIndex * 5 + c) & 15) / 15;
+  }
 
-  const entropy = normalizedEntropy(values);
-  const bandwidth = 0.12 + entropy * 0.38;
-  const meanValue = mean(values, 0.5);
-  const hillCoefficient = 1.5 + (1 - entropy) * 2.5;
-  const activationThreshold = clampRange(0.25 + meanValue * 0.45, 0.25, 0.72);
-  const epigeneticMask = Array.from({ length: 8 }, (_, index) => {
-    const raw = mean(
-      values.filter((_, pos) => pos % 8 === index),
-      ((geneIndex + index * 3) % 16) / 15,
-    );
-    return (raw - 0.5) * 2;
-  });
+  // Promoter specificity sharpness from opcode variance
+  let variance = 0;
+  const meanVal = promoter.reduce((s, v) => s + v, 0) / 8;
+  for (let c = 0; c < 8; c++) {
+    const d = promoter[c] - meanVal;
+    variance += d * d;
+  }
+  const sharpness = 1.6 + Math.min(2.4, Math.sqrt(variance / 8) * 5.0);
+  const threshold = clamp(0.24 + meanVal * 0.34, 0.2, 0.65);
 
   return {
-    geneIndex,
-    promoterTarget,
-    promoterBandwidth: bandwidth,
-    promoterBucket: contractBucket(promoterTarget),
-    receptorLobes,
-    receptorBandwidth: 0.10 + entropy * 0.34,
-    specificity: 1 - entropy * 0.65,
-    preferredValence: 1 + (Math.round(meanValue * 3) % 4),
-    preferredCategory,
-    motifBias: clamp01(mean(receptorLobes.map((lobe) => lobe.motifBias), 0.5)),
-    hillCoefficient,
-    activationThreshold,
-    epigeneticMask,
-    inhibitorLobe: {
-      target: inhibitorTarget,
-      bandwidth: clampRange(bandwidth * 1.15, 0.14, 0.55),
-      threshold: clampRange(0.32 + (1 - meanValue) * 0.40, 0.28, 0.78),
-      hillCoefficient: 1.4 + entropy * 1.8,
-      weight: 0.35 + entropy * 0.35,
-    },
+    index: geneIndex,
+    opcodes,
+    promoter,
+    repressor,
+    sharpness,
+    threshold,
   };
 }
 
-export function evaluatePromoterContract(contract, field, chemView = null, epigenetic = null) {
-  if (!contract?.promoterTarget?.length) return 0;
-  const len = contract.promoterTarget.length;
-  let distSq = 0;
-  for (let i = 0; i < len; i++) {
-    const delta = contract.promoterTarget[i] - (field?.[i] || 0);
-    distSq += delta * delta;
+/**
+ * Evaluates cis-regulatory promoter activation against the 8-channel cell state vector:
+ * state8 = [light, moisture, energy, massNorm, chromophore, apexSignal, valenceNorm, epigenetic0]
+ */
+export function evaluatePromoterContract(contract, state8) {
+  let matchSq = 0;
+  let inhibSq = 0;
+  for (let c = 0; c < 8; c++) {
+    const s = state8[c];
+    const dp = s - contract.promoter[c];
+    const dr = s - contract.repressor[c];
+    matchSq += dp * dp;
+    inhibSq += dr * dr;
   }
-  distSq /= len;
-  const bw = Math.max(0.04, contract.promoterBandwidth || 0.2);
-  const rawMatch = clamp01(Math.exp(-distSq / (2 * bw * bw)));
-
-  let epiDrive = 0;
-  if (epigenetic && epigenetic.length && contract.epigeneticMask?.length) {
-    const count = Math.min(8, epigenetic.length, contract.epigeneticMask.length);
-    for (let i = 0; i < count; i++) {
-      epiDrive += (epigenetic[i] || 0) * (contract.epigeneticMask[i] || 0);
-    }
-    epiDrive = clampRange(epiDrive / count, -0.35, 0.35);
-  }
-
-  let chemBoost = 0;
-  if (chemView) {
-    const cat = contract.preferredCategory;
-    if (cat === 'action') chemBoost = ((chemView.energyPool || 0) - 0.3) * 0.12;
-    else if (cat === 'adjust') chemBoost = ((chemView.reactivity || 0) - 0.3) * 0.10;
-    else if (cat === 'control') chemBoost = ((chemView.regulatoryTension || 0) - 0.3) * 0.10;
-    else chemBoost = ((chemView.field || 0) - 0.3) * 0.08;
-  }
-
-  const x = clamp01(rawMatch + epiDrive * 0.22 + chemBoost);
-  const n = contract.hillCoefficient || 2.0;
-  const k = contract.activationThreshold || 0.45;
-  const xN = Math.pow(x, n);
-  const kN = Math.pow(k, n);
-  const hillActivation = x <= 0 ? 0 : clamp01(((1 + kN) * xN) / (xN + kN));
-
-  const inh = contract.inhibitorLobe;
-  if (!inh?.target?.length) return hillActivation;
-
-  let inhDistSq = 0;
-  const inhLen = inh.target.length;
-  for (let i = 0; i < inhLen; i++) {
-    const delta = inh.target[i] - (field?.[i] || 0);
-    inhDistSq += delta * delta;
-  }
-  inhDistSq /= inhLen;
-  const inhBw = Math.max(0.04, inh.bandwidth || 0.25);
-  const inhMatch = clamp01(Math.exp(-inhDistSq / (2 * inhBw * inhBw)));
-  const inhN = inh.hillCoefficient || 1.8;
-  const inhK = inh.threshold || 0.5;
-  const inhXN = Math.pow(inhMatch, inhN);
-  const inhKN = Math.pow(inhK, inhN);
-  const inhHill = inhMatch <= 0 ? 0 : clamp01(((1 + inhKN) * inhXN) / (inhXN + inhKN));
-  const repression = 1 / (1 + (inh.weight || 0.5) * inhHill * 1.4);
-
-  return clamp01(hillActivation * repression);
+  const affinity = 1 - Math.sqrt(matchSq * 0.125);
+  const repression = Math.max(0, 0.62 - Math.sqrt(inhibSq * 0.125));
+  const net = clamp01(affinity - repression * 0.55);
+  if (net <= contract.threshold * 0.45) return 0;
+  const powered = Math.pow(net, contract.sharpness);
+  const kPow = Math.pow(contract.threshold, contract.sharpness);
+  return powered / (powered + kPow + 1e-6);
 }
 
-function registerUnit(value) {
-  return Math.abs(Math.floor(value)) % VM_CONTEXT_SIZE / (VM_CONTEXT_SIZE - 1);
-}
-
-function encodeBand(value, max = 7) {
-  return Math.max(0, Math.min(max, Math.floor(Math.abs(value)))).toString(36);
-}
-
-function encodeMod36(value) {
-  const n = Math.floor(Math.abs(Number.isFinite(value) ? value : 0)) % 36;
-  return n.toString(36);
-}
-
-function cellByte(cell, index) {
-  return cell?.getDescriptorByte ? cell.getDescriptorByte(index) : 0;
-}
-
-function topologyCount(cell, index, unit) {
-  if (!cell?.getTopologyByte) return null;
-  return Math.max(0, Math.round(cell.getTopologyByte(index) / unit));
-}
-
+/**
+ * Reusable zero-allocation register VM executing compiled genes for every cell tick.
+ */
 export class GeneVM {
-  constructor(cell) {
-    this.reg = {
-      R: 0.0,
-      X: 0,
-      F: false,
-      P: 0,
-      L: 0,
-    };
-    this.maxL = config.vm.maxLoops;
-
-    this.cell = cell;
-    this.sequence = "";
-    this.lastRun = null;
-    this.currentContract = null;
-
-    this.getRegisterMatch = () => `R4M00000000`;
-
-    this.getMatch = () => {
-      const neighborCount = topologyCount(this.cell, 0, 24);
-      const incidentFaceCount = topologyCount(this.cell, 2, 32);
-      if (neighborCount === null || incidentFaceCount === null) {
-        return this.getRegisterMatch();
-      }
-
-      const neighborRadius = Math.abs(Math.floor(this.reg.X + this.reg.L)) % 2;
-      const faceRadius = this.reg.F ? 0 : Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 2);
-      const localPairs = topologyCount(this.cell, 4, 24);
-      const closedCount = topologyCount(this.cell, 2, 32);
-      const boundary = Math.round((this.cell.getTopologyByte?.(7) || 0) / 64);
-      return [
-        'R4M',
-        encodeBand(neighborRadius + faceRadius, 35),
-        encodeBand((this.reg.X + this.reg.L) % 4, 35),
-        encodeBand(neighborCount, 35),
-        encodeBand(incidentFaceCount, 35),
-        encodeBand(localPairs, 35),
-        encodeBand(closedCount, 35),
-        encodeBand(boundary, 35),
-        encodeBand(this.reg.F ? 1 : 0, 35),
-      ].join("");
-    };
-
-    this.getRewriteDescriptor = () => {
-      const topologyByte0 = this.cell?.getTopologyByte ? this.cell.getTopologyByte(0) : 0;
-      const topologyByte2 = this.cell?.getTopologyByte ? this.cell.getTopologyByte(2) : 0;
-      const topologyByte4 = this.cell?.getTopologyByte ? this.cell.getTopologyByte(4) : 0;
-      const topologyByte5 = this.cell?.getTopologyByte ? this.cell.getTopologyByte(5) : 0;
-      const localValence = Math.round(topologyByte0 / 24);
-      const topologyMix = Math.round(topologyByte0 / 24)
-        + Math.round(topologyByte2 / 32)
-        + Math.round(topologyByte4 / 24);
-
-      const chemView = this.cell?.getChemistryView?.() || null;
-      const epigenetic = this.cell?.epigenetic;
-      const polarity = this.cell?.polarity || { x: 0, y: 1, z: 0 };
-
-      const chemSalt = chemView
-        ? Math.round((chemView.field || 0) * 11 + (chemView.strain || 0) * 7 + (chemView.sitePolarity || 0) * 13)
-        : 0;
-      let epiSalt = 0;
-      if (epigenetic && epigenetic.length) {
-        for (let i = 0; i < Math.min(8, epigenetic.length); i++) {
-          epiSalt += Math.round((epigenetic[i] || 0) * (i + 3));
-        }
-      }
-      const polaritySalt = Math.round(
-        Math.abs(polarity.x || 0) * 11
-        + Math.abs((polarity.y ?? 1) + 1) * 5
-        + Math.abs(polarity.z || 0) * 7,
-      );
-      const topologySalt = localValence * 3
-        + Math.round(topologyByte5 / 32)
-        + chemSalt
-        + epiSalt
-        + polaritySalt;
-
-      const registerDrive = Math.floor(this.reg.R * 35);
-      const mass = Math.round(cellByte(this.cell, 7) / 32);
-      const energy = Math.round(cellByte(this.cell, 3) / 32);
-      const stability = Math.round(cellByte(this.cell, 6) / 32);
-      const reactivity = Math.round(cellByte(this.cell, 2) / 32);
-      const transfer = Math.round(cellByte(this.cell, 4) / 32);
-      const permeability = Math.round(cellByte(this.cell, 5) / 32);
-
-      // Keep reg.X unmasked on slot 1 so R=0, X=0..3 preserves access to all 4 R4 families.
-      return [
-        this.reg.X + this.reg.L * 3 + topologySalt + transfer,
-        this.reg.X + this.reg.L * 5 + registerDrive + topologyMix + (topologySalt - (topologySalt % 4)) + permeability,
-        this.reg.X * 5 + topologyMix + (this.reg.F ? 13 : 0) + stability,
-        this.reg.L + registerDrive + topologySalt + mass + energy,
-        this.reg.X + registerDrive + topologyMix + reactivity,
-        this.reg.L * 7 + this.reg.X + topologySalt + stability,
-        registerDrive + topologyMix + (this.reg.F ? 17 : 0) + transfer + permeability,
-        this.reg.X * 11 + this.reg.L * 5 + registerDrive + topologyMix + topologySalt + mass + energy,
-      ].map((value) => encodeMod36(value));
-    };
-
-    this.getAction = () => {
-      const bytes = this.getRewriteDescriptor();
-      return `R4R${bytes.join("")}`;
-    };
-
-    this.getRewriteContext = () => {
-      const morph = this.cell?.morphogenesis || { restScale: 1, anisotropy: 0, curvature: 0, divisionAngle: 0 };
-      const descriptorBytes = Array.from({ length: 8 }, (_, index) => cellByte(this.cell, index));
-      const topologyBytes = Array.from({ length: 8 }, (_, index) => this.cell?.getTopologyByte ? this.cell.getTopologyByte(index) : 0);
-      return {
-        descriptorBytes,
-        topologyBytes,
-        targetCurvature: morph.curvature,
-        divisionAngle: morph.divisionAngle,
-        restScale: morph.restScale,
-        anisotropy: morph.anisotropy,
-      };
-    };
-
-    this.getCellAction = () => {
-      return [
-        this.reg.F ? "1" : "0",
-        Math.floor(this.reg.R * 10) % 6, // 0-5
-        Math.floor(this.reg.R * 100) % 3, // 0-5
-      ].join("");
-    };
+  constructor() {
+    this.reg = new Float32Array(8);
+    this.epiScratch = new Float32Array(4);
   }
 
-  resetRegisters() {
-    this.reg = {
-      R: 0.0,
-      X: 0,
-      F: false,
-      P: 0,
-      L: 0,
-    };
-  }
+  /**
+   * Selects top 2 activated genes from compiledContracts and executes their bytecode.
+   * Writes deterministic metabolic, morphogenetic, and reproductive commands into `intent`.
+   */
+  execute(compiledContracts, state8, epigenetic4, cellAge, generation, intent) {
+    const nGenes = compiledContracts.length;
+    let bestIdx1 = -1;
+    let bestAct1 = 0.08;
+    let bestIdx2 = -1;
+    let bestAct2 = 0.08;
 
-  // Run the gene program on the given cell.
-  run(gene, contract = null) {
-    // Simple loop: interpret 2-letter opcodes until the end of the sequence.
-    this.resetRegisters();
-    this.sequence = gene.sequence;
-    this.currentContract = contract;
-    this.lastRun = {
-      opcodes: 0,
-      contextReads: 0,
-      externalActions: 0,
-      chemistryRequests: 0,
-    };
-
-    while (this.reg.P < this.sequence.length) {
-      let opcode = this.sequence.substr(this.reg.P, 2);
-      this.reg.P += 2;
-      if (opcode.length === 2) {
-        this.executeOpcode(opcode);
-      } else {
-        console.warn("Invalid opcode:", opcode);
+    for (let i = 0; i < nGenes; i++) {
+      const act = evaluatePromoterContract(compiledContracts[i], state8);
+      if (act > bestAct1) {
+        bestAct2 = bestAct1;
+        bestIdx2 = bestIdx1;
+        bestAct1 = act;
+        bestIdx1 = i;
+      } else if (act > bestAct2) {
+        bestAct2 = act;
+        bestIdx2 = i;
       }
     }
 
-    this._commitCellState(contract);
+    // Fallback to developmental cursor gene if environment is completely quiescent
+    if (bestIdx1 < 0 && nGenes > 0) {
+      bestIdx1 = (cellAge + generation) % nGenes;
+      bestAct1 = 0.25;
+    }
 
-    const result = {
-      ...this.lastRun,
-      flag: this.reg.F,
-      registerR: this.reg.R,
-      registerX: this.reg.X,
-      loops: this.reg.L,
+    const R = this.reg;
+    const epiDelta = this.epiScratch;
+    R.fill(0);
+    epiDelta.fill(0);
+
+    // Seed base registers from ambient local state
+    R[0] = state8[0]; // light
+    R[1] = state8[1]; // moisture
+    R[2] = state8[2]; // energy
+    R[3] = state8[5]; // apexSignal
+    R[4] = epigenetic4[0];
+    R[5] = epigenetic4[1];
+    R[6] = 0; // tropism accumulator
+    R[7] = 0; // curvature accumulator
+
+    let reactionCode = 0;
+    let reactionScore = 0;
+    let rewriteCode = 0;
+    let rewriteScore = 0;
+    let polarPump = 0;
+    let permeabilityBias = 0.52;
+    let bloomDrive = 0;
+    let edgeScaleBias = 1.0;
+    let anisotropyBias = 1.0;
+    let executedPrimary = bestIdx1;
+    let executedSecondary = bestIdx2;
+
+    const runGene = (contract, weight) => {
+      const ops = contract.opcodes;
+      const phaseBase = (cellAge * 0.6180339887 + contract.index * 0.381966) * Math.PI * 2;
+
+      for (let ip = 0; ip < ops.length; ip++) {
+        const op = ops[ip];
+        switch (op) {
+          // --- SENSE ---
+          case 0: // AA: solar & canopy exposure
+            R[0] = clamp01(R[0] * 0.45 + state8[0] * 0.55);
+            R[1] = clamp01(R[1] * 0.5 + (state8[0] - state8[6] * 0.35 + 0.35) * 0.5);
+            break;
+          case 1: // AT: hydraulic moisture & metabolic energy
+            R[1] = clamp01(R[1] * 0.4 + state8[1] * 0.6);
+            R[2] = clamp01(R[2] * 0.4 + state8[2] * 0.6);
+            break;
+          case 2: // AC: chromophore optical density & structural mass
+            R[2] = clamp01(R[2] * 0.45 + state8[4] * 0.55);
+            R[3] = clamp01(R[3] * 0.45 + state8[3] * 0.55);
+            break;
+          case 3: // AG: mesh topology apex signal, valence & epigenetic memory
+            R[3] = clamp01(state8[5] * 0.65 + (1 - state8[6]) * 0.35);
+            R[0] = clamp01(R[0] * 0.5 + (epigenetic4[ip & 3] * 0.5 + 0.5) * 0.5);
+            break;
+
+          // --- COMPUTE ---
+          case 4: { // TA: cooperative Hill gate
+            const sum = R[0] * 0.5 + R[2] * 0.5;
+            const s2 = sum * sum;
+            R[4] = s2 / (s2 + 0.22);
+            edgeScaleBias = clamp(edgeScaleBias + (R[4] - 0.48) * 0.16 * weight, 0.72, 1.38);
+            break;
+          }
+          case 5: { // TT: golden-angle phyllotaxis oscillator
+            const wave = Math.sin(phaseBase + ip * 2.3999632);
+            R[5] = wave;
+            R[7] = clamp(R[7] + wave * 0.28 * weight, -0.9, 0.9);
+            anisotropyBias = clamp(anisotropyBias + wave * 0.14 * weight, 0.75, 1.35);
+            break;
+          }
+          case 6: { // TC: lateral contrast & polar transport pump
+            const diff = R[0] - R[1];
+            polarPump = clamp(polarPump + (diff * 0.6 + (R[3] - 0.45) * 0.5) * weight, -1, 1);
+            permeabilityBias = clamp(permeabilityBias + (R[1] - 0.45) * 0.18 * weight, 0.1, 0.95);
+            break;
+          }
+          case 7: { // TG: tropism steering (> 0 sun-seeking spire, < 0 weeping hanging vine!)
+            const drive = (R[0] - R[1] * 0.85) + R[5] * 0.25;
+            R[6] = clamp(R[6] + drive * 0.42 * weight, -0.92, 0.95);
+            break;
+          }
+
+          // --- METABOLIZE ---
+          case 8: { // CA: molecular condensation (polymer/framework assembly)
+            const s = (0.35 + R[2] * 0.65) * weight;
+            if (s >= reactionScore) {
+              reactionCode = 1; // condense
+              reactionScore = s;
+            }
+            break;
+          }
+          case 9: { // CT: photochemical cyclization (solar ring closure -> vibrant pigments)
+            const s = (0.28 + R[0] * 0.72) * weight;
+            if (s >= reactionScore) {
+              reactionCode = 2; // cyclize
+              reactionScore = s;
+            }
+            break;
+          }
+          case 10: { // CC: metal/heteroatom chelation (Mg chlorophyll, Cu lapis, Fe ochre)
+            const s = (0.32 + R[1] * 0.4 + R[0] * 0.35) * weight;
+            if (s >= reactionScore) {
+              reactionCode = 3; // chelate
+              reactionScore = s;
+            }
+            break;
+          }
+          case 11: { // CG: exothermic cleavage & write inherited epigenetic memory
+            const s = (0.3 + (1 - R[2]) * 0.65) * weight;
+            if (s > reactionScore && state8[2] < 0.55) {
+              reactionCode = 4; // cleave
+              reactionScore = s;
+            }
+            const slot = ip & 3;
+            epiDelta[slot] = clamp(epiDelta[slot] + (R[slot] - 0.5) * 0.55 * weight, -0.5, 0.5);
+            break;
+          }
+
+          // --- MORPHOGENESIS & REPRODUCTION ---
+          case 12: { // GA: apical tip extrusion (stems, branches, cascading tendrils)
+            const w = (0.32 + R[3] * 0.45 + R[2] * 0.3) * weight;
+            if (w >= rewriteScore) {
+              rewriteCode = 1; // tip-extrude
+              rewriteScore = w;
+            }
+            anisotropyBias = clamp(anisotropyBias + 0.12 * weight, 0.75, 1.38);
+            break;
+          }
+          case 13: { // GT: paired-face ridge split (broad leaves, fronds, lush pads)
+            const w = (0.3 + R[1] * 0.4 + R[0] * 0.35) * weight;
+            if (w >= rewriteScore) {
+              rewriteCode = 2; // ridge-split
+              rewriteScore = w;
+            }
+            edgeScaleBias = clamp(edgeScaleBias + 0.08 * weight, 0.72, 1.38);
+            break;
+          }
+          case 14: { // GC: star-corolla vertex fan & petal curvature (5-petal blossoms!)
+            const w = (0.28 + state8[4] * 0.45 + R[3] * 0.35) * weight;
+            if (w >= rewriteScore) {
+              rewriteCode = 3; // petal-fan
+              rewriteScore = w;
+            }
+            R[7] = clamp(R[7] + 0.34 * weight, -0.9, 0.9);
+            bloomDrive = clamp01(bloomDrive + 0.25 * weight);
+            break;
+          }
+          case 15: { // GG: reproductive bloom, pollen & seed condensation
+            bloomDrive = clamp01(bloomDrive + (0.35 + R[2] * 0.4 + state8[4] * 0.35) * weight);
+            break;
+          }
+        }
+      }
     };
-    this.resetRegisters();
-    this.lastRun = null;
-    this.currentContract = null;
-    return result;
+
+    if (bestIdx1 >= 0) runGene(compiledContracts[bestIdx1], bestAct1);
+    if (bestIdx2 >= 0) runGene(compiledContracts[bestIdx2], bestAct2 * 0.72);
+
+    intent.primaryGene = executedPrimary;
+    intent.secondaryGene = executedSecondary;
+    intent.activation = bestAct1;
+    intent.reactionMode = REACTION_MODES[reactionCode];
+    intent.reactionRate = clamp01(reactionScore);
+    intent.polarPump = polarPump;
+    intent.permeability = permeabilityBias;
+    intent.rewriteFamily = REWRITE_FAMILIES[rewriteCode];
+    intent.rewriteWeight = clamp01(rewriteScore);
+    intent.edgeScale = edgeScaleBias;
+    intent.anisotropy = anisotropyBias;
+    intent.curvature = R[7];
+    intent.tropism = R[6];
+    intent.bloomDrive = bloomDrive;
+    intent.epigeneticDelta0 = epiDelta[0];
+    intent.epigeneticDelta1 = epiDelta[1];
+    intent.epigeneticDelta2 = epiDelta[2];
+    intent.epigeneticDelta3 = epiDelta[3];
+    return intent;
   }
+}
 
-  _commitCellState(contract) {
-    const cell = this.cell;
-    if (!cell) return;
-    const rVal = clamp01(this.reg.R);
-    const xVal = (Math.abs(Math.floor(this.reg.X)) % 16) / 15;
-    const fVal = this.reg.F ? 1 : 0;
-    const lVal = clamp01(this.reg.L / Math.max(1, this.maxL));
-    const actVal = clamp01((this.lastRun?.externalActions || 0) * 0.5);
-    const readVal = clamp01((this.lastRun?.contextReads || 0) * 0.25);
-
-    if (cell.epigenetic && cell.epigenetic.length >= 8) {
-      const epi = cell.epigenetic;
-      const decay = 0.88;
-      const idx = (contract?.geneIndex ?? Math.abs(Math.floor(this.reg.X))) % 8;
-      epi[idx] = clamp01(epi[idx] * decay + (1 - decay) * (0.5 * rVal + 0.3 * actVal + 0.2 * fVal));
-      epi[(idx + 1) % 8] = clamp01(epi[(idx + 1) % 8] * decay + (1 - decay) * (0.6 * xVal + 0.4 * lVal));
-      epi[6] = clamp01(epi[6] * decay + (1 - decay) * readVal);
-      epi[7] = clamp01(epi[7] * decay + (1 - decay) * actVal);
-    }
-
-    const chemView = cell.getChemistryView?.() || null;
-    const epi0 = cell.epigenetic?.[0] ?? 0;
-    const epi1 = cell.epigenetic?.[1] ?? 0;
-    const epi2 = cell.epigenetic?.[2] ?? 0;
-    const epi3 = cell.epigenetic?.[3] ?? 0;
-    const epi4 = cell.epigenetic?.[4] ?? 0;
-    const epi5 = cell.epigenetic?.[5] ?? 0;
-    const epi6 = cell.epigenetic?.[6] ?? 0;
-    const epi7 = cell.epigenetic?.[7] ?? 0;
-
-    if (cell.morphogenesis && typeof cell.morphogenesis === 'object') {
-      const boundary = cell.boundaryExposure || { root: 1, canopy: 0.5, surface: 0.5 };
-      const root = clamp01(boundary.root ?? 1);
-      const canopy = clamp01(boundary.canopy ?? 0.5);
-      const surface = clamp01(boundary.surface ?? 0.5);
-      const neighborCount = (cell.getTopologyByte ? cell.getTopologyByte(0) : 0) / 24;
-      const valenceDelta = clampRange((neighborCount - 5.5) / 3.5, -1, 1);
-
-      const sizeMass = chemView?.sizeMass ?? (cellByte(cell, 7) / 255);
-      const rigidity = chemView?.rigidity ?? (cellByte(cell, 0) / 255);
-      const mobility = chemView?.mobility ?? (cellByte(cell, 1) / 255);
-      const energy = chemView?.energy ?? (cellByte(cell, 3) / 255);
-      const sitePolarity = chemView?.sitePolarity ?? 0.5;
-      const strain = chemView?.strain ?? 0.35;
-      const field = chemView?.field ?? 0.5;
-      const permeability = chemView?.permeability ?? (cellByte(cell, 5) / 255);
-      const opticalDensity = chemView?.opticalDensity ?? 0.3;
-
-      const axisContrast = canopy - root;
-      const expansionDrive =
-        axisContrast * 1.95
-        + (sizeMass - 0.35) * 0.85
-        + (permeability - 0.35) * 0.65
-        - (rigidity - 0.40) * 0.75
-        + (opticalDensity - 0.20) * 0.75
-        + (rVal - 0.35) * 1.15
-        + (xVal - 0.35) * 0.65
-        + (epi0 - epi4) * 1.45
-        + (surface - 0.50) * 0.55
-        + valenceDelta * 0.35;
-      const expansionFate = Math.tanh(expansionDrive * 1.85);
-      const restScale = clampRange(
-        1.16 + expansionFate * 0.58 + (epi5 - 0.35) * 0.18 + (energy - 0.40) * 0.14,
-        0.50,
-        1.90,
-      );
-
-      const anisoDrive =
-        (rVal - 0.35) * 1.35
-        + (sitePolarity - 0.45) * 1.25
-        + (epi1 - epi2) * 1.50
-        + (root - canopy) * 1.05
-        + (fVal ? 0.50 : -0.25)
-        + (mobility - rigidity) * 0.65;
-      const anisoFate = Math.tanh(anisoDrive * 1.65);
-      const anisotropy = clampRange(
-        0.05 + anisoFate * 0.70 + (epi6 - epi7) * 0.14,
-        -0.75,
-        0.85,
-      );
-
-      const regionalBellVsMargin = Math.sin(axisContrast * Math.PI * 1.45) * 1.65 - (surface - 0.52) * 1.55;
-      const geneCurvatureBias =
-        (rVal - 0.30) * 1.10
-        + (xVal - 0.35) * 0.90
-        + (fVal ? 0.55 : 0)
-        + (epi2 - epi3) * 2.10
-        + (epi6 - 0.25) * 0.55;
-      const chemCurvatureBias =
-        (strain - 0.22) * 1.35
-        + (opticalDensity - 0.20) * 0.85
-        - (rigidity - 0.40) * 0.65
-        + valenceDelta * 0.85;
-      const curvatureDrive = regionalBellVsMargin + geneCurvatureBias + chemCurvatureBias;
-      const curvature = clampRange(Math.tanh(curvatureDrive * 1.75) * 0.88, -0.90, 0.90);
-
-      cell.morphogenesis = {
-        restScale,
-        anisotropy,
-        curvature,
-        divisionAngle: ((xVal * 0.45 + epi3 * 0.30 + field * 0.15 + canopy * 0.10) * Math.PI * 2) % (Math.PI * 2),
-      };
-    }
-
-    if (Number.isFinite(cell.membraneGate)) {
-      const perm = chemView?.permeability ?? (cellByte(cell, 5) / 255);
-      const targetGate = clampRange(0.55 + 0.85 * perm + 0.40 * rVal - 0.20 * lVal, 0.15, 2.0);
-      cell.membraneGate = clampRange(cell.membraneGate * 0.75 + targetGate * 0.25, 0.15, 2.0);
-    }
-
-    if (Number.isFinite(cell.polarTransportBias)) {
-      const transport = chemView?.transportAffinity ?? (cellByte(cell, 4) / 255);
-      const sign = fVal ? 1 : -1;
-      const targetBias = clampRange(sign * (0.20 + 0.38 * transport) * (rVal - 0.25), -0.65, 0.65);
-      cell.polarTransportBias = clampRange(cell.polarTransportBias * 0.8 + targetBias * 0.2, -0.65, 0.65);
-    }
-  }
-
-  executeOpcode(opcode) {
-    if (this.lastRun) this.lastRun.opcodes++;
-    switch (opcode) {
-      case "AA": // Move X to R (scaled to 0-1)
-        this.reg.R = registerUnit(this.reg.X);
-        break;
-      case "AT": // Move R to X (cast double to int)
-        this.reg.X = Math.floor(Math.max(0, Math.min(1, this.reg.R)) * (VM_CONTEXT_SIZE - 1));
-        break;
-      case "AG": // Add scaled X to R (clamped)
-        this.reg.R = Math.min(
-          1.0,
-          this.reg.R + registerUnit(this.reg.X)
-        );
-        break;
-      case "AC": // Subtract scaled X from R (clamped)
-        this.reg.R = Math.max(
-          0.0,
-          this.reg.R - registerUnit(this.reg.X)
-        );
-        break;
-      case "TT": // Compare R to X, set flag
-        this.reg.F = this.reg.R < registerUnit(this.reg.X);
-        break;
-      case "TG": // Increment X
-        this.reg.X += 1;
-        break;
-      case "TC": // Increment R (bounded)
-        this.reg.R = Math.min(1.0, this.reg.R + 0.1);
-        break;
-      case "TA": // Decrement R
-        this.reg.R = Math.max(0.0, this.reg.R - 0.1);
-        break;
-
-      // ─── CONTROL FLOW ───────────────────────────────
-      case "CC": // Jump forward by X opcodes
-        if (this.reg.L < this.maxL) {
-          this.reg.P = (this.reg.P + Math.floor(this.reg.X) * 2) % this.sequence.length;
-          this.reg.L += 1;
-        }
-        break;
-      case "CA": // Conditional jump forward if F
-        if (this.reg.F && this.reg.L < this.maxL) {
-          this.reg.P = (this.reg.P + Math.floor(this.reg.X) * 2) % this.sequence.length;
-          this.reg.L += 1;
-        }
-        this.reg.F = false; // Reset flag after use
-        break;
-      case "CT": // Jump backward by X opcodes
-        if (this.reg.L < this.maxL) {
-          const offset = Math.floor(this.reg.X) * 2;
-          this.reg.P = (this.reg.P - offset + this.sequence.length * 100) % this.sequence.length;
-          this.reg.L += 1;
-        }
-        break;
-      case "CG": // Set P to X (direct jump)
-        if (this.reg.L < this.maxL) {
-          this.reg.P = (Math.floor(this.reg.X) * 2) % this.sequence.length;
-          this.reg.L += 1;
-        }
-        break;
-
-      case "GT": // Zero R and X
-        this.reg.R = 0.0;
-        this.reg.X = 0;
-        break;
-
-      // ─── EXTERNAL INTERACTIONS ──────────────────────
-      case "GC": { // SENSING: receptor affinity, or direct topology when F is set
-        if (this.lastRun) this.lastRun.contextReads++;
-        if (this.reg.F) {
-          const index = Math.floor(Math.abs(this.reg.X)) % 8;
-          this.reg.R = (this.cell.getTopologyByte?.(index) || 0) / 255;
-          this.reg.F = false;
-        } else {
-          this.reg.R = this.cell.evaluateChemicalReceptor?.(this.currentContract, this.reg.X) || 0;
-        }
-        break;
-      }
-      case "GG": // Modify hypergraph
-        if (this.lastRun) this.lastRun.externalActions++;
-        this.cell.modifyGraph({
-          type: "applyProceduralRule",
-          args: {
-            id: this.cell.id,
-            match: this.getMatch(),
-            action: this.getAction(),
-            context: this.getRewriteContext(),
-          },
-        });
-        break;
-      case "GA": { // METABOLISM: request bounded catalysis from local chemistry
-        if (this.lastRun) this.lastRun.externalActions++;
-        if (this.lastRun?.chemistryRequests >= 1) break;
-        if (this.lastRun) this.lastRun.chemistryRequests++;
-        this.cell.requestReaction?.({
-          contract: this.currentContract,
-          lobeIndex: Math.floor(Math.abs(this.reg.X)) % 4,
-          catalyticDrive: Math.max(0, Math.min(1, this.reg.R)),
-          bondDeltaBias: this.reg.F ? 1 : -1,
-          specificity: Math.max(0, Math.min(1, (this.currentContract?.specificity || 0.5) + this.reg.L / Math.max(1, this.maxL) * 0.2)),
-          bondOrderPreference: 1 + Math.min(2, Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 3)),
-        });
-        break;
-      }
-
-      default:
-        console.warn("Unknown opcode:", opcode);
-        break;
-    }
-  }
+export function createEmptyIntent() {
+  return {
+    primaryGene: 0,
+    secondaryGene: -1,
+    activation: 0,
+    reactionMode: 'none',
+    reactionRate: 0,
+    polarPump: 0,
+    permeability: 0.5,
+    rewriteFamily: 'none',
+    rewriteWeight: 0,
+    edgeScale: 1.0,
+    anisotropy: 1.0,
+    curvature: 0,
+    tropism: 0.2,
+    bloomDrive: 0,
+    epigeneticDelta0: 0,
+    epigeneticDelta1: 0,
+    epigeneticDelta2: 0,
+    epigeneticDelta3: 0,
+  };
 }
