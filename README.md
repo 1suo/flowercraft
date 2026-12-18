@@ -6,7 +6,7 @@ Hanging Gardens of Babylon (Edenica) is a real-time generative botanical ecosyst
 2. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact 2-nucleotide bytecode with promoter/repressor competition, 4-slot epigenetic inheritance, and homologous 2-parent crossover.
 3. **Closed 2-Manifold Mesh Hypergraph + SoA XPBD Physics** — exact genus-0 oriented triangular tissue rewrites (`tip-extrude`, `ridge-split`, `petal-fan`, `edge-flip`) relaxed at 60 FPS across 14 simultaneous terrace basins.
 
-The application renders a unified Three.js 3-tier Mesopotamian Ziggurat paludarium diorama through a quantized pixel-art + 4×4 ordered Bayer dither post-processing shader alongside a floating diegetic Telemetry & Breeding HUD. It runs frictionlessly in standalone web browsers (`localStorage` + portable `BABYLON1:` seed share codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain persistence.
+The application renders an authentic Ancient Babylonian 3-tier stepped Ziggurat sanctuary (sun-baked mudbrick vaulted arcades, glazed Ishtar lapis-lazuli tile friezes, flickering bronze braziers, and stone aqueduct waterfalls) through a Three.js quantized pixel-art + 4×4 ordered Bayer dither shader alongside four clear, plain-English Babylonian screens (`1. Terraces`, `2. Royal Nursery`, `3. Aqueduct Spring`, `4. Herbarium & Chain`). It runs frictionlessly in standalone web browsers (`localStorage` + portable `BABYLON1:` seed scrolls) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain persistence.
 
 ## Tech Stack
 - **Frontend:** Vue 3 (Composition API) + Vite + Pinia + Tailwind CSS (`JetBrains Mono` diegetic HUD)
