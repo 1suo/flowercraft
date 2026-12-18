@@ -139,7 +139,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeId = asString(body.nodeId, 'node_id', 64).toLowerCase();
       // Ensure nodeId is a valid UUID v4 compatible with TON DNA Store v5 uint128
       nodeIdToUint128(nodeId);
-      const name = String(body.name || 'Babylon Flora').trim().slice(0, 64);
+      const name = String(body.name || 'Edenica Flora').trim().slice(0, 64);
       const genotypeHex = parseCanonicalGenotypeData(body.genotypeHex);
       const contextSource = validateContextSource(body.context);
       const contextData = serializeContextSource(contextSource);

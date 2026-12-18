@@ -4,11 +4,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { retrieveRawInitData } from '@telegram-apps/sdk-vue';
 import { beginCell, Dictionary, toNano } from '@ton/core';
 import { storeDeployDna } from './DnaStore_DnaStore';
-import { tonMessageAddress } from '../contracts/tonAddress.js';
+import { projectCjmState } from '../contracts/cjm.js';
 import { nodeIdToUint128 } from '../contracts/lineage.js';
-import { normalizeUserSnapshot } from '../contracts/userState.js';
 import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
+import { tonMessageAddress } from '../contracts/tonAddress.js';
+import { normalizeUserSnapshot } from '../contracts/userState.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
+import { ChemicalRegistry } from '../flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
@@ -20,12 +22,13 @@ import {
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
-import { HangingGardensEcosystem, TERRACE_PLOTS } from '../flower/terraceEcology.js';
+import { getBlockDef, parcelUnlockCost } from '../world/blocks.js';
+import { EdenicaModularEcosystem } from '../world/modularEcosystem.js';
 import { useUiStore } from './uiStore.js';
 
-const LOCAL_SANCTUARY_KEY = 'babylon:sanctuary:v1';
-const LOCAL_ARCHIVE_KEY = 'babylon:archive:v1';
-const WALLET_TOKEN_PREFIX = 'babylon:ton-session:';
+const LOCAL_WORLD_KEY = 'edenica:world:v2';
+const LOCAL_LINEAGES_KEY = 'edenica:lineages:v2';
+const WALLET_TOKEN_PREFIX = 'edenica:ton-session:';
 
 function encodeBase64Url(text) {
   const bytes = new TextEncoder().encode(text);
@@ -53,18 +56,25 @@ function readTelegramInitDataSafe() {
   }
 }
 
-export const useStore = defineStore('sanctuary', () => {
+export function formatResource(value) {
+  const n = Math.max(0, Math.floor(Number(value) || 0));
+  if (n >= 10000) return `${(n / 1000).toFixed(1)}K`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return n.toLocaleString('en-US');
+}
+
+export const useStore = defineStore('edenica', () => {
   const uiStore = useUiStore();
 
-  // --- Session & TON Auth State ---
-  const authStatus = ref('loading'); // 'loading' | 'ready'
+  // --- Auth & TON Wallet State ---
+  const authStatus = ref('loading');
   const authenticated = ref(false);
   const usingDevelopmentSession = ref(true);
   const profile = ref({
-    id: 'local-gardener',
+    id: 'local-architect',
     telegramId: 1,
-    name: 'Royal Gardener',
-    username: 'babylon',
+    name: 'Royal Architect',
+    username: 'edenica',
     photoUrl: null,
     walletAddress: null,
     stateRevision: 1,
@@ -76,19 +86,39 @@ export const useStore = defineStore('sanctuary', () => {
   let rawInitData = '';
   let walletSessionToken = '';
   let walletSessionEpoch = 0;
-  const tonProofStatus = ref('idle'); // 'idle' | 'loading' | 'ready' | 'error'
+  const tonProofStatus = ref('idle');
   const tonProofError = ref('');
 
-  // --- Live Hanging Gardens Ecosystem (markRaw prevents Vue proxy overhead on 60 FPS meshes) ---
-  const ecosystemRef = shallowRef(markRaw(new HangingGardensEcosystem()));
+  // --- Sanctuary Economy & CJM Progression ---
+  const resources = ref({
+    water: 260,
+    flora: 160,
+    stone: 320,
+  });
+
+  const cjmProgress = ref({
+    blocksBuilt: 0,
+    labGrows: 0,
+    bredGenerations: 0,
+    alchemyInfusions: 0,
+    parcelsUnlocked: 0,
+    claimedIds: [],
+  });
+
+  // --- Modular WFC World & Garden State ---
+  const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const simRevision = ref(0);
-  const simSpeed = ref(0); // Default calm/manual mode so plants never auto-twitch without player intent!
-  const selectedPlotIndex = ref(0);
-  const secondaryParentPlotIndex = ref(null);
-  const plantingCandidateSlot = ref(null);
+  const simSpeed = ref(0); // Calm manual season advance by default
+  const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
+  const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
+  const pendingPlantNodeId = ref(null); // When set, clicking a Grove/Terrace plants this lineage!
   const founderCatalog = buildFounderLineages();
 
-  // --- Artificial Selection (Royal Breeding Tray) ---
+  // --- Phyto-Lab Active Specimen & Artificial Selection State ---
+  const labFlowerRef = shallowRef(null);
+  const labActiveNodeId = ref(null);
+  const labMateNodeId = ref(null);
+  const labMode = ref('ontogenesis'); // 'ontogenesis' | 'breed'
   const breeding = ref({
     stride: 'explore', // 'refine' | 'explore' | 'wild'
     lockShape: false,
@@ -97,26 +127,20 @@ export const useStore = defineStore('sanctuary', () => {
   });
   const breedingCandidates = shallowRef([]);
 
-  // --- Royal Lineage Archive & On-Chain TON Registry ---
-  const royalArchive = ref([]);
-  const chainCatalog = ref([]);
-  const chainLoading = ref(false);
+  // --- Lineage Registry & TON State ---
+  const lineages = ref([]); // Array of { nodeId, name, genotypeHex, context, generation, parentNodeIds, tonDnaId, createdAt }
   const mintBusyNodeId = ref(null);
 
   function bumpSim() {
     simRevision.value++;
   }
 
-  // --- API Transport Helper ---
+  // --- API Request Wrapper ---
   async function apiRequest(path, { method = 'POST', body = undefined, headers = {} } = {}) {
-    if (!rawInitData) throw new Error('Telegram Mini App session is required for cloud/chain sync.');
-    const reqHeaders = {
-      Authorization: `Bearer ${rawInitData}`,
-      ...headers,
-    };
-    if (walletSessionToken) {
-      reqHeaders['x-edenica-wallet-session'] = walletSessionToken;
-    }
+    if (!rawInitData) throw new Error('Telegram Mini App session is required for cloud/TON sync.');
+    const reqHeaders = { Authorization: `Bearer ${rawInitData}`, ...headers };
+    if (walletSessionToken) reqHeaders['x-edenica-wallet-session'] = walletSessionToken;
+
     let payload = body;
     if (body !== undefined && !(body instanceof Blob) && !(body instanceof Uint8Array)) {
       reqHeaders['Content-Type'] = 'application/json';
@@ -125,27 +149,25 @@ export const useStore = defineStore('sanctuary', () => {
     const response = await fetch(path, { method, headers: reqHeaders, body: payload });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const msg = data?.message || data?.error?.message || data?.error || `Request failed (${response.status})`;
+      const msg = data?.message || data?.error?.message || data?.error || `HTTP ${response.status}`;
       throw new Error(String(msg));
     }
     return data;
   }
 
-  // --- TonConnect Wallet Proof Lifecycle (consumed by src/tonconnect/index.ts) ---
-  function beginTonWalletSessionContext(_walletKey) {
+  // --- TonConnect Provider Callbacks ---
+  function beginTonWalletSessionContext(_walletKey = '') {
     walletSessionEpoch += 1;
     return walletSessionEpoch;
   }
 
-  function setTonWalletProofStatus(status, errorMsg = '') {
+  function setTonWalletProofStatus(status, err = '') {
     tonProofStatus.value = status;
-    tonProofError.value = errorMsg;
+    tonProofError.value = err;
   }
 
   async function requestTonProofChallenge() {
-    return apiRequest('/api/tonconnect-proof', {
-      body: { action: 'challenge' },
-    });
+    return apiRequest('/api/tonconnect-proof', { body: { action: 'challenge' } });
   }
 
   async function verifyTonWalletProof(account, proof, epoch) {
@@ -162,9 +184,7 @@ export const useStore = defineStore('sanctuary', () => {
     walletSessionToken = String(res.sessionToken || '');
     try {
       localStorage.setItem(`${WALLET_TOKEN_PREFIX}${profile.value.id}`, walletSessionToken);
-    } catch {
-      // Ignore storage quota warnings
-    }
+    } catch {}
     if (res.user) profile.value = normalizeUserSnapshot(res.user);
     setTonWalletProofStatus('ready');
     return true;
@@ -200,8 +220,8 @@ export const useStore = defineStore('sanctuary', () => {
     }
   }
 
-  // --- Archive Registration & Persistence ---
-  function registerArchiveEntry({
+  // --- Lineage Registration & Persistence ---
+  function registerLineage({
     nodeId = null,
     name,
     genotypeHex,
@@ -212,121 +232,128 @@ export const useStore = defineStore('sanctuary', () => {
     persistRemote = false,
   }) {
     const id = nodeId && /^[0-9a-f-]{36}$/i.test(nodeId) ? nodeId.toLowerCase() : uuidv4();
-    const canonicalCtx = JSON.parse(serializeCanonicalContext(context));
-    const existingIdx = royalArchive.value.findIndex((item) => item.nodeId === id);
-    const entry = {
+    const canonicalCtx = JSON.parse(serializeCanonicalContext(context || ecosystemRef.value.aqueductContext));
+    const idx = lineages.value.findIndex((x) => x.nodeId === id);
+    const record = {
       nodeId: id,
-      name: String(name || 'Babylon Flora').slice(0, 64),
+      name: String(name || 'Edenica Specimen').slice(0, 64),
       genotypeHex,
       context: canonicalCtx,
       generation: Number(generation) || 0,
       parentNodeIds: Array.isArray(parentIds) ? parentIds.filter(Boolean).slice(0, 2) : [],
-      tonDnaId: tonDnaId ?? (existingIdx >= 0 ? royalArchive.value[existingIdx].tonDnaId : null),
-      createdAt: existingIdx >= 0 ? royalArchive.value[existingIdx].createdAt : Date.now(),
+      tonDnaId: tonDnaId ?? (idx >= 0 ? lineages.value[idx].tonDnaId : null),
+      createdAt: idx >= 0 ? lineages.value[idx].createdAt : Date.now(),
     };
 
-    if (existingIdx >= 0) {
-      royalArchive.value.splice(existingIdx, 1, entry);
-    } else {
-      royalArchive.value.unshift(entry);
-      if (royalArchive.value.length > 64) royalArchive.value.length = 64;
+    if (idx >= 0) lineages.value.splice(idx, 1, record);
+    else {
+      lineages.value.unshift(record);
+      if (lineages.value.length > 80) lineages.value.length = 80;
     }
-    persistLocalState();
+
+    persistLocal();
 
     if (persistRemote && !usingDevelopmentSession.value && rawInitData) {
       void apiRequest('/api/lineages', {
         body: {
           action: 'saveLineage',
-          nodeId: entry.nodeId,
-          name: entry.name,
-          genotypeHex: entry.genotypeHex,
-          context: entry.context,
-          generation: entry.generation,
-          parentNodeIds: entry.parentNodeIds,
+          nodeId: record.nodeId,
+          name: record.name,
+          genotypeHex: record.genotypeHex,
+          context: record.context,
+          generation: record.generation,
+          parentNodeIds: record.parentNodeIds,
         },
       }).catch(() => {});
     }
 
-    return { nodeId: id, contextId: null };
+    return { nodeId: id };
   }
 
-  function persistLocalState() {
+  function persistLocal() {
     try {
-      const snap = ecosystemRef.value.toSnapshot();
-      localStorage.setItem(LOCAL_SANCTUARY_KEY, JSON.stringify(snap));
-      localStorage.setItem(LOCAL_ARCHIVE_KEY, JSON.stringify(royalArchive.value));
-    } catch {
-      // Ignore quota exceedance
-    }
+      const payload = {
+        ...ecosystemRef.value.toSnapshot(),
+        resources: { ...resources.value },
+        cjmProgress: { ...cjmProgress.value },
+      };
+      localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(payload));
+      localStorage.setItem(LOCAL_LINEAGES_KEY, JSON.stringify(lineages.value));
+    } catch {}
   }
 
-  let remoteSaveTimer = null;
-  function scheduleSanctuarySave() {
-    persistLocalState();
+  let remoteTimer = null;
+  function scheduleSave() {
+    autoClaimReadyCjmChapters();
+    persistLocal();
     if (usingDevelopmentSession.value || !rawInitData) return;
-    if (remoteSaveTimer) clearTimeout(remoteSaveTimer);
-    remoteSaveTimer = setTimeout(() => {
-      const snap = ecosystemRef.value.toSnapshot();
+    if (remoteTimer) clearTimeout(remoteTimer);
+    remoteTimer = setTimeout(() => {
+      const payload = {
+        ...ecosystemRef.value.toSnapshot(),
+        amberYield: resources.value.flora,
+        resources: { ...resources.value },
+        cjmProgress: { ...cjmProgress.value },
+      };
       void apiRequest('/api/lineages', {
-        body: { action: 'saveSanctuary', sanctuary: snap },
+        body: { action: 'saveSanctuary', sanctuary: payload },
       })
         .then((res) => {
           if (res?.user) profile.value = normalizeUserSnapshot(res.user);
         })
         .catch(() => {});
-    }, 2200);
+    }, 2000);
   }
 
-  // --- Bootstrap Session & Hanging Gardens ---
+  // --- Bootstrap Session ---
   async function initializeSession() {
     authStatus.value = 'loading';
     rawInitData = readTelegramInitDataSafe();
 
-    // 1. Restore local archive first
     try {
-      const savedArchive = JSON.parse(localStorage.getItem(LOCAL_ARCHIVE_KEY) || '[]');
-      if (Array.isArray(savedArchive)) {
-        royalArchive.value = savedArchive.filter((x) => typeof x?.genotypeHex === 'string' && x.genotypeHex.startsWith('hg01'));
+      const savedLin = JSON.parse(localStorage.getItem(LOCAL_LINEAGES_KEY) || '[]');
+      if (Array.isArray(savedLin)) {
+        lineages.value = savedLin.filter((x) => typeof x?.genotypeHex === 'string' && x.genotypeHex.startsWith('hg01'));
       }
     } catch {
-      royalArchive.value = [];
+      lineages.value = [];
     }
 
     let hydrated = false;
 
-    // 2. Authenticate with Telegram + Supabase if inside Telegram Mini App
     if (rawInitData) {
       try {
         const syncRes = await apiRequest('/api/sync');
-        if (syncRes?.user) {
-          profile.value = normalizeUserSnapshot(syncRes.user);
-        }
+        if (syncRes?.user) profile.value = normalizeUserSnapshot(syncRes.user);
         authenticated.value = true;
         usingDevelopmentSession.value = false;
 
-        if (syncRes?.sanctuary) {
-          hydrated = ecosystemRef.value.hydrateFromSnapshot(normalizeSanctuaryRecord(syncRes.sanctuary));
+        if (syncRes?.sanctuary && syncRes.sanctuary.version === 'edenica-modular-1') {
+          const norm = normalizeSanctuaryRecord(syncRes.sanctuary);
+          hydrated = ecosystemRef.value.hydrateFromSnapshot(norm);
+          if (hydrated) {
+            resources.value = { ...norm.resources };
+            cjmProgress.value = { ...cjmProgress.value, ...(norm.cjmProgress || {}) };
+          }
         }
 
         const linRes = await apiRequest('/api/lineages', { method: 'GET' }).catch(() => ({ lineages: [] }));
         if (Array.isArray(linRes?.lineages)) {
-          for (const node of linRes.lineages) {
-            if (node?.genotypeHex?.startsWith('hg01') && node?.contextSource) {
-              registerArchiveEntry({
-                nodeId: node.id,
-                name: node.name,
-                genotypeHex: node.genotypeHex,
-                context: node.contextSource,
-                generation: node.generation,
-                parentIds: node.parentNodeIds || [],
-                tonDnaId: node.tonDnaId ?? null,
-                persistRemote: false,
+          for (const n of linRes.lineages) {
+            if (n?.genotypeHex?.startsWith('hg01') && n?.contextSource) {
+              registerLineage({
+                nodeId: n.id,
+                name: n.name,
+                genotypeHex: n.genotypeHex,
+                context: n.contextSource,
+                generation: n.generation,
+                parentIds: n.parentNodeIds || [],
+                tonDnaId: n.tonDnaId ?? null,
               });
             }
           }
         }
       } catch {
-        // Fallback gracefully to local mode if offline or local dev
         authenticated.value = true;
         usingDevelopmentSession.value = true;
       }
@@ -335,81 +362,82 @@ export const useStore = defineStore('sanctuary', () => {
       usingDevelopmentSession.value = true;
     }
 
-    // 3. Otherwise hydrate from localStorage or seed fresh Hanging Gardens of Babylon!
     if (!hydrated) {
       try {
-        const localSnap = JSON.parse(localStorage.getItem(LOCAL_SANCTUARY_KEY) || 'null');
-        if (localSnap && localSnap.version === 'hg-sanctuary-1') {
-          hydrated = ecosystemRef.value.hydrateFromSnapshot(localSnap);
+        const localData = JSON.parse(localStorage.getItem(LOCAL_WORLD_KEY) || 'null');
+        if (localData && localData.version === 'edenica-modular-1') {
+          hydrated = ecosystemRef.value.hydrateFromSnapshot(localData);
+          if (hydrated) {
+            if (localData.resources) resources.value = { ...resources.value, ...localData.resources };
+            if (localData.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...localData.cjmProgress };
+          }
         }
       } catch {
         hydrated = false;
       }
     }
 
-    if (!hydrated || ecosystemRef.value.getEcosystemStats().occupiedCount === 0) {
-      ecosystemRef.value.populateFounderSanctuary({
+    if (!hydrated || ecosystemRef.value.getStats().plantedCount === 0) {
+      ecosystemRef.value.populateFounderGroves({
         initialAge: 16,
-        createNodeCallback: ({ name, genotypeHex, context, generation, parentIds }) =>
-          registerArchiveEntry({ name, genotypeHex, context, generation, parentIds, persistRemote: false }),
+        onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name, genotypeHex, context, generation, parentIds }),
       });
-      persistLocalState();
+      persistLocal();
     }
 
-    // Select first occupied plot
-    const firstOccupied = ecosystemRef.value.slots.find((s) => s.flower);
-    selectedPlotIndex.value = firstOccupied ? firstOccupied.plotIndex : 0;
+    // Select first planted grove and seed the Phyto-Lab specimen
+    const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
+    if (firstGrove) {
+      selectedTileIndex.value = firstGrove.tileIndex;
+      loadFlowerIntoLab(firstGrove.flower, firstGrove.nodeId);
+    } else {
+      const f0 = founderCatalog[0];
+      const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+      seedFlw.grow(16, { physicsStepsPerGrow: 10 });
+      const reg = registerLineage({ name: f0.name, genotypeHex: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+      loadFlowerIntoLab(seedFlw, reg.nodeId);
+    }
+
     authStatus.value = 'ready';
     bumpSim();
   }
 
-  // --- Computed Projections for UI & HUD ---
-  const plots = computed(() => TERRACE_PLOTS);
-
-  const terraceSlots = computed(() => {
+  // --- Computed Projections ---
+  const worldStats = computed(() => {
     void simRevision.value;
-    return ecosystemRef.value.slots.map((slot) => {
-      const plot = TERRACE_PLOTS[slot.plotIndex];
-      const summary = slot.flower ? slot.flower.getTelemetrySummary() : null;
+    return ecosystemRef.value.getStats();
+  });
+
+  const cjmState = computed(() => {
+    void simRevision.value;
+    return projectCjmState(cjmProgress.value, worldStats.value);
+  });
+
+  const sanctuaryLevel = computed(() => cjmState.value.level);
+
+  const tilesView = computed(() => {
+    void simRevision.value;
+    const eco = ecosystemRef.value;
+    return eco.tiles.map((t) => {
+      const slot = eco.getSpecimenSlot(t.index);
       return {
-        plotIndex: slot.plotIndex,
-        code: plot.code,
-        tierId: plot.tierId,
-        tierName: plot.tierName,
-        nodeId: slot.nodeId,
-        pinned: slot.pinned,
-        occupied: Boolean(slot.flower),
-        summary,
+        ...t,
+        def: getBlockDef(t.blockType),
+        hasFlower: Boolean(slot?.flower),
+        pinned: Boolean(slot?.pinned),
+        flowerName: slot?.flower?.name || '',
+        flowerGen: slot?.flower?.generation || 0,
+        flowerSummary: slot?.flower ? slot.flower.getTelemetrySummary() : null,
       };
     });
   });
 
-  const selectedSlot = computed(() => {
-    void simRevision.value;
-    return ecosystemRef.value.slots[selectedPlotIndex.value] || ecosystemRef.value.slots[0];
-  });
+  const selectedTile = computed(() => tilesView.value[selectedTileIndex.value] || tilesView.value[0]);
 
-  const selectedPlotMeta = computed(() => TERRACE_PLOTS[selectedPlotIndex.value] || TERRACE_PLOTS[0]);
-
-  const selectedTelemetry = computed(() => {
+  const selectedSpecimenSlot = computed(() => {
     void simRevision.value;
-    const flw = selectedSlot.value?.flower;
-    return flw ? flw.getTelemetrySummary() : null;
-  });
-
-  const ecosystemStats = computed(() => {
-    void simRevision.value;
-    return ecosystemRef.value.getEcosystemStats();
-  });
-
-  const ecosystemHistory = computed(() => {
-    void simRevision.value;
-    return [...ecosystemRef.value.history];
-  });
-
-  const recentEvents = computed(() => {
-    void simRevision.value;
-    return [...ecosystemRef.value.recentEvents];
+    return ecosystemRef.value.getSpecimenSlot(selectedTileIndex.value);
   });
 
   const aqueductSummary = computed(() => {
@@ -417,185 +445,313 @@ export const useStore = defineStore('sanctuary', () => {
     return summarizeContextSpectrum(ecosystemRef.value.aqueductContext);
   });
 
-  const naturalSelectionEnabled = computed(() => {
+  const labTelemetry = computed(() => {
     void simRevision.value;
-    return ecosystemRef.value.naturalSelectionEnabled;
+    return labFlowerRef.value ? labFlowerRef.value.getTelemetrySummary() : null;
   });
 
-  // --- Ecosystem & Selection Actions ---
-  function stepEcosystemSeason(steps = 1) {
-    const eco = ecosystemRef.value;
-    for (let i = 0; i < steps; i++) {
-      eco.stepSeason({
-        onNaturalBirth: ({ flower }) => ({ nodeId: uuidv4(), contextId: null, name: flower.name }),
-      });
-    }
-    profile.value.amber = Math.max(profile.value.amber, Math.floor(eco.amberYield));
-    bumpSim();
-    if (eco.season % 6 === 0) {
-      scheduleSanctuarySave();
-    }
-  }
-
-  function selectPlot(plotIndex) {
-    if (plotIndex < 0 || plotIndex >= TERRACE_PLOTS.length) return;
-
-    // If user is in "click-a-basin-to-plant" mode for a bred candidate, plant it immediately!
-    if (plantingCandidateSlot.value !== null) {
-      const cand = breedingCandidates.value.find((c) => c.slot === plantingCandidateSlot.value);
-      plantingCandidateSlot.value = null;
-      if (cand) {
-        plantCandidateInPlot(cand, plotIndex);
-        selectedPlotIndex.value = plotIndex;
-        return;
+  // --- CJM Auto-Reward Helper ---
+  function autoClaimReadyCjmChapters() {
+    const projected = projectCjmState(cjmProgress.value, ecosystemRef.value.getStats());
+    for (const ch of projected.chapters) {
+      if (ch.claimable) {
+        cjmProgress.value.claimedIds = [...cjmProgress.value.claimedIds, ch.id];
+        resources.value.water += ch.reward.water;
+        resources.value.flora += ch.reward.flora;
+        resources.value.stone += ch.reward.stone;
+        uiStore.addToast({
+          type: 'success',
+          title: `Milestone Complete · ${ch.title}`,
+          message: `+${ch.reward.water} Water · +${ch.reward.flora} Flora · +${ch.reward.stone} Stone`,
+        });
       }
     }
-
-    selectedPlotIndex.value = plotIndex;
   }
 
-  function toggleNaturalSelection() {
-    ecosystemRef.value.naturalSelectionEnabled = !ecosystemRef.value.naturalSelectionEnabled;
-    bumpSim();
-    scheduleSanctuarySave();
+  function canAfford(cost = {}) {
+    return resources.value.stone >= (cost.stone || 0)
+      && resources.value.water >= (cost.water || 0)
+      && resources.value.flora >= (cost.flora || 0);
   }
 
-  function togglePinSelectedPlot(plotIndex = selectedPlotIndex.value) {
-    const pinned = ecosystemRef.value.togglePin(plotIndex);
-    bumpSim();
-    scheduleSanctuarySave();
-    uiStore.addToast({
-      type: 'success',
-      title: pinned ? 'Royal Keeper Crowned' : 'Keeper Protection Lifted',
-      message: pinned
-        ? 'Protected from natural turnover and favored in cross-pollination.'
-        : 'Specimen returned to natural terrace competition.',
-    });
+  function spendCost(cost = {}) {
+    resources.value.stone = Math.max(0, resources.value.stone - (cost.stone || 0));
+    resources.value.water = Math.max(0, resources.value.water - (cost.water || 0));
+    resources.value.flora = Math.max(0, resources.value.flora - (cost.flora || 0));
   }
 
-  function pruneSelectedPlot(plotIndex = selectedPlotIndex.value) {
-    if (ecosystemRef.value.prunePlot(plotIndex)) {
-      if (secondaryParentPlotIndex.value === plotIndex) secondaryParentPlotIndex.value = null;
-      bumpSim();
-      scheduleSanctuarySave();
-      uiStore.addToast({
-        type: 'info',
-        title: 'Basin Composted',
-        message: `${TERRACE_PLOTS[plotIndex].code} enriched for new seedlings.`,
-      });
+  // --- Garden World & Modular Building Actions ---
+  function handleTileClick(tileIndex) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile) return;
+    selectedTileIndex.value = tileIndex;
+
+    // 1. Locked outer parcel -> prompt / unlock if affordable
+    if (!tile.unlocked) {
+      return;
+    }
+
+    // 2. Pending lineage planting mode (from Lab or Lineage screen)
+    if (pendingPlantNodeId.value) {
+      const nodeId = pendingPlantNodeId.value;
+      pendingPlantNodeId.value = null;
+      plantLineageOnTile(nodeId, tileIndex);
+      return;
+    }
+
+    // 3. Active modular build tool selected in bottom Build Dock!
+    if (activeBuildTool.value) {
+      buildBlockOnTile(tileIndex, activeBuildTool.value);
     }
   }
 
-  function growSelectedSpecimenBurst(steps = 6) {
-    const slot = ecosystemRef.value.slots[selectedPlotIndex.value];
-    if (!slot?.flower) return;
-    const plot = TERRACE_PLOTS[selectedPlotIndex.value];
-    slot.flower.grow(steps, {
-      terraceLight: plot.baseLight,
-      terraceMoisture: plot.baseMoisture,
-      physicsStepsPerGrow: 3,
-    });
-    bumpSim();
-    scheduleSanctuarySave();
+  function selectBuildTool(typeId) {
+    activeBuildTool.value = activeBuildTool.value === typeId ? null : typeId;
+    pendingPlantNodeId.value = null;
   }
 
-  function sowFounderInPlot(seedKey, targetPlotIndex = selectedPlotIndex.value) {
+  function buildBlockOnTile(tileIndex, blockType) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) {
+      uiStore.addToast({ type: 'error', title: 'Locked Parcel', message: 'Unlock this outer terrace parcel first.' });
+      return false;
+    }
+    const def = getBlockDef(blockType);
+    if (def.unlockLevel > sanctuaryLevel.value) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Unlocks at LVL 0${def.unlockLevel}`,
+        message: 'Complete milestones and grow your sanctuary to unlock this wonder.',
+      });
+      return false;
+    }
+    // Rotating same block type is free!
+    if (tile.blockType === def.id) {
+      ecosystemRef.value.rotateTile(tileIndex);
+      bumpSim();
+      scheduleSave();
+      return true;
+    }
+    if (!canAfford(def.cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: 'Insufficient Resources',
+        message: `Needs ${def.cost.stone} Stone${def.cost.water ? `, ${def.cost.water} Water` : ''}${def.cost.flora ? `, ${def.cost.flora} Flora` : ''}. Advance Seasons to harvest more.`,
+      });
+      return false;
+    }
+
+    spendCost(def.cost);
+    ecosystemRef.value.setTileBlock(tileIndex, def.id);
+    cjmProgress.value.blocksBuilt += 1;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: `${def.name} Built`,
+      message: def.waterConductive ? 'Hydrology updated across connected aqueducts.' : def.description,
+    });
+    return true;
+  }
+
+  function unlockSelectedParcel(tileIndex = selectedTileIndex.value) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || tile.unlocked) return false;
+    const center = Math.floor(ecosystemRef.value.size / 2);
+    const ringDist = Math.abs(tile.x - center) + Math.abs(tile.z - center);
+    const cost = parcelUnlockCost(ringDist, worldStats.value.unlockedCount);
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: 'Insufficient Resources',
+        message: `Needs ${cost.stone} Stone, ${cost.water} Water${cost.flora ? `, ${cost.flora} Flora` : ''}.`,
+      });
+      return false;
+    }
+    spendCost(cost);
+    ecosystemRef.value.unlockTileParcel(tileIndex);
+    cjmProgress.value.parcelsUnlocked += 1;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: 'Terrace Parcel Unlocked',
+      message: 'Expanded Edenica buildable territory.',
+    });
+    return true;
+  }
+
+  function rotateSelectedBlock() {
+    if (ecosystemRef.value.rotateTile(selectedTileIndex.value)) {
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function sculptSelectedElevation(delta) {
+    const stoneCost = { stone: 20, water: 0, flora: 0 };
+    if (!canAfford(stoneCost)) {
+      uiStore.addToast({ type: 'error', title: 'Needs 20 Stone', message: 'Advance a season to quarry more stone.' });
+      return;
+    }
+    if (ecosystemRef.value.raiseOrLowerTileElevation(selectedTileIndex.value, delta)) {
+      spendCost(stoneCost);
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function generateNewProceduralWorld() {
+    ecosystemRef.value.regenerateWorld(Date.now(), { keepExistingFlora: true });
+    const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
+    if (firstGrove) selectedTileIndex.value = firstGrove.tileIndex;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: 'Procedural Sanctuary Generated',
+      message: 'Synthesized new Noise + WFC stepped terraces, rivers, and waterfall sluices.',
+    });
+  }
+
+  function stepSeason(count = 1) {
+    for (let i = 0; i < count; i++) {
+      const res = ecosystemRef.value.stepSeason({
+        onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
+      });
+      resources.value.water += res.harvest.water;
+      resources.value.flora += res.harvest.flora;
+      resources.value.stone += res.harvest.stone;
+    }
+    profile.value.amber = Math.max(profile.value.amber, resources.value.flora);
+    bumpSim();
+    scheduleSave();
+  }
+
+  function togglePinTile(tileIndex = selectedTileIndex.value) {
+    const pinned = ecosystemRef.value.togglePin(tileIndex);
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'info',
+      title: pinned ? 'Protected Royal Flora' : 'Protection Removed',
+      message: pinned ? 'Immune to natural turnover and favored in pollination.' : 'Returned to natural terrace competition.',
+    });
+  }
+
+  function uprootTileSpecimen(tileIndex = selectedTileIndex.value) {
+    if (ecosystemRef.value.uprootSpecimen(tileIndex)) {
+      resources.value.flora += 12;
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function sowFounderOnTile(seedKey, tileIndex = selectedTileIndex.value) {
     const founder = founderCatalog.find((f) => f.seedKey === seedKey) || founderCatalog[0];
-    if (!founder) return;
-    const plot = TERRACE_PLOTS[targetPlotIndex];
-    const flower = new Flower({
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!founder || !tile || !tile.unlocked) return;
+
+    const flw = new Flower({
       name: founder.name,
       genotype: founder.genotypeHex,
       context: ecosystemRef.value.aqueductContext,
       generation: 0,
-      ledgeRadius: plot.ledgeRadius,
+      ledgeRadius: 0.44,
     });
-    flower.grow(16, {
-      terraceLight: plot.baseLight,
-      terraceMoisture: plot.baseMoisture,
+    flw.grow(16, {
+      terraceLight: tile.sunlight,
+      terraceMoisture: Math.max(0.55, tile.irrigation),
       physicsStepsPerGrow: 10,
     });
-    const reg = registerArchiveEntry({
+    const reg = registerLineage({
       name: founder.name,
       genotypeHex: founder.genotypeHex,
       context: ecosystemRef.value.aqueductContext,
       generation: 0,
       persistRemote: true,
     });
-    ecosystemRef.value.placeSpecimen(targetPlotIndex, markRaw(flower), {
-      nodeId: reg.nodeId,
-      pinned: false,
-    });
-    selectedPlotIndex.value = targetPlotIndex;
+    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), { nodeId: reg.nodeId });
     bumpSim();
-    scheduleSanctuarySave();
-    uiStore.addToast({
-      type: 'success',
-      title: `${founder.name} Planted`,
-      message: `Established in ${plot.tierName} (${plot.code}).`,
-    });
+    scheduleSave();
   }
 
-  function resetHangingGardens() {
-    const fresh = new HangingGardensEcosystem({
-      aqueductContext: ecosystemRef.value.aqueductContext,
-      seed: Date.now(),
-    });
-    fresh.populateFounderSanctuary({
-      initialAge: 16,
-      createNodeCallback: ({ name, genotypeHex, context, generation, parentIds }) =>
-        registerArchiveEntry({ name, genotypeHex, context, generation, parentIds, persistRemote: false }),
-    });
-    ecosystemRef.value = markRaw(fresh);
-    selectedPlotIndex.value = 0;
-    secondaryParentPlotIndex.value = null;
-    breedingCandidates.value = [];
+  // --- Phyto-Lab Actions (Screen 2) ---
+  function loadFlowerIntoLab(flower, nodeId = null) {
+    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), { ledgeRadius: 0.5 });
+    labFlowerRef.value = markRaw(cloned);
+    labActiveNodeId.value = nodeId || flower.id;
     bumpSim();
-    scheduleSanctuarySave();
-    uiStore.addToast({
-      type: 'success',
-      title: 'Sanctuary Reseeded',
-      message: 'Six fresh Babylonian founder lineages planted across the terraces.',
-    });
   }
 
-  // --- Artificial Selection: Royal Breeding ---
-  function setSecondaryParent(plotIndex) {
-    if (plotIndex === null || secondaryParentPlotIndex.value === plotIndex) {
-      secondaryParentPlotIndex.value = null;
-      return;
+  function openTileInLab(tileIndex = selectedTileIndex.value) {
+    const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
+    if (slot?.flower) {
+      loadFlowerIntoLab(slot.flower, slot.nodeId);
     }
-    if (!ecosystemRef.value.slots[plotIndex]?.flower) return;
-    secondaryParentPlotIndex.value = plotIndex;
-    uiStore.addToast({
-      type: 'info',
-      title: 'Pollen Co-Parent Selected',
-      message: `Crossing with ${ecosystemRef.value.slots[plotIndex].flower.name} (${TERRACE_PLOTS[plotIndex].code}).`,
-    });
+    labMode.value = 'ontogenesis';
+    uiStore.setScreen('lab');
   }
 
-  function generateBreedingBatch() {
-    let primarySlot = ecosystemRef.value.slots[selectedPlotIndex.value];
-    if (!primarySlot?.flower) {
-      primarySlot = ecosystemRef.value.slots.find((s) => s.flower);
-      if (primarySlot) selectedPlotIndex.value = primarySlot.plotIndex;
-    }
-    if (!primarySlot?.flower) {
-      uiStore.addToast({ type: 'error', title: 'No Parent Specimen', message: 'Plant or select a living flower first.' });
-      return;
-    }
+  function openLineageInLab(nodeId) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    if (!item) return;
+    const flw = new Flower({
+      name: item.name,
+      genotype: item.genotypeHex,
+      context: item.context || ecosystemRef.value.aqueductContext,
+      generation: item.generation,
+      parentIds: item.parentNodeIds,
+      ledgeRadius: 0.5,
+    });
+    flw.grow(18, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
+    labFlowerRef.value = markRaw(flw);
+    labActiveNodeId.value = item.nodeId;
+    labMode.value = 'ontogenesis';
+    uiStore.setScreen('lab');
+    bumpSim();
+  }
 
-    const mateSlot = secondaryParentPlotIndex.value !== null && secondaryParentPlotIndex.value !== primarySlot.plotIndex
-      ? ecosystemRef.value.slots[secondaryParentPlotIndex.value]
+  function growLabSpecimen(steps = 4) {
+    if (!labFlowerRef.value) return;
+    labFlowerRef.value.grow(steps, {
+      terraceLight: 0.9,
+      terraceMoisture: 0.9,
+      physicsStepsPerGrow: 8,
+    });
+    cjmProgress.value.labGrows += 1;
+    bumpSim();
+    scheduleSave();
+  }
+
+  function regrowLabSpecimen() {
+    if (!labFlowerRef.value) return;
+    const fresh = new Flower({
+      name: labFlowerRef.value.name,
+      genotype: labFlowerRef.value.genotype.clone(),
+      context: ecosystemRef.value.aqueductContext,
+      generation: labFlowerRef.value.generation,
+      parentIds: labFlowerRef.value.parentIds,
+      ledgeRadius: 0.5,
+    });
+    fresh.grow(6, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 8 });
+    labFlowerRef.value = markRaw(fresh);
+    bumpSim();
+  }
+
+  function generateLabBreedingBatch() {
+    if (!labFlowerRef.value) return;
+    const mateRecord = labMateNodeId.value
+      ? lineages.value.find((x) => x.nodeId === labMateNodeId.value)
       : null;
 
-    const plot = TERRACE_PLOTS[primarySlot.plotIndex];
-    const parentIds = [primarySlot.nodeId, mateSlot?.nodeId].filter(Boolean);
-    const parentGen = Math.max(primarySlot.flower.generation, mateSlot?.flower?.generation || 0);
+    const parentIds = [labActiveNodeId.value, mateRecord?.nodeId].filter(Boolean);
+    const parentGen = Math.max(labFlowerRef.value.generation, mateRecord?.generation || 0);
 
     const batch = screenDiverseMutationBatch({
-      primaryParentGenotype: primarySlot.flower.genotype,
-      secondaryParentGenotype: mateSlot?.flower?.genotype || null,
+      primaryParentGenotype: labFlowerRef.value.genotype,
+      secondaryParentGenotype: mateRecord ? mateRecord.genotypeHex : null,
       context: ecosystemRef.value.aqueductContext,
       parentGeneration: parentGen,
       parentNodeIds: parentIds,
@@ -603,8 +759,8 @@ export const useStore = defineStore('sanctuary', () => {
       lockShape: breeding.value.lockShape,
       lockColor: breeding.value.lockColor,
       mutateChemistry: breeding.value.mutateChemistry,
-      terraceLight: plot.baseLight,
-      terraceMoisture: plot.baseMoisture,
+      previewAge: 20,
+      batchSize: 4,
       seed: Date.now(),
     });
 
@@ -614,157 +770,227 @@ export const useStore = defineStore('sanctuary', () => {
       parentIds,
       generation: parentGen + 1,
     }));
-    plantingCandidateSlot.value = null;
+    labMode.value = 'breed';
+    bumpSim();
   }
 
-  function plantCandidateInPlot(candidate, targetPlotIndex = null) {
-    // Default target: selected plot if empty, else nearest empty plot, else replace selected plot
-    let destIdx = targetPlotIndex;
-    if (destIdx === null || destIdx === undefined) {
-      if (!ecosystemRef.value.slots[selectedPlotIndex.value]?.flower) {
-        destIdx = selectedPlotIndex.value;
-      } else {
-        const empty = ecosystemRef.value.slots.find((s) => !s.flower);
-        destIdx = empty ? empty.plotIndex : selectedPlotIndex.value;
-      }
-    }
-
-    const plot = TERRACE_PLOTS[destIdx];
-    const clonedFlower = Flower.fromSnapshot(candidate.flower.toSnapshot({ includeCoordinates: true }), {
-      ledgeRadius: plot.ledgeRadius,
-    });
-
+  function adoptBredCandidate(candidate, plantImmediately = false) {
     if (breeding.value.mutateChemistry && candidate.context) {
       ecosystemRef.value.setAqueductContext(candidate.context);
     }
-
-    const reg = registerArchiveEntry({
-      name: clonedFlower.name,
+    const reg = registerLineage({
+      name: candidate.flower.name,
       genotypeHex: candidate.genotypeHex,
       context: ecosystemRef.value.aqueductContext,
-      generation: candidate.generation || clonedFlower.generation,
-      parentIds: candidate.parentIds || [],
+      generation: candidate.generation,
+      parentIds: candidate.parentIds,
       persistRemote: true,
     });
 
-    ecosystemRef.value.placeSpecimen(destIdx, markRaw(clonedFlower), {
-      nodeId: reg.nodeId,
-      pinned: true, // Human-selected royal offspring start protected!
-    });
-    selectedPlotIndex.value = destIdx;
-    bumpSim();
-    scheduleSanctuarySave();
+    loadFlowerIntoLab(candidate.flower, reg.nodeId);
+    cjmProgress.value.bredGenerations += 1;
+    labMode.value = 'ontogenesis';
+    scheduleSave();
 
+    if (plantImmediately) {
+      beginPlantingLineageInGarden(reg.nodeId);
+    } else {
+      uiStore.addToast({
+        type: 'success',
+        title: `${candidate.flower.name} (G${candidate.generation}) Kept`,
+        message: 'Saved to Lineage Tree and active in Phyto-Lab.',
+      });
+    }
+  }
+
+  function beginPlantingLineageInGarden(nodeId = labActiveNodeId.value) {
+    if (!nodeId) return;
+    activeBuildTool.value = null;
+    pendingPlantNodeId.value = nodeId;
+    uiStore.setScreen('garden');
     uiStore.addToast({
-      type: 'success',
-      title: `Planted in ${plot.code}`,
-      message: `${clonedFlower.name} (G${clonedFlower.generation}) crowned as Royal Keeper.`,
+      type: 'info',
+      title: 'Select a Grove or Terrace Tile',
+      message: 'Click any unlocked tile in your Hanging Gardens to plant this specimen.',
     });
   }
 
-  // --- Aqueduct Chemistry Controls ---
-  function selectAqueductPreset(presetKey) {
+  function plantLineageOnTile(nodeId, tileIndex = selectedTileIndex.value) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!item || !tile || !tile.unlocked) return false;
+
+    const flw = new Flower({
+      name: item.name,
+      genotype: item.genotypeHex,
+      context: ecosystemRef.value.aqueductContext,
+      generation: item.generation,
+      parentIds: item.parentNodeIds,
+      ledgeRadius: 0.44,
+    });
+    flw.grow(18, {
+      terraceLight: tile.sunlight,
+      terraceMoisture: Math.max(0.55, tile.irrigation),
+      physicsStepsPerGrow: 10,
+    });
+    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), {
+      nodeId: item.nodeId,
+      pinned: true,
+    });
+    selectedTileIndex.value = tileIndex;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: `${item.name} Planted`,
+      message: `Rooted in Grove (${tile.x + 1}, ${tile.z + 1}).`,
+    });
+    return true;
+  }
+
+  // --- Alchemy Spring Chemistry Actions (Screen 3) ---
+  function selectSpringPreset(presetKey) {
     const preset = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
     if (!preset) return;
     ecosystemRef.value.setAqueductContext(preset);
+    if (labFlowerRef.value) labFlowerRef.value.setContext(preset);
+    cjmProgress.value.alchemyInfusions += 1;
     bumpSim();
-    scheduleSanctuarySave();
+    scheduleSave();
     uiStore.addToast({
       type: 'success',
-      title: preset.title,
-      message: 'Summit aqueduct chemistry updated across all three tiers.',
+      title: `${preset.title} Infused`,
+      message: 'Flowing through all Garden Shrines and Phyto-Lab.',
     });
   }
 
-  function brewProceduralAqueduct(options = {}) {
-    const brewed = generateAqueductContext(Date.now(), options);
+  function brewNewMolecularSpring() {
+    const brewed = generateAqueductContext(Date.now());
     ecosystemRef.value.setAqueductContext(brewed);
+    if (labFlowerRef.value) labFlowerRef.value.setContext(brewed);
+    cjmProgress.value.alchemyInfusions += 1;
     bumpSim();
-    scheduleSanctuarySave();
+    scheduleSave();
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
-      message: `Synthesized ${brewed.molecules.length} molecular species into the summit fountain.`,
+      message: `Synthesized ${brewed.molecules.length} procedural molecular graphs.`,
     });
   }
 
-  function driftAqueductChemistry() {
-    const drifted = mutateContextChemistry(ecosystemRef.value.aqueductContext, Date.now(), 0.28);
-    ecosystemRef.value.setAqueductContext(drifted);
+  /**
+   * Runs a real stoichiometric catalytic reaction (`condense`, `cyclize`, `chelate`, `cleave`)
+   * between two molecules in the active spring and adds the resulting chromophore product!
+   */
+  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense') {
+    const mols = ecosystemRef.value.aqueductContext.molecules;
+    const entryA = mols[molIndexA] || mols[0];
+    const entryB = mols[molIndexB] || mols[1] || mols[0];
+    if (!entryA) return null;
+
+    const isUnary = mode === 'cyclize' || mode === 'cleave';
+    const res = ChemicalRegistry.react(entryA.chemical, isUnary ? null : entryB.chemical, mode);
+    if (!res || !res.products?.length) {
+      uiStore.addToast({
+        type: 'info',
+        title: 'No Reaction Pathway',
+        message: 'Try a different molecule pair or catalytic mode (Condense, Cyclize, Chelate, Cleave).',
+      });
+      return null;
+    }
+
+    const nextMols = mols.map((m) => ({ chemical: m.chemical, amount: m.amount }));
+    for (const prod of res.products) {
+      nextMols.push({ chemical: prod, amount: 0.95 });
+    }
+
+    const updated = normalizeContext({
+      ...ecosystemRef.value.aqueductContext,
+      title: `${ecosystemRef.value.aqueductContext.title.replace(/\s*✦$/, '')} ✦`,
+      molecules: nextMols,
+    });
+    ecosystemRef.value.setAqueductContext(updated);
+    if (labFlowerRef.value) labFlowerRef.value.setContext(updated);
+    cjmProgress.value.alchemyInfusions += 1;
     bumpSim();
-    scheduleSanctuarySave();
+    scheduleSave();
+
+    const mainProd = res.products[0];
     uiStore.addToast({
-      type: 'info',
-      title: 'Aqueduct Mineral Drift',
-      message: 'Infusion concentrations and trace chromophores shifted.',
+      type: 'success',
+      title: `Synthesized ${mainProd.formula}`,
+      message: 'Stoichiometric product infused into the Edenica Spring.',
     });
+    return mainProd;
   }
 
-  function setAqueductInfusionRate(rate) {
+  function driftSpringChemistry() {
+    const drifted = mutateContextChemistry(ecosystemRef.value.aqueductContext, Date.now(), 0.25);
+    ecosystemRef.value.setAqueductContext(drifted);
+    if (labFlowerRef.value) labFlowerRef.value.setContext(drifted);
+    cjmProgress.value.alchemyInfusions += 1;
+    bumpSim();
+    scheduleSave();
+  }
+
+  function setSpringFlowRate(rate) {
     const next = normalizeContext({
       ...ecosystemRef.value.aqueductContext,
       infusionRate: rate,
     });
     ecosystemRef.value.setAqueductContext(next);
     bumpSim();
-    scheduleSanctuarySave();
+    scheduleSave();
   }
 
-  // --- Archive, Seed Codes & TON DNA Store v5 Minting ---
-  function saveSelectedToArchive() {
-    const slot = ecosystemRef.value.slots[selectedPlotIndex.value];
-    if (!slot?.flower) return null;
-    const reg = registerArchiveEntry({
-      nodeId: slot.nodeId,
-      name: slot.flower.name,
-      genotypeHex: slot.flower.genotype.toHexString(),
-      context: ecosystemRef.value.aqueductContext,
-      generation: slot.flower.generation,
-      parentIds: slot.flower.parentIds,
+  // --- Lineage & Seed Share Codes & TON DNA Store v5 (Screen 4) ---
+  function exportSeedCode(nodeId = labActiveNodeId.value) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId) || lineages.value[0];
+    if (!item) return '';
+    const payload = {
+      v: 2,
+      n: item.name,
+      g: item.genotypeHex,
+      gen: item.generation || 0,
+      c: item.context || JSON.parse(serializeCanonicalContext(ecosystemRef.value.aqueductContext)),
+    };
+    return `EDENICA1:${encodeBase64Url(JSON.stringify(payload))}`;
+  }
+
+  function importSeedCode(rawCode) {
+    const trimmed = String(rawCode || '').trim();
+    const prefix = trimmed.startsWith('EDENICA1:')
+      ? 'EDENICA1:'
+      : trimmed.startsWith('BABYLON1:')
+        ? 'BABYLON1:'
+        : '';
+    if (!prefix) throw new Error('Seed code must start with EDENICA1:');
+
+    const decoded = JSON.parse(decodeBase64Url(trimmed.slice(prefix.length)));
+    const genotype = Genotype.fromHexString(decoded.g);
+    const context = normalizeContext(decoded.c);
+    const name = String(decoded.n || 'Imported Edenica Flora').slice(0, 64);
+    const generation = Number(decoded.gen) || 0;
+
+    const reg = registerLineage({
+      name,
+      genotypeHex: genotype.toHexString(),
+      context,
+      generation,
       persistRemote: true,
     });
-    slot.nodeId = reg.nodeId;
+    openLineageInLab(reg.nodeId);
     uiStore.addToast({
       type: 'success',
-      title: 'Lineage Archived',
-      message: `${slot.flower.name} preserved in the Royal Archive.`,
+      title: `${name} Imported`,
+      message: 'Opened in Phyto-Lab — ready to grow or plant on your terraces.',
     });
     return reg.nodeId;
   }
 
-  function plantArchiveEntry(nodeId, targetPlotIndex = selectedPlotIndex.value) {
-    const item = royalArchive.value.find((x) => x.nodeId === nodeId);
-    if (!item) return;
-    const plot = TERRACE_PLOTS[targetPlotIndex];
-    const flower = new Flower({
-      name: item.name,
-      genotype: item.genotypeHex,
-      context: item.context || ecosystemRef.value.aqueductContext,
-      generation: item.generation,
-      parentIds: item.parentNodeIds,
-      ledgeRadius: plot.ledgeRadius,
-    });
-    flower.grow(16, {
-      terraceLight: plot.baseLight,
-      terraceMoisture: plot.baseMoisture,
-      physicsStepsPerGrow: 3,
-    });
-    ecosystemRef.value.placeSpecimen(targetPlotIndex, markRaw(flower), {
-      nodeId: item.nodeId,
-      pinned: true,
-    });
-    bumpSim();
-    scheduleSanctuarySave();
-    uiStore.addToast({
-      type: 'success',
-      title: 'Archive Specimen Planted',
-      message: `${item.name} grown in ${plot.code}.`,
-    });
-  }
-
-  function deleteArchiveEntry(nodeId) {
-    royalArchive.value = royalArchive.value.filter((x) => x.nodeId !== nodeId);
-    persistLocalState();
+  function deleteLineage(nodeId) {
+    lineages.value = lineages.value.filter((x) => x.nodeId !== nodeId);
+    persistLocal();
     if (!usingDevelopmentSession.value && rawInitData) {
       void apiRequest('/api/lineages', {
         body: { action: 'deleteLineage', nodeId },
@@ -772,60 +998,11 @@ export const useStore = defineStore('sanctuary', () => {
     }
   }
 
-  function exportSeedCode(source = null) {
-    let payload = null;
-    if (source && source.genotypeHex) {
-      payload = {
-        v: 1,
-        n: source.name,
-        g: source.genotypeHex,
-        gen: source.generation || 0,
-        c: JSON.parse(serializeCanonicalContext(source.context || ecosystemRef.value.aqueductContext)),
-      };
-    } else {
-      const slot = ecosystemRef.value.slots[selectedPlotIndex.value];
-      if (!slot?.flower) return '';
-      payload = {
-        v: 1,
-        n: slot.flower.name,
-        g: slot.flower.genotype.toHexString(),
-        gen: slot.flower.generation,
-        c: JSON.parse(serializeCanonicalContext(ecosystemRef.value.aqueductContext)),
-      };
-    }
-    return `BABYLON1:${encodeBase64Url(JSON.stringify(payload))}`;
-  }
-
-  function importSeedCode(rawCode, plantInSelected = true) {
-    const trimmed = String(rawCode || '').trim();
-    if (!trimmed.startsWith('BABYLON1:')) {
-      throw new Error('Seed code must start with BABYLON1:');
-    }
-    const decoded = JSON.parse(decodeBase64Url(trimmed.slice(9)));
-    const genotype = Genotype.fromHexString(decoded.g);
-    const context = normalizeContext(decoded.c);
-    const name = String(decoded.n || 'Imported Babylon Flora').slice(0, 64);
-    const generation = Number(decoded.gen) || 0;
-
-    const reg = registerArchiveEntry({
-      name,
-      genotypeHex: genotype.toHexString(),
-      context,
-      generation,
-      persistRemote: true,
-    });
-
-    if (plantInSelected) {
-      plantArchiveEntry(reg.nodeId, selectedPlotIndex.value);
-    }
-    return reg.nodeId;
-  }
-
   async function mintLineageToTon(nodeId, tonConnectUI, captureWebpBlob) {
-    const item = royalArchive.value.find((x) => x.nodeId === nodeId);
-    if (!item) throw new Error('Archive the specimen before minting to TON.');
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    if (!item) throw new Error('Select a saved lineage first.');
     if (usingDevelopmentSession.value || !rawInitData) {
-      throw new Error('Open inside Telegram Mini App with a verified TON wallet to mint on-chain.');
+      throw new Error('Open Edenica inside Telegram Mini App with a verified TON wallet to mint on-chain.');
     }
     if (!tonConnectUI?.connected || tonProofStatus.value !== 'ready') {
       throw new Error('Connect and verify your TON wallet first.');
@@ -836,7 +1013,6 @@ export const useStore = defineStore('sanctuary', () => {
 
     mintBusyNodeId.value = nodeId;
     try {
-      // 1. Ensure lineage & context are persisted on server
       const saved = await apiRequest('/api/lineages', {
         body: {
           action: 'saveLineage',
@@ -850,8 +1026,7 @@ export const useStore = defineStore('sanctuary', () => {
       });
       const contextId = saved.contextId;
 
-      // 2. Upload 256x256 WebP preview blob
-      const webpBlob = await captureWebpBlob();
+      const webpBlob = await captureWebpBlob(item);
       await apiRequest(
         `/api/previews?nodeId=${encodeURIComponent(item.nodeId)}&contextId=${encodeURIComponent(contextId)}&revision=${Date.now()}`,
         {
@@ -861,7 +1036,6 @@ export const useStore = defineStore('sanctuary', () => {
         },
       );
 
-      // 3. Prepare mint transaction parameters & public digest
       const prepared = await apiRequest('/api/lineages', {
         body: { action: 'prepareMint', nodeId: item.nodeId },
       });
@@ -879,7 +1053,6 @@ export const useStore = defineStore('sanctuary', () => {
       };
       const payloadBase64 = beginCell().store(storeDeployDna(deployMsg)).endCell().toBoc().toString('base64');
 
-      // 4. Send TonConnect transaction
       await tonConnectUI.sendTransaction({
         validUntil: prepared.validUntil,
         messages: [
@@ -891,7 +1064,6 @@ export const useStore = defineStore('sanctuary', () => {
         ],
       });
 
-      // 5. Poll attachment confirmation
       let attached = null;
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -900,46 +1072,21 @@ export const useStore = defineStore('sanctuary', () => {
             body: { action: 'attachTon', nodeId: item.nodeId, contextId: prepared.contextId },
           });
           if (attached?.attached) break;
-        } catch {
-          // Wait for TON block finality
-        }
+        } catch {}
       }
 
       if (attached?.tonDnaId !== undefined) {
         item.tonDnaId = attached.tonDnaId;
         if (attached.user) profile.value = normalizeUserSnapshot(attached.user);
-        persistLocalState();
+        persistLocal();
         uiStore.addToast({
           type: 'success',
           title: `Minted TON DNA #${attached.tonDnaId}`,
           message: `${item.name} is permanently inscribed on TON DNA Store v5.`,
         });
-      } else {
-        uiStore.addToast({
-          type: 'info',
-          title: 'Transaction Broadcast',
-          message: 'TON confirmation is finalizing; refresh Archive shortly.',
-        });
       }
     } finally {
       mintBusyNodeId.value = null;
-    }
-  }
-
-  async function refreshChainCatalog(mineOnly = false) {
-    if (usingDevelopmentSession.value || !rawInitData) return;
-    chainLoading.value = true;
-    try {
-      const res = await apiRequest(`/api/market?limit=24${mineOnly ? '&mine=1' : ''}`, { method: 'GET' });
-      chainCatalog.value = Array.isArray(res?.items) ? res.items : [];
-    } catch (err) {
-      uiStore.addToast({
-        type: 'error',
-        title: 'TON Registry Unavailable',
-        message: err instanceof Error ? err.message : 'Failed to read TON catalog.',
-      });
-    } finally {
-      chainLoading.value = false;
     }
   }
 
@@ -951,29 +1098,33 @@ export const useStore = defineStore('sanctuary', () => {
     tonProofStatus,
     tonProofError,
 
+    resources,
+    cjmProgress,
+    cjmState,
+    sanctuaryLevel,
+
     ecosystemRef,
     simRevision,
     simSpeed,
-    selectedPlotIndex,
-    secondaryParentPlotIndex,
-    plantingCandidateSlot,
+    selectedTileIndex,
+    activeBuildTool,
+    pendingPlantNodeId,
     founderCatalog,
-    plots,
-    terraceSlots,
-    selectedSlot,
-    selectedPlotMeta,
-    selectedTelemetry,
-    ecosystemStats,
-    ecosystemHistory,
-    recentEvents,
+    worldStats,
+    tilesView,
+    selectedTile,
+    selectedSpecimenSlot,
     aqueductSummary,
-    naturalSelectionEnabled,
 
+    labFlowerRef,
+    labActiveNodeId,
+    labMateNodeId,
+    labMode,
+    labTelemetry,
     breeding,
     breedingCandidates,
-    royalArchive,
-    chainCatalog,
-    chainLoading,
+
+    lineages,
     mintBusyNodeId,
 
     initializeSession,
@@ -984,31 +1135,37 @@ export const useStore = defineStore('sanctuary', () => {
     restoreTonWalletSession,
     revokeTonWalletSession,
 
-    stepEcosystemSeason,
-    selectPlot,
-    toggleNaturalSelection,
-    togglePinSelectedPlot,
-    pruneSelectedPlot,
-    growSelectedSpecimenBurst,
-    sowFounderInPlot,
-    resetHangingGardens,
-    bumpSim,
+    canAfford,
+    handleTileClick,
+    selectBuildTool,
+    buildBlockOnTile,
+    unlockSelectedParcel,
+    rotateSelectedBlock,
+    sculptSelectedElevation,
+    generateNewProceduralWorld,
+    stepSeason,
+    togglePinTile,
+    uprootTileSpecimen,
+    sowFounderOnTile,
 
-    setSecondaryParent,
-    generateBreedingBatch,
-    plantCandidateInPlot,
+    openTileInLab,
+    openLineageInLab,
+    growLabSpecimen,
+    regrowLabSpecimen,
+    generateLabBreedingBatch,
+    adoptBredCandidate,
+    beginPlantingLineageInGarden,
+    plantLineageOnTile,
 
-    selectAqueductPreset,
-    brewProceduralAqueduct,
-    driftAqueductChemistry,
-    setAqueductInfusionRate,
+    selectSpringPreset,
+    brewNewMolecularSpring,
+    catalyzeCrucibleReaction,
+    driftSpringChemistry,
+    setSpringFlowRate,
 
-    saveSelectedToArchive,
-    plantArchiveEntry,
-    deleteArchiveEntry,
     exportSeedCode,
     importSeedCode,
+    deleteLineage,
     mintLineageToTon,
-    refreshChainCatalog,
   };
 });

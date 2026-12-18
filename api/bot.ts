@@ -30,17 +30,17 @@ if (bot) {
   bot.command('start', async (ctx) => {
     const appUrl = process.env.APP_URL || 'https://edenica.vercel.app';
     await ctx.reply(
-      'Welcome to the Hanging Gardens of Babylon. Cultivate procedural molecular flora across stepped aqueduct terraces, guide natural and royal selection, and preserve prized DNA on TON.',
+      'Welcome to Edenica. Build sunlit Hanging Gardens with modular aqueducts and waterfall sluices, cultivate procedural molecular flora, breed evolved lineages, and preserve prized DNA on TON.',
       {
         reply_markup: {
-          inline_keyboard: [[{ text: 'Enter Hanging Gardens', web_app: { url: appUrl } }]],
+          inline_keyboard: [[{ text: 'Enter Edenica', web_app: { url: appUrl } }]],
         },
       },
     );
   });
 
   bot.command('support', (ctx) =>
-    ctx.reply(process.env.SUPPORT_TEXT || 'Hanging Gardens of Babylon support is available via the project channel.'),
+    ctx.reply(process.env.SUPPORT_TEXT || 'Edenica support is available via the project channel.'),
   );
 }
 

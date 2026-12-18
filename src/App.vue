@@ -1,16 +1,35 @@
 <template>
   <TonConnectUIProvider :options="tonOptions">
-    <main class="relative h-[100dvh] w-full overflow-hidden bg-[#110d14]">
-      <!-- Top Sanctuary Telemetry & Transport Bar -->
+    <main
+      :data-theme="uiStore.theme"
+      class="relative h-[100dvh] w-full overflow-hidden transition-colors duration-200"
+      style="background: var(--ed-bg); color: var(--ed-text)"
+    >
+      <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
-      <!-- Full-Viewport Three.js Pixel-Dithered Hanging Gardens of Babylon Diorama -->
-      <BabylonDiorama ref="dioramaRef" />
+      <!-- Screen 1: Isometric Modular Hanging Gardens World & Architecture Dock -->
+      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[48px] pb-[48px]">
+        <BabylonDiorama ref="dioramaRef" />
+      </div>
+      <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />
 
-      <!-- Diegetic Floating Specimen Telemetry, Breeding & Aqueduct HUD -->
-      <TelemetryHud @mint-lineage="onMintLineage" />
+      <!-- Screen 2: Phyto-Lab (3D Specimen Studio, GeneVM & Artificial Selection Breeding) -->
+      <PhytoLabScreen v-else-if="uiStore.activeScreen === 'lab'" />
 
-      <!-- Non-Intrusive Bottom-Left Pixel Toast Feedback -->
+      <!-- Screen 3: Alchemy (Procedural Molecular Graphs & Stoichiometric Crucible) -->
+      <AlchemyScreen v-else-if="uiStore.activeScreen === 'alchemy'" />
+
+      <!-- Screen 4: Lineage (Phylogenetic Tree, EDENICA1 Seeds & TON DNA Store v5) -->
+      <LineageScreen
+        v-else-if="uiStore.activeScreen === 'lineage'"
+        @mint-lineage="onMintLineage"
+      />
+
+      <!-- Bottom 4-Screen Customer Journey Navigation -->
+      <BottomCjmNav />
+
+      <!-- Non-Intrusive Top-Left Editorial Feedback Toasts -->
       <ToastTicker />
     </main>
   </TonConnectUIProvider>
@@ -20,9 +39,13 @@
 import { onMounted, ref } from 'vue';
 import { TonConnectUIProvider } from './tonconnect';
 import BabylonDiorama from './components/diorama/BabylonDiorama.vue';
-import TopSanctuaryBar from './components/hud/TopSanctuaryBar.vue';
-import TelemetryHud from './components/hud/TelemetryHud.vue';
+import BottomCjmNav from './components/hud/BottomCjmNav.vue';
+import GardenOverlay from './components/hud/GardenOverlay.vue';
 import ToastTicker from './components/hud/ToastTicker.vue';
+import TopSanctuaryBar from './components/hud/TopSanctuaryBar.vue';
+import AlchemyScreen from './components/screens/AlchemyScreen.vue';
+import LineageScreen from './components/screens/LineageScreen.vue';
+import PhytoLabScreen from './components/screens/PhytoLabScreen.vue';
 import { useStore } from './store/index.js';
 import { useUiStore } from './store/uiStore.js';
 
@@ -38,9 +61,9 @@ const tonOptions = { manifestUrl };
 
 async function onMintLineage({ nodeId, tonConnectUI }: { nodeId: string; tonConnectUI: any }) {
   try {
-    await store.mintLineageToTon(nodeId, tonConnectUI, async () => {
+    await store.mintLineageToTon(nodeId, tonConnectUI, async (lineageRecord: any) => {
       if (!dioramaRef.value) throw new Error('3D Diorama is not mounted.');
-      return dioramaRef.value.captureSelectedPortraitBlob();
+      return dioramaRef.value.captureLineagePortraitBlob(lineageRecord);
     });
   } catch (err) {
     uiStore.addToast({

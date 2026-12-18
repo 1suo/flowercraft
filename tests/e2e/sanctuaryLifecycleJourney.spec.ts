@@ -13,7 +13,7 @@ vi.mock('../../api/_utils/database.js', async () => {
   };
 });
 
-const TEST_BOT_TOKEN = '123456:TEST_BABYLON_BOT_TOKEN';
+const TEST_BOT_TOKEN = '123456:TEST_EDENICA_BOT_TOKEN';
 
 function signTelegramInitData(user: Record<string, any>) {
   const authDate = String(Math.floor(Date.now() / 1000));
@@ -54,7 +54,7 @@ function mockRes() {
   return out;
 }
 
-describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
+describe('Edenica Modular Sanctuary & Lineage E2E API Journey', () => {
   beforeEach(() => {
     memoryDatabase.reset();
     process.env.BOT_TOKEN = TEST_BOT_TOKEN;
@@ -62,7 +62,7 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
     process.env.TON_NETWORK = 'testnet';
   });
 
-  it('authenticates Telegram session, persists 14-terrace sanctuary state, saves & lists hg01 lineages, and issues TON proof challenges', async () => {
+  it('authenticates Telegram session, persists 7x7 modular sanctuary state, saves & lists hg01 lineages, and issues TON proof challenges', async () => {
     const syncHandler = (await import('../../api/sync.js')).default;
     const lineagesHandler = (await import('../../api/lineages.js')).default;
     const proofHandler = (await import('../../api/tonconnect-proof.js')).default;
@@ -81,7 +81,7 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
     expect(syncRes.payload.user.username).toBe('queen_amytis');
     expect(syncRes.payload.sanctuary).toBeNull();
 
-    // 2. Save Hanging Gardens Sanctuary Snapshot & earn Royal Amber
+    // 2. Save Edenica Modular Sanctuary Snapshot & earn Flora/Amber progression
     const contextObj = toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[0]);
     const saveSancRes = mockRes();
     await lineagesHandler(
@@ -91,12 +91,15 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
         body: {
           action: 'saveSanctuary',
           sanctuary: {
-            version: 'hg-sanctuary-1',
+            version: 'edenica-modular-1',
             season: 8,
             amberYield: 19.4,
+            resources: { water: 340, flora: 210, stone: 390 },
+            cjmProgress: { blocksBuilt: 2, labGrows: 1 },
             naturalSelectionEnabled: true,
             aqueductContext: contextObj,
-            slots: [{ plotIndex: 0, nodeId: 'flw_crown', pinned: true }],
+            tiles: [{ index: 24, x: 3, z: 3, elevation: 3, blockType: 'shrine', facing: 1, unlocked: true }],
+            specimens: [{ tileIndex: 25, nodeId: 'flw_crown', pinned: true }],
           },
         },
       } as any,
@@ -104,9 +107,10 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
     );
     expect(saveSancRes.statusCode).toBe(200);
     expect(saveSancRes.payload.user.amber).toBe(19);
+    expect(saveSancRes.payload.sanctuary.version).toBe('edenica-modular-1');
     expect(saveSancRes.payload.sanctuary.revision).toBe(1);
 
-    // 3. Save a prized hg01 Royal Lineage + hg-chem-1 Aqueduct Context
+    // 3. Save a prized hg01 Lineage + hg-chem-1 Aqueduct Context
     const nodeId = uuidv4();
     const genotypeHex = Genotype.createArchetype('star-lotus', 909).toHexString();
     const saveLinRes = mockRes();
@@ -117,7 +121,7 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
         body: {
           action: 'saveLineage',
           nodeId,
-          name: 'Amytis Royal Lotus',
+          name: 'Edenica Sun Lotus',
           genotypeHex,
           context: contextObj,
           generation: 3,
@@ -130,7 +134,7 @@ describe('Hanging Gardens Sanctuary & Royal Lineage E2E API Journey', () => {
     expect(saveLinRes.payload.saved).toBe(true);
     expect(saveLinRes.payload.contextId).toMatch(/^[0-9a-f]{64}$/);
 
-    // 4. List saved Royal Lineages via GET /api/lineages
+    // 4. List saved Lineages via GET /api/lineages
     const listRes = mockRes();
     await lineagesHandler({ method: 'GET', headers: authHeader } as any, listRes);
     expect(listRes.statusCode).toBe(200);

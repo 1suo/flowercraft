@@ -1,14 +1,18 @@
 <template>
-  <div class="relative flex items-center justify-center overflow-hidden rounded-md bg-[#181219] border border-amber-500/25">
+  <div
+    class="relative flex items-center justify-center overflow-hidden rounded-xl"
+    style="background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
+  >
     <canvas
       ref="canvasRef"
       :width="pixelWidth"
       :height="pixelHeight"
-      class="h-full w-full object-contain hg-pixel-canvas"
+      class="h-full w-full object-contain"
     />
     <div
       v-if="!flower"
-      class="absolute inset-0 flex items-center justify-center text-xs text-amber-200/45"
+      class="absolute inset-0 flex items-center justify-center text-xs font-medium"
+      style="color: var(--ed-text-muted)"
     >
       Empty Stone Basin
     </div>
@@ -21,8 +25,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 const props = defineProps({
   flower: { type: Object, default: null },
   revision: { type: Number, default: 0 },
-  pixelWidth: { type: Number, default: 156 },
-  pixelHeight: { type: Number, default: 104 },
+  pixelWidth: { type: Number, default: 220 },
+  pixelHeight: { type: Number, default: 148 },
   autoRotate: { type: Boolean, default: true },
 });
 
@@ -40,9 +44,11 @@ function drawFrame() {
   const H = props.pixelHeight;
   ctx.clearRect(0, 0, W, H);
 
-  // Subtle carved stone pedestal baseline
-  ctx.fillStyle = 'rgba(216, 165, 108, 0.25)';
-  ctx.fillRect(16, H - 11, W - 32, 2);
+  // Sunlit carved alabaster plinth baseline
+  ctx.fillStyle = 'rgba(182, 146, 98, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(W * 0.5, H - 14, W * 0.28, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   const flw = props.flower;
   if (!flw) return;
@@ -55,8 +61,8 @@ function drawFrame() {
 
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
-  const pitchCos = 0.94;
-  const pitchSin = 0.34;
+  const pitchCos = 0.93;
+  const pitchSin = 0.36;
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -76,9 +82,9 @@ function drawFrame() {
     if (ry > maxY) maxY = ry;
   }
 
-  const spanX = Math.max(0.48, maxX - minX);
-  const spanY = Math.max(0.48, maxY - minY);
-  const scale = Math.min((W - 24) / spanX, (H - 22) / spanY);
+  const spanX = Math.max(0.46, maxX - minX);
+  const spanY = Math.max(0.46, maxY - minY);
+  const scale = Math.min((W - 28) / spanX, (H - 26) / spanY);
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
 
@@ -94,8 +100,8 @@ function drawFrame() {
       const ry = y * pitchCos - rz * pitchSin;
       const depth = rz * pitchCos + y * pitchSin;
       return {
-        sx: Math.round(W * 0.5 + (rx - cx) * scale),
-        sy: Math.round(H * 0.52 - (ry - cy) * scale),
+        sx: W * 0.5 + (rx - cx) * scale,
+        sy: H * 0.52 - (ry - cy) * scale,
         depth,
       };
     });
@@ -104,7 +110,7 @@ function drawFrame() {
     const uy = pts[1].sy - pts[0].sy;
     const vx = pts[2].sx - pts[0].sx;
     const vy = pts[2].sy - pts[0].sy;
-    const facing = (ux * vy - uy * vx) >= 0 ? 1.06 : 0.80;
+    const facing = ux * vy - uy * vx >= 0 ? 1.07 : 0.82;
 
     const r = Math.min(255, Math.round(((col[b] + col[b + 3] + col[b + 6]) / 3) * 255 * facing));
     const g = Math.min(255, Math.round(((col[b + 1] + col[b + 4] + col[b + 7]) / 3) * 255 * facing));
@@ -134,13 +140,15 @@ function drawFrame() {
     const rx = anc.x * cosA - anc.z * sinA;
     const rz = anc.x * sinA + anc.z * cosA;
     const ry = anc.y * pitchCos - rz * pitchSin;
-    const sx = Math.round(W * 0.5 + (rx - cx) * scale);
-    const sy = Math.round(H * 0.52 - (ry - cy) * scale);
-    const r = Math.min(255, Math.round(anc.r * 255 + 55));
-    const g = Math.min(255, Math.round(anc.g * 255 + 45));
-    const b = Math.min(255, Math.round(anc.b * 255 + 55));
+    const sx = W * 0.5 + (rx - cx) * scale;
+    const sy = H * 0.52 - (ry - cy) * scale;
+    const r = Math.min(255, Math.round(anc.r * 255 + 45));
+    const g = Math.min(255, Math.round(anc.g * 255 + 38));
+    const b = Math.min(255, Math.round(anc.b * 255 + 45));
     ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(sx - 1, sy - 1, 3, 3);
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -150,8 +158,8 @@ onMounted(() => {
     let last = performance.now();
     const tick = (now) => {
       rafId = requestAnimationFrame(tick);
-      if (now - last >= 60) {
-        angle += 0.022;
+      if (now - last >= 55) {
+        angle += 0.02;
         last = now;
         drawFrame();
       }

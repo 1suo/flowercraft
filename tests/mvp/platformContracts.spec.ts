@@ -8,7 +8,11 @@ import {
 } from '../../api/_utils/lineage.js';
 import { inspectWebp } from '../../api/_utils/previews.js';
 import { nodeIdFromUint128, nodeIdToUint128 } from '../../src/contracts/lineage.js';
-import { normalizeSanctuaryRecord } from '../../src/contracts/sanctuaryState.js';
+import {
+  normalizeSanctuaryRecord,
+  SANCTUARY_STATE_VERSION,
+  SANCTUARY_TILE_COUNT,
+} from '../../src/contracts/sanctuaryState.js';
 import { paceTonClientGetters } from '../../src/contracts/tonRpc.js';
 import { normalizeUserSnapshot } from '../../src/contracts/userState.js';
 import { BABYLON_AQUEDUCT_PRESETS, toCanonicalContextObject } from '../../src/flower/contextChemistry.js';
@@ -35,27 +39,39 @@ describe('Platform, TON DNA Store v5, and Persistence Contracts', () => {
     expect(parsed.source.version).toBe('hg-chem-1');
   });
 
-  it('normalizes user snapshots and 14-slot sanctuary terrace records safely', () => {
+  it('normalizes user snapshots and 49-tile Edenica modular sanctuary records safely', () => {
     const user = normalizeUserSnapshot({
       id: '998877',
       telegramId: 998877,
-      name: 'Nebuchadnezzar',
-      username: '@BabylonKing',
+      name: 'Amytis',
+      username: '@EdenicaArchitect',
       stateRevision: 3,
       amber: 128,
       mintedLineages: 2,
     });
-    expect(user.username).toBe('babylonking');
+    expect(user.username).toBe('edenicaarchitect');
     expect(user.amber).toBe(128);
 
     const sanctuary = normalizeSanctuaryRecord({
       season: 14,
       amberYield: 42.6,
-      slots: [{ plotIndex: 2, nodeId: 'abc', pinned: true }],
+      resources: { water: 310, flora: 185, stone: 420 },
+      tiles: Array.from({ length: SANCTUARY_TILE_COUNT }, (_, index) => ({
+        index,
+        x: index % 7,
+        z: Math.floor(index / 7),
+        elevation: 1,
+        blockType: 'plaza',
+        facing: 0,
+        unlocked: true,
+      })),
+      specimens: [{ tileIndex: 24, nodeId: 'abc', pinned: true }],
     });
-    expect(sanctuary.slots.length).toBe(14);
-    expect(sanctuary.slots[2].pinned).toBe(true);
-    expect(sanctuary.slots[0].nodeId).toBeNull();
+    expect(sanctuary.version).toBe(SANCTUARY_STATE_VERSION);
+    expect(sanctuary.tiles.length).toBe(49);
+    expect(sanctuary.resources.water).toBe(310);
+    expect(sanctuary.amberYield).toBe(42.6);
+    expect(sanctuary.specimens[0].pinned).toBe(true);
   });
 
   it('paces anonymous TON RPC getter calls and rejects malformed WebP buffers', async () => {

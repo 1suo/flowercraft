@@ -2,23 +2,30 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
 export const useUiStore = defineStore('ui', () => {
-  // Four clear, dedicated screens:
-  // 'gardens'   -> 3D Hanging Gardens Terraces & Selected Basin Actions
-  // 'nursery'   -> Royal Nursery (Human Selection, Crossbreeding & Offspring Picker)
-  // 'aqueduct'  -> Aqueduct Alchemy (Summit Water Chemistry & Molecular Structures)
-  // 'herbarium' -> Royal Herbarium (Saved Lineages, Seed Sharing & TON Inscription)
-  const activeScreen = ref('gardens');
-  const pixelScale = ref(2); // 1 = High Detail, 2 = Crisp Pixel Art, 3 = Classic Mosaic
-  const ditherStrength = ref(0.45);
+  // Four Customer Journey Map (CJM) screens:
+  // 'garden'  -> Isometric Modular Hanging Gardens (Build Architecture, Rivers & Natural Ecology)
+  // 'lab'     -> Phyto-Lab (Single-Specimen 3D Ontogenesis, GeneVM & Artificial Selection Breeding)
+  // 'alchemy' -> Molecular Spring Alchemy (Procedural Graphs, Reactions & Aqueduct Infusions)
+  // 'lineage' -> Lineage & Chain (Phylogenetic Tree, EDENICA1 Share Codes & TON DNA Store v5)
+  const activeScreen = ref('garden');
+
+  // Default to 'light' (04 // SOLAR LITHIC — Warm Alabaster & Lapis), optional 'dark' (02 // Obsidian & Gold)
+  const theme = ref('light');
+  const menuOpen = ref(false);
 
   const toasts = ref([]);
   let nextToastId = 1;
 
   function setScreen(screen) {
     activeScreen.value = screen;
+    menuOpen.value = false;
   }
 
-  function addToast({ type = 'info', title = '', message = '', duration = 3800 } = {}) {
+  function toggleTheme() {
+    theme.value = theme.value === 'light' ? 'dark' : 'light';
+  }
+
+  function addToast({ type = 'info', title = '', message = '', duration = 3600 } = {}) {
     const id = nextToastId++;
     toasts.value.unshift({ id, type, title, message });
     if (toasts.value.length > 3) toasts.value.length = 3;
@@ -33,18 +40,14 @@ export const useUiStore = defineStore('ui', () => {
     toasts.value = toasts.value.filter((t) => t.id !== id);
   }
 
-  function cyclePixelScale() {
-    pixelScale.value = pixelScale.value === 2 ? 3 : pixelScale.value === 3 ? 1 : 2;
-  }
-
   return {
     activeScreen,
-    pixelScale,
-    ditherStrength,
+    theme,
+    menuOpen,
     toasts,
     setScreen,
+    toggleTheme,
     addToast,
     dismissToast,
-    cyclePixelScale,
   };
 });

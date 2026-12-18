@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
+import { projectCjmState } from '../src/contracts/cjm.js';
 import { Chemical, ChemicalRegistry, elementInfo } from '../src/flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
@@ -11,7 +12,8 @@ import { DeterministicRng } from '../src/flower/determinism.js';
 import { Flower } from '../src/flower/flower.js';
 import { Genotype, isCanonicalGenotypeHex } from '../src/flower/genotype.js';
 import { screenDiverseMutationBatch } from '../src/flower/phenotypeSelection.js';
-import { HangingGardensEcosystem } from '../src/flower/terraceEcology.js';
+import { EdenicaModularEcosystem } from '../src/world/modularEcosystem.js';
+import { WORLD_GRID_SIZE } from '../src/world/wfcGenerator.js';
 
 function countAtomsAndCharge(chemicals) {
   const atoms = new Map();
@@ -104,7 +106,7 @@ function assertSameStoichiometry(reactants, products, label) {
   assert.ok(isCanonicalGenotypeHex(child.toHexString()), 'Crossed + mutated child must encode canonically');
 }
 
-// 4. Closed Orientable 2-Manifold Hypergraph (Euler V - E + F = 2) & Cascade XPBD Invariants
+// 4. Closed Orientable 2-Manifold Hypergraph (Euler V - E + F = 2) & Zero-Jitter Static XPBD
 {
   const archetypes = ['star-lotus', 'hanging-vine', 'arch-palm', 'lapis-fern', 'balanced'];
   for (const arch of archetypes) {
@@ -112,12 +114,20 @@ function assertSameStoichiometry(reactants, products, label) {
       genotype: Genotype.createArchetype(arch, 777),
       context: BABYLON_AQUEDUCT_PRESETS[0],
     });
-    flw.grow(28, { terraceLight: 0.9, terraceMoisture: 0.92, physicsStepsPerGrow: 3 });
+    flw.grow(28, { terraceLight: 0.9, terraceMoisture: 0.92, physicsStepsPerGrow: 4 });
 
     const manifold = flw.hypergraph.validateManifold();
     assert.equal(manifold.valid, true, `Archetype ${arch} violated closed 2-manifold invariant: ${manifold.reason}`);
     assert.equal(manifold.euler, 2, `Archetype ${arch} must preserve spherical Euler characteristic 2`);
     assert.ok(flw.cells.size > 4, `Archetype ${arch} must undergo emergent cell division`);
+
+    // Verify 0.0 idle vertex jitter across repeated idle ticks
+    const beforeBuf = new Float32Array(flw.toRenderBuffers(1.0).positions);
+    flw.tickIdlePhysics();
+    const afterBuf = flw.toRenderBuffers(1.0).positions;
+    for (let k = 0; k < beforeBuf.length; k++) {
+      assert.equal(afterBuf[k], beforeBuf[k], 'Settled XPBD coordinates must exhibit zero idle jitter');
+    }
 
     const snap = flw.toSnapshot({ includeCoordinates: true });
     const hydrated = Flower.fromSnapshot(snap);
@@ -126,18 +136,28 @@ function assertSameStoichiometry(reactants, products, label) {
   }
 }
 
-// 5. Hanging Gardens Ecosystem & Artificial Selection Funnel
+// 5. Edenica Modular WFC World, Hydrology, CJM & Artificial Selection Funnel
 {
-  const eco = new HangingGardensEcosystem({ seed: 2026 });
-  eco.populateFounderSanctuary({ initialAge: 14 });
-  assert.equal(eco.getEcosystemStats().occupiedCount, 6, 'Founder sanctuary must initialize 6 terrace specimens');
+  const eco = new EdenicaModularEcosystem({ seed: 2026 });
+  assert.equal(eco.tiles.length, WORLD_GRID_SIZE * WORLD_GRID_SIZE, 'World must initialize 7x7 = 49 modular tiles');
+  eco.populateFounderGroves({ initialAge: 14 });
 
-  for (let s = 0; s < 9; s++) {
-    eco.stepSeason();
+  const initialStats = eco.getStats();
+  assert.ok(initialStats.flowingWaterTiles >= 3, 'WFC river trace must connect temple shrine through aqueducts/sluices');
+  assert.ok(initialStats.plantedCount >= 3, 'Founder groves must plant specimens on irrigated terrace groves');
+
+  for (let s = 0; s < 6; s++) {
+    const res = eco.stepSeason();
+    assert.ok(res.harvest.water > 0 && res.harvest.stone > 0, 'Seasons must harvest architectural & spring resources');
   }
-  assert.ok(eco.getEcosystemStats().occupiedCount >= 7, 'Natural cross-pollination must disperse seedlings into empty terrace basins');
 
-  const primary = eco.slots.find((s) => s.flower).flower;
+  const cjm = projectCjmState(
+    { blocksBuilt: 1, labGrows: 1, bredGenerations: 1, alchemyInfusions: 0, parcelsUnlocked: 0 },
+    eco.getStats(),
+  );
+  assert.equal(cjm.completedCount, 3, 'CJM contract must accurately score completed chapters');
+
+  const primary = [...eco.specimensByTile.values()].find((s) => s.flower).flower;
   const batch = screenDiverseMutationBatch({
     primaryParentGenotype: primary.genotype,
     context: eco.aqueductContext,

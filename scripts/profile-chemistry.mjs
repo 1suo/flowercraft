@@ -3,7 +3,7 @@ import { BABYLON_AQUEDUCT_PRESETS } from '../src/flower/contextChemistry.js';
 import { Flower } from '../src/flower/flower.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { screenDiverseMutationBatch } from '../src/flower/phenotypeSelection.js';
-import { HangingGardensEcosystem } from '../src/flower/terraceEcology.js';
+import { EdenicaModularEcosystem } from '../src/world/modularEcosystem.js';
 
 // 1. Single Specimen 30-Step Ontogenesis Benchmark
 const t0 = performance.now();
@@ -11,7 +11,7 @@ const specimen = new Flower({
   genotype: Genotype.createArchetype('star-lotus', 5150),
   context: BABYLON_AQUEDUCT_PRESETS[2],
 });
-specimen.grow(30, { terraceLight: 0.95, terraceMoisture: 0.9, physicsStepsPerGrow: 3 });
+specimen.grow(30, { terraceLight: 0.95, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
 const singleTotalMs = performance.now() - t0;
 
 // 2. 4-Offspring Artificial Selection Screening Funnel Benchmark
@@ -25,10 +25,10 @@ const batch = screenDiverseMutationBatch({
 });
 const breedingBatchMs = performance.now() - t1;
 
-// 3. Full 14-Basin Hanging Gardens Season Tick & 60 FPS Idle Physics Benchmark
-const eco = new HangingGardensEcosystem({ seed: 77 });
-eco.populateFounderSanctuary({ initialAge: 18 });
-for (let i = 0; i < 12; i++) eco.stepSeason();
+// 3. Full 7x7 Modular WFC Hanging Gardens Season Tick & 60 FPS VBO Frame Benchmark
+const eco = new EdenicaModularEcosystem({ seed: 77 });
+eco.populateFounderGroves({ initialAge: 18 });
+for (let i = 0; i < 8; i++) eco.stepSeason();
 
 const t2 = performance.now();
 const seasonRuns = 10;
@@ -38,10 +38,10 @@ const avgSeasonMs = (performance.now() - t2) / seasonRuns;
 const t3 = performance.now();
 const frameRuns = 60;
 for (let f = 0; f < frameRuns; f++) {
-  for (const slot of eco.slots) {
+  for (const slot of eco.specimensByTile.values()) {
     if (slot.flower) {
-      slot.flower.tickIdlePhysics(f * 0.1, 0.3);
-      slot.flower.toRenderBuffers();
+      slot.flower.tickIdlePhysics();
+      slot.flower.toRenderBuffers(1.0);
     }
   }
 }
@@ -58,10 +58,12 @@ console.log(JSON.stringify({
     totalMs: Number(breedingBatchMs.toFixed(2)),
     candidatesReturned: batch.length,
   },
-  fullHangingGardens14Plots: {
-    occupiedPlots: eco.getEcosystemStats().occupiedCount,
+  edenicaModularWorld7x7: {
+    unlockedParcels: eco.getStats().unlockedCount,
+    plantedGroves: eco.getStats().plantedCount,
+    flowingWaterTiles: eco.getStats().flowingWaterTiles,
     avgSeasonStepMs: Number(avgSeasonMs.toFixed(2)),
-    avg60FpsRenderAndPhysicsFrameMs: Number(avgFrameMs.toFixed(3)),
+    avg60FpsRenderFrameMs: Number(avgFrameMs.toFixed(3)),
     budget60FpsMs: 16.67,
   },
 }, null, 2));

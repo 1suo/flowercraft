@@ -1,102 +1,119 @@
 <template>
-  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 babylon-lapis-banner shadow-lg">
-    <div class="mx-auto flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
-      <!-- Left: Babylonian Sanctuary Crest & Live Season Summary -->
-      <div class="flex items-center gap-3">
-        <div class="flex h-8 w-8 items-center justify-center rounded border border-amber-400/50 bg-[#1c1417] text-amber-300 font-babylon text-sm font-bold">
-          ✦
+  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
+    <div class="mx-auto flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+      <!-- Left & Center Editorial Pills (Exact 04 // SOLAR LITHIC Layout!) -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <!-- Brand & Sanctuary Level Pill -->
+        <div class="ed-pill-lapis px-3 py-1 text-xs tracking-wide flex items-center gap-1.5">
+          <span>EDENICA</span>
+          <span class="opacity-50">·</span>
+          <span class="font-mono-num">LVL {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
         </div>
-        <div>
-          <h1 class="font-babylon text-sm sm:text-base font-bold tracking-wide text-amber-200 leading-tight">
-            Hanging Gardens of Babylon
-          </h1>
-          <div class="text-[11px] text-blue-100/80 flex items-center gap-2">
-            <span>Season <strong class="text-white font-mono-num">{{ store.ecosystemStats.season }}</strong></span>
-            <span>·</span>
-            <span><strong class="text-emerald-300 font-mono-num">{{ store.ecosystemStats.occupiedCount }}/{{ store.ecosystemStats.totalPlots }}</strong> Terraces Planted</span>
-            <span class="hidden md:inline">· Spring: <strong class="text-amber-200">{{ store.aqueductSummary.title }}</strong></span>
-          </div>
+
+        <!-- Water Resource Pill -->
+        <div class="ed-pill-water px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Spring & Aqueduct Water">
+          <span>💧</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.water) }}</span>
+          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">WATER</span>
+        </div>
+
+        <!-- Flora Resource Pill -->
+        <div class="ed-pill-flora px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Botanical Flora & Pollen">
+          <span>✿</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.flora) }}</span>
+          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">FLORA</span>
+        </div>
+
+        <!-- Stone Resource Pill -->
+        <div class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Quarried Alabaster & Stone">
+          <span style="color: var(--ed-gold)">◆</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
+          <span class="hidden md:inline text-[10px] tracking-wider opacity-75">STONE</span>
         </div>
       </div>
 
-      <!-- Center: 4 Unmistakable Primary Screens -->
-      <nav class="order-3 w-full lg:order-none lg:w-auto flex items-center gap-1.5 overflow-x-auto pt-1 lg:pt-0">
-        <button
-          v-for="item in screens"
-          :key="item.id"
-          type="button"
-          class="babylon-btn flex-1 lg:flex-initial whitespace-nowrap !py-1.5 !px-3"
-          :class="uiStore.activeScreen === item.id ? 'babylon-btn-gold' : ''"
-          @click="selectScreen(item.id)"
-        >
-          <span>{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
-        </button>
-      </nav>
-
-      <!-- Right: Clear Season Progression & Pixel Style Actions -->
-      <div class="flex items-center gap-1.5">
+      <!-- Right: Advance Season + Sanctuary Options Menu -->
+      <div class="relative flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="babylon-btn babylon-btn-gold !py-1.5 !px-3"
-          title="Grow all terrace plants by one season and cascade water downstream"
-          @click="store.stepEcosystemSeason(1)"
+          class="ed-btn ed-btn-lapis !py-1.5 !px-3 !text-xs"
+          title="Advance 1 Season: grow irrigated groves, cascade chemistry & harvest resources"
+          @click="store.stepSeason(1)"
         >
-          ☀ Advance Season
+          <span>☀</span>
+          <span>Season {{ store.worldStats.season }} · Grow</span>
         </button>
 
         <button
           type="button"
-          class="babylon-btn !py-1.5 !px-2.5"
-          :class="store.simSpeed > 0 ? 'babylon-btn-jade' : ''"
-          title="Automatically advance seasons over time"
-          @click="cycleAutoSeasons"
+          class="ed-btn !py-1.5 !px-2.5 !text-sm"
+          aria-label="Sanctuary Menu"
+          @click="uiStore.menuOpen = !uiStore.menuOpen"
         >
-          {{ autoLabel }}
+          ☰
         </button>
 
-        <button
-          type="button"
-          class="babylon-btn !py-1.5 !px-2.5 hidden sm:inline-flex"
-          title="Switch pixel-art mosaic resolution"
-          @click="uiStore.cyclePixelScale()"
+        <!-- Clean Dropdown Menu -->
+        <div
+          v-if="uiStore.menuOpen"
+          class="absolute right-0 top-11 w-64 ed-card p-2.5 space-y-1.5 z-50"
         >
-          Mosaic {{ uiStore.pixelScale }}×
-        </button>
+          <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
+            Edenica Sanctuary Controls
+          </div>
+
+          <button
+            type="button"
+            class="ed-btn w-full !justify-between"
+            @click="cycleAutoSpeed"
+          >
+            <span>Auto-Seasons</span>
+            <span class="font-mono-num" style="color: var(--ed-lapis)">
+              {{ store.simSpeed === 0 ? 'Manual' : store.simSpeed === 1 ? 'Gentle' : 'Fast' }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="ed-btn w-full !justify-between"
+            @click="uiStore.toggleTheme()"
+          >
+            <span>Visual Theme</span>
+            <span style="color: var(--ed-terracotta)">
+              {{ uiStore.theme === 'light' ? 'Solar Lithic (Light)' : 'Obsidian Luxe (Dark)' }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="ed-btn w-full !justify-between"
+            @click="store.ecosystemRef.naturalSelectionEnabled = !store.ecosystemRef.naturalSelectionEnabled; store.stepSeason(0)"
+          >
+            <span>Natural Selection</span>
+            <span>{{ store.ecosystemRef.naturalSelectionEnabled ? 'Active' : 'Paused' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="ed-btn ed-btn-gold w-full !justify-center mt-1"
+            @click="store.generateNewProceduralWorld(); uiStore.menuOpen = false"
+          >
+            ✦ Generate New World (WFC)
+          </button>
+        </div>
       </div>
     </div>
   </header>
 </template>
 
 <script setup>
-import { computed } from 'vue';
-import { useStore } from '../../store/index.js';
+import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 
 const store = useStore();
 const uiStore = useUiStore();
 
-const screens = [
-  { id: 'gardens', icon: '🏛', label: '1. Terraces' },
-  { id: 'nursery', icon: '✿', label: '2. Royal Nursery' },
-  { id: 'aqueduct', icon: '💧', label: '3. Aqueduct Spring' },
-  { id: 'herbarium', icon: '📜', label: '4. Herbarium & Chain' },
-];
-
-const autoLabel = computed(() => {
-  if (store.simSpeed === 0) return 'Auto: Off';
-  if (store.simSpeed === 1) return 'Auto: Gentle';
-  return 'Auto: Fast';
-});
-
-function cycleAutoSeasons() {
+function cycleAutoSpeed() {
   store.simSpeed = store.simSpeed === 0 ? 1 : store.simSpeed === 1 ? 3 : 0;
-}
-
-function selectScreen(id) {
-  uiStore.setScreen(id);
-  if (id === 'nursery' && store.breedingCandidates.length === 0) {
-    store.generateBreedingBatch();
-  }
 }
 </script>

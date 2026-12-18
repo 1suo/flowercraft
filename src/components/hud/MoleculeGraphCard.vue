@@ -1,7 +1,10 @@
 <template>
-  <div class="babylon-card p-3 flex items-center gap-3">
-    <!-- 2D SVG Molecular Graph -->
-    <div class="relative h-16 w-20 shrink-0 rounded bg-[#151017] border border-amber-500/20 flex items-center justify-center">
+  <div class="ed-card p-3 flex items-center gap-3">
+    <!-- 2D Force-Directed SVG Molecular Graph -->
+    <div
+      class="relative h-16 w-20 shrink-0 rounded-xl flex items-center justify-center"
+      style="background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
+    >
       <svg viewBox="-26 -22 52 44" class="h-full w-full">
         <g v-for="(bond, bIdx) in layout.bonds" :key="bIdx">
           <line
@@ -9,8 +12,8 @@
             :y1="bond.y1"
             :x2="bond.x2"
             :y2="bond.y2"
-            stroke="rgba(235, 205, 155, 0.55)"
-            :stroke-width="bond.order >= 2 ? 2.2 : 1.3"
+            stroke="rgba(118, 94, 64, 0.62)"
+            :stroke-width="bond.order >= 2 ? 2.3 : 1.35"
           />
           <line
             v-if="bond.order >= 2"
@@ -18,20 +21,27 @@
             :y1="bond.y1"
             :x2="bond.x2"
             :y2="bond.y2"
-            stroke="#151017"
-            stroke-width="0.7"
+            stroke="var(--ed-card-muted)"
+            stroke-width="0.75"
           />
         </g>
 
         <g v-for="atom in layout.atoms" :key="atom.id">
-          <circle :cx="atom.x" :cy="atom.y" :r="atom.r" :fill="atom.color" />
+          <circle
+            :cx="atom.x"
+            :cy="atom.y"
+            :r="atom.r"
+            :fill="atom.color"
+            stroke="rgba(44, 35, 25, 0.22)"
+            stroke-width="0.45"
+          />
           <text
             :x="atom.x"
             :y="atom.y + 1.35"
             text-anchor="middle"
-            font-size="4.2"
-            font-weight="700"
-            fill="#120c08"
+            font-size="4.1"
+            font-weight="800"
+            fill="#1f1810"
           >
             {{ atom.symbol }}
           </text>
@@ -39,23 +49,28 @@
       </svg>
     </div>
 
-    <!-- Plain-English Molecule Role & Botanical Pigment -->
+    <!-- Molecule Formula, Botanical Role & Beer-Lambert Chromophore Bar -->
     <div class="min-w-0 flex-1">
       <div class="flex items-center justify-between gap-2">
-        <span class="truncate text-xs font-bold text-[#f7eedc]">{{ chemical.name }}</span>
-        <span class="text-xs font-semibold text-amber-300 font-mono-num">{{ amount.toFixed(2) }}</span>
+        <span class="truncate text-xs font-extrabold">{{ chemical.name }}</span>
+        <span
+          class="rounded-full px-2 py-0.5 text-[10.5px] font-bold font-mono-num"
+          style="background: var(--ed-card-muted); color: var(--ed-lapis)"
+        >
+          {{ amount.toFixed(2) }} M
+        </span>
       </div>
-      <div class="mt-0.5 flex items-center justify-between text-[11px] text-[#b9a789]">
-        <span class="font-mono-num">{{ chemical.formula }}</span>
+      <div class="mt-0.5 flex items-center justify-between text-[11px]" style="color: var(--ed-text-muted)">
+        <span class="font-mono-num font-semibold">{{ chemical.formula }}</span>
         <span>{{ roleLabel }}</span>
       </div>
       <div class="mt-2 flex items-center gap-2">
-        <span class="text-[10px] text-[#9c8b70]">Pigment</span>
-        <div class="h-2 flex-1 rounded-full bg-[#140f15] overflow-hidden">
+        <span class="text-[10px] font-semibold" style="color: var(--ed-text-muted)">Pigment</span>
+        <div class="h-2 flex-1 rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
           <div
             class="h-full rounded-full"
             :style="{
-              width: `${Math.max(22, Math.round(chemical.optics.chromophore * 100))}%`,
+              width: `${Math.max(24, Math.round(chemical.optics.chromophore * 100))}%`,
               backgroundColor: rgbCss,
             }"
           />
@@ -75,16 +90,16 @@ const props = defineProps({
 });
 
 const ATOM_COLORS = {
-  H: '#e2d9c8',
-  C: '#9c8b75',
-  N: '#5b97e8',
-  O: '#e86a7c',
-  P: '#f2b949',
-  S: '#ebd45e',
-  Mg: '#48c78e',
-  Fe: '#d97736',
-  Cu: '#3fb5c9',
-  Si: '#c99b68',
+  H: '#ede5d5',
+  C: '#b59f84',
+  N: '#679be6',
+  O: '#e8756a',
+  P: '#edb447',
+  S: '#e4cc52',
+  Mg: '#52c288',
+  Fe: '#d97a38',
+  Cu: '#45b5c7',
+  Si: '#c99c6b',
 };
 
 const rgbCss = computed(() => {
@@ -145,7 +160,10 @@ const layout = computed(() => {
     }
   }
 
-  let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
   for (const p of pos) {
     if (p.x < minX) minX = p.x;
     if (p.x > maxX) maxX = p.x;
@@ -163,7 +181,7 @@ const layout = computed(() => {
       symbol: info.symbol,
       x: (pos[idx].x - cx) * scale,
       y: (pos[idx].y - cy) * scale,
-      r: info.symbol === 'H' ? 2.5 : info.metal ? 4.3 : 3.6,
+      r: info.symbol === 'H' ? 2.6 : info.metal ? 4.4 : 3.7,
       color: ATOM_COLORS[info.symbol] || '#cbb89d',
     };
   });
