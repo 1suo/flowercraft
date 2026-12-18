@@ -5,6 +5,8 @@ import {
   deserializeCanonicalContext,
   generateAqueductContext,
   mutateContextChemistry,
+  normalizeContext,
+  reactSpring,
   serializeCanonicalContext,
 } from '../../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../../src/flower/determinism.js';
@@ -112,4 +114,38 @@ describe('Procedural Molecular-Graph Chemistry & GeneVM', () => {
     expect(intent.permeability).toBeGreaterThan(0);
     expect(intent.edgeScale).toBeGreaterThanOrEqual(0.7);
   });
+});
+
+it('balances the whole spring for self-coupling, cleavage and distinct reactants', () => {
+  const spring = normalizeContext(BABYLON_AQUEDUCT_PRESETS[0]);
+  const inventory = (ctx: typeof spring) => {
+    const totals: Record<string, number> = { charge: 0 };
+    for (const { chemical, amount } of ctx.molecules) {
+      const units = Math.round(amount * 10000);
+      for (const node of chemical.nodes) {
+        totals[node.type] = (totals[node.type] || 0) + units;
+        totals.charge += node.charge * units;
+      }
+    }
+    return totals;
+  };
+  const initial = inventory(spring);
+  const water = spring.molecules.findIndex(m => m.chemical.formula === 'H2O');
+  const silicate = spring.molecules.findIndex(m => m.chemical.formula.includes('Si'));
+  for (const [a, b, mode] of [[water, water, 'condense'], [silicate, water, 'cleave'], [water, silicate, 'condense']] as const) {
+    const result = reactSpring(spring, a, b, mode);
+    expect(result).toBeTruthy();
+    expect(inventory(result!.context)).toEqual(initial);
+    expect(result!.context.molecules).not.toEqual(spring.molecules);
+  }
+  expect(reactSpring(spring, -1, water, 'condense')).toBeNull();
+  expect(inventory(spring)).toEqual(initial);
+});
+
+it('prevents copy number mutations from bypassing protected opcodes', () => {
+  const parent = Genotype.createArchetype('balanced', 17);
+  for (let seed = 0; seed < 40; seed++) {
+    const child = parent.mutate({ stride: 'wild', lockShape: true, rng: new DeterministicRng(seed) });
+    expect(child.genes).toHaveLength(parent.genes.length);
+  }
 });

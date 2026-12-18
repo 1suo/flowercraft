@@ -1,11 +1,9 @@
 <template>
-  <!-- Floating Top-Right Terrace & CJM Ascent Cards (04 // SOLAR LITHIC Layout) -->
-  <div class="pointer-events-none fixed top-[62px] right-3 sm:right-5 z-30 flex flex-col items-end gap-2 max-w-[320px]">
-    <!-- 1. Selected Terrace Elevation & Contextual Action Card -->
-    <div v-if="tile" class="pointer-events-auto ed-card px-3.5 py-2.5 w-full space-y-2">
+  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[60px] right-3 z-30 w-[min(19rem,94vw)]">
+    <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="text-xs font-extrabold uppercase tracking-wider">
-          TERRACE {{ romanTier(tile.elevation) }} · +{{ (tile.elevation + 1) * 12 }}m
+          TERRACE {{ romanTier(tile.elevation) }}
         </div>
         <span
           v-if="tile.unlocked"
@@ -14,14 +12,14 @@
         >
           💧 {{ Math.round(tile.irrigation * 100) }}%
         </span>
+        <button type="button" class="ed-btn !py-1" aria-label="Close inspector" @click="store.inspectorOpen = false">×</button>
       </div>
 
-      <!-- Terracotta Progress Bar matching screenshot! -->
-      <div class="h-1.5 w-full rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
+      <div v-if="tile.unlocked" class="h-1 w-full rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
         <div
           class="h-full rounded-full transition-all duration-300"
           :style="{
-            width: `${tile.unlocked ? Math.max(15, Math.round(tile.irrigation * 100)) : 10}%`,
+            width: `${Math.round(tile.irrigation * 100)}%`,
             background: 'var(--ed-terracotta)',
           }"
         />
@@ -34,7 +32,7 @@
             <div class="font-bold truncate">
               {{ tile.hasFlower ? tile.flowerName : tile.def.name }}
             </div>
-            <div class="text-[11px] truncate" style="color: var(--ed-text-muted)">
+            <div class="text-[11px]" style="color: var(--ed-text-muted)">
               <template v-if="tile.hasFlower">
                 Gen {{ tile.flowerGen }} · {{ tile.flowerSummary?.formLabel }} · Fit {{ Math.round((tile.flowerSummary?.fitness?.score || 0) * 100) }}%
               </template>
@@ -53,7 +51,7 @@
               class="ed-btn ed-btn-lapis !py-1 !px-2.5 !text-[11px] flex-1"
               @click="store.openTileInLab(tile.index)"
             >
-              🧬 Open in Lab
+              Study in lab
             </button>
             <button
               type="button"
@@ -77,7 +75,7 @@
               class="ed-btn ed-btn-terracotta !py-1 !px-2.5 !text-[11px] flex-1"
               @click="sowQuickFounder"
             >
-              🌱 Sow Founder Flora
+              Sow seed
             </button>
             <button
               type="button"
@@ -133,14 +131,14 @@
 
     <!-- 2. Guided Customer Journey Map (CJM) Milestone Card -->
     <div
-      v-if="activeChapter"
+      v-else-if="activeChapter && !store.activeBuildTool"
       class="pointer-events-auto ed-card px-3.5 py-2 w-full flex items-center justify-between gap-2.5"
     >
       <div class="min-w-0">
         <div class="text-[10px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-          STEP {{ store.cjmState.completedCount + 1 }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
+          {{ activeChapter.step }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
         </div>
-        <div class="text-[11px] leading-snug truncate" style="color: var(--ed-text-muted)">
+        <div class="text-[11px] leading-snug" style="color: var(--ed-text-muted)">
           {{ activeChapter.subtitle }}
         </div>
       </div>
@@ -148,7 +146,7 @@
         v-if="activeChapter.targetScreen !== 'garden'"
         type="button"
         class="ed-btn ed-btn-lapis shrink-0 !py-1 !px-2.5 !text-[11px]"
-        @click="uiStore.setScreen(activeChapter.targetScreen)"
+        @click="store.followChapter(activeChapter)"
       >
         {{ activeChapter.ctaLabel }} →
       </button>
@@ -158,22 +156,23 @@
   <!-- Banner When Planting a Specimen from Phyto-Lab or Lineage -->
   <div
     v-if="store.pendingPlantNodeId"
-    class="pointer-events-auto fixed top-[66px] left-1/2 -translate-x-1/2 z-40 ed-card px-4 py-2 flex items-center gap-3"
+    class="pointer-events-auto fixed top-[60px] right-3 max-w-[94vw] z-40 ed-card px-4 py-2 flex items-center gap-3"
   >
     <span class="text-xs font-bold" style="color: var(--ed-lapis)">
-      🌱 Click any unlocked Grove or Terrace block to plant your specimen
+      {{ store.tilesView.some(t => t.unlocked && t.blockType === 'grove' && !t.hasFlower)
+        ? 'Tap an outlined grove to plant.' : 'No free grove. Cancel to build one.' }}
     </span>
     <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.pendingPlantNodeId = null">
       Cancel
     </button>
   </div>
 
-  <!-- Bottom Modular Architecture Dock ("BUILD COSTS" matching 04 // SOLAR LITHIC Screenshot!) -->
-  <section class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
+  <!-- Build palette -->
+  <section v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
     <div class="mx-auto max-w-4xl">
       <div class="mb-1.5 flex items-center justify-between px-1">
         <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-widest" style="color: var(--ed-text)">
-          BUILD COSTS {{ store.activeBuildTool ? `· CLICK TILE TO PLACE ${store.activeBuildTool.toUpperCase()}` : '' }}
+          {{ store.activeBuildTool ? `Tap a terrace to place ${store.activeBuildTool}` : 'Build' }}
         </span>
         <button
           v-if="store.activeBuildTool"
@@ -182,27 +181,17 @@
           style="color: var(--ed-lapis)"
           @click="store.selectBuildTool(null)"
         >
-          Done Building
+          Cancel
         </button>
       </div>
 
       <div class="pointer-events-auto flex items-stretch gap-2 overflow-x-auto pb-1">
-        <!-- Inspect / Select Cursor Card -->
-        <button
-          type="button"
-          class="ed-build-card shrink-0 w-[86px] py-2 px-2 flex flex-col items-center justify-between text-center"
-          :class="store.activeBuildTool === null ? 'ed-build-card-active' : ''"
-          @click="store.selectBuildTool(null)"
-        >
-          <BlockIsoIcon type="inspect" />
-          <div class="text-[10px] font-extrabold uppercase tracking-wider mt-1">INSPECT</div>
-          <div class="text-[9.5px] font-semibold" style="color: var(--ed-text-muted)">Select Tile</div>
-        </button>
-
         <!-- Modular Blocks Catalog -->
         <button
           v-for="block in buildCards"
           :key="block.id"
+          :disabled="block.locked"
+          :aria-pressed="store.activeBuildTool === block.id"
           type="button"
           class="ed-build-card relative shrink-0 w-[92px] py-2 px-2 flex flex-col items-center justify-between text-center"
           :class="[

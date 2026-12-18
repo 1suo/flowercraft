@@ -160,7 +160,7 @@
           <div class="flex items-center justify-between">
             <div>
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                Sanctuary Architect Journey
+                Garden milestones
               </div>
               <div class="text-sm font-extrabold">
                 EDENICA · LVL {{ String(store.sanctuaryLevel).padStart(2, '0') }}
@@ -184,7 +184,7 @@
                   </span>
                   <span class="truncate">{{ ch.title }}</span>
                 </div>
-                <div class="text-[10.5px] truncate" style="color: var(--ed-text-muted)">
+                <div class="text-[11px]" style="color: var(--ed-text-muted)">
                   {{ ch.subtitle }}
                 </div>
               </div>
@@ -192,7 +192,7 @@
                 v-if="!ch.completed"
                 type="button"
                 class="ed-btn !py-1 !px-2 !text-[10.5px] shrink-0"
-                @click="uiStore.setScreen(ch.targetScreen)"
+                @click="store.followChapter(ch)"
               >
                 Go →
               </button>

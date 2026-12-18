@@ -107,9 +107,11 @@ export class EdenicaModularEcosystem {
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
+    const nextWorld = generateModularWorld({ seed: newSeed, size: WORLD_GRID_SIZE });
+    if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
     this._rng = new DeterministicRng(newSeed);
-    this.world = generateModularWorld({ seed: newSeed, size: WORLD_GRID_SIZE });
+    this.world = nextWorld;
     this.specimensByTile.clear();
 
     if (preserved.length > 0) {
@@ -130,15 +132,16 @@ export class EdenicaModularEcosystem {
 
     this._logEvent('Generated new procedural Hanging Gardens architecture');
     this._recordHistory();
+    return true;
+  }
+
+  canPlant(tileIndex) {
+    const tile = this.tiles[tileIndex];
+    return tile?.unlocked && tile.blockType === 'grove' && !this.specimensByTile.get(tileIndex)?.flower;
   }
 
   placeSpecimenOnTile(tileIndex, flower, { nodeId = null, pinned = false } = {}) {
-    const tile = this.tiles[tileIndex];
-    if (!tile || !tile.unlocked) return false;
-    if (tile.blockType !== 'grove') {
-      tile.blockType = 'grove';
-      recomputeWorldHydrology(this.world);
-    }
+    if (!this.canPlant(tileIndex)) return false;
     flower.physics.ledgeRadius = 0.44;
     this.specimensByTile.set(tileIndex, {
       tileIndex,
@@ -161,7 +164,13 @@ export class EdenicaModularEcosystem {
     const def = getBlockDef(blockType);
     if (!def) return { ok: false, reason: 'Unknown block type' };
 
-    // Remove flower if converting a grove into non-botanical architecture
+    if (this.specimensByTile.get(tileIndex)?.flower) {
+      return { ok: false, reason: 'Uproot the plant before replacing its grove.' };
+    }
+    if (tile.blockType === 'shrine' && def.id !== 'shrine'
+      && !this.tiles.some(t => t !== tile && t.unlocked && t.blockType === 'shrine')) {
+      return { ok: false, reason: 'Build another spring before replacing your last one.' };
+    }
     if (!def.canHoldFlower && this.specimensByTile.has(tileIndex)) {
       this.specimensByTile.delete(tileIndex);
     }

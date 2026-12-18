@@ -1,3 +1,5 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { useStore } from '../../src/store/index.js';
 import { describe, expect, it } from 'vitest';
 import { projectCjmState } from '../../src/contracts/cjm.js';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../src/flower/contextChemistry.js';
@@ -32,6 +34,10 @@ describe('Edenica Modular WFC World, Hydrology, CJM & Hybrid Selection', () => {
     const pinnedSlot = [...eco.specimensByTile.values()].find((s) => s.pinned && s.flower);
     expect(pinnedSlot).toBeDefined();
     const keeperId = pinnedSlot!.flower!.id;
+    expect(eco.setTileBlock(pinnedSlot!.tileIndex, 'pillar').ok).toBe(false);
+    expect(eco.canPlant(pinnedSlot!.tileIndex)).toBe(false);
+    const shrine = eco.tiles.find(t => t.unlocked && t.blockType === 'shrine')!;
+    expect(eco.canPlant(shrine.index)).toBe(false);
 
     // Unlock an outer parcel and build an aqueduct block
     const lockedTile = eco.tiles.find((t) => !t.unlocked)!;
@@ -93,4 +99,53 @@ describe('Edenica Modular WFC World, Hydrology, CJM & Hybrid Selection', () => {
     expect(cjm.completedCount).toBe(5);
     expect(cjm.level).toBeGreaterThanOrEqual(5);
   });
+});
+
+it('opens a playable core with a downhill spring, a canal and spare beds across seeds', () => {
+  for (let seed = 0; seed < 256; seed++) {
+    const { tiles } = generateModularWorld({ seed });
+    const core = tiles.filter(t => t.unlocked);
+    expect(core).toHaveLength(25);
+    expect(core.filter(t => t.blockType === 'grove').length).toBeGreaterThanOrEqual(6);
+    expect(core.filter(t => t.blockType === 'grove' && t.irrigation >= 0.45).length).toBeGreaterThanOrEqual(2);
+    expect(core.some(t => t.blockType === 'canal' && t.waterFlow > 0)).toBe(true);
+    for (const tile of core.filter(t => t.waterfallDrop)) {
+      const downstream = tiles[tile.index + [-7, 1, 7, -1][tile.facing]];
+      expect(downstream.waterFlow).toBeGreaterThan(0);
+      expect(tile.elevation - downstream.elevation).toBe(tile.waterfallDrop);
+    }
+  }
+});
+
+it('guides out-of-order progress and retires the guide after completion', () => {
+  expect(projectCjmState({ labGrows: 1 }).activeChapter?.step).toBe(1);
+  const claimedIds = projectCjmState().chapters.map(ch => ch.id);
+  expect(projectCjmState({ claimedIds }).activeChapter).toBeNull();
+});
+
+it('keeps garden and lab independent and retries failed planting without spending', () => {
+  setActivePinia(createPinia());
+  const store = useStore();
+  const garden = store.ecosystemRef;
+  garden.populateFounderGroves({ initialAge: 2 });
+  const slot = [...garden.specimensByTile.values()][0];
+  const before = { ...store.resources };
+  expect(store.buildBlockOnTile(slot.tileIndex, 'pillar')).toBe(false);
+  expect(store.resources).toEqual(before);
+  store.openTileInLab(slot.tileIndex);
+  store.growLabSpecimen(1);
+  expect(store.labTelemetry?.age).toBe(3);
+  expect(slot.flower.age).toBe(2);
+  store.setSpringFlowRate(0.42);
+  expect(store.labFlowerRef.context.infusionRate).toBe(0.42);
+  expect(slot.flower.context.infusionRate).toBe(0.42);
+  store.sowFounderOnTile(store.founderCatalog[0].seedKey, garden.tiles.find(t => garden.canPlant(t.index))!.index);
+  const nodeId = store.lineages[0].nodeId;
+  store.beginPlantingLineageInGarden(nodeId);
+  store.handleTileClick(slot.tileIndex);
+  expect(store.pendingPlantNodeId).toBe(nodeId);
+  store.uprootTileSpecimen(slot.tileIndex);
+  store.handleTileClick(slot.tileIndex);
+  expect(store.pendingPlantNodeId).toBeNull();
+  expect(garden.getSpecimenSlot(slot.tileIndex)?.nodeId).toBe(nodeId);
 });

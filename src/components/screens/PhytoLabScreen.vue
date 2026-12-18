@@ -16,7 +16,7 @@
               <span class="text-xs font-extrabold">{{ telemetry?.name || 'Edenica Specimen' }}</span>
             </div>
             <div class="mt-0.5 text-[11px] font-medium" style="color: var(--ed-text-muted)">
-              {{ telemetry?.formLabel || 'Seedling' }} · Age {{ telemetry?.age ?? 0 }} · {{ telemetry?.cellCount ?? 0 }} cells · {{ telemetry?.faceCount ?? 0 }} Δ faces
+              {{ telemetry?.formLabel || 'Seedling' }} · Age {{ telemetry?.age ?? 0 }} · {{ telemetry?.cellCount ?? 0 }} cells · {{ telemetry?.seedCount ?? 0 }} seeds
             </div>
           </div>
 
@@ -79,7 +79,7 @@
             :style="store.labMode !== 'ontogenesis' ? { color: 'var(--ed-text-muted)' } : {}"
             @click="store.labMode = 'ontogenesis'"
           >
-            1 · Ontogenesis &amp; GeneVM
+            Growth
           </button>
           <button
             type="button"
@@ -88,7 +88,7 @@
             :style="store.labMode !== 'breed' ? { color: 'var(--ed-text-muted)' } : {}"
             @click="switchToBreedingMode"
           >
-            2 · Artificial Selection (Breed)
+            Breeding
           </button>
         </div>
 
@@ -131,10 +131,10 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
-                  Genotype hg01 &amp; GeneVM Expression
+                  Gene activity
                 </div>
                 <div class="text-xs" style="color: var(--ed-text-muted)">
-                  Closed genus-0 triangular manifold (χ = V − E + F = 2) · Zero-jitter static XPBD
+                  Genes used across all cells in the last step
                 </div>
               </div>
               <span class="ed-pill-stone px-2.5 py-0.5 text-[11px] font-mono-num">
@@ -151,7 +151,7 @@
                 :style="gene.expressed ? { borderColor: 'var(--ed-lapis)' } : { opacity: 0.68 }"
               >
                 <div class="flex items-center justify-between text-[11px] font-extrabold">
-                  <span>Operon #{{ gene.index + 1 }}</span>
+                  <span>Gene {{ gene.index + 1 }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.2 text-[9.5px]"
                     :style="{
@@ -163,7 +163,7 @@
                   </span>
                 </div>
                 <div class="text-[10.5px] font-mono-num" style="color: var(--ed-text-muted)">
-                  {{ gene.ops }} VM ops · Bias {{ gene.bias }}
+                  {{ gene.ops }} ops · Threshold {{ gene.threshold }}
                 </div>
               </div>
             </div>
@@ -173,7 +173,7 @@
           <div class="ed-card p-4 space-y-2.5">
             <div class="flex items-center justify-between">
               <div class="text-xs font-extrabold uppercase tracking-wider">
-                Expressed Cellular Chromophores
+                Tissue pigments
               </div>
               <button
                 type="button"
@@ -220,10 +220,10 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                  Artificial Selection Workbench
+                  Choose parents
                 </div>
                 <div class="text-xs" style="color: var(--ed-text-muted)">
-                  Cross two lineages or mutate 1 parent, then select your favorite morphology
+                  Grow four seedlings, then keep one or plant it in an empty grove.
                 </div>
               </div>
               <button
@@ -239,14 +239,14 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label class="ed-card-muted p-2.5 flex flex-col gap-1 text-xs">
                 <span class="text-[10.5px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
-                  Pollen Co-Parent (Optional Crossover)
+                  Second parent
                 </span>
                 <select
                   v-model="store.labMateNodeId"
                   class="rounded-lg px-2 py-1 text-xs font-bold outline-none"
                   style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
                 >
-                  <option :value="null">Self-Pollination (Asexual Mutation)</option>
+                  <option :value="null">One parent · mutation only</option>
                   <option
                     v-for="mate in availableMates"
                     :key="mate.nodeId"
@@ -281,15 +281,15 @@
             <div class="flex flex-wrap items-center gap-3 text-xs font-semibold pt-0.5">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <input v-model="store.breeding.lockShape" type="checkbox" class="accent-[#264b82]" />
-                <span>Lock Shape Genes</span>
+                <span>Skip shape mutations</span>
               </label>
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <input v-model="store.breeding.lockColor" type="checkbox" class="accent-[#264b82]" />
-                <span>Lock Pigment Genes</span>
+                <span>Skip pigment mutations</span>
               </label>
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <input v-model="store.breeding.mutateChemistry" type="checkbox" class="accent-[#c46d52]" />
-                <span>Co-Evolve Spring Water</span>
+                <span>Vary seedling chemistry</span>
               </label>
             </div>
           </div>
@@ -386,19 +386,16 @@ const geneCards = computed(() => {
   void store.simRevision;
   const flw = store.labFlowerRef;
   if (!flw) return [];
-  return flw.genotype.genes.slice(0, 9).map((gene, index) => ({
+  return flw.genotype.getCompiledContracts().map((gene, index) => ({
     index,
     expressed: flw.expressedGenes.has(index),
-    ops: Math.floor((gene.program?.bytecode?.length || 0) / 4),
-    bias: Number(gene.promoter?.[0] ?? 0).toFixed(2),
+    ops: gene.opcodes.length,
+    threshold: gene.threshold.toFixed(2),
   }));
 });
 
 function switchToBreedingMode() {
   store.labMode = 'breed';
-  if (store.breedingCandidates.length === 0) {
-    store.generateLabBreedingBatch();
-  }
 }
 
 function onSwitchSpecimen(event) {

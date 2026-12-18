@@ -416,3 +416,37 @@ export function summarizeContextSpectrum(rawContext) {
     swatches: swatches.sort((a, b) => (b.chromophore * b.amount) - (a.chromophore * a.amount)),
   };
 }
+
+/** One graph reaction in the finite spring. Use fixed-point units so normalization
+ * cannot round a depleted reactant back into existence or clip a full product. */
+export function reactSpring(context, indexA, indexB, mode) {
+  const unary = mode === 'cyclize' || mode === 'cleave';
+  if (!unary && mode !== 'condense' && mode !== 'chelate') return null;
+  const stock = context.molecules;
+  const a = stock[indexA];
+  const b = unary ? null : stock[indexB];
+  if (!a || (!unary && !b)) return null;
+  const reaction = ChemicalRegistry.react(a.chemical, b?.chemical, mode);
+  if (!reaction?.products.length) return null;
+
+  const units = (entry) => Math.round(entry.amount * 10000);
+  const extent = Math.min(9500, Math.floor(units(a) / (a === b ? 2 : 1)), b ? units(b) : Infinity);
+  if (extent < 100) return null;
+  const balance = new Map(stock.map(m => [m.chemical.getStructuralKey(), { chemical: m.chemical, units: units(m) }]));
+  for (const input of [a, b]) {
+    if (input) balance.get(input.chemical.getStructuralKey()).units -= extent;
+  }
+  for (const chemical of reaction.products) {
+    const key = chemical.getStructuralKey();
+    const entry = balance.get(key) ?? { chemical, units: 0 };
+    entry.units += extent;
+    balance.set(key, entry);
+  }
+  const molecules = [];
+  for (const { chemical, units } of balance.values()) {
+    if (!units) continue;
+    if (units < 100 || units > 320000) return null;
+    molecules.push({ chemical, amount: units / 10000 });
+  }
+  return { context: normalizeContext({ ...context, molecules }), product: reaction.products[0] };
+}

@@ -79,7 +79,7 @@ function isCompatibleNeighbor(typeA, hA, typeB, hB) {
  * Guarantees:
  * - A high-tier Temple Spring Shrine (`h = 3` or highest peak)
  * - Continuous downhill river/aqueduct cascade (`shrine -> aqueduct -> waterfall sluices -> canal pool`)
- * - Connected ceremonial staircases across elevation drops
+ * - Ceremonial staircases across elevation drops
  * - A central Colonnade Pavilion focal point + fertile irrigated Grove beds ready for Edenica flora!
  */
 export function generateModularWorld({
@@ -110,63 +110,43 @@ export function generateModularWorld({
   }
   elevGrid[pavPos.z][pavPos.x] = Math.min(2, Math.max(1, elevGrid[pavPos.z][pavPos.x]));
 
-  // 1. Initialize WFC domains
+  // Choose a short, non-folding stream that needs little excavation. A
+  // level headrace leaves room for three visible falls before the canal.
+  const profile = [3, 3, 2, 1, 0];
+  let river = [];
+  let bestCost = Infinity;
+  function trace(path, cost) {
+    if (path.length === profile.length) {
+      if (cost < bestCost) {
+        bestCost = cost;
+        river = path;
+      }
+      return;
+    }
+    const last = path[path.length - 1];
+    for (const { dx, dz } of CARDINAL_DIRS) {
+      const x = last.x + dx;
+      const z = last.z + dz;
+      if (!inBounds(x, z, size) || (x === pavPos.x && z === pavPos.z)) continue;
+      if (path.some(t => t.x === x && t.z === z)) continue;
+      if (path.slice(0, -1).some(t => Math.abs(t.x - x) + Math.abs(t.z - z) === 1)) continue;
+      const outside = Math.max(Math.abs(x - center), Math.abs(z - center)) > initialUnlockedRadius;
+      const excavation = Math.abs(elevGrid[z][x] - profile[path.length]);
+      trace([...path, { x, z }], cost + excavation + (outside ? 10 : 0) + rng.next() * 0.4);
+    }
+  }
+  trace([peakPos], 0);
+  river.forEach(({ x, z }, i) => { elevGrid[z][x] = profile[i]; });
+
   const domains = Array.from({ length: size }, (_, z) =>
     Array.from({ length: size }, (__, x) => initialDomainForCell(x, z, elevGrid, size)),
   );
-
-  // Pin architectural anchors before collapsing remaining wave
-  domains[peakPos.z][peakPos.x] = new Set(['shrine']);
   domains[pavPos.z][pavPos.x] = new Set(['pavilion']);
-
-  // 2. Trace a guaranteed continuous downhill Aqueduct & Waterfall Sluice River from the Summit Shrine!
-  const riverPath = [{ x: peakPos.x, z: peakPos.z }];
-  const visitedRiver = new Set([`${peakPos.x},${peakPos.z}`]);
-  let cur = { x: peakPos.x, z: peakPos.z };
-
-  for (let step = 0; step < size * 2; step++) {
-    const curH = elevGrid[cur.z][cur.x];
-    const candidates = [];
-    for (const d of CARDINAL_DIRS) {
-      const nx = cur.x + d.dx;
-      const nz = cur.z + d.dz;
-      if (!inBounds(nx, nz, size)) continue;
-      if (nx === pavPos.x && nz === pavPos.z) continue;
-      if (visitedRiver.has(`${nx},${nz}`)) continue;
-      const nh = elevGrid[nz][nx];
-      if (nh <= curH && curH - nh <= 2) {
-        // Prefer descending gently toward h=0 canal moat while staying inside core early
-        const inCore = Math.max(Math.abs(nx - center), Math.abs(nz - center)) <= initialUnlockedRadius ? 1.5 : 0.7;
-        const dropScore = nh < curH ? 2.4 : 1.1;
-        candidates.push({ x: nx, z: nz, h: nh, dir: d.dir, weight: inCore * dropScore + rng.next() * 0.4 });
-      }
-    }
-    if (!candidates.length) break;
-    candidates.sort((a, b) => b.weight - a.weight);
-    const next = candidates[0];
-    visitedRiver.add(`${next.x},${next.z}`);
-    riverPath.push({ x: next.x, z: next.z });
-
-    // If current cell drops down into `next`, current cell (unless shrine) becomes a Waterfall Sluice!
-    if (next.h < curH && !(cur.x === peakPos.x && cur.z === peakPos.z)) {
-      domains[cur.z][cur.x] = new Set(['sluice']);
-    }
-    if (next.h === 0) {
-      domains[next.z][next.x] = new Set(['canal']);
-      // Extend canal moat by 1-2 adjacent h=0 tiles for a lush base pool
-      for (const d of CARDINAL_DIRS) {
-        const mx = next.x + d.dx;
-        const mz = next.z + d.dz;
-        if (inBounds(mx, mz, size) && elevGrid[mz][mx] === 0 && !(mx === pavPos.x && mz === pavPos.z)) {
-          domains[mz][mx] = new Set(['canal']);
-        }
-      }
-      break;
-    } else {
-      domains[next.z][next.x] = new Set(['aqueduct']);
-    }
-    cur = { x: next.x, z: next.z };
-  }
+  const visitedRiver = new Set();
+  river.forEach(({ x, z }, i) => {
+    visitedRiver.add(`${x},${z}`);
+    domains[z][x] = new Set([['shrine', 'sluice', 'aqueduct', 'sluice', 'canal'][i]]);
+  });
 
   // 3. Carve at least two Ceremonial Stairways across tier drops away from the river
   let stairsPlaced = 0;
@@ -187,7 +167,7 @@ export function generateModularWorld({
     }
   }
 
-  // 4. Wave Function Collapse Loop (Shannon entropy minimization + arc consistency propagation)
+  // 4. Wave Function Collapse Loop (minimum domain size + arc consistency propagation)
   const typeWeights = {
     grove: 3.4,
     plaza: 2.6,
@@ -342,18 +322,6 @@ export function generateModularWorld({
     }
   }
 
-  // Ensure at least 6 unlocked Grove tiles exist for starter founder flora
-  let unlockedGroves = tiles.filter((t) => t.unlocked && t.blockType === 'grove').length;
-  if (unlockedGroves < 6) {
-    for (const tile of tiles) {
-      if (unlockedGroves >= 6) break;
-      if (tile.unlocked && tile.blockType === 'plaza') {
-        tile.blockType = 'grove';
-        unlockedGroves++;
-      }
-    }
-  }
-
   const world = {
     version: 'edenica-world-1',
     seed,
@@ -361,6 +329,24 @@ export function generateModularWorld({
     tiles,
   };
 
+  recomputeWorldHydrology(world);
+  // Start with a legible water network. Dry channel pieces remain available to build.
+  for (const tile of tiles) {
+    if (tile.unlocked && getBlockDef(tile.blockType).waterConductive && !tile.waterFlow) {
+      tile.blockType = 'plaza';
+    }
+  }
+  // Reserve six beds, including two that actually receive enough water.
+  const beds = tiles.filter(t => t.unlocked && !getBlockDef(t.blockType).waterConductive && t.blockType !== 'pavilion');
+  beds.sort((a, b) => b.irrigation - a.irrigation);
+  const groves = beds.filter(t => t.blockType === 'grove');
+  for (const tile of beds) {
+    if (groves.length >= 6 && groves.filter(t => t.irrigation >= 0.45).length >= 2) break;
+    if (tile.blockType !== 'grove') {
+      tile.blockType = 'grove';
+      groves.push(tile);
+    }
+  }
   recomputeWorldHydrology(world);
   return world;
 }
@@ -415,8 +401,8 @@ export function recomputeWorldHydrology(world) {
         cur.waterConnections[d.dir] = true;
         nb.waterConnections[d.opp] = true;
 
-        if (nb.elevation < cur.elevation) {
-          cur.waterfallDrop = Math.max(cur.waterfallDrop, cur.elevation - nb.elevation);
+        if (cur.elevation - nb.elevation > cur.waterfallDrop) {
+          cur.waterfallDrop = cur.elevation - nb.elevation;
           cur.facing = d.dir;
         }
 
@@ -424,20 +410,6 @@ export function recomputeWorldHydrology(world) {
         if (nextFlow > nb.waterFlow + 0.02) {
           nb.waterFlow = nextFlow;
           queue.push(nb);
-        }
-      }
-    }
-  }
-
-  // Also orient sluices that pour over an edge into a lower canal/aqueduct
-  for (const t of tiles) {
-    if (t.blockType === 'sluice' && t.waterFlow > 0 && t.waterfallDrop === 0) {
-      for (const d of CARDINAL_DIRS) {
-        const nb = tileAt(t.x + d.dx, t.z + d.dz);
-        if (nb && nb.elevation < t.elevation) {
-          t.waterfallDrop = t.elevation - nb.elevation;
-          t.facing = d.dir;
-          break;
         }
       }
     }

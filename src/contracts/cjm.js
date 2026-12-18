@@ -3,7 +3,7 @@
  *
  * Connects the 4 core screens in a rewarding, self-explanatory gameplay arc:
  *   1. Garden (Modular Architecture, WFC Hydrology & Natural Ecology)
- *   2. Phyto-Lab (Close-up 3D Ontogenesis, GeneVM & Artificial Selection Breeding)
+ *   2. Phyto-Lab (Close-up 3D Ontogenesis, GeneVM & Breed a new variety Breeding)
  *   3. Alchemy (Procedural Molecular Graphs, Stoichiometric Reactions & Spring Infusions)
  *   4. Lineage (Phylogenetic Ancestry Tree, Portable EDENICA1 Seeds & TON DNA Store v5)
  */
@@ -11,8 +11,8 @@ export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'channel-waters',
     step: 1,
-    title: 'Aqueduct Ascent',
-    subtitle: 'Build an Aqueduct, Sluice, or Grove block on the terraces',
+    title: 'Shape the garden',
+    subtitle: 'Choose a block below, then tap a free terrace.',
     targetScreen: 'garden',
     ctaLabel: 'Build on Terrace',
     reward: { water: 70, flora: 40, stone: 90 },
@@ -21,8 +21,8 @@ export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'awaken-lab',
     step: 2,
-    title: 'Phyto-Lab Ontogenesis',
-    subtitle: 'Open a flower in Phyto-Lab and grow its 3D hypergraph mesh',
+    title: 'Grow a cutting',
+    subtitle: 'Advance your specimen by one growth step.',
     targetScreen: 'lab',
     ctaLabel: 'Open Phyto-Lab',
     reward: { water: 50, flora: 100, stone: 80 },
@@ -31,8 +31,8 @@ export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'royal-breeding',
     step: 3,
-    title: 'Artificial Selection',
-    subtitle: 'Breed 4 seedlings in Phyto-Lab and plant an evolved heir',
+    title: 'Breed a new variety',
+    subtitle: 'Grow four seedlings and keep one.',
     targetScreen: 'lab',
     ctaLabel: 'Breed Offspring',
     reward: { water: 80, flora: 120, stone: 130 },
@@ -42,7 +42,7 @@ export const CJM_CHAPTERS = Object.freeze([
     id: 'alchemical-spring',
     step: 4,
     title: 'Molecular Spring',
-    subtitle: 'Synthesize or infuse a molecular water source in Alchemy',
+    subtitle: 'Infuse a spring or run a reaction.',
     targetScreen: 'alchemy',
     ctaLabel: 'Open Alchemy',
     reward: { water: 110, flora: 140, stone: 120 },
@@ -52,7 +52,7 @@ export const CJM_CHAPTERS = Object.freeze([
     id: 'hanging-grandeur',
     step: 5,
     title: 'Hanging Gardens Expansion',
-    subtitle: 'Unlock an outer parcel & advance 3 seasons with irrigated Groves',
+    subtitle: 'Unlock an outer parcel and reach season 3.',
     targetScreen: 'garden',
     ctaLabel: 'Expand Sanctuary',
     reward: { water: 160, flora: 220, stone: 240 },
@@ -95,7 +95,7 @@ export function projectCjmState(progress = {}, worldStats = {}) {
     };
   });
 
-  const activeChapter = chapters.find((c) => !c.claimed) || chapters[chapters.length - 1];
+  const activeChapter = chapters.find((c) => !c.completed) ?? null;
   const completedCount = chapters.filter((c) => c.completed).length;
   const level = computeSanctuaryLevel({
     completedChapters: completedCount,

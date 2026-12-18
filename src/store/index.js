@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { computed, markRaw, ref, shallowRef } from 'vue';
+import { computed, markRaw, ref, shallowRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { retrieveRawInitData } from '@telegram-apps/sdk-vue';
 import { beginCell, Dictionary, toNano } from '@ton/core';
@@ -10,10 +10,10 @@ import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
 import { tonMessageAddress } from '../contracts/tonAddress.js';
 import { normalizeUserSnapshot } from '../contracts/userState.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
-import { ChemicalRegistry } from '../flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
+  reactSpring,
   mutateContextChemistry,
   normalizeContext,
   serializeCanonicalContext,
@@ -109,9 +109,10 @@ export const useStore = defineStore('edenica', () => {
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const simRevision = ref(0);
   const simSpeed = ref(0); // Calm manual season advance by default
+  const inspectorOpen = ref(false);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
   const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
-  const pendingPlantNodeId = ref(null); // When set, clicking a Grove/Terrace plants this lineage!
+  const pendingPlantNodeId = ref(null); // When set, clicking an empty grove plants this lineage!
   const founderCatalog = buildFounderLineages();
 
   // --- Phyto-Lab Active Specimen & Artificial Selection State ---
@@ -126,6 +127,17 @@ export const useStore = defineStore('edenica', () => {
     mutateChemistry: false,
   });
   const breedingCandidates = shallowRef([]);
+  watch([labMateNodeId, breeding], () => {
+    breedingCandidates.value = [];
+  }, { deep: true, flush: 'sync' });
+
+  function followChapter(chapter) {
+    if (chapter.targetScreen === 'lab') {
+      labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
+    }
+    if (chapter.targetScreen === 'garden') selectBuildTool(null);
+    uiStore.setScreen(chapter.targetScreen);
+  }
 
   // --- Lineage Registry & TON State ---
   const lineages = ref([]); // Array of { nodeId, name, genotypeHex, context, generation, parentNodeIds, tonDnaId, createdAt }
@@ -377,7 +389,7 @@ export const useStore = defineStore('edenica', () => {
       }
     }
 
-    if (!hydrated || ecosystemRef.value.getStats().plantedCount === 0) {
+    if (!hydrated) {
       ecosystemRef.value.populateFounderGroves({
         initialAge: 16,
         onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
@@ -486,6 +498,8 @@ export const useStore = defineStore('edenica', () => {
     if (!tile) return;
     selectedTileIndex.value = tileIndex;
 
+    inspectorOpen.value = !pendingPlantNodeId.value && (!activeBuildTool.value || !tile.unlocked);
+
     // 1. Locked outer parcel -> prompt / unlock if affordable
     if (!tile.unlocked) {
       return;
@@ -494,8 +508,7 @@ export const useStore = defineStore('edenica', () => {
     // 2. Pending lineage planting mode (from Lab or Lineage screen)
     if (pendingPlantNodeId.value) {
       const nodeId = pendingPlantNodeId.value;
-      pendingPlantNodeId.value = null;
-      plantLineageOnTile(nodeId, tileIndex);
+      if (plantLineageOnTile(nodeId, tileIndex)) pendingPlantNodeId.value = null;
       return;
     }
 
@@ -506,6 +519,7 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function selectBuildTool(typeId) {
+    inspectorOpen.value = false;
     activeBuildTool.value = activeBuildTool.value === typeId ? null : typeId;
     pendingPlantNodeId.value = null;
   }
@@ -541,8 +555,12 @@ export const useStore = defineStore('edenica', () => {
       return false;
     }
 
+    const result = ecosystemRef.value.setTileBlock(tileIndex, def.id);
+    if (!result.ok) {
+      uiStore.addToast({ type: 'info', title: 'Choose another terrace', message: result.reason });
+      return false;
+    }
     spendCost(def.cost);
-    ecosystemRef.value.setTileBlock(tileIndex, def.id);
     cjmProgress.value.blocksBuilt += 1;
     bumpSim();
     scheduleSave();
@@ -602,7 +620,10 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function generateNewProceduralWorld() {
-    ecosystemRef.value.regenerateWorld(Date.now(), { keepExistingFlora: true });
+    if (!ecosystemRef.value.regenerateWorld(Date.now(), { keepExistingFlora: true })) {
+      uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
+      return;
+    }
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
     if (firstGrove) selectedTileIndex.value = firstGrove.tileIndex;
     bumpSim();
@@ -651,7 +672,7 @@ export const useStore = defineStore('edenica', () => {
   function sowFounderOnTile(seedKey, tileIndex = selectedTileIndex.value) {
     const founder = founderCatalog.find((f) => f.seedKey === seedKey) || founderCatalog[0];
     const tile = ecosystemRef.value.tiles[tileIndex];
-    if (!founder || !tile || !tile.unlocked) return;
+    if (!founder || !ecosystemRef.value.canPlant(tileIndex)) return;
 
     const flw = new Flower({
       name: founder.name,
@@ -681,6 +702,8 @@ export const useStore = defineStore('edenica', () => {
   function loadFlowerIntoLab(flower, nodeId = null) {
     const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), { ledgeRadius: 0.5 });
     labFlowerRef.value = markRaw(cloned);
+    breedingCandidates.value = [];
+    labMateNodeId.value = null;
     labActiveNodeId.value = nodeId || flower.id;
     bumpSim();
   }
@@ -707,6 +730,8 @@ export const useStore = defineStore('edenica', () => {
     });
     flw.grow(18, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
     labFlowerRef.value = markRaw(flw);
+    breedingCandidates.value = [];
+    labMateNodeId.value = null;
     labActiveNodeId.value = item.nodeId;
     labMode.value = 'ontogenesis';
     uiStore.setScreen('lab');
@@ -730,7 +755,7 @@ export const useStore = defineStore('edenica', () => {
     const fresh = new Flower({
       name: labFlowerRef.value.name,
       genotype: labFlowerRef.value.genotype.clone(),
-      context: ecosystemRef.value.aqueductContext,
+      context: labFlowerRef.value.context,
       generation: labFlowerRef.value.generation,
       parentIds: labFlowerRef.value.parentIds,
       ledgeRadius: 0.5,
@@ -752,7 +777,7 @@ export const useStore = defineStore('edenica', () => {
     const batch = screenDiverseMutationBatch({
       primaryParentGenotype: labFlowerRef.value.genotype,
       secondaryParentGenotype: mateRecord ? mateRecord.genotypeHex : null,
-      context: ecosystemRef.value.aqueductContext,
+      context: labFlowerRef.value.context,
       parentGeneration: parentGen,
       parentNodeIds: parentIds,
       stride: breeding.value.stride,
@@ -775,13 +800,10 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function adoptBredCandidate(candidate, plantImmediately = false) {
-    if (breeding.value.mutateChemistry && candidate.context) {
-      ecosystemRef.value.setAqueductContext(candidate.context);
-    }
     const reg = registerLineage({
       name: candidate.flower.name,
       genotypeHex: candidate.genotypeHex,
-      context: ecosystemRef.value.aqueductContext,
+      context: candidate.context,
       generation: candidate.generation,
       parentIds: candidate.parentIds,
       persistRemote: true,
@@ -806,19 +828,18 @@ export const useStore = defineStore('edenica', () => {
   function beginPlantingLineageInGarden(nodeId = labActiveNodeId.value) {
     if (!nodeId) return;
     activeBuildTool.value = null;
+    inspectorOpen.value = false;
     pendingPlantNodeId.value = nodeId;
     uiStore.setScreen('garden');
-    uiStore.addToast({
-      type: 'info',
-      title: 'Select a Grove or Terrace Tile',
-      message: 'Click any unlocked tile in your Hanging Gardens to plant this specimen.',
-    });
   }
 
   function plantLineageOnTile(nodeId, tileIndex = selectedTileIndex.value) {
     const item = lineages.value.find((x) => x.nodeId === nodeId);
     const tile = ecosystemRef.value.tiles[tileIndex];
-    if (!item || !tile || !tile.unlocked) return false;
+    if (!item || !ecosystemRef.value.canPlant(tileIndex)) {
+      uiStore.addToast({ type: 'info', title: 'Choose an empty grove', message: 'Cancel planting to build another grove.' });
+      return false;
+    }
 
     const flw = new Flower({
       name: item.name,
@@ -849,14 +870,19 @@ export const useStore = defineStore('edenica', () => {
   }
 
   // --- Alchemy Spring Chemistry Actions (Screen 3) ---
+  function applySpring(context, credit = true) {
+    ecosystemRef.value.setAqueductContext(context);
+    labFlowerRef.value?.setContext(context);
+    breedingCandidates.value = [];
+    if (credit) cjmProgress.value.alchemyInfusions += 1;
+    bumpSim();
+    scheduleSave();
+  }
+
   function selectSpringPreset(presetKey) {
     const preset = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
     if (!preset) return;
-    ecosystemRef.value.setAqueductContext(preset);
-    if (labFlowerRef.value) labFlowerRef.value.setContext(preset);
-    cjmProgress.value.alchemyInfusions += 1;
-    bumpSim();
-    scheduleSave();
+    applySpring(preset);
     uiStore.addToast({
       type: 'success',
       title: `${preset.title} Infused`,
@@ -866,11 +892,7 @@ export const useStore = defineStore('edenica', () => {
 
   function brewNewMolecularSpring() {
     const brewed = generateAqueductContext(Date.now());
-    ecosystemRef.value.setAqueductContext(brewed);
-    if (labFlowerRef.value) labFlowerRef.value.setContext(brewed);
-    cjmProgress.value.alchemyInfusions += 1;
-    bumpSim();
-    scheduleSave();
+    applySpring(brewed);
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
@@ -878,44 +900,14 @@ export const useStore = defineStore('edenica', () => {
     });
   }
 
-  /**
-   * Runs a real stoichiometric catalytic reaction (`condense`, `cyclize`, `chelate`, `cleave`)
-   * between two molecules in the active spring and adds the resulting chromophore product!
-   */
   function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense') {
-    const mols = ecosystemRef.value.aqueductContext.molecules;
-    const entryA = mols[molIndexA] || mols[0];
-    const entryB = mols[molIndexB] || mols[1] || mols[0];
-    if (!entryA) return null;
-
-    const isUnary = mode === 'cyclize' || mode === 'cleave';
-    const res = ChemicalRegistry.react(entryA.chemical, isUnary ? null : entryB.chemical, mode);
-    if (!res || !res.products?.length) {
-      uiStore.addToast({
-        type: 'info',
-        title: 'No Reaction Pathway',
-        message: 'Try a different molecule pair or catalytic mode (Condense, Cyclize, Chelate, Cleave).',
-      });
+    const result = reactSpring(ecosystemRef.value.aqueductContext, molIndexA, molIndexB, mode);
+    if (!result) {
+      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The spring is unchanged.' });
       return null;
     }
-
-    const nextMols = mols.map((m) => ({ chemical: m.chemical, amount: m.amount }));
-    for (const prod of res.products) {
-      nextMols.push({ chemical: prod, amount: 0.95 });
-    }
-
-    const updated = normalizeContext({
-      ...ecosystemRef.value.aqueductContext,
-      title: `${ecosystemRef.value.aqueductContext.title.replace(/\s*✦$/, '')} ✦`,
-      molecules: nextMols,
-    });
-    ecosystemRef.value.setAqueductContext(updated);
-    if (labFlowerRef.value) labFlowerRef.value.setContext(updated);
-    cjmProgress.value.alchemyInfusions += 1;
-    bumpSim();
-    scheduleSave();
-
-    const mainProd = res.products[0];
+    applySpring(result.context);
+    const mainProd = result.product;
     uiStore.addToast({
       type: 'success',
       title: `Synthesized ${mainProd.formula}`,
@@ -926,11 +918,7 @@ export const useStore = defineStore('edenica', () => {
 
   function driftSpringChemistry() {
     const drifted = mutateContextChemistry(ecosystemRef.value.aqueductContext, Date.now(), 0.25);
-    ecosystemRef.value.setAqueductContext(drifted);
-    if (labFlowerRef.value) labFlowerRef.value.setContext(drifted);
-    cjmProgress.value.alchemyInfusions += 1;
-    bumpSim();
-    scheduleSave();
+    applySpring(drifted);
   }
 
   function setSpringFlowRate(rate) {
@@ -938,9 +926,7 @@ export const useStore = defineStore('edenica', () => {
       ...ecosystemRef.value.aqueductContext,
       infusionRate: rate,
     });
-    ecosystemRef.value.setAqueductContext(next);
-    bumpSim();
-    scheduleSave();
+    applySpring(next, false);
   }
 
   // --- Lineage & Seed Share Codes & TON DNA Store v5 (Screen 4) ---
@@ -1106,6 +1092,7 @@ export const useStore = defineStore('edenica', () => {
     ecosystemRef,
     simRevision,
     simSpeed,
+    inspectorOpen,
     selectedTileIndex,
     activeBuildTool,
     pendingPlantNodeId,
@@ -1128,6 +1115,7 @@ export const useStore = defineStore('edenica', () => {
     mintBusyNodeId,
 
     initializeSession,
+    followChapter,
     beginTonWalletSessionContext,
     setTonWalletProofStatus,
     requestTonProofChallenge,

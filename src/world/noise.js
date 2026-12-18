@@ -68,21 +68,13 @@ export function fbm2D(seed, x, z, octaves = 3, lacunarity = 2.05, gain = 0.5) {
  */
 export function generateSteppedElevationGrid(size = 7, seed = 2026) {
   const seedUint = typeof seed === 'number' ? (seed >>> 0) : stableHashUint(String(seed));
-  const cornerRotation = seedUint & 3;
   const grid = Array.from({ length: size }, () => new Int8Array(size));
 
   for (let z = 0; z < size; z++) {
     for (let x = 0; x < size; x++) {
-      let nx = x / Math.max(1, size - 1);
-      let nz = z / Math.max(1, size - 1);
-      if (cornerRotation === 1) {
-        const tmp = nx; nx = 1 - nz; nz = tmp;
-      } else if (cornerRotation === 2) {
-        nx = 1 - nx; nz = 1 - nz;
-      } else if (cornerRotation === 3) {
-        const tmp = nx; nx = nz; nz = 1 - tmp;
-      }
-
+      // Keep high terrain behind the playable foreground in the initial camera.
+      const nx = x / Math.max(1, size - 1);
+      const nz = z / Math.max(1, size - 1);
       // Acropolis rises toward (nx=0, nz=0) and descends toward the front river basin (nx=1, nz=1)
       const acropolisSlope = 1 - (nx * 0.52 + nz * 0.48);
       const organicNoise = fbm2D(seedUint, x * 0.42 + 3.1, z * 0.42 + 7.7, 3);
@@ -112,5 +104,5 @@ export function generateSteppedElevationGrid(size = 7, seed = 2026) {
     }
   }
 
-  return { grid, cornerRotation };
+  return { grid, cornerRotation: 0 };
 }

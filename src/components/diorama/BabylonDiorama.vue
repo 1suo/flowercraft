@@ -22,7 +22,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FLOWER_PREVIEW_MAX_BYTES, FLOWER_PREVIEW_QUALITIES, FLOWER_PREVIEW_SIZE } from '../../contracts/preview.js';
@@ -187,6 +187,18 @@ function createPalmCluster(pal, compact = false) {
 /**
  * Rebuilds the modular 3D block world whenever tile architecture, locks, or theme changes.
  */
+function disposeWorld() {
+  if (!worldGroup) return;
+  const resources = new Set();
+  worldGroup.traverse(object => {
+    if (object.geometry) resources.add(object.geometry);
+    if (object.material) resources.add(object.material);
+  });
+  scene.remove(worldGroup);
+  resources.forEach(resource => resource.dispose());
+  worldGroup = null;
+}
+
 function rebuildModularArchitecture() {
   if (!scene) return;
   const eco = store.ecosystemRef;
@@ -205,9 +217,7 @@ function rebuildModularArchitecture() {
     sunLight.color.setHex(pal.sunColor);
   }
 
-  if (worldGroup) {
-    scene.remove(worldGroup);
-  }
+  disposeWorld();
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
@@ -317,7 +327,7 @@ function rebuildModularArchitecture() {
     tileGroup.add(capDeck);
     pickableMeshes.push(capDeck);
 
-    const rotY = -tile.facing * (Math.PI / 2);
+    const rotY = (2 - tile.facing) * (Math.PI / 2);
 
     // 2. Superstructure by Modular Block Type
     if (tile.blockType === 'pillar') {
@@ -429,7 +439,7 @@ function rebuildModularArchitecture() {
         { idx: 3, ox: -0.40, oz: 0, sx: 0.54, sz: 0.50 },
       ];
       for (const arm of armDirs) {
-        if (tile.waterConnections[arm.idx] || (tile.blockType === 'sluice' && tile.facing === arm.idx)) {
+        if (tile.waterConnections[arm.idx]) {
           const stream = new THREE.Mesh(
             new THREE.BoxGeometry(arm.sx, 0.10, arm.sz),
             hasWater ? waterMat : dryChannelMat,
@@ -453,8 +463,8 @@ function rebuildModularArchitecture() {
       }
 
       // Vertical Waterfall Cascade if dropping to a lower neighbor!
-      if (hasWater && (tile.waterfallDrop > 0 || tile.blockType === 'sluice')) {
-        const dropTiers = Math.max(1, tile.waterfallDrop || 1);
+      if (hasWater && tile.waterfallDrop > 0) {
+        const dropTiers = tile.waterfallDrop;
         const fallH = dropTiers * TIER_HEIGHT + 0.08;
         const sluiceGroup = new THREE.Group();
         sluiceGroup.position.y = topY;
@@ -632,7 +642,7 @@ function rebuildModularArchitecture() {
 
   // Crisp Selection Outline Frame
   selectionFrameMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.56, 0.65, 4),
+    new THREE.RingGeometry(0.84, 0.92, 4),
     new THREE.MeshBasicMaterial({
       color: pal.selectRing,
       side: THREE.DoubleSide,
@@ -643,9 +653,18 @@ function rebuildModularArchitecture() {
   selectionFrameMesh.rotation.x = -Math.PI / 2;
   selectionFrameMesh.rotation.z = Math.PI / 4;
   worldGroup.add(selectionFrameMesh);
+  if (store.pendingPlantNodeId) {
+    for (const tile of eco.tiles.filter(t => eco.canPlant(t.index))) {
+      const marker = selectionFrameMesh.clone();
+      marker.position.set(tile.x * TILE_SIZE - halfOffset,
+        BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12, tile.z * TILE_SIZE - halfOffset);
+      worldGroup.add(marker);
+    }
+  }
 }
 
-function computeArchitectureSignature() {
+const architectureSignature = computed(() => {
+  void store.simRevision;
   const eco = store.ecosystemRef;
   if (!eco) return '';
   const tileSig = eco.tiles
@@ -654,8 +673,8 @@ function computeArchitectureSignature() {
       return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${hasFlw}`;
     })
     .join('|');
-  return `${uiStore.theme}::${eco.seed}::${tileSig}`;
-}
+  return `${Boolean(store.pendingPlantNodeId)}::${uiStore.theme}::${eco.seed}::${tileSig}`;
+});
 
 /**
  * Updates procedural flower vertex buffers ONLY during their 420ms growth unfold,
@@ -665,7 +684,7 @@ function syncFlowerGeometries(nowMs) {
   const eco = store.ecosystemRef;
   if (!eco) return;
 
-  const sig = computeArchitectureSignature();
+  const sig = architectureSignature.value;
   if (sig !== builtArchitectureSig) {
     builtArchitectureSig = sig;
     rebuildModularArchitecture();
@@ -679,10 +698,10 @@ function syncFlowerGeometries(nowMs) {
       const wx = selTile.x * TILE_SIZE - halfOffset;
       const wz = selTile.z * TILE_SIZE - halfOffset;
       const topY = selTile.unlocked
-        ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.04
+        ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.12
         : 0.14;
       selectionFrameMesh.position.set(wx, topY, wz);
-      selectionFrameMesh.visible = true;
+      selectionFrameMesh.visible = !store.pendingPlantNodeId;
     } else {
       selectionFrameMesh.visible = false;
     }
@@ -784,6 +803,7 @@ function onPointerDown(event) {
 }
 
 function onPointerMove(event) {
+  if (event.pointerType === 'touch') return;
   const idx = raycastTile(event.clientX, event.clientY);
   if (idx === null) {
     hoveredInfo.value = null;
@@ -902,21 +922,14 @@ function updateOrthographicFrustum() {
   renderer.setSize(w, h, false);
 
   const aspect = w / h;
-  const frustumHalfHeight = aspect < 0.85 ? 6.8 : 5.7;
+  const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
+  const frustumHalfHeight = Math.max(5.4, coreWidth * 0.52 / aspect);
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
   camera.top = frustumHalfHeight;
   camera.bottom = -frustumHalfHeight;
   camera.updateProjectionMatrix();
 }
-
-watch(
-  () => uiStore.theme,
-  () => {
-    builtArchitectureSig = '';
-    syncFlowerGeometries(performance.now());
-  },
-);
 
 onMounted(() => {
   const container = containerRef.value;
@@ -949,7 +962,7 @@ onMounted(() => {
   controls.target.set(0, 1.25, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.minZoom = 0.62;
+  controls.minZoom = 0.45;
   controls.maxZoom = 2.4;
   controls.minPolarAngle = 0.38;
   controls.maxPolarAngle = Math.PI * 0.44;
@@ -1022,6 +1035,7 @@ onBeforeUnmount(() => {
   if (animFrameId) cancelAnimationFrame(animFrameId);
   if (resizeObserver) resizeObserver.disconnect();
   if (controls) controls.dispose();
+  disposeWorld();
   if (renderer) renderer.dispose();
 });
 </script>

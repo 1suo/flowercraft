@@ -8,7 +8,7 @@
         class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl py-1.5 px-2 text-xs font-bold transition-all"
         :class="uiStore.activeScreen === tab.id ? 'ed-pill-lapis' : 'hover:opacity-80'"
         :style="uiStore.activeScreen !== tab.id ? { color: 'var(--ed-text-muted)' } : {}"
-        @click="onSelect(tab.id)"
+        @click="uiStore.setScreen(tab.id)"
       >
         <span class="text-sm leading-none">{{ tab.icon }}</span>
         <span class="text-[10.5px] sm:text-xs tracking-wide">{{ tab.label }}</span>
@@ -18,10 +18,8 @@
 </template>
 
 <script setup>
-import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 
-const store = useStore();
 const uiStore = useUiStore();
 
 const navTabs = [
@@ -31,10 +29,4 @@ const navTabs = [
   { id: 'lineage', icon: '🌿', label: 'Lineage' },
 ];
 
-function onSelect(id) {
-  uiStore.setScreen(id);
-  if (id === 'lab' && store.labMode === 'breed' && store.breedingCandidates.length === 0) {
-    store.generateLabBreedingBatch();
-  }
-}
 </script>

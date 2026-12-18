@@ -11,7 +11,7 @@
           <div class="flex items-start justify-between gap-3">
             <div>
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
-                Temple Spring Chemistry · hg-chem-1
+                Active spring
               </div>
               <h2 class="text-base font-extrabold mt-0.5">{{ summary.title }}</h2>
               <p class="text-xs mt-0.5" style="color: var(--ed-text-muted)">
@@ -28,19 +28,19 @@
           <!-- Aqueduct Flow Rate Slider -->
           <div class="ed-card-muted p-3 space-y-1.5">
             <div class="flex items-center justify-between text-xs font-bold">
-              <span>Aqueduct Mineral Concentration</span>
+              <span>Infusion per growth step</span>
               <span class="font-mono-num" style="color: var(--ed-lapis)">
                 {{ Math.round(summary.infusionRate * 100) }}%
               </span>
             </div>
             <input
               type="range"
-              min="0.15"
-              max="1.0"
-              step="0.05"
+              min="0.05"
+              max="0.95"
+              step="0.01"
               :value="summary.infusionRate"
               class="w-full accent-[#264b82] cursor-pointer"
-              @input="onFlowInput($event)"
+              @change="onFlowInput($event)"
             />
           </div>
 
@@ -89,17 +89,17 @@
         </div>
       </div>
 
-      <!-- Right Column: Stoichiometric Reaction Crucible & Molecular Graphs -->
+      <!-- Right Column: Combine molecules & Molecular Graphs -->
       <div class="lg:col-span-7 flex flex-col gap-3.5">
         <!-- Catalytic Reaction Crucible -->
         <div class="ed-card p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                Stoichiometric Reaction Crucible
+                Combine molecules
               </div>
               <div class="text-xs" style="color: var(--ed-text-muted)">
-                Atom- &amp; charge-conserving molecular graph reactions (Weisfeiler-Lehman canonical keys)
+                Reactants are consumed. The new mixture feeds the garden and lab.
               </div>
             </div>
             <span class="ed-pill-stone px-2.5 py-0.5 text-[11px] font-mono-num">
@@ -119,7 +119,7 @@
                 style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
               >
                 <option v-for="(m, idx) in molecules" :key="m.chemical.id + idx" :value="idx">
-                  {{ m.chemical.formula }} · {{ m.chemical.name }}
+                  {{ m.chemical.formula }} · {{ m.chemical.name }} × {{ m.amount }}
                 </option>
               </select>
             </label>
@@ -156,7 +156,7 @@
                 style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
               >
                 <option v-for="(m, idx) in molecules" :key="m.chemical.id + 'b' + idx" :value="idx">
-                  {{ m.chemical.formula }} · {{ m.chemical.name }}
+                  {{ m.chemical.formula }} · {{ m.chemical.name }} × {{ m.amount }}
                 </option>
               </select>
             </label>
@@ -211,7 +211,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../flower/contextChemistry.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
@@ -231,6 +231,15 @@ const summary = computed(() => store.aqueductSummary);
 const molecules = computed(() => {
   void store.simRevision;
   return store.ecosystemRef.aqueductContext.molecules || [];
+});
+
+// Normalization sorts by structure and may remove a depleted reactant.
+watch(molecules, (next, previous) => {
+  for (const index of [molIndexA, molIndexB]) {
+    const key = previous[index.value]?.chemical.getStructuralKey();
+    const found = next.findIndex(m => m.chemical.getStructuralKey() === key);
+    index.value = found >= 0 ? found : Math.min(index.value, next.length - 1);
+  }
 });
 
 const isUnaryMode = computed(

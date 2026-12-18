@@ -9,7 +9,7 @@
       <TopSanctuaryBar />
 
       <!-- Screen 1: Isometric Modular Hanging Gardens World & Architecture Dock -->
-      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[48px] pb-[48px]">
+      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[54px] pb-[168px]">
         <BabylonDiorama ref="dioramaRef" />
       </div>
       <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />

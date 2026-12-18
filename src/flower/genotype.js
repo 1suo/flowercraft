@@ -301,6 +301,9 @@ export class Genotype {
       return new Gene(mutatedOps.join(''));
     });
 
+    // Copy-number changes would bypass the mutation locks.
+    if (lockShape || lockColor) return new Genotype(nextGenes);
+
     // Structural genome evolution on wild/explore strides: duplicate & diverge a regulatory gene
     if (scale >= 1.0 && rand.chance(0.18 * scale) && nextGenes.length < config.genotype.bounds.maxGenes) {
       const donor = rand.pick(nextGenes).clone();

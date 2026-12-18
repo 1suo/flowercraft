@@ -1,13 +1,13 @@
 <template>
   <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
-    <div class="mx-auto flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+    <div class="mx-auto flex items-center justify-between gap-2 px-1.5 py-2 sm:px-5">
       <!-- Left & Center Editorial Pills (Exact 04 // SOLAR LITHIC Layout!) -->
-      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      <div class="resources flex items-center gap-1 sm:gap-2">
         <!-- Brand & Sanctuary Level Pill -->
         <div class="ed-pill-lapis px-3 py-1 text-xs tracking-wide flex items-center gap-1.5">
-          <span>EDENICA</span>
-          <span class="opacity-50">·</span>
-          <span class="font-mono-num">LVL {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
+          <span class="hidden lg:inline">EDENICA</span>
+          <span class="hidden lg:inline opacity-50">·</span>
+          <span aria-label="Level" class="font-mono-num"><span class="hidden sm:inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
         </div>
 
         <!-- Water Resource Pill -->
@@ -36,12 +36,13 @@
       <div class="relative flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="ed-btn ed-btn-lapis !py-1.5 !px-3 !text-xs"
+          class="ed-btn ed-btn-lapis !py-1.5 !px-1.5 sm:!px-3 !text-xs"
+          aria-label="Advance season"
           title="Advance 1 Season: grow irrigated groves, cascade chemistry & harvest resources"
           @click="store.stepSeason(1)"
         >
           <span>☀</span>
-          <span>Season {{ store.worldStats.season }} · Grow</span>
+          <span><span class="hidden md:inline">Season </span>{{ store.worldStats.season }}<span class="hidden sm:inline"> · Grow</span></span>
         </button>
 
         <button
@@ -98,7 +99,7 @@
             class="ed-btn ed-btn-gold w-full !justify-center mt-1"
             @click="store.generateNewProceduralWorld(); uiStore.menuOpen = false"
           >
-            ✦ Generate New World (WFC)
+            Regenerate terraces
           </button>
         </div>
       </div>
@@ -117,3 +118,12 @@ function cycleAutoSpeed() {
   store.simSpeed = store.simSpeed === 0 ? 1 : store.simSpeed === 1 ? 3 : 0;
 }
 </script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .resources > div { padding: 5px 6px; font-size: 11px; gap: 3px; white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .resources > div { padding-inline: 3px; font-size: 10px; }
+}
+</style>

@@ -141,6 +141,7 @@ export class Flower {
 
     for (let s = 0; s < steps; s++) {
       this.age++;
+      this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
       const rootDistances = this.hypergraph.computeRootDistances();
