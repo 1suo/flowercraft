@@ -105,8 +105,9 @@ export const useStore = defineStore('edenica', () => {
     claimedIds: [],
   });
 
-  // --- Modular WFC World & Garden State ---
+  // --- Modular World & Garden State ---
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
+  const layoutPreview = shallowRef(null);
   const simRevision = ref(0);
   const simSpeed = ref(0); // Calm manual season advance by default
   const inspectorOpen = ref(false);
@@ -135,7 +136,7 @@ export const useStore = defineStore('edenica', () => {
     if (chapter.targetScreen === 'lab') {
       labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
     }
-    if (chapter.targetScreen === 'garden') selectBuildTool(null);
+    if (chapter.targetScreen === 'garden') selectBuildTool(chapter.step === 1 ? 'grove' : null);
     uiStore.setScreen(chapter.targetScreen);
   }
 
@@ -512,6 +513,10 @@ export const useStore = defineStore('edenica', () => {
       return;
     }
 
+    if (activeBuildTool.value === 'expand') {
+      inspectorOpen.value = true;
+      return;
+    }
     // 3. Active modular build tool selected in bottom Build Dock!
     if (activeBuildTool.value) {
       buildBlockOnTile(tileIndex, activeBuildTool.value);
@@ -561,6 +566,7 @@ export const useStore = defineStore('edenica', () => {
       return false;
     }
     spendCost(def.cost);
+    activeBuildTool.value = null;
     cjmProgress.value.blocksBuilt += 1;
     bumpSim();
     scheduleSave();
@@ -588,6 +594,7 @@ export const useStore = defineStore('edenica', () => {
     }
     spendCost(cost);
     ecosystemRef.value.unlockTileParcel(tileIndex);
+    activeBuildTool.value = null;
     cjmProgress.value.parcelsUnlocked += 1;
     bumpSim();
     scheduleSave();
@@ -619,19 +626,35 @@ export const useStore = defineStore('edenica', () => {
     }
   }
 
+  function previewLayout(seed = Math.floor(Math.random() * 1000000)) {
+    const current = ecosystemRef.value;
+    const preview = new EdenicaModularEcosystem({ seed, aqueductContext: current.aqueductContext });
+    const beds = preview.tiles.filter(t => t.unlocked && t.blockType === 'grove')
+      .sort((a,b) => b.elevation - a.elevation);
+    const living = [...current.specimensByTile.values()].filter(s => s.flower);
+    living.slice(0,beds.length).forEach((slot,i) => {
+      preview.specimensByTile.set(beds[i].index, { ...slot, tileIndex: beds[i].index });
+    });
+    selectBuildTool(null);
+    uiStore.setScreen('garden');
+    layoutPreview.value = markRaw(preview);
+  }
+
   function generateNewProceduralWorld() {
-    if (!ecosystemRef.value.regenerateWorld(Date.now(), { keepExistingFlora: true })) {
+    const seed = layoutPreview.value?.seed ?? Date.now();
+    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true })) {
       uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
       return;
     }
+    layoutPreview.value = null;
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
     if (firstGrove) selectedTileIndex.value = firstGrove.tileIndex;
     bumpSim();
     scheduleSave();
     uiStore.addToast({
       type: 'success',
-      title: 'Procedural Sanctuary Generated',
-      message: 'Synthesized new Noise + WFC stepped terraces, rivers, and waterfall sluices.',
+      title: 'New terraces planted',
+      message: 'Layout ' + seed + ' is now your garden.',
     });
   }
 
@@ -760,7 +783,6 @@ export const useStore = defineStore('edenica', () => {
       parentIds: labFlowerRef.value.parentIds,
       ledgeRadius: 0.5,
     });
-    fresh.grow(6, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 8 });
     labFlowerRef.value = markRaw(fresh);
     bumpSim();
   }
@@ -1090,6 +1112,8 @@ export const useStore = defineStore('edenica', () => {
     sanctuaryLevel,
 
     ecosystemRef,
+    layoutPreview,
+    previewLayout,
     simRevision,
     simSpeed,
     inspectorOpen,

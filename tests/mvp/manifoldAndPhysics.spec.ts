@@ -1,3 +1,4 @@
+import { buildFounderLineages } from '../../src/data/babylonSeeds.js';
 import { describe, expect, it } from 'vitest';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../src/flower/contextChemistry.js';
 import { Flower } from '../../src/flower/flower.js';
@@ -60,4 +61,46 @@ describe('Closed 2-Manifold Mesh Hypergraph & Zero-Jitter Convergent XPBD Physic
     expect(restored.age).toBe(vine.age);
     expect(restored.hypergraph.validateManifold().valid).toBe(true);
   });
+});
+
+it('renders exactly the oriented tissue faces with settled cell coordinates and pigments', () => {
+  const flower = new Flower({ genotype: Genotype.createArchetype('balanced', 97) });
+  flower.grow(20);
+  const { positions, colors, faceCount } = flower.toRenderBuffers(1);
+  expect(faceCount).toBe(flower.hypergraph.faces.length);
+  expect(positions.length).toBe(faceCount * 9);
+  expect(colors.length).toBe(positions.length);
+  flower.hypergraph.faces.flat().forEach((id, i) => {
+    const { x, y, z } = flower.physics.getVertexPosition(id);
+    expect(Array.from(positions.slice(i * 3, i * 3 + 3))).toEqual([x, y, z]);
+    const cell = flower.cells.get(id)!;
+    const { r, g, b, luminescence } = cell.getAppearance();
+    [r,g,b].forEach((value,k) => expect(colors[i*3+k]).toBeCloseTo(Math.min(1,value*(1+0.35*luminescence)),5));
+  });
+});
+
+it('extends a local patch without opening the surface or exceeding the vertex budget', () => {
+  const hg = new Hypergraph({ maxVertices: 7 });
+  const result = hg.extendPatch(1, v => v === 0 ? -Infinity : 1);
+  expect(result?.newVertices.length).toBe(3);
+  expect(hg.validateManifold()).toEqual({ valid: true, V: 7, E: 15, F: 10, euler: 2 });
+  expect(hg.extendPatch(4, () => 1)).toBeNull();
+});
+
+it('changes tissue growth when only the spring varies and replays the same input', () => {
+  const genotype = buildFounderLineages()[0].genotypeHex;
+  const grow = (context: typeof BABYLON_AQUEDUCT_PRESETS[number]) => {
+    const plant = new Flower({ genotype, context });
+    plant.grow(16);
+    expect(plant.hypergraph.validateManifold().valid).toBe(true);
+    return {
+      faces: plant.hypergraph.faces,
+      pigment: plant.getTelemetrySummary().spectrum[0].id,
+      span: plant.getTelemetrySummary().span,
+    };
+  };
+  const outcomes = BABYLON_AQUEDUCT_PRESETS.map(grow);
+  expect(grow(BABYLON_AQUEDUCT_PRESETS[0])).toEqual(outcomes[0]);
+  expect(new Set(outcomes.map(o => o.faces.length)).size).toBeGreaterThan(1);
+  expect(new Set(outcomes.map(o => o.pigment)).size).toBeGreaterThan(1);
 });

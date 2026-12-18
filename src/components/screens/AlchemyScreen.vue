@@ -15,7 +15,7 @@
               </div>
               <h2 class="text-base font-extrabold mt-0.5">{{ summary.title }}</h2>
               <p class="text-xs mt-0.5" style="color: var(--ed-text-muted)">
-                Flows from Summit Shrines through Aqueducts &amp; Sluices into irrigated Groves
+                Try a new mixture, then grow your lab plant to see how its pigments respond.
               </p>
             </div>
             <div
@@ -25,6 +25,7 @@
             />
           </div>
 
+          <p v-if="legacyWater" class="text-xs font-semibold">This save uses the earlier element set. Choose New mixture to switch to procedural clusters. Saved seeds keep their original chemistry.</p>
           <!-- Aqueduct Flow Rate Slider -->
           <div class="ed-card-muted p-3 space-y-1.5">
             <div class="flex items-center justify-between text-xs font-bold">
@@ -44,6 +45,9 @@
             />
           </div>
 
+          <div class="flex gap-1 h-4 rounded-full overflow-hidden">
+            <span v-for="m in summary.swatches" :key="m.id" :style="{flex:m.amount,background:swatch(m.rgb)}" :title="m.name" />
+          </div>
           <!-- Spring Action Buttons -->
           <div class="grid grid-cols-2 gap-2">
             <button
@@ -51,22 +55,23 @@
               class="ed-btn ed-btn-lapis !py-2 !text-xs"
               @click="store.brewNewMolecularSpring()"
             >
-              ✦ Brew Procedural Spring
+              New mixture
             </button>
             <button
               type="button"
               class="ed-btn !py-2 !text-xs"
               @click="store.driftSpringChemistry()"
             >
-              ↻ Shift Mineral Balance
+              Vary amounts
             </button>
           </div>
         </div>
 
+        <button class="ed-btn" @click="uiStore.setScreen('lab')">Study the plant in Lab →</button>
         <!-- 4 Signature Mesopotamian Spring Presets -->
         <div class="ed-card p-4 space-y-2.5">
           <div class="text-xs font-extrabold uppercase tracking-wider">
-            Signature Sanctuary Waters
+            Sample mixtures
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
             <button
@@ -89,14 +94,14 @@
         </div>
       </div>
 
-      <!-- Right Column: Combine molecules & Molecular Graphs -->
+      <!-- Right Column: Reactions & Molecular Graphs -->
       <div class="lg:col-span-7 flex flex-col gap-3.5">
         <!-- Catalytic Reaction Crucible -->
         <div class="ed-card p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                Combine molecules
+                Reactions
               </div>
               <div class="text-xs" style="color: var(--ed-text-muted)">
                 Reactants are consumed. The new mixture feeds the garden and lab.
@@ -119,7 +124,7 @@
                 style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
               >
                 <option v-for="(m, idx) in molecules" :key="m.chemical.id + idx" :value="idx">
-                  {{ m.chemical.formula }} · {{ m.chemical.name }} × {{ m.amount }}
+                  {{ m.chemical.name }} × {{ m.amount }}
                 </option>
               </select>
             </label>
@@ -127,17 +132,17 @@
             <!-- Catalytic Mode -->
             <label class="ed-card-muted p-2.5 flex flex-col gap-1 text-xs">
               <span class="text-[10.5px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
-                Catalytic Pathway
+                Reaction
               </span>
               <select
                 v-model="reactionMode"
                 class="rounded-lg px-2 py-1 text-xs font-bold outline-none"
                 style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
               >
-                <option value="condense">Condense (A + B → Bond)</option>
-                <option value="cyclize">Cyclize (A → Ring Closure)</option>
-                <option value="chelate">Chelate (A + Metal → Complex)</option>
-                <option value="cleave">Cleave (A → Hydrolysis)</option>
+                <option value="condense">Join two clusters</option>
+                <option value="cyclize">Close a ring</option>
+                <option value="chelate">Join by affinity</option>
+                <option value="cleave">Split a bond</option>
               </select>
             </label>
 
@@ -156,7 +161,7 @@
                 style="background: var(--ed-card); color: var(--ed-text); border: 1px solid var(--ed-border)"
               >
                 <option v-for="(m, idx) in molecules" :key="m.chemical.id + 'b' + idx" :value="idx">
-                  {{ m.chemical.formula }} · {{ m.chemical.name }} × {{ m.amount }}
+                  {{ m.chemical.name }} × {{ m.amount }}
                 </option>
               </select>
             </label>
@@ -167,15 +172,15 @@
               ✦ Latest Product: <span class="font-mono-num font-bold">{{ lastSynthesized.formula }}</span> ({{ lastSynthesized.name }})
             </div>
             <div v-else class="text-xs" style="color: var(--ed-text-muted)">
-              Synthesized chromophores alter blossom pigments across all irrigated groves.
+              {{ reactionPreview ? 'Produces ' + reactionPreview.product.name : 'No available bond. Change the clusters or reaction.' }}
             </div>
 
             <button
               type="button"
               class="ed-btn ed-btn-terracotta !py-2 !px-4 !text-xs ml-auto"
-              @click="runCatalysis"
+              :disabled="!reactionPreview" @click="runCatalysis"
             >
-              ⚗ Catalyze Reaction
+              Run reaction
             </button>
           </div>
         </div>
@@ -184,7 +189,7 @@
         <div class="space-y-2 pb-3">
           <div class="flex items-center justify-between px-1">
             <span class="text-xs font-extrabold uppercase tracking-wider">
-              Dissolved Molecular Graphs in Active Spring
+              Dissolved clusters
             </span>
             <button
               type="button"
@@ -192,7 +197,7 @@
               style="color: var(--ed-lapis)"
               @click="uiStore.setScreen('garden')"
             >
-              View Irrigated Terraces →
+              Garden →
             </button>
           </div>
 
@@ -212,7 +217,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { BABYLON_AQUEDUCT_PRESETS } from '../../flower/contextChemistry.js';
+import { BABYLON_AQUEDUCT_PRESETS, reactSpring } from '../../flower/contextChemistry.js';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import MoleculeGraphCard from '../hud/MoleculeGraphCard.vue';
@@ -222,7 +227,7 @@ const uiStore = useUiStore();
 
 const presets = BABYLON_AQUEDUCT_PRESETS;
 const molIndexA = ref(0);
-const molIndexB = ref(1);
+const molIndexB = ref(Math.min(3, store.ecosystemRef.aqueductContext.molecules.length - 1));
 const reactionMode = ref('condense');
 const lastSynthesized = ref(null);
 
@@ -242,13 +247,25 @@ watch(molecules, (next, previous) => {
   }
 });
 
+const legacyWater = computed(() => molecules.value.some(m => m.chemical.nodes.some(n => n.type < 256)));
+
+const reactionPreview = computed(() => {
+  void molecules.value;
+  return reactSpring(store.ecosystemRef.aqueductContext, molIndexA.value, molIndexB.value, reactionMode.value);
+});
+
 const isUnaryMode = computed(
   () => reactionMode.value === 'cyclize' || reactionMode.value === 'cleave',
 );
 
+function swatch(rgb) {
+  return 'rgb(' + rgb.map(c => Math.round(c * 255)).join(',') + ')';
+}
+
 const springRgbCss = computed(() => {
-  const [r, g, b] = summary.value.dominantRgb || [0.3, 0.68, 0.72];
-  return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+  const parts = summary.value.swatches;
+  const total = parts.reduce((s,m) => s+m.amount,0);
+  return swatch([0,1,2].map(i => parts.reduce((s,m) => s+m.rgb[i]*m.amount,0)/total));
 });
 
 function onFlowInput(event) {
@@ -259,6 +276,7 @@ function onFlowInput(event) {
 }
 
 function runCatalysis() {
+  lastSynthesized.value = null;
   const prod = store.catalyzeCrucibleReaction(
     molIndexA.value,
     molIndexB.value,

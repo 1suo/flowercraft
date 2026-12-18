@@ -89,32 +89,13 @@ const props = defineProps({
   amount: { type: Number, default: 1.0 },
 });
 
-const ATOM_COLORS = {
-  H: '#ede5d5',
-  C: '#b59f84',
-  N: '#679be6',
-  O: '#e8756a',
-  P: '#edb447',
-  S: '#e4cc52',
-  Mg: '#52c288',
-  Fe: '#d97a38',
-  Cu: '#45b5c7',
-  Si: '#c99c6b',
-};
-
 const rgbCss = computed(() => {
   const [r, g, b] = props.chemical.optics.rgb;
   return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
 });
 
 const roleLabel = computed(() => {
-  const tr = props.chemical.traits;
-  if (props.chemical.formula === 'H2O') return 'Hydration & Turgor';
-  if (tr.photosynthetic >= 0.45) return 'Sunlight Capture';
-  if (tr.luminescence >= 0.25) return 'Twilight Glow';
-  if (tr.chromophore >= 0.35) return 'Blossom Pigment';
-  if (tr.rigidity >= 0.45) return 'Woody Stem Strength';
-  return 'Growth Nutrient';
+  return props.chemical.freeValence + ' open sites';
 });
 
 const layout = computed(() => {
@@ -182,7 +163,7 @@ const layout = computed(() => {
       x: (pos[idx].x - cx) * scale,
       y: (pos[idx].y - cy) * scale,
       r: info.symbol === 'H' ? 2.6 : info.metal ? 4.4 : 3.7,
-      color: ATOM_COLORS[info.symbol] || '#cbb89d',
+      color: `hsl(${Math.round(info.en*85)} 48% 58%)`,
     };
   });
 

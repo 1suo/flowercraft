@@ -64,12 +64,7 @@ export class Flower {
   }
 
   _deriveBotanicalName() {
-    const prefixes = ['Ishtar', 'Euphrates', 'Marduk', 'Ninurta', 'Lapis', 'Saffron', 'Babylon', 'Chaldea', 'Akitu', 'Ziggurat'];
-    const forms = ['Lotus', 'Cascade', 'Frond', 'tendril', 'Crown', 'Star', 'Plume', 'Vesper', 'iris', 'Calyx'];
-    const rng = new DeterministicRng(this.identityKey);
-    const p = rng.pick(prefixes);
-    const f = rng.pick(forms);
-    return `${p} ${f[0].toUpperCase()}${f.slice(1)}`;
+    return 'Seed ' + stableHashString(this.genotype.toHexString()).slice(-5).toUpperCase();
   }
 
   _initBootstrapOrganism() {
@@ -81,9 +76,7 @@ export class Flower {
         moisture: 0.8,
         structuralMass: v === 0 ? 0.65 : 0.34,
       });
-      for (const { chemical, amount } of this.context.molecules) {
-        cell.storeChemical(chemical, amount * 0.24);
-      }
+      cell.absorbFromReservoir(this.basinReservoir, 0.4, this.genotype.getCompiledContracts()[0]);
       this.cells.set(v, cell);
     }
     this.physics.syncFromFlower(this.hypergraph, this.cells);
@@ -175,7 +168,7 @@ export class Flower {
 
         // Root-proximal cells drink heavily from the stone basin; distal cells rely on vascular transport
         const rootProximity = 1 / (1 + hop * 0.65);
-        cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture);
+        cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture, compiled[cell.lastGeneIndex] || compiled[0]);
 
         const degree = this.hypergraph.degree(v);
         const state8 = cell.updateStateVector(apexSignal, degree);
@@ -194,7 +187,8 @@ export class Flower {
             if (nb && nb.energy > cell.energy + 0.04) sharperNeighbors++;
           }
           const lateralFactor = 1 / (1 + sharperNeighbors * 0.65);
-          const priority = intent.rewriteWeight * lateralFactor * (0.5 + apexSignal * 0.5);
+          const priority = intent.rewriteWeight * lateralFactor * (0.18 + apexSignal ** 2)
+            * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
           if (priority > 0.14) {
             rewriteRequests.push({
               vertexId: v,
@@ -223,7 +217,14 @@ export class Flower {
           const parentCell = this.cells.get(req.vertexId);
           if (!parentCell || !parentCell.canDivide(0.36)) continue;
 
-          const res = this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
+          // A contiguous patch can divide together only when all three cells
+          // can pay. Otherwise the initiating cell performs its own local edit.
+          const patch = req.family === 'tip-extrude' && this.hypergraph.extendPatch(req.vertexId, id => {
+            const cell = this.cells.get(id);
+            if (usedNeighborhood.has(id) || !cell.canDivide(0.36)) return -Infinity;
+            return (rootDistances.get(id) || 0) + cell.energy + cell.state8[4] + cell.polarPump;
+          });
+          const res = patch || this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
           if (!res.applied) continue;
 
           appliedCount++;
@@ -234,9 +235,14 @@ export class Flower {
 
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
-            const daughter = parentCell.spawnDaughter(newId);
+            const source = patch ? this.cells.get(patch.sources[k]) : parentCell;
+            const daughter = source.spawnDaughter(newId);
             this.cells.set(newId, daughter);
-            const anchor = res.anchorTriangles?.[0]
+            if (patch) {
+              this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
+              continue;
+            }
+            const anchor = res.anchorTriangles?.[k]
               || res.anchorEdges?.[0]?.slice(0, 2)
               || this.hypergraph.getNeighbors(newId);
             const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
@@ -282,21 +288,21 @@ export class Flower {
         cell.energy = clamp01(cell.energy - eFlux);
         nb.energy = clamp01(nb.energy + eFlux);
 
-        // Share top mobile molecule down concentration gradient
-        let topEntry = null;
-        for (const entry of cell.chemicals.values()) {
-          if (!topEntry || entry.amount * entry.chemical.traits.mobility > topEntry.amount * topEntry.chemical.traits.mobility) {
-            topEntry = entry;
+        // Transport follows the chemical gradient in either direction. A cell
+        // number only determines which end visits an edge first.
+        for (const [source, sink] of [[cell, nb], [nb, cell]]) {
+          let mobile;
+          let flux = 0;
+          for (const [key, entry] of source.chemicals) {
+            const delta = entry.amount - (sink.chemicals.get(key)?.amount || 0);
+            const rate = delta * entry.chemical.traits.mobility;
+            if (rate > flux) { mobile = entry; flux = rate; }
           }
-        }
-        if (topEntry && topEntry.amount > 0.12) {
-          const sk = topEntry.chemical.getStructuralKey();
-          const nbAmt = nb.chemicals.get(sk)?.amount || 0;
-          if (topEntry.amount > nbAmt + 0.05) {
-            const transfer = (topEntry.amount - nbAmt) * 0.12 * topEntry.chemical.traits.mobility;
-            topEntry.amount -= transfer;
-            nb.storeChemical(topEntry.chemical, transfer);
-            cell._chemRevision++;
+          if (flux > 0.05) {
+            const transfer = flux * 0.12;
+            mobile.amount -= transfer;
+            sink.storeChemical(mobile.chemical, transfer);
+            source._chemRevision++;
           }
         }
       }
@@ -404,8 +410,7 @@ export class Flower {
     let maxY = 0.2;
     let minY = 0;
     let maxR = 0.2;
-    let avgTropism = 0;
-    let avgCurvature = 0;
+
 
     for (const [v, cell] of this.cells.entries()) {
       const pos = this.physics.getVertexPosition(v);
@@ -413,8 +418,7 @@ export class Flower {
       if (pos.y < minY) minY = pos.y;
       const r = Math.hypot(pos.x, pos.z);
       if (r > maxR) maxR = r;
-      avgTropism += cell.morphogenesis.tropism;
-      avgCurvature += Math.abs(cell.morphogenesis.curvature);
+
 
       for (const [sk, entry] of cell.chemicals.entries()) {
         const existing = speciesTotals.get(sk);
@@ -435,8 +439,7 @@ export class Flower {
     }
 
     const n = Math.max(1, this.cells.size);
-    avgTropism /= n;
-    avgCurvature /= n;
+
 
     const spectrum = [...speciesTotals.values()]
       .sort((a, b) => (b.amount * (0.25 + b.chromophore)) - (a.amount * (0.25 + a.chromophore)))
@@ -446,11 +449,7 @@ export class Flower {
         amount: Number((item.amount / n).toFixed(2)),
       }));
 
-    let formLabel = 'Terrace Shrub';
-    if (minY < -0.18 || avgTropism < -0.12) formLabel = 'Hanging Cascade';
-    else if (maxY > maxR * 1.65) formLabel = 'Solar Spire';
-    else if (this.fitness.reproductiveBloom > 0.36 && avgCurvature > 0.22) formLabel = 'Star Corolla';
-    else if (maxR > maxY * 1.15) formLabel = 'Canopy Frond';
+    const formLabel = `${this.hypergraph.faceCount} faces · ${(maxY - minY).toFixed(2)} high`;
 
     return {
       id: this.id,
@@ -472,10 +471,6 @@ export class Flower {
     };
   }
 
-  /**
-   * Produces non-indexed flat triangle buffers for crisp faceted pixel-shader rendering in Three.js,
-   * smoothly interpolating `prevPx -> px` during organic growth transitions (`lerp` in [0, 1]).
-   */
   toRenderBuffers(lerp = 1.0) {
     const tRaw = clamp01(lerp);
     // Smoothstep easing for graceful unfolding of new leaves, stems, and petals
@@ -497,7 +492,7 @@ export class Flower {
         const vid = verts[k];
         const idx = this.physics.idToIndex.get(vid) ?? 0;
         const cell = this.cells.get(vid);
-        const app = cell ? cell.getAppearance(vid <= 3 && this.cells.size > 8) : { r: 0.25, g: 0.55, b: 0.32, luminescence: 0 };
+        const app = cell.getAppearance();
 
         const o = base + k * 3;
         positions[o] = this.physics.prevPx[idx] * invT + this.physics.px[idx] * t;
@@ -515,7 +510,7 @@ export class Flower {
       if (vid === 0) continue;
       if (cell.bloom > 0.34) {
         const idx = this.physics.idToIndex.get(vid) ?? 0;
-        const app = cell.getAppearance(false);
+        const app = cell.getAppearance();
         bloomAnchors.push({
           x: this.physics.prevPx[idx] * invT + this.physics.px[idx] * t,
           y: this.physics.prevPy[idx] * invT + this.physics.py[idx] * t,

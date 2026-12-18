@@ -1,5 +1,5 @@
 <template>
-  <div :class="uiStore.activeScreen === 'garden' ? 'bottom-[188px]' : 'bottom-16'" role="status" class="pointer-events-none fixed left-3 z-50 flex flex-col gap-2 max-w-xs">
+  <div :class="uiStore.activeScreen === 'garden' ? 'bottom-[236px]' : 'bottom-16'" role="status" class="pointer-events-none fixed left-3 z-50 flex flex-col gap-2 max-w-xs">
     <div
       v-for="toast in uiStore.toasts.slice(0, 1)"
       :key="toast.id"

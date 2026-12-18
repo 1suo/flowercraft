@@ -1,261 +1,81 @@
 import { config } from '../config.js';
-import { Chemical, ChemicalRegistry, ELEMENTS, resolveElementZ } from './chemical.js';
+import { Chemical, ChemicalRegistry, elementInfo } from './chemical.js';
 import { clamp, clamp01, DeterministicRng, stableHashString } from './determinism.js';
 
 export const CONTEXT_VERSION = config.chemistry.version; // 'hg-chem-1'
 
-function makeMol(id, name, atomSymbols, edgeTuples, charges = {}) {
-  const nodes = atomSymbols.map((sym, idx) => ({
-    id: idx,
-    type: resolveElementZ(sym),
-    charge: charges[idx] || 0,
-  }));
-  const edges = edgeTuples.map(([a, b, order = 1]) => ({ a, b, order }));
-  return ChemicalRegistry.register(new Chemical({ id, name, nodes, edges }));
+// Sample a sparse, heavy-tailed atom inventory before any bonds exist.
+// Each draw removes exactly one unit. Exhausted valences start a new graph.
+function sampleInventory(rng, count) {
+  const weights = new Map();
+  const variety = rng.int(4, 8);
+  while (weights.size < variety) weights.set(256 + rng.int(0, 255), 10 ** rng.range(0, 1.5));
+  const atoms = [...weights.keys()];
+  const total = atoms.reduce((sum, type) => sum + weights.get(type), 0);
+  while (atoms.length < count) {
+    let choice = rng.next() * total;
+    for (const [type, weight] of weights) {
+      choice -= weight;
+      if (choice <= 0) { atoms.push(type); break; }
+    }
+  }
+  return atoms;
 }
 
-function buildPresetContexts() {
-  // Common foundational molecules
-  const water = makeMol('mol_water', 'Aqua Euphrates', ['O', 'H', 'H'], [[0, 1, 1], [0, 2, 1]]);
-  const silicate = makeMol('mol_silicate', 'Terracotta Silicate', ['Si', 'O', 'O', 'H', 'H'], [[0, 1, 2], [0, 2, 1], [2, 3, 1], [0, 4, 1]]);
-  const pyrrole = makeMol(
-    'mol_pyrrole',
-    'Pyrrole Precursor',
-    ['N', 'C', 'C', 'C', 'C', 'H'],
-    [[0, 1, 1], [1, 2, 2], [2, 3, 1], [3, 4, 2], [4, 0, 1], [0, 5, 1]],
-  );
-  const mgChlorin = makeMol(
-    'mol_mg_chlorin',
-    'Chlorin Emerald',
-    ['Mg', 'N', 'N', 'C', 'C', 'C', 'C', 'O'],
-    [[0, 1, 1], [0, 2, 1], [1, 3, 2], [3, 4, 1], [4, 2, 2], [2, 5, 1], [5, 6, 2], [6, 1, 1], [4, 7, 2]],
-  );
-  const flavylium = makeMol(
-    'mol_flavylium',
-    'Ishtar Rose Flavylium',
-    ['O', 'C', 'C', 'C', 'C', 'C', 'O', 'H'],
-    [[0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1], [3, 6, 1], [6, 7, 1]],
-    { 0: 1 },
-  );
-  const carotene = makeMol(
-    'mol_saffron',
-    'Babylon Saffron Polyene',
-    ['C', 'C', 'C', 'C', 'C', 'C', 'O', 'H'],
-    [[0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 6, 2], [0, 7, 1]],
-  );
-  const cuAzurin = makeMol(
-    'mol_cu_lapis',
-    'Lapis Azurin Complex',
-    ['Cu', 'N', 'N', 'S', 'C', 'C', 'C'],
-    [[0, 1, 1], [0, 2, 1], [0, 3, 1], [1, 4, 2], [4, 5, 1], [5, 2, 2], [3, 6, 1]],
-  );
-  const luciferin = makeMol(
-    'mol_luciferin',
-    'Nocturne Thiazole',
-    ['P', 'O', 'S', 'N', 'C', 'C', 'C'],
-    [[0, 1, 2], [0, 4, 1], [4, 2, 1], [2, 5, 1], [5, 3, 2], [3, 6, 1], [6, 4, 2]],
-  );
-  const fePhenolic = makeMol(
-    'mol_fe_amber',
-    'Cedar Iron Tannin',
-    ['Fe', 'O', 'O', 'C', 'C', 'C', 'C'],
-    [[0, 1, 1], [0, 2, 1], [1, 3, 1], [3, 4, 2], [4, 5, 1], [5, 6, 2], [6, 2, 1]],
-  );
-  const phosphate = makeMol(
-    'mol_phosphate',
-    'Vital Phosphate',
-    ['P', 'O', 'O', 'O', 'H', 'H'],
-    [[0, 1, 2], [0, 2, 1], [0, 3, 1], [2, 4, 1], [3, 5, 1]],
-  );
-
-  return [
-    {
-      key: 'euphrates-spring',
-      title: 'Euphrates Spring',
-      subtitle: 'Balanced river minerals, emerald chlorin & rose blossoms',
-      version: CONTEXT_VERSION,
-      infusionRate: 0.28,
-      molecules: [
-        { chemical: water, amount: 2.6 },
-        { chemical: mgChlorin, amount: 1.45 },
-        { chemical: pyrrole, amount: 1.2 },
-        { chemical: flavylium, amount: 0.95 },
-        { chemical: silicate, amount: 0.85 },
-        { chemical: phosphate, amount: 0.9 },
-      ],
-    },
-    {
-      key: 'ishtar-lapis',
-      title: 'Ishtar Lapis Cistern',
-      subtitle: 'Copper-azurin cyan luminescence & golden polyene stars',
-      version: CONTEXT_VERSION,
-      infusionRate: 0.30,
-      molecules: [
-        { chemical: water, amount: 2.3 },
-        { chemical: cuAzurin, amount: 1.65 },
-        { chemical: mgChlorin, amount: 1.05 },
-        { chemical: carotene, amount: 1.15 },
-        { chemical: luciferin, amount: 0.95 },
-        { chemical: pyrrole, amount: 0.9 },
-      ],
-    },
-    {
-      key: 'solar-nectar',
-      title: 'Solar Hanging Wine',
-      subtitle: 'High-energy anthocyanins, saffron polyenes & warm cedar',
-      version: CONTEXT_VERSION,
-      infusionRate: 0.32,
-      molecules: [
-        { chemical: water, amount: 2.1 },
-        { chemical: flavylium, amount: 1.75 },
-        { chemical: carotene, amount: 1.5 },
-        { chemical: mgChlorin, amount: 1.1 },
-        { chemical: fePhenolic, amount: 0.85 },
-        { chemical: phosphate, amount: 1.0 },
-      ],
-    },
-    {
-      key: 'moonlit-canal',
-      title: 'Moonlit Paludarium',
-      subtitle: 'Bioluminescent thiazoles, deep jade moss & bog minerals',
-      version: CONTEXT_VERSION,
-      infusionRate: 0.26,
-      molecules: [
-        { chemical: water, amount: 2.8 },
-        { chemical: luciferin, amount: 1.7 },
-        { chemical: cuAzurin, amount: 1.25 },
-        { chemical: mgChlorin, amount: 1.35 },
-        { chemical: fePhenolic, amount: 0.9 },
-        { chemical: silicate, amount: 0.8 },
-      ],
-    },
-  ];
-}
-
-export const BABYLON_AQUEDUCT_PRESETS = buildPresetContexts();
-
-/**
- * Generates a connected, valence-valid procedural molecule from a seeded RNG.
- */
-export function generateProceduralMolecule(rng, {
-  minAtoms = 4,
-  maxAtoms = 10,
-  conjugationBias = 0.45,
-  metalProbability = 0.25,
-  heteroBias = 0.35,
-} = {}) {
-  const count = rng.int(minAtoms, maxAtoms);
+function assemble(rng, inventory, limit) {
   const nodes = [];
-  const remainingValence = [];
-
-  for (let i = 0; i < count; i++) {
-    let z = 6; // Carbon backbone
-    if (i === 0 && rng.chance(metalProbability)) {
-      z = rng.pick([12, 29, 26]); // Mg, Cu, Fe
-    } else if (rng.chance(heteroBias)) {
-      z = rng.pick([7, 8, 15, 16, 14]);
-    } else if (i > 2 && rng.chance(0.22)) {
-      z = 1; // Terminal H
-    }
-    const charge = (z === 8 || z === 7) && rng.chance(0.12) ? 1 : 0;
-    nodes.push({ id: i, type: z, charge });
-    remainingValence.push(Math.max(1, ELEMENTS[z].valence + charge));
-  }
-
+  const free = [];
   const edges = [];
-  const hasEdge = new Set();
-
-  // Build spanning tree first so molecule is guaranteed connected
-  for (let i = 1; i < count; i++) {
-    const candidates = [];
-    for (let j = 0; j < i; j++) {
-      if (remainingValence[j] > 0) candidates.push(j);
-    }
-    const parent = candidates.length ? rng.pick(candidates) : i - 1;
-    const canDouble = remainingValence[parent] >= 2 && remainingValence[i] >= 2
-      && nodes[parent].type !== 1 && nodes[i].type !== 1;
-    const order = canDouble && rng.chance(conjugationBias) ? 2 : 1;
-    edges.push({ a: parent, b: i, order });
-    hasEdge.add(`${parent}:${i}`);
-    remainingValence[parent] = Math.max(0, remainingValence[parent] - order);
-    remainingValence[i] = Math.max(0, remainingValence[i] - order);
+  while (inventory.length && nodes.length < limit) {
+    const hosts = free.flatMap((slots, i) => Array(slots).fill(i));
+    if (nodes.length && !hosts.length) break;
+    const [type] = inventory.splice(rng.int(0, inventory.length - 1), 1);
+    const id = nodes.length;
+    nodes.push({ id, type, charge: 0 });
+    free.push(elementInfo(type).valence);
+    if (!id) continue;
+    const a = rng.pick(hosts);
+    const order = Math.min(free[a], free[id], rng.chance(0.35) ? 2 : 1);
+    edges.push({ a, b: id, order });
+    free[a] -= order;
+    free[id] -= order;
   }
-
-  // Optional ring closure if open valences remain
-  if (count >= 5 && rng.chance(0.55)) {
-    for (let tries = 0; tries < 6; tries++) {
-      const a = rng.int(0, count - 2);
-      const b = rng.int(a + 1, count - 1);
-      if (nodes[a].type === 1 || nodes[b].type === 1) continue;
-      if (remainingValence[a] >= 1 && remainingValence[b] >= 1 && !hasEdge.has(`${a}:${b}`)) {
+  for (let a = 0; a < nodes.length; a++) {
+    for (let b = a + 2; b < nodes.length && free[a]; b++) {
+      if (!free[b] || edges.some(e => e.a === a && e.b === b)) continue;
+      const contrast = Math.abs(elementInfo(nodes[a].type).en - elementInfo(nodes[b].type).en);
+      if (rng.chance(contrast / (4 * nodes.length))) {
         edges.push({ a, b, order: 1 });
-        hasEdge.add(`${a}:${b}`);
-        remainingValence[a]--;
-        remainingValence[b]--;
-        break;
+        free[a]--;
+        free[b]--;
       }
     }
   }
-
   return ChemicalRegistry.register(new Chemical({ nodes, edges }));
 }
 
-/**
- * Generates a full Aqueduct Chemical Context envelope (`hg-chem-1`).
- */
-export function generateAqueductContext(seed = Date.now(), {
-  title = '',
-  speciesCount = 6,
-  infusionRate = config.chemistry.defaultInfusionRate,
-  solarConjugation = 0.5,
-  mineralRichness = 0.35,
-} = {}) {
-  const rng = new DeterministicRng(seed);
-  const water = BABYLON_AQUEDUCT_PRESETS[0].molecules[0].chemical;
-  const byKey = new Map([[water.getStructuralKey(), { chemical: water, amount: Number(rng.range(2.0, 2.9).toFixed(3)) }]]);
-
-  // Always include at least one Mg/photosynthetic driver so baseline plants can photosynthesize
-  const photoMol = generateProceduralMolecule(rng, {
-    minAtoms: 6,
-    maxAtoms: 9,
-    conjugationBias: clamp01(0.45 + solarConjugation * 0.35),
-    metalProbability: 0.85,
-    heteroBias: 0.45,
-  });
-  byKey.set(photoMol.getStructuralKey(), {
-    chemical: photoMol,
-    amount: Number(rng.range(1.1, 1.75).toFixed(3)),
-  });
-
-  let guard = 0;
-  while (byKey.size < clamp(speciesCount, 3, 10) && guard < 24) {
-    guard++;
-    const mol = generateProceduralMolecule(rng, {
-      minAtoms: 4,
-      maxAtoms: 10,
-      conjugationBias: clamp01(solarConjugation),
-      metalProbability: clamp01(mineralRichness * 0.55),
-      heteroBias: clamp01(0.28 + mineralRichness * 0.35),
-    });
-    const key = mol.getStructuralKey();
-    if (byKey.has(key)) {
-      byKey.get(key).amount = Number((byKey.get(key).amount + 0.45).toFixed(3));
-    } else {
-      byKey.set(key, {
-        chemical: mol,
-        amount: Number(rng.range(0.7, 1.65).toFixed(3)),
-      });
-    }
-  }
-
-  const hashTag = stableHashString(String(seed)).slice(0, 4).toUpperCase();
-  return normalizeContext({
-    title: title || `Aqueduct Brew #${hashTag}`,
-    version: CONTEXT_VERSION,
-    infusionRate: Number(clamp(infusionRate, 0.05, 0.95).toFixed(3)),
-    molecules: [...byKey.values()],
-  });
+export function generateProceduralMolecule(rng, { minAtoms = 4, maxAtoms = 10 } = {}) {
+  const count = rng.int(minAtoms, maxAtoms);
+  return assemble(rng, sampleInventory(rng, count), count);
 }
+
+export function generateAqueductContext(seed = Date.now(), {
+  title = '', infusionRate = config.chemistry.defaultInfusionRate,
+} = {}) {
+  const rng = new DeterministicRng('context:' + seed);
+  const inventory = sampleInventory(rng, 32);
+  const molecules = [];
+  while (inventory.length) {
+    molecules.push({ chemical: assemble(rng, inventory, rng.int(3, 10)), amount: 1 });
+  }
+  return normalizeContext({ title: title || 'Spring ' + stableHashString(seed).slice(-5).toUpperCase(),
+    version: CONTEXT_VERSION, infusionRate, molecules });
+}
+
+export const BABYLON_AQUEDUCT_PRESETS = [781, 2026, 405, 912].map(seed => {
+  const spring = generateAqueductContext(seed);
+  return { ...spring, key: 'spring-' + seed, subtitle: spring.molecules.length + ' clusters · 32 sites' };
+});
 
 /**
  * Normalizes any context representation (runtime or serialized JSON) into a canonical runtime object.
@@ -357,13 +177,7 @@ export function mutateContextChemistry(rawContext, seed = Date.now(), intensity 
   }));
 
   if (rng.chance(0.55) && nextMolecules.length < 8) {
-    const novel = generateProceduralMolecule(rng, {
-      minAtoms: 5,
-      maxAtoms: 9,
-      conjugationBias: 0.55,
-      metalProbability: 0.35,
-      heteroBias: 0.4,
-    });
+    const novel = generateProceduralMolecule(rng);
     nextMolecules.push({
       chemical: novel,
       amount: Number(rng.range(0.6, 1.35).toFixed(3)),
@@ -448,5 +262,6 @@ export function reactSpring(context, indexA, indexB, mode) {
     if (units < 100 || units > 320000) return null;
     molecules.push({ chemical, amount: units / 10000 });
   }
+  if (molecules.length > 16) return null;
   return { context: normalizeContext({ ...context, molecules }), product: reaction.products[0] };
 }

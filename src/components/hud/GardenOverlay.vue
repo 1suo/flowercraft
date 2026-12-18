@@ -1,5 +1,25 @@
 <template>
-  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[60px] right-3 z-30 w-[min(19rem,94vw)]">
+  <template v-if="store.layoutPreview">
+    <div class="fixed top-16 z-30 left-1/2 -translate-x-1/2 w-[min(94vw,400px)] ed-card p-3">
+      <div class="flex items-center justify-between text-sm font-bold">
+        <label>Layout <input aria-label="Layout seed" class="rounded-md w-24 px-2 py-1 bg-transparent border" type="number" min="0" max="4294967295"
+          :value="store.layoutPreview.seed" @change="changeSeed" /></label>
+        <button class="ed-btn" @click="store.previewLayout()">Shuffle ↻</button>
+      </div>
+      <p class="mt-2 text-xs">{{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles</p>
+    </div>
+    <div class="fixed bottom-20 left-1/2 -translate-x-1/2 w-[min(94vw,400px)] ed-card p-3 z-30">
+      <p class="text-xs mb-3">{{ previewStats.groveCount < store.worldStats.plantedCount
+        ? 'Too few beds for your plants. Shuffle to try another layout.'
+        : 'Replaces buildings and resets parcel unlocks. Your plants, resources and lineages stay.' }}</p>
+      <div class="flex justify-between">
+        <button class="ed-btn" @click="store.layoutPreview = null">Cancel</button>
+        <button class="ed-btn ed-btn-lapis" :disabled="previewStats.groveCount < store.worldStats.plantedCount" @click="store.generateNewProceduralWorld()">Use this layout</button>
+      </div>
+    </div>
+  </template>
+  <template v-else>
+  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[60px] right-3 z-30 w-[min(23rem,94vw)]">
     <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="text-xs font-extrabold uppercase tracking-wider">
@@ -80,7 +100,7 @@
             <button
               type="button"
               class="ed-btn !py-1 !px-2.5 !text-[11px]"
-              @click="uiStore.setScreen('lab')"
+              @click="store.labMode = 'breed'; uiStore.setScreen('lab')"
             >
               Breed in Lab
             </button>
@@ -135,15 +155,15 @@
       class="pointer-events-auto ed-card px-3.5 py-2 w-full flex items-center justify-between gap-2.5"
     >
       <div class="min-w-0">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
+        <div class="text-sm font-bold" style="color: var(--ed-lapis)">
           {{ activeChapter.step }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
         </div>
-        <div class="text-[11px] leading-snug" style="color: var(--ed-text-muted)">
+        <div class="text-xs leading-snug mt-1" style="color: var(--ed-text-muted)">
           {{ activeChapter.subtitle }}
         </div>
       </div>
       <button
-        v-if="activeChapter.targetScreen !== 'garden'"
+        v-if="activeChapter.step !== 5"
         type="button"
         class="ed-btn ed-btn-lapis shrink-0 !py-1 !px-2.5 !text-[11px]"
         @click="store.followChapter(activeChapter)"
@@ -170,9 +190,14 @@
   <!-- Build palette -->
   <section v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
     <div class="mx-auto max-w-4xl">
+      <div v-if="!store.activeBuildTool" class="pointer-events-auto mb-3 flex items-center justify-between text-xs gap-2">
+        <button class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
+        <button class="ed-btn" @click="store.selectBuildTool('expand')">Expand</button>
+        <button class="ed-btn ed-btn-lapis" @click="store.stepSeason(1)">Next season →</button>
+      </div>
       <div class="mb-1.5 flex items-center justify-between px-1">
-        <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-widest" style="color: var(--ed-text)">
-          {{ store.activeBuildTool ? `Tap a terrace to place ${store.activeBuildTool}` : 'Build' }}
+        <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-wide" style="color: var(--ed-text)">
+          {{ store.activeBuildTool === 'expand' ? 'Tap an outer parcel' : store.activeBuildTool ? 'Tap an outlined terrace' : 'Build' }}
         </span>
         <button
           v-if="store.activeBuildTool"
@@ -193,7 +218,7 @@
           :disabled="block.locked"
           :aria-pressed="store.activeBuildTool === block.id"
           type="button"
-          class="ed-build-card relative shrink-0 w-[92px] py-2 px-2 flex flex-col items-center justify-between text-center"
+          class="ed-build-card relative shrink-0 w-[82px] py-2 px-2 flex flex-col items-center justify-between text-center"
           :class="[
             store.activeBuildTool === block.id ? 'ed-build-card-active' : '',
             block.locked ? 'opacity-65' : '',
@@ -209,7 +234,7 @@
           </span>
           <BlockIsoIcon :type="block.id" />
           <div class="text-[10px] font-extrabold uppercase tracking-wider mt-1 truncate w-full">
-            {{ block.id === 'grove' ? 'PALM GROVE' : block.shortLabel }}
+            {{ block.id === 'grove' ? 'GROVE' : block.shortLabel }}
           </div>
           <div class="text-[9.5px] font-semibold font-mono-num" style="color: var(--ed-text-muted)">
             {{ formatCost(block.cost) }}
@@ -218,6 +243,7 @@
       </div>
     </div>
   </section>
+  </template>
 </template>
 
 <script setup>
@@ -229,6 +255,13 @@ import BlockIsoIcon from './BlockIsoIcon.vue';
 
 const store = useStore();
 const uiStore = useUiStore();
+
+const previewStats = computed(() => store.layoutPreview?.getStats());
+function changeSeed(event) {
+  const seed = event.target.valueAsNumber;
+  if (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295) store.previewLayout(seed);
+  else event.target.value = store.layoutPreview.seed;
+}
 
 const tile = computed(() => store.selectedTile);
 const activeChapter = computed(() => store.cjmState.activeChapter);
@@ -262,7 +295,7 @@ function formatCost(cost) {
 
 function sowQuickFounder() {
   if (!tile.value) return;
-  const pick = store.founderCatalog[tile.value.elevation % store.founderCatalog.length] || store.founderCatalog[0];
+  const pick = store.founderCatalog[(store.ecosystemRef.seed + tile.value.index + store.worldStats.season) % store.founderCatalog.length] || store.founderCatalog[0];
   store.sowFounderOnTile(pick.seedKey, tile.value.index);
 }
 </script>

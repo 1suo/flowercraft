@@ -57,64 +57,6 @@ function asRng(rngOrSeed) {
   return new DeterministicRng(Math.floor(Math.random() * 0xffffffff));
 }
 
-/**
- * Builds an expressive gene sequence biased toward a botanical developmental motif
- * while staying pure 2-letter GeneVM bytecode.
- */
-function buildArchetypeGene(rng, archetype, geneIdx, opcodeLen) {
-  const ops = [];
-  const sensePool = ['AA', 'AT', 'AC', 'AG'];
-  const computePool = ['TA', 'TT', 'TC', 'TG'];
-  const metabPool = ['CA', 'CT', 'CC', 'CG'];
-
-  // Regulatory & sensing header
-  ops.push(sensePool[geneIdx % 4]);
-  ops.push(rng.pick(sensePool));
-
-  for (let i = 2; i < opcodeLen - 3; i++) {
-    const roll = rng.next();
-    if (archetype === 'hanging-vine') {
-      // Moisture-heavy downward weeping cascade + lateral tendrils + tip blooms
-      if (roll < 0.28) ops.push('AT');
-      else if (roll < 0.52) ops.push('TG');
-      else if (roll < 0.74) ops.push(rng.pick(['CC', 'CT', 'CA']));
-      else ops.push(rng.pick(['GA', 'GA', 'GC']));
-    } else if (archetype === 'star-lotus') {
-      // Radial star-corolla blossoms + broad aquatic pads + anthocyanin cyclization
-      if (roll < 0.26) ops.push(rng.pick(['AA', 'AC']));
-      else if (roll < 0.52) ops.push(rng.pick(['TT', 'TA']));
-      else if (roll < 0.76) ops.push(rng.pick(['CT', 'CC']));
-      else ops.push(rng.pick(['GC', 'GC', 'GT', 'GG']));
-    } else if (archetype === 'arch-palm') {
-      // Sun-seeking upright trunk + broad overarching fronds
-      if (roll < 0.28) ops.push('AA');
-      else if (roll < 0.52) ops.push(rng.pick(['TG', 'TA']));
-      else if (roll < 0.75) ops.push(rng.pick(['CC', 'CA']));
-      else ops.push(rng.pick(['GA', 'GT', 'GT']));
-    } else if (archetype === 'lapis-fern') {
-      // Golden-angle spiral fronds + Cu/P chelation luminescence
-      if (roll < 0.25) ops.push(rng.pick(['AT', 'AG']));
-      else if (roll < 0.52) ops.push(rng.pick(['TT', 'TC']));
-      else if (roll < 0.78) ops.push(rng.pick(['CC', 'CG', 'CT']));
-      else ops.push(rng.pick(['GT', 'GA', 'GC']));
-    } else {
-      // Balanced Babylonian flora
-      if (roll < 0.25) ops.push(rng.pick(sensePool));
-      else if (roll < 0.50) ops.push(rng.pick(computePool));
-      else if (roll < 0.75) ops.push(rng.pick(metabPool));
-      else ops.push(rng.pick(['GA', 'GT', 'GC', 'GG']));
-    }
-  }
-
-  // Ensure terminal metabolic + morphogenetic/reproductive effectors exist across genome
-  if (geneIdx % 4 === 0) ops.push('CC', 'GA', 'TA');
-  else if (geneIdx % 4 === 1) ops.push('CT', 'GT', 'TT');
-  else if (geneIdx % 4 === 2) ops.push('CT', 'GC', 'GG');
-  else ops.push('CA', 'CG', rng.pick(['GA', 'GC', 'GG']));
-
-  return ops.slice(0, opcodeLen).join('');
-}
-
 export class Gene {
   constructor(sequence) {
     const clean = String(sequence || 'AAATACAGGTTT').toUpperCase().replace(/[^ATCG]/g, 'A');
@@ -127,11 +69,12 @@ export class Gene {
 }
 
 export class Genotype {
-  constructor(genes = null, { seed = null, archetype = 'balanced', geneCount, geneOpcodes } = {}) {
+  constructor(genes = null, { seed = null, archetype = null, geneCount, geneOpcodes } = {}) {
     if (Array.isArray(genes) && genes.length > 0) {
       this.genes = genes.map((g) => (g instanceof Gene ? g.clone() : new Gene(g?.sequence ?? g)));
     } else {
-      const rng = asRng(seed);
+      // Legacy archetype names are deterministic seed namespaces only.
+      const rng = asRng(archetype ? `${archetype}:${seed}` : seed);
       const count = clamp(
         Number(geneCount) || config.genotype.defaults.geneCount,
         config.genotype.bounds.minGenes,
@@ -144,7 +87,7 @@ export class Genotype {
       );
       this.genes = Array.from(
         { length: count },
-        (_, idx) => new Gene(buildArchetypeGene(rng, archetype, idx, opLen)),
+        () => new Gene(Array.from({ length: opLen }, () => rng.pick(OPCODE_TABLE)).join('')),
       );
     }
     this._compiled = null;

@@ -1,76 +1,20 @@
-import { BABYLON_AQUEDUCT_PRESETS } from '../flower/contextChemistry.js';
+import { DeterministicRng } from '../flower/determinism.js';
 import { Genotype } from '../flower/genotype.js';
 
-/**
- * Curated founder lineages for the Hanging Gardens of Babylon.
- * Each founder starts from pure `hg01` GeneVM bytecode tuned for a distinct terrace niche,
- * ready to cross-pollinate, mutate, and evolve across seasons.
- */
-export function buildFounderLineages() {
-  const archetypes = [
-    {
-      seedKey: 'ishtar-star-crown',
-      name: 'Ishtar Star Lotus',
-      archetype: 'star-lotus',
-      seed: 1081,
-      preferredTier: 3,
-      presetKey: 'solar-nectar',
-      note: 'Sun-loving crown blossom synthesizing rich flavylium magenta & saffron corollas.',
-    },
-    {
-      seedKey: 'babylon-solar-palm',
-      name: 'Marduk Solar Frond',
-      archetype: 'arch-palm',
-      seed: 2049,
-      preferredTier: 3,
-      presetKey: 'euphrates-spring',
-      note: 'Phototropic upright canopy frond engineered for apex solar capture.',
-    },
-    {
-      seedKey: 'euphrates-weeping-vine',
-      name: 'Euphrates Hanging Vine',
-      archetype: 'hanging-vine',
-      seed: 3317,
-      preferredTier: 2,
-      presetKey: 'euphrates-spring',
-      note: 'Negative-tropism cascading tendrils that spill gracefully over carved stone ledges.',
-    },
-    {
-      seedKey: 'chaldean-lapis-fern',
-      name: 'Chaldean Lapis Fern',
-      archetype: 'lapis-fern',
-      seed: 4471,
-      preferredTier: 2,
-      presetKey: 'ishtar-lapis',
-      note: 'Spiral phyllotaxis fern chelating copper into luminous lapis-cyan leaves.',
-    },
-    {
-      seedKey: 'akitu-coral-plume',
-      name: 'Akitu Coral Plume',
-      archetype: 'balanced',
-      seed: 5593,
-      preferredTier: 1,
-      presetKey: 'ishtar-lapis',
-      note: 'Paludarium waterline shrub thriving on downstream mineral runoff.',
-    },
-    {
-      seedKey: 'nocturne-canal-moss',
-      name: 'Nocturne Canal Calyx',
-      archetype: 'hanging-vine',
-      seed: 6733,
-      preferredTier: 1,
-      presetKey: 'moonlit-canal',
-      note: 'Shade-adapted bioluminescent bog flora glowing beside the sanctuary canal.',
-    },
-  ];
-
-  return archetypes.map((item) => {
-    const genotype = Genotype.createArchetype(item.archetype, item.seed);
-    const context = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === item.presetKey) || BABYLON_AQUEDUCT_PRESETS[0];
+// Each genome samples its own nucleotide frequencies. No species name, color,
+// organ or preferred habitat is encoded in the founder catalogue.
+export function buildFounderLineages(seed = 2026) {
+  const rng = new DeterministicRng('founders:' + seed);
+  return Array.from({ length: 6 }, (_, index) => {
+    const pool = Array.from('ATCG');
+    for (let i=0;i<6;i++) pool.push(rng.pick(pool));
+    const genes = Array.from({ length: rng.int(12,28) }, () =>
+      Array.from({ length: rng.int(14,32)*2 }, () => rng.pick(pool)).join(''));
+    const genotype = new Genotype(genes);
     return {
-      ...item,
+      seedKey: 'founder-' + index,
+      name: 'Seed ' + String(index+1).padStart(2,'0'),
       genotypeHex: genotype.toHexString(),
-      context,
     };
   });
 }

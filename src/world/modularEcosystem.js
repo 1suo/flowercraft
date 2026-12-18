@@ -9,7 +9,7 @@ import { getBlockDef } from './blocks.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
 /**
- * Unites the procedural Noise + WFC Modular Block World (`7x7` stepped alabaster & lapis terraces,
+ * Unites the procedural terraced world (`7x7` stepped alabaster & lapis terraces,
  * aqueduct rivers, waterfall sluices, pillars, pavilions, and staircases) with Edenica's
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
@@ -50,7 +50,7 @@ export class EdenicaModularEcosystem {
   }
 
   /**
-   * Populates unlocked Grove beds in a freshly generated WFC world with founder Edenica specimens.
+   * Populates unlocked Grove beds in a freshly generated world with founder Edenica specimens.
    */
   populateFounderGroves({ initialAge = 16, onRegisterLineage = null } = {}) {
     this.specimensByTile.clear();
@@ -99,7 +99,7 @@ export class EdenicaModularEcosystem {
   }
 
   /**
-   * Regenerates a brand-new Noise + WFC modular Hanging Gardens layout while optionally
+   * Regenerates a brand-new seeded Hanging Gardens layout while optionally
    * replanting existing living flowers onto the new world's Grove beds!
    */
   regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true } = {}) {
@@ -126,7 +126,7 @@ export class EdenicaModularEcosystem {
           pinned: entry.pinned,
         });
       });
-    } else {
+    } else if (!keepExistingFlora) {
       this.populateFounderGroves({ initialAge: 16 });
     }
 
@@ -156,7 +156,7 @@ export class EdenicaModularEcosystem {
 
   /**
    * Places a modular architectural, hydrological, or botanical block at `tileIndex`
-   * and recomputes WFC river flow, waterfall sluice cascades, and grove irrigation!
+   * and recomputes river flow, waterfall sluice cascades, and grove irrigation!
    */
   setTileBlock(tileIndex, blockType, explicitFacing = null) {
     const tile = this.tiles[tileIndex];
@@ -503,7 +503,7 @@ export class EdenicaModularEcosystem {
     if (!snap || snap.version !== 'edenica-modular-1' || !Array.isArray(snap.tiles)) return false;
     if (snap.tiles.length !== this.tiles.length) return false;
 
-    this.seed = Number(snap.seed) || 2026;
+    this.seed = Number.isFinite(Number(snap.seed)) ? Number(snap.seed) : 2026;
     this.season = Math.max(0, Number(snap.season) || 0);
     this.naturalSelectionEnabled = snap.naturalSelectionEnabled !== false;
     if (snap.aqueductContext) {

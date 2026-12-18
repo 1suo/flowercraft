@@ -60,23 +60,29 @@ describe('Procedural Molecular-Graph Chemistry & GeneVM', () => {
     expect(reactionCount).toBeGreaterThanOrEqual(6);
   });
 
-  it('derives distinct graph-orbital chromophore RGB profiles from molecular coordination and conjugation', () => {
-    const presetMap = new Map(
-      BABYLON_AQUEDUCT_PRESETS.flatMap((p) => p.molecules.map((m) => [m.chemical.id, m.chemical])),
-    );
-    const chlorin = presetMap.get('mol_mg_chlorin')!;
-    const flavylium = presetMap.get('mol_flavylium')!;
-    const lapis = presetMap.get('mol_cu_lapis')!;
-
-    // Mg-chlorin reflects peak green
-    expect(chlorin.optics.rgb[1]).toBeGreaterThan(chlorin.optics.rgb[0]);
-    expect(chlorin.optics.rgb[1]).toBeGreaterThan(chlorin.optics.rgb[2]);
-
-    // Flavylium O+ ring reflects peak red/magenta (absorbs green)
-    expect(flavylium.optics.rgb[0]).toBeGreaterThan(flavylium.optics.rgb[1]);
-
-    // Cu-lapis reflects peak cyan/blue (absorbs red)
-    expect(lapis.optics.rgb[2]).toBeGreaterThan(lapis.optics.rgb[0]);
+  it('generates bounded inventories and derives optical response from graph structure', () => {
+    const spectra = new Set();
+    for (let seed = 0; seed < 64; seed++) {
+      const ctx = generateAqueductContext(seed);
+      let matter = 0;
+      for (const { chemical, amount } of ctx.molecules) {
+        matter += chemical.nodes.length * amount;
+        for (const n of chemical.nodes) {
+          expect(n.type).toBeGreaterThanOrEqual(256);
+          expect(n.type).toBeLessThan(512);
+          expect(chemical.bondOrderSum[n.id]).toBeLessThanOrEqual(elementInfo(n.type).valence);
+        }
+        spectra.add(chemical.optics.rgb.map(c => Math.round(c * 10)).join(','));
+      }
+      expect(matter).toBe(32);
+      expect(ctx.molecules.length).toBeLessThanOrEqual(16);
+      expect(serializeCanonicalContext(generateAqueductContext(seed))).toEqual(serializeCanonicalContext(ctx));
+    }
+    expect(spectra.size).toBeGreaterThan(40);
+    const nodes = [{type: 259}, {type: 279}];
+    const single = new Chemical({ nodes, edges: [[0, 1, 1]] });
+    const double = new Chemical({ nodes, edges: [[0, 1, 2]] });
+    expect(single.optics.rgb).not.toEqual(double.optics.rgb);
   });
 
   it('canonically serializes, brews, and drifts hg-chem-1 aqueduct contexts', () => {
@@ -130,15 +136,15 @@ it('balances the whole spring for self-coupling, cleavage and distinct reactants
     return totals;
   };
   const initial = inventory(spring);
-  const water = spring.molecules.findIndex(m => m.chemical.formula === 'H2O');
-  const silicate = spring.molecules.findIndex(m => m.chemical.formula.includes('Si'));
-  for (const [a, b, mode] of [[water, water, 'condense'], [silicate, water, 'cleave'], [water, silicate, 'condense']] as const) {
+  const open = spring.molecules.flatMap(({ chemical },i) => chemical.freeValence ? [i] : []);
+  const bridge = spring.molecules.findIndex(({ chemical }) => ChemicalRegistry.react(chemical, null, 'cleave'));
+  for (const [a, b, mode] of [[open[0], open[0], 'condense'], [bridge, 0, 'cleave'], [open[0], open[1], 'condense']] as const) {
     const result = reactSpring(spring, a, b, mode);
     expect(result).toBeTruthy();
     expect(inventory(result!.context)).toEqual(initial);
     expect(result!.context.molecules).not.toEqual(spring.molecules);
   }
-  expect(reactSpring(spring, -1, water, 'condense')).toBeNull();
+  expect(reactSpring(spring, -1, 0, 'condense')).toBeNull();
   expect(inventory(spring)).toEqual(initial);
 });
 

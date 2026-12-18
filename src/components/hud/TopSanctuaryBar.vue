@@ -1,18 +1,18 @@
 <template>
   <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
     <div class="mx-auto flex items-center justify-between gap-2 px-1.5 py-2 sm:px-5">
-      <!-- Left & Center Editorial Pills (Exact 04 // SOLAR LITHIC Layout!) -->
+      <!-- Resource balances -->
       <div class="resources flex items-center gap-1 sm:gap-2">
         <!-- Brand & Sanctuary Level Pill -->
         <div class="ed-pill-lapis px-3 py-1 text-xs tracking-wide flex items-center gap-1.5">
           <span class="hidden lg:inline">EDENICA</span>
           <span class="hidden lg:inline opacity-50">·</span>
-          <span aria-label="Level" class="font-mono-num"><span class="hidden sm:inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
+          <span aria-label="Level" class="font-mono-num"><span class="inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
         </div>
 
         <!-- Water Resource Pill -->
         <div class="ed-pill-water px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Spring & Aqueduct Water">
-          <span>💧</span>
+          <span>◊</span>
           <span class="font-mono-num">{{ formatResource(store.resources.water) }}</span>
           <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">WATER</span>
         </div>
@@ -34,16 +34,7 @@
 
       <!-- Right: Advance Season + Sanctuary Options Menu -->
       <div class="relative flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          class="ed-btn ed-btn-lapis !py-1.5 !px-1.5 sm:!px-3 !text-xs"
-          aria-label="Advance season"
-          title="Advance 1 Season: grow irrigated groves, cascade chemistry & harvest resources"
-          @click="store.stepSeason(1)"
-        >
-          <span>☀</span>
-          <span><span class="hidden md:inline">Season </span>{{ store.worldStats.season }}<span class="hidden sm:inline"> · Grow</span></span>
-        </button>
+        <span class="text-xs font-bold whitespace-nowrap">Season {{ store.worldStats.season }}</span>
 
         <button
           type="button"
@@ -97,9 +88,9 @@
           <button
             type="button"
             class="ed-btn ed-btn-gold w-full !justify-center mt-1"
-            @click="store.generateNewProceduralWorld(); uiStore.menuOpen = false"
+            @click="store.previewLayout()"
           >
-            Regenerate terraces
+            Explore layouts
           </button>
         </div>
       </div>

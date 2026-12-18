@@ -5,7 +5,7 @@
 export const BLOCK_TYPES = Object.freeze({
   plaza: {
     id: 'plaza',
-    name: 'Obsidian Terrace',
+    name: 'Open terrace',
     shortLabel: 'TERRACE',
     category: 'architecture',
     unlockLevel: 1,

@@ -10,7 +10,9 @@
         :style="uiStore.activeScreen !== tab.id ? { color: 'var(--ed-text-muted)' } : {}"
         @click="uiStore.setScreen(tab.id)"
       >
-        <span class="text-sm leading-none">{{ tab.icon }}</span>
+        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path :d="tab.icon" />
+        </svg>
         <span class="text-[10.5px] sm:text-xs tracking-wide">{{ tab.label }}</span>
       </button>
     </div>
@@ -23,10 +25,10 @@ import { useUiStore } from '../../store/uiStore.js';
 const uiStore = useUiStore();
 
 const navTabs = [
-  { id: 'garden', icon: '🏛', label: 'Garden' },
-  { id: 'lab', icon: '🧬', label: 'Phyto-Lab' },
-  { id: 'alchemy', icon: '⚗', label: 'Alchemy' },
-  { id: 'lineage', icon: '🌿', label: 'Lineage' },
+  { id: 'garden', icon: 'M2 9L12 3 22 9Z M5 11V18M10 11V18M14 11V18M19 11V18M3 21H21', label: 'Garden' },
+  { id: 'lab', icon: 'M12 21V12Q12 4 3 4Q3 13 12 13M12 17Q12 8 21 8Q21 17 12 17', label: 'Lab' },
+  { id: 'alchemy', icon: 'M12 2C10 6 5 11 5 15A7 7 0 0 0 19 15C19 11 14 6 12 2ZM8 15Q8 18 11 18', label: 'Spring' },
+  { id: 'lineage', icon: 'M9 3H15V9H9ZM12 9V12M5 15V12H19V15M2 15H8V21H2ZM16 15H22V21H16Z', label: 'Lineage' },
 ];
 
 </script>

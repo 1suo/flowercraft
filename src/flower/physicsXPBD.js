@@ -134,11 +134,7 @@ export class PhysicsXPBD {
     return { x: this.px[idx], y: this.py[idx], z: this.pz[idx] };
   }
 
-  /**
-   * Places a newly divided daughter vertex along a golden-angle phyllotactic + tropism vector
-   * outward from its parent triangle/edge, initializing `prevPx/Py/Pz` at the parent centroid
-   * so new leaves, shoots, and petals smoothly sprout outward from their parent tissue!
-   */
+  // Seed the daughter from the actual parent centroid and surface normal.
   seedNewVertex(newId, parents = [], extrudeOutward = 0.42, tropismBias = 0.2) {
     if (this.idToIndex.has(newId)) return;
     const idx = this.count++;
@@ -147,7 +143,7 @@ export class PhysicsXPBD {
     this.indexToId[idx] = newId;
 
     let cx = 0;
-    let cy = 0.24;
+    let cy = 0;
     let cz = 0;
     let validParents = 0;
 
@@ -193,12 +189,9 @@ export class PhysicsXPBD {
       }
     }
 
-    // Blend outward normal with phyllotactic radial & vertical tropism
-    const goldenAngle = newId * 2.39996323;
-    const radialBias = tropismBias < 0 ? 0.55 : 0.28;
-    outX += Math.cos(goldenAngle) * radialBias;
-    outZ += Math.sin(goldenAngle) * radialBias;
-    outY += tropismBias * 0.75;
+    // Keep the oriented local face normal as the emergence direction.
+    const normalLength = Math.hypot(outX, outY, outZ) || 1;
+    outY += tropismBias * normalLength * 0.65;
 
     const norm = Math.hypot(outX, outY, outZ) || 1;
     const step = this.baseEdgeLength * extrudeOutward;
@@ -208,6 +201,16 @@ export class PhysicsXPBD {
     this.invMass[idx] = newId === 0 ? 0 : 1;
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
+  }
+
+  seedPatchVertex(id, face, corner, morph) {
+    this.seedNewVertex(id, face, morph.edgeScale * morph.anisotropy, morph.tropism);
+    const i = this.idToIndex.get(id);
+    const parent = this.idToIndex.get(face[corner]);
+    for (const [pos, prev] of [[this.px,this.prevPx],[this.py,this.prevPy],[this.pz,this.prevPz]]) {
+      pos[i] += (pos[parent] - prev[i]) / morph.anisotropy;
+      prev[i] = pos[parent];
+    }
   }
 
   /**
@@ -280,7 +283,9 @@ export class PhysicsXPBD {
       this._syncedRevision = hypergraph.topologyRevision;
     }
 
-    // 1. Compute triangle-inequality-safe edge rest lengths
+    // Root-distance gradients define a local growth axis. Anisotropy
+    // lengthens longitudinal bonds at the expense of transverse bonds.
+    const hops = hypergraph.computeRootDistances();
     for (let e = 0; e < this.edgeCount; e++) {
       const ia = this.edgeA[e];
       const ib = this.edgeB[e];
@@ -288,7 +293,10 @@ export class PhysicsXPBD {
       const cB = cellsById.get(this.indexToId[ib]);
       const scaleA = cA ? cA.morphogenesis.edgeScale : 1.0;
       const scaleB = cB ? cB.morphogenesis.edgeScale : 1.0;
-      const rest = L * clamp((scaleA + scaleB) * 0.5, 0.78, 1.28);
+      const axial = hops.get(cA.id) !== hops.get(cB.id);
+      const ratio = (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) / 2;
+      const swelling = 0.65 + 0.35 * (this.turgor[ia] + this.turgor[ib]) / 2;
+      const rest = L * swelling * (scaleA + scaleB) * 0.5 * (axial ? ratio : 1 / ratio);
       this.edgeRest[e] = rest;
       const lo = ia < ib ? ia : ib;
       const hi = ia < ib ? ib : ia;
@@ -313,12 +321,11 @@ export class PhysicsXPBD {
       const ad = getRest(a, d);
       const bd = getRest(b, d);
 
-      // Altitudes of triangles (a,b,c) and (a,b,d) perpendicular to shared hinge (a,b)
-      const side1 = (ac + bc) * 0.5;
-      const side2 = (ad + bd) * 0.5;
-      const h1 = Math.sqrt(Math.max(0.02, side1 * side1 - 0.25 * base * base));
-      const h2 = Math.sqrt(Math.max(0.02, side2 * side2 - 0.25 * base * base));
-      const flatSpan = h1 + h2;
+      const alongC = (base*base + ac*ac - bc*bc) / (2*base);
+      const alongD = (base*base + ad*ad - bd*bd) / (2*base);
+      const h1 = Math.sqrt(Math.max(0, ac*ac - alongC*alongC));
+      const h2 = Math.sqrt(Math.max(0, ad*ad - alongD*alongD));
+      const flatSpan = Math.hypot(h1+h2, alongC-alongD);
 
       const cC = cellsById.get(this.indexToId[c]);
       const cD = cellsById.get(this.indexToId[d]);
@@ -337,7 +344,7 @@ export class PhysicsXPBD {
     if (n <= 1) return;
 
     const totalIters = Math.max(4, iterations * 3);
-    const repulseR = this.baseEdgeLength * 0.84;
+    const repulseR = this.baseEdgeLength * 0.52;
     const repulseR2 = repulseR * repulseR;
 
     for (let iter = 0; iter < totalIters; iter++) {

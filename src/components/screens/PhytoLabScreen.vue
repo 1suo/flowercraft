@@ -3,25 +3,16 @@
     class="fixed inset-x-0 top-[54px] bottom-[52px] z-20 overflow-y-auto lg:overflow-hidden"
     style="background: var(--ed-bg)"
   >
-    <div class="mx-auto flex h-full max-w-6xl flex-col lg:grid lg:grid-cols-12 gap-4 p-3 sm:p-5">
+    <div class="mx-auto flex lg:h-full max-w-6xl flex-col lg:grid lg:grid-cols-12 gap-4 p-3 sm:p-5">
       <!-- Left / Top: Dedicated Sunlit 3D Specimen Pedestal Studio -->
-      <div class="ed-card relative flex flex-col overflow-hidden min-h-[290px] sm:min-h-[340px] lg:col-span-6 lg:h-full">
-        <!-- Studio Top Overlay Header -->
-        <div class="pointer-events-none absolute top-3 left-3 right-3 z-10 flex flex-wrap items-start justify-between gap-2">
-          <div class="pointer-events-auto ed-surface rounded-xl px-3 py-2">
-            <div class="flex items-center gap-2">
-              <span class="ed-pill-lapis px-2 py-0.5 text-[10px]">
-                GEN {{ telemetry?.generation ?? 0 }}
-              </span>
-              <span class="text-xs font-extrabold">{{ telemetry?.name || 'Edenica Specimen' }}</span>
-            </div>
-            <div class="mt-0.5 text-[11px] font-medium" style="color: var(--ed-text-muted)">
-              {{ telemetry?.formLabel || 'Seedling' }} · Age {{ telemetry?.age ?? 0 }} · {{ telemetry?.cellCount ?? 0 }} cells · {{ telemetry?.seedCount ?? 0 }} seeds
-            </div>
+      <div class="ed-card relative flex flex-col overflow-hidden lg:overflow-y-auto shrink-0 lg:col-span-6 lg:h-full">
+        <div class="flex items-center justify-between p-3 gap-2">
+          <div class="text-xs font-semibold">
+            Age {{ telemetry?.age }} · {{ telemetry?.cellCount }} cells
+            <div class="text-[11px] mt-1" style="color:var(--ed-text-muted)">{{ telemetry?.formLabel }}</div>
           </div>
-
           <!-- Quick Specimen Switcher -->
-          <div v-if="store.lineages.length > 1" class="pointer-events-auto">
+          <div v-if="store.lineages.length" class="pointer-events-auto">
             <select
               :value="store.labActiveNodeId"
               aria-label="Select Active Specimen"
@@ -37,39 +28,62 @@
         </div>
 
         <!-- Live Three.js Close-Up Specimen Canvas -->
-        <div ref="studioContainerRef" class="relative flex-1 w-full min-h-[260px] cursor-grab active:cursor-grabbing">
-          <canvas ref="studioCanvasRef" class="block h-full w-full" />
+        <div ref="studioContainerRef" class="relative lg:flex-1 h-[33dvh] w-full min-h-[220px] cursor-grab active:cursor-grabbing">
+          <canvas ref="studioCanvasRef" class="block h-full w-full" @click="pickCell" />
+          <button class="absolute top-2 right-2 ed-btn" :aria-pressed="inspect" @click="inspect = !inspect">
+            {{ inspect ? 'Hide mesh' : 'Inspect cells' }}
+          </button>
+          <span v-if="inspect" class="pointer-events-none absolute bottom-2 left-2 text-xs ed-surface rounded-md px-2 py-1">Tap a face to select a cell</span>
+        </div>
+
+        <div v-if="inspect && selectedCell" class="p-3 text-xs space-y-2 border-t overflow-auto max-h-40" style="border-color:var(--ed-border)">
+          <div class="flex items-center justify-between font-bold">
+            <span>Cell {{ selectedCell.id }} · {{ selectedCell.neighbors }} neighbors</span>
+            <span>{{ selectedCell.gene }}</span>
+          </div>
+          <div>Age {{ selectedCell.age }} · Energy {{ selectedCell.energy }}% · Moisture {{ selectedCell.moisture }}%</div>
+          <div class="grid grid-cols-2 gap-1">
+            <span v-for="item in selectedCell.contents" :key="item.id" class="flex items-center gap-1">
+              <i class="h-3 w-3 rounded-sm border border-black/10" :style="{background:item.color}" />
+              {{ item.name }} × {{ item.amount }}
+            </span>
+          </div>
         </div>
 
         <!-- Bottom Pedestal Action Toolbar -->
         <div
-          class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-t"
+          class="flex flex-wrap items-center justify-between gap-1 px-2 py-2.5 border-t"
           style="background: var(--ed-surface-solid); border-color: var(--ed-border)"
         >
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs" @click="store.growLabSpecimen(1)">
+            <button type="button" class="ed-btn !py-1.5 !px-2 !text-xs" @click="store.growLabSpecimen(1)">
               +1 Step
             </button>
-            <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs" @click="store.growLabSpecimen(5)">
+            <button type="button" class="ed-btn !py-1.5 !px-2 !text-xs" @click="store.growLabSpecimen(5)">
               +5 Steps
             </button>
-            <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs" @click="store.regrowLabSpecimen()">
-              ↺ Regrow
+            <button type="button" class="ed-btn !py-1.5 !px-2 !text-xs" @click="store.regrowLabSpecimen()">
+              Restart
             </button>
           </div>
 
           <button
             type="button"
-            class="ed-btn ed-btn-terracotta !py-1.5 !px-3.5 !text-xs"
+            class="ed-btn ed-btn-terracotta !py-1.5 !px-2 !text-xs"
             @click="store.beginPlantingLineageInGarden()"
           >
-            🌱 Plant in Garden
+            Plant
           </button>
         </div>
       </div>
 
       <!-- Right / Bottom: Phyto-Lab Workbench (Ontogenesis & GeneVM vs Artificial Selection Breeding) -->
       <div class="flex flex-col gap-3 lg:col-span-6 lg:h-full lg:overflow-y-auto pr-0.5">
+        <div v-if="store.cjmState.activeChapter?.targetScreen === 'lab'" class="ed-card p-3 text-xs flex items-center justify-between gap-2">
+          <span>{{ store.labMode === 'breed' ? 'Choose parents, then grow and compare seedlings.' : store.cjmState.activeChapter.step === 2 ? 'Tap +1 Step to grow this lab copy. The garden stays unchanged.' : 'Your cutting is ready to breed.' }}</span>
+          <button v-if="store.cjmState.activeChapter.step === 3 && store.labMode !== 'breed'" class="ed-btn ed-btn-lapis" @click="switchToBreedingMode">Breed →</button>
+        </div>
+        <button v-else-if="store.cjmState.activeChapter?.targetScreen === 'alchemy'" class="ed-btn ed-btn-lapis" @click="uiStore.setScreen('alchemy')">Next · Change the spring →</button>
         <!-- Workbench Mode Segmented Switch -->
         <div class="ed-card p-1.5 grid grid-cols-2 gap-1.5 shrink-0">
           <button
@@ -99,10 +113,10 @@
             <div class="flex items-center justify-between">
               <div>
                 <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">
-                  Natural Ecological Fitness
+                  Plant health
                 </div>
                 <div class="text-sm font-extrabold">
-                  Adaptation to Sunlit Hanging Terraces
+                  Growth conditions
                 </div>
               </div>
               <div class="ed-pill-lapis px-3 py-1 text-xs font-mono-num">
@@ -208,7 +222,7 @@
                 class="ed-btn ed-btn-lapis w-full !py-2.5 !text-xs"
                 @click="switchToBreedingMode"
               >
-                ✦ Breed Next Generation (Artificial Selection) →
+                Breed seedlings →
               </button>
             </div>
           </div>
@@ -231,7 +245,7 @@
                 class="ed-btn ed-btn-lapis !py-1.5 !px-3 !text-xs"
                 @click="store.generateLabBreedingBatch()"
               >
-                ✦ Cultivate 4 Seedlings
+                Grow 4 seedlings
               </button>
             </div>
 
@@ -360,6 +374,39 @@ const studioContainerRef = ref(null);
 const studioCanvasRef = ref(null);
 
 const telemetry = computed(() => store.labTelemetry);
+const inspect = ref(false);
+const cellId = ref(1);
+const selectedCell = computed(() => {
+  void store.simRevision;
+  const plant = store.labFlowerRef;
+  const cell = plant?.cells.get(cellId.value);
+  if (!cell) return null;
+  return {
+    id: cell.id, age: cell.age, neighbors: plant.hypergraph.degree(cell.id),
+    gene: cell.age && cell.lastGeneIndex >= 0 ? 'Primary gene ' + (cell.lastGeneIndex + 1) : 'No expression yet',
+    energy: Math.round(cell.energy*100), moisture: Math.round(cell.moisture*100),
+    contents: [...cell.chemicals.values()].sort((a,b) => b.amount - a.amount).map(({chemical,amount}) => ({
+      id: chemical.id, name: chemical.name, amount: Number(amount.toPrecision(2)),
+      color: new THREE.Color(...chemical.optics.rgb).getStyle(),
+    })),
+  };
+});
+
+function pickCell(event) {
+  if (!inspect.value || !flowerMesh) return;
+  const rect = studioCanvasRef.value.getBoundingClientRect();
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)*2/rect.width-1,
+    1-(event.clientY-rect.top)*2/rect.height), camera);
+  const hit = ray.intersectObject(flowerMesh, false)[0];
+  if (!hit) return;
+  const ids = store.labFlowerRef.hypergraph.faces[hit.faceIndex];
+  const vertices = flowerMesh.geometry.attributes.position;
+  const distances = ids.map((_,i) => new THREE.Vector3().fromBufferAttribute(vertices,hit.faceIndex*3+i).distanceToSquared(hit.point));
+  cellId.value = ids[distances.indexOf(Math.min(...distances))];
+}
+
+watch(() => store.labFlowerRef, () => { cellId.value = 1; });
 
 const strideOptions = [
   { id: 'refine', label: 'Subtle' },
@@ -411,6 +458,8 @@ let controls = null;
 let resizeObserver = null;
 let rafId = 0;
 let flowerMesh = null;
+let wire = null;
+let marker = null;
 let bloomPoints = null;
 let lastSignature = '';
 
@@ -494,11 +543,29 @@ function syncStudioSpecimen(now) {
     flowerMesh.castShadow = true;
     flowerMesh.receiveShadow = true;
     scene.add(flowerMesh);
+    wire = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      wireframe: true, transparent: true, opacity: 0.6, color: 0xfff3cc,
+    }));
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = 1;
+    mat.polygonOffsetUnits = 1;
+    marker = new THREE.Mesh(new THREE.SphereGeometry(0.047,12,8),new THREE.MeshBasicMaterial({ color:0xffcb38, depthTest:false }));
+    marker.renderOrder = 2;
+    scene.add(wire,marker);
   }
 
   flowerMesh.geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
   flowerMesh.geometry.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
   flowerMesh.geometry.computeVertexNormals();
+  flowerMesh.geometry.computeBoundingSphere();
+  if (!isAnimating) {
+    const bounds = flowerMesh.geometry.boundingSphere;
+    const target = bounds.center.clone();
+    const distance = Math.max(3, (bounds.radius + 0.18) / (Math.sin(camera.fov*Math.PI/360)*Math.min(camera.aspect,1)));
+    camera.position.sub(controls.target).setLength(distance).add(target);
+    controls.target.copy(target);
+    controls.update();
+  }
 
   if (bloomPoints) {
     bloomPoints.geometry.dispose();
@@ -565,7 +632,7 @@ onMounted(() => {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 1.1;
-  controls.maxDistance = 5.2;
+  controls.maxDistance = 14;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.65;
@@ -591,8 +658,16 @@ onMounted(() => {
 
   const loop = (now) => {
     rafId = requestAnimationFrame(loop);
+    controls.autoRotate = !inspect.value;
     controls.update();
     syncStudioSpecimen(now);
+    if (wire) {
+      wire.visible = marker.visible = inspect.value;
+      if (inspect.value) {
+        const pos = store.labFlowerRef.physics.getVertexPosition(cellId.value);
+        marker.position.set(pos.x,pos.y,pos.z);
+      }
+    }
     renderer.render(scene, camera);
   };
   rafId = requestAnimationFrame(loop);
@@ -605,6 +680,9 @@ onBeforeUnmount(() => {
   if (flowerMesh) {
     flowerMesh.geometry.dispose();
     flowerMesh.material.dispose();
+    wire.material.dispose();
+    marker.geometry.dispose();
+    marker.material.dispose();
   }
   if (bloomPoints) {
     bloomPoints.geometry.dispose();

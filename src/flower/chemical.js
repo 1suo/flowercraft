@@ -7,7 +7,17 @@ import { clamp, clamp01, stableHashString, stableHashUint } from './determinism.
  * Hückel frontier orbital site energy (alpha), bond resonance scale (beta),
  * and ligand-field chromophore signature.
  */
+// Keep the low numeric codes readable for already serialized gardens.
+// The upper bank carries the original 2/4/2 bit valence, affinity and radius fields.
+const pseudoAtoms = Array.from({ length: 256 }, (_, code) => {
+  const z = 256 + code;
+  const en = ((code >> 2) & 15) / 4;
+  const radius = 1 + (code >> 6) * 0.25;
+  return [z, { z, symbol: code.toString(16).padStart(2, '0').toUpperCase(),
+    valence: 1 + (code & 3), en, radius, mass: radius ** 3 * (1 + en), metal: false }];
+});
 export const ELEMENTS = Object.freeze({
+  ...Object.fromEntries(pseudoAtoms),
   1:  { z: 1,  symbol: 'H',  valence: 1, en: 2.20, mass: 1,  alpha:  0.00, beta: 0.70, metal: false },
   6:  { z: 6,  symbol: 'C',  valence: 4, en: 2.55, mass: 12, alpha:  0.00, beta: 1.00, metal: false },
   7:  { z: 7,  symbol: 'N',  valence: 3, en: 3.04, mass: 14, alpha:  0.52, beta: 0.95, metal: false },
@@ -21,7 +31,7 @@ export const ELEMENTS = Object.freeze({
 });
 
 const SYMBOL_TO_Z = Object.freeze(
-  Object.fromEntries(Object.values(ELEMENTS).map((el) => [el.symbol, el.z])),
+  Object.fromEntries(Object.values(ELEMENTS).filter(el => el.z < 256).map((el) => [el.symbol, el.z])),
 );
 
 export function resolveElementZ(typeOrSymbol) {
@@ -99,6 +109,9 @@ function computeStructuralKey(nodes, edges) {
 }
 
 function buildFormula(nodes, totalCharge) {
+  if (nodes.some(n => n.type >= 256)) {
+    return nodes.length + ' sites · ' + new Set(nodes.map(n => n.type)).size + ' types';
+  }
   const counts = new Map();
   for (const node of nodes) {
     const sym = elementInfo(node.type).symbol;
@@ -139,157 +152,34 @@ function countConnectedComponents(n, adj) {
   return components;
 }
 
-/**
- * Graph-orbital chromophore optics:
- * Derives visible RGB reflectance, chromophore strength, and bioluminescence
- * directly from conjugated pi bonds, cycle resonance, heteroatom charge transfer,
- * and metal-ligand coordination (Mg -> emerald chlorophyll, Cu -> lapis cyan/indigo,
- * Fe -> warm terracotta/ochre, O+/conjugated -> anthocyanin magenta/coral/gold).
- */
+// Each bond absorbs around a frequency determined by local site contrast,
+// coordination and bond order. Optical depths add independently of atom order.
 function computeMolecularOptics(nodes, edges, adj, ringCount) {
-  const n = nodes.length;
-  let unsaturatedBonds = 0;
-  let totalBondOrder = 0;
-  let conjugatedNodes = 0;
-  let countN = 0;
-  let countO = 0;
-  let countS = 0;
-  let countP = 0;
-  let countSi = 0;
-  let countMg = 0;
-  let countFe = 0;
-  let countCu = 0;
-  let positiveHetero = 0;
-
-  const hasUnsat = new Uint8Array(n);
-  for (const e of edges) {
-    totalBondOrder += e.order;
-    if (e.order >= 2) {
-      unsaturatedBonds += e.order - 1;
-      hasUnsat[e.a] = 1;
-      hasUnsat[e.b] = 1;
+  const depths = [0, 0, 0];
+  let excitation = 0;
+  let asymmetry = 0;
+  for (const { a, b, order } of edges) {
+    const left = elementInfo(nodes[a].type);
+    const right = elementInfo(nodes[b].type);
+    const contrast = Math.abs(left.en - right.en + (nodes[a].charge - nodes[b].charge) * 0.5);
+    const span = (left.radius ?? 1) + (right.radius ?? 1);
+    const overlap = (adj[a].length + adj[b].length) / (left.valence + right.valence);
+    const frequency = (left.en + right.en + contrast * 0.55) * order / span + overlap + ringCount / nodes.length;
+    const strength = (0.25 + contrast + order - 1 + overlap) / Math.sqrt(nodes.length);
+    excitation += strength;
+    asymmetry += contrast * strength;
+    for (let i = 0; i < 3; i++) {
+      const offset = (frequency - (1.3 + i * 1.15)) / 0.62;
+      depths[i] += strength * Math.exp(-offset * offset);
     }
   }
-
-  for (let i = 0; i < n; i++) {
-    const z = nodes[i].type;
-    const info = elementInfo(z);
-    if (hasUnsat[i] || info.metal || nodes[i].charge !== 0) conjugatedNodes++;
-    if (z === 7) countN++;
-    else if (z === 8) countO++;
-    else if (z === 16) countS++;
-    else if (z === 15) countP++;
-    else if (z === 14) countSi++;
-    else if (z === 12) countMg++;
-    else if (z === 26) countFe++;
-    else if (z === 29) countCu++;
-    if ((z === 8 || z === 7) && nodes[i].charge > 0) positiveHetero++;
-  }
-
-  // Effective frontier HOMO-LUMO energy gap (eV-like normalized scale):
-  // More conjugation & rings shrink the gap, shifting absorption into visible wavelengths.
-  const effectivePiSize = conjugatedNodes + ringCount * 1.8 + unsaturatedBonds * 1.15;
-  const chromophoreStrength = clamp01(
-    (effectivePiSize - 1.2) * 0.13 + (countMg + countCu + countFe) * 0.34 + positiveHetero * 0.22,
-  );
-
-  if (chromophoreStrength < 0.05) {
-    // Saturated carrier / water / mineral salt: translucent pale mineral tint, non-dominating
-    return {
-      rgb: [0.68, 0.78, 0.75],
-      chromophore: 0.03,
-      luminescence: 0,
-      photosynthetic: 0.04,
-    };
-  }
-
-  // Three visible absorption bands (Blue 450nm, Green 545nm, Red 650nm).
-  // Reflectance channel = exp(-opticalDepth * absorptionBand).
-  let absBlue = 0.18;
-  let absGreen = 0.18;
-  let absRed = 0.18;
-
-  // 1. Mg + N coordination (Chlorin / Porphyrin family): absorbs Blue & Red -> reflects vibrant Emerald/Lime Green
-  if (countMg > 0) {
-    const chelation = 1 + Math.min(4, countN) * 0.45 + ringCount * 0.3;
-    absBlue += 0.95 * chelation;
-    absRed += 0.88 * chelation;
-    absGreen *= 0.32;
-  }
-
-  // 2. Cu + N/S coordination (Azurin / Lapis / Phthalocyanine family): absorbs Red/Orange -> reflects Lapis Cyan / Cobalt / Violet
-  if (countCu > 0) {
-    const ligandShift = 1 + countN * 0.35 + countS * 0.3;
-    absRed += 1.25 * ligandShift;
-    absGreen += (countN >= 2 ? 0.48 : 0.16) * ligandShift;
-    absBlue *= 0.28;
-  }
-
-  // 3. Fe / Si phenolic complexes (Ferredoxin / Lignin / Terracotta family): absorbs Blue/Green -> warm Ochre / Terracotta / Crimson
-  if (countFe > 0 || countSi > 0) {
-    const mineral = countFe * 1.0 + countSi * 0.55;
-    absBlue += 0.92 * mineral;
-    absGreen += 0.54 * mineral;
-    absRed += 0.12 * mineral;
-  }
-
-  // 4. Organic conjugated pi-systems (Carotenoids, Flavones, Anthocyanins, Indigos)
-  if (countMg === 0 && countCu === 0) {
-    if (positiveHetero > 0 || (countO >= 2 && ringCount >= 1 && unsaturatedBonds >= 2)) {
-      // Flavylium / Anthocyanin: strong green absorption -> Hot Magenta / Rose / Ruby Blossom!
-      absGreen += 1.35 + ringCount * 0.35 + positiveHetero * 0.45;
-      absBlue += 0.22;
-      absRed *= 0.25;
-    } else if (countN >= 2 && unsaturatedBonds >= 2) {
-      // Indole / Violacein / Cyanine: absorbs Red & Yellow -> Electric Violet / Indigo
-      absRed += 1.05 + unsaturatedBonds * 0.22;
-      absGreen += 0.72;
-      absBlue *= 0.3;
-    } else if (unsaturatedBonds >= 2) {
-      // Conjugated polyene / Carotenoid / Saffron: absorbs Blue (& some Green with longer chains) -> Gold / Amber / Coral-Orange
-      absBlue += 1.25 + unsaturatedBonds * 0.28;
-      absGreen += clamp((unsaturatedBonds - 2) * 0.34 + countO * 0.22, 0.08, 0.95);
-      absRed *= 0.22;
-    } else {
-      // Mildly unsaturated nascent chlorophyll precursor -> Fresh Olive / Chartreuse
-      absBlue += 0.65;
-      absRed += 0.42;
-    }
-  }
-
-  const depth = 0.85 + chromophoreStrength * 1.15;
-  let r = Math.exp(-absRed * depth);
-  let g = Math.exp(-absGreen * depth);
-  let b = Math.exp(-absBlue * depth);
-
-  // Normalize peak brightness while preserving Beer-Lambert saturation
-  const peak = Math.max(r, g, b, 0.08);
-  const targetPeak = clamp(0.62 + chromophoreStrength * 0.36, 0.55, 0.98);
-  const scale = targetPeak / peak;
-  r = clamp01(r * scale);
-  g = clamp01(g * scale);
-  b = clamp01(b * scale);
-
-  // Bioluminescence emerges from P/S/Cu luciferin-like conjugated heterocycles
-  const luminescence = clamp01(
-    ((countP + countS) * 0.22 + countCu * 0.28 + positiveHetero * 0.18) *
-    (ringCount >= 1 || unsaturatedBonds >= 2 ? 1 : 0.25),
-  );
-
-  // Photosynthetic efficiency peaks for Mg-chelated & conjugated chromophores
-  const photosynthetic = clamp01(
-    countMg * 0.52 + (unsaturatedBonds * 0.11) + (ringCount * 0.14) - countFe * 0.05,
-  );
-
+  const rgb = depths.map(x => Math.exp(-1.9 * x));
+  const absorption = 1 - (rgb[0] + rgb[1] + rgb[2]) / 3;
   return {
-    rgb: [
-      Math.round(r * 1000) / 1000,
-      Math.round(g * 1000) / 1000,
-      Math.round(b * 1000) / 1000,
-    ],
-    chromophore: Math.round(chromophoreStrength * 1000) / 1000,
-    luminescence: Math.round(luminescence * 1000) / 1000,
-    photosynthetic: Math.round(photosynthetic * 1000) / 1000,
+    rgb,
+    chromophore: Math.max(...rgb) - Math.min(...rgb),
+    photosynthetic: absorption * excitation / (1 + excitation),
+    luminescence: absorption * asymmetry / (2 + asymmetry) * (1 - absorption),
   };
 }
 
@@ -322,7 +212,7 @@ export class Chemical {
     let freeValence = 0;
     let enMin = 4;
     let enMax = 0;
-    let heteroAtoms = 0;
+    let affinitySum = 0;
     let metalAtoms = 0;
     const freeSites = [];
 
@@ -333,7 +223,7 @@ export class Chemical {
       totalCharge += node.charge;
       enMin = Math.min(enMin, info.en);
       enMax = Math.max(enMax, info.en);
-      if (node.type !== 6 && node.type !== 1) heteroAtoms++;
+      affinitySum += info.en;
       if (info.metal) metalAtoms++;
       const cap = Math.max(1, info.valence + (node.type === 7 || node.type === 8 ? node.charge : 0));
       const open = Math.max(0, cap - bondOrderSum[i]);
@@ -343,18 +233,19 @@ export class Chemical {
 
     const components = countConnectedComponents(n, adj);
     const ringCount = Math.max(0, this.edges.length - n + components);
-    const polarity = clamp01((enMax - enMin) / 2.2 + Math.abs(totalCharge) * 0.25 + (heteroAtoms / Math.max(1, n)) * 0.35);
+    const polarity = clamp01((enMax - enMin) / 2.2 + Math.abs(totalCharge) * 0.25);
     const mobility = clamp01(1.08 / (1 + n * 0.14) + polarity * 0.12);
-    const rigidity = clamp01(ringCount * 0.32 + (this.edges.length / Math.max(1, n)) * 0.28 + (this.nodes.some((x) => x.type === 14) ? 0.25 : 0));
+    const rigidity = clamp01(ringCount * 0.32 + (this.edges.length / Math.max(1, n)) * 0.28);
     const energyDensity = clamp01(
-      (this.edges.reduce((acc, e) => acc + e.order * 0.12, 0) + ringCount * 0.18 + (this.nodes.some((x) => x.type === 15) ? 0.28 : 0)) /
+      (this.edges.reduce((acc, e) => acc + e.order * 0.12, 0) + ringCount * 0.18) /
       Math.max(1, Math.sqrt(n)),
     );
     const reactivity = clamp01(freeValence / Math.max(2, n * 1.2) + Math.abs(totalCharge) * 0.18 + energyDensity * 0.22);
     const permeability = clamp01(mobility * 0.72 + (1 - Math.abs(polarity - 0.45)) * 0.28);
 
     this.formula = buildFormula(this.nodes, totalCharge);
-    this.name = customName || this.formula;
+    this.name = customName || (this.nodes.some(node => node.type >= 256)
+      ? 'Cluster ' + stableHashString(this._structuralKey).slice(-5).toUpperCase() : this.formula);
     this.atomCount = n;
     this.mass = mass;
     this.totalCharge = totalCharge;
@@ -364,6 +255,9 @@ export class Chemical {
     this.bondOrderSum = bondOrderSum;
     this.optics = computeMolecularOptics(this.nodes, this.edges, adj, ringCount);
 
+    // Normalized physical axes for membrane binding, independent of graph IDs.
+    const meanAffinity = affinitySum / Math.max(1,n);
+    this.binding = [meanAffinity/3.75, (enMax-enMin)/3.75, freeValence/Math.max(1,freeValence+this.edges.length), n/(n+4)];
     this._traits = {
       mass,
       polarity,
@@ -557,7 +451,13 @@ class Registry {
     const totalAtoms = chemA.atomCount + chemB.atomCount;
     if (totalAtoms > config.chemistry.maxMoleculeAtoms) return null;
 
-    const pickSite = (chem) => {
+    const pickSite = (chem, other) => {
+      if (preferMetal && chem.nodes.some(n => n.type >= 256) && chem.freeSites.length) {
+        const mean = other.nodes.reduce((sum,n) => sum + elementInfo(n.type).en, 0) / other.nodes.length;
+        const affinity = i => Math.abs(elementInfo(chem.nodes[i].type).en - mean);
+        const site = chem.freeSites.reduce((best,i) => affinity(i) > affinity(best) ? i : best);
+        return { site, dropH: -1 };
+      }
       if (preferMetal) {
         const metalIdx = chem.freeSites.find((idx) => elementInfo(chem.nodes[idx].type).metal);
         if (metalIdx !== undefined) return { site: metalIdx, dropH: -1 };
@@ -577,8 +477,8 @@ class Registry {
       return null;
     };
 
-    const sA = pickSite(chemA);
-    const sB = pickSite(chemB);
+    const sA = pickSite(chemA, chemB);
+    const sB = pickSite(chemB, chemA);
     if (!sA || !sB) return null;
 
     // Only drop H atoms in pairs so eliminated H2 preserves exact stoichiometry

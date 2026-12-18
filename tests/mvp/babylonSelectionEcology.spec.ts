@@ -7,8 +7,8 @@ import { screenDiverseMutationBatch } from '../../src/flower/phenotypeSelection.
 import { EdenicaModularEcosystem } from '../../src/world/modularEcosystem.js';
 import { generateModularWorld, WORLD_GRID_SIZE } from '../../src/world/wfcGenerator.js';
 
-describe('Edenica Modular WFC World, Hydrology, CJM & Hybrid Selection', () => {
-  it('generates a deterministic 7x7 Noise + WFC stepped world with continuous downhill river hydrology', () => {
+describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () => {
+  it('generates a deterministic 7x7 seeded stepped world with continuous downhill river hydrology', () => {
     const worldA = generateModularWorld({ seed: 2026 });
     const worldB = generateModularWorld({ seed: 2026 });
 
@@ -148,4 +148,22 @@ it('keeps garden and lab independent and retries failed planting without spendin
   store.handleTileClick(slot.tileIndex);
   expect(store.pendingPlantNodeId).toBeNull();
   expect(garden.getSpecimenSlot(slot.tileIndex)?.nodeId).toBe(nodeId);
+});
+
+it('previews layouts without editing the planted garden and applies the exact seed', () => {
+  setActivePinia(createPinia());
+  const store = useStore();
+  const garden = store.ecosystemRef;
+  garden.populateFounderGroves({ initialAge: 2 });
+  const before = garden.toSnapshot();
+  store.previewLayout(0);
+  expect(garden.toSnapshot()).toEqual(before);
+  const preview = store.layoutPreview.tiles;
+  store.generateNewProceduralWorld();
+  expect(store.layoutPreview).toBeNull();
+  expect(garden.tiles).toEqual(preview);
+  expect(garden.getStats().plantedCount).toBe(before.specimens.length);
+  const restored = new EdenicaModularEcosystem();
+  restored.hydrateFromSnapshot(garden.toSnapshot());
+  expect(restored.seed).toBe(0);
 });

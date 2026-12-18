@@ -134,6 +134,31 @@ export class Hypergraph {
     return this._applyRidgeSplit(vertexId, selectorBias);
   }
 
+  // Replace one oriented face with its daughter face and three triangulated
+  // side strips. The perimeter half-edges stay fixed (ΔV=3, ΔE=9, ΔF=6).
+  extendPatch(vertexId, score) {
+    if (this.vertexCount + 3 > this.maxVertices) return null;
+    let selected = -1;
+    let best = -Infinity;
+    for (const index of this.getIncidentFaceIndices(vertexId)) {
+      const face = this.faces[index];
+      if (face.some(v => this.degree(v) + 2 > this.maxDegree)) continue;
+      const weight = face.reduce((sum,v) => sum + score(v), 0);
+      if (weight > best) { best = weight; selected = index; }
+    }
+    if (selected < 0) return null;
+    const sources = this.faces[selected];
+    const newVertices = sources.map(() => ++this.maxVertexId);
+    this.faces[selected] = newVertices;
+    for (let i=0; i<3; i++) {
+      const j = (i+1)%3;
+      this.faces.push([sources[i],sources[j],newVertices[j]], [sources[i],newVertices[j],newVertices[i]]);
+    }
+    this._rebuildIndexes();
+    this.topologyRevision++;
+    return { applied: true, sources, newVertices };
+  }
+
   _applyTipExtrude(vertexId, selectorBias) {
     if (this.vertexCount + 1 > this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
     const candidates = [];

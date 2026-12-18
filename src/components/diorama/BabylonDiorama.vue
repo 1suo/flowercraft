@@ -40,9 +40,7 @@ const canvasRef = ref(null);
 const hoveredInfo = ref(null);
 const hoverPos = ref({ x: 0, y: 0 });
 
-const TILE_SIZE = 1.32;
-const TIER_HEIGHT = 0.84;
-const BASE_FOUNDATION = 0.48;
+import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
 let renderer = null;
 let scene = null;
@@ -59,7 +57,6 @@ let fillLight = null;
 
 let pickableMeshes = [];
 let selectionFrameMesh = null;
-let waterfallMeshes = [];
 let foamParticles = null;
 let foamMeta = [];
 const flowerMeshByTile = new Map(); // tileIndex -> { mesh, bloomPoints, stateKey, locked }
@@ -73,10 +70,10 @@ function getThemePalette(isDark = false) {
   if (isDark) {
     // 02 // NEO-MESOPOTAMIAN LUXE (Obsidian & Brushed Gold)
     return {
-      bg: 0x101318,
-      stoneMain: 0x22262e,
-      stoneCourse: 0x181b21,
-      stoneCap: 0x2d323c,
+      bg: 0x171b22,
+      stoneMain: 0x444854,
+      stoneCourse: 0x32353e,
+      stoneCap: 0x65626a,
       trimFrieze: 0xd8ad63,
       pillarStone: 0xdcc08a,
       soil: 0x2a2018,
@@ -100,7 +97,7 @@ function getThemePalette(isDark = false) {
     trimFrieze: 0xc57857,
     pillarStone: 0xf3e7d1,
     soil: 0x5c4430,
-    water: 0x57b5be,
+    water: 0x49b8b8,
     waterDeep: 0x3d95a0,
     lockedPlate: 0xeae1d1,
     palmTrunk: 0x8c5e3b,
@@ -112,81 +109,6 @@ function getThemePalette(isDark = false) {
   };
 }
 
-/**
- * Creates a stylized Mesopotamian date-palm or oasis fern cluster for fertile Grove blocks.
- */
-function createPalmCluster(pal, compact = false) {
-  const group = new THREE.Group();
-  const trunkMat = new THREE.MeshStandardMaterial({ color: pal.palmTrunk, roughness: 0.88 });
-  const leafMat = new THREE.MeshStandardMaterial({
-    color: pal.palmLeaf,
-    roughness: 0.72,
-    side: THREE.DoubleSide,
-  });
-
-  if (compact) {
-    // Low corner oasis fern tuft alongside a planted procedural flower
-    for (let f = 0; f < 5; f++) {
-      const a = (f / 5) * Math.PI * 2;
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 4), leafMat);
-      blade.position.set(Math.cos(a) * 0.06, 0.10, Math.sin(a) * 0.06);
-      blade.rotation.z = -Math.cos(a) * 0.55;
-      blade.rotation.x = Math.sin(a) * 0.55;
-      blade.castShadow = true;
-      group.add(blade);
-    }
-    return group;
-  }
-
-  // Twin graceful date palms matching the reference illustration
-  const trees = [
-    { ox: -0.14, oz: -0.08, h: 0.82, leanX: -0.10, leanZ: -0.06 },
-    { ox: 0.18, oz: 0.12, h: 0.62, leanX: 0.12, leanZ: 0.08 },
-  ];
-
-  for (const tr of trees) {
-    const segs = 4;
-    for (let s = 0; s < segs; s++) {
-      const t0 = s / segs;
-      const segH = tr.h / segs;
-      const cyl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.038 * (1 - t0 * 0.3), 0.048 * (1 - t0 * 0.25), segH * 1.08, 7),
-        trunkMat,
-      );
-      cyl.position.set(
-        tr.ox + tr.leanX * t0 * t0,
-        segH * (s + 0.5),
-        tr.oz + tr.leanZ * t0 * t0,
-      );
-      cyl.castShadow = true;
-      group.add(cyl);
-    }
-
-    const crownX = tr.ox + tr.leanX;
-    const crownY = tr.h;
-    const crownZ = tr.oz + tr.leanZ;
-    const frondCount = 7;
-    for (let f = 0; f < frondCount; f++) {
-      const fa = (f / frondCount) * Math.PI * 2;
-      const frondPivot = new THREE.Group();
-      frondPivot.position.set(crownX, crownY, crownZ);
-      frondPivot.rotation.y = fa;
-
-      const frond = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 0.11), leafMat);
-      frond.position.set(0.18, -0.03, 0);
-      frond.rotation.z = -0.38;
-      frond.castShadow = true;
-      frondPivot.add(frond);
-      group.add(frondPivot);
-    }
-  }
-
-  return group;
-}
-
-/**
- * Rebuilds the modular 3D block world whenever tile architecture, locks, or theme changes.
- */
 function disposeWorld() {
   if (!worldGroup) return;
   const resources = new Set();
@@ -201,7 +123,7 @@ function disposeWorld() {
 
 function rebuildModularArchitecture() {
   if (!scene) return;
-  const eco = store.ecosystemRef;
+  const eco = store.layoutPreview || store.ecosystemRef;
   if (!eco) return;
 
   const isDark = uiStore.theme === 'dark';
@@ -222,39 +144,12 @@ function rebuildModularArchitecture() {
   scene.add(worldGroup);
 
   pickableMeshes = [];
-  waterfallMeshes = [];
   foamMeta = [];
   flowerMeshByTile.clear();
 
-  const stoneMat = new THREE.MeshStandardMaterial({ color: pal.stoneMain, roughness: 0.82, metalness: 0.04 });
-  const courseMat = new THREE.MeshStandardMaterial({ color: pal.stoneCourse, roughness: 0.86, metalness: 0.04 });
-  const capMat = new THREE.MeshStandardMaterial({ color: pal.stoneCap, roughness: 0.75, metalness: 0.05 });
-  const friezeMat = new THREE.MeshStandardMaterial({
-    color: pal.trimFrieze,
-    roughness: isDark ? 0.36 : 0.68,
-    metalness: isDark ? 0.52 : 0.08,
-  });
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: pal.pillarStone,
-    roughness: 0.62,
-    metalness: isDark ? 0.25 : 0.05,
-  });
-  const soilMat = new THREE.MeshStandardMaterial({ color: pal.soil, roughness: 0.96 });
-  const waterMat = new THREE.MeshPhysicalMaterial({
-    color: pal.water,
-    roughness: 0.18,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.84,
-  });
-  const dryChannelMat = new THREE.MeshStandardMaterial({ color: pal.stoneCourse, roughness: 0.9 });
-  const lockedMat = new THREE.MeshStandardMaterial({
-    color: pal.lockedPlate,
-    roughness: 0.92,
-    transparent: true,
-    opacity: isDark ? 0.38 : 0.55,
-  });
-  const shrineGlowMat = new THREE.MeshBasicMaterial({ color: 0xffcf78 });
+  const surface = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.84 });
+  const lockedMat = new THREE.MeshBasicMaterial({ color: pal.lockedPlate, transparent: true,
+    opacity: store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter ? 0.6 : 0, depthWrite: false });
 
   const size = eco.size;
   const halfOffset = ((size - 1) * TILE_SIZE) * 0.5;
@@ -270,6 +165,7 @@ function rebuildModularArchitecture() {
 
     // Locked Outer Expansion Parcel
     if (!tile.unlocked) {
+      if (!lockedMat.opacity) continue;
       const plate = new THREE.Mesh(
         new THREE.BoxGeometry(TILE_SIZE * 0.92, 0.12, TILE_SIZE * 0.92),
         lockedMat,
@@ -282,291 +178,18 @@ function rebuildModularArchitecture() {
       continue;
     }
 
-    // 1. Solid Carved Alabaster / Obsidian Foundation Column
-    const bodyH = topY - 0.08;
-    const foundation = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE * 0.985, bodyH, TILE_SIZE * 0.985),
-      stoneMat,
-    );
-    foundation.position.y = bodyH * 0.5;
-    foundation.castShadow = true;
-    foundation.receiveShadow = true;
-    foundation.userData = { tileIndex: tile.index };
-    tileGroup.add(foundation);
-    pickableMeshes.push(foundation);
-
-    // Horizontal ashlar stone seam courses on taller tiers
-    for (let hBand = TIER_HEIGHT; hBand < bodyH - 0.15; hBand += TIER_HEIGHT) {
-      const band = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE_SIZE * 0.995, 0.05, TILE_SIZE * 0.995),
-        courseMat,
-      );
-      band.position.y = hBand;
-      tileGroup.add(band);
+    const falls = [];
+    const mesh = terraceMesh(eco, tile, pal, Boolean(eco.getSpecimenSlot(tile.index)?.flower), surface, falls);
+    tileGroup.add(mesh);
+    pickableMeshes.push(mesh);
+    for (const { dir, y, drop } of falls) {
+      for (let p = 0; p < 12; p++) {
+        foamMeta.push({ wx, wz, topY: y, fallH: drop, facing: dir,
+          t: p / 12, jitter: ((p * 7) % 12 - 5.5) * 0.048, speed: 0.84 + p * 0.04 });
+      }
     }
 
-    // Terracotta / Brushed-Gold Frieze Cornice Band + Chamfered Stone Cap
-    const friezeBand = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE, 0.075, TILE_SIZE),
-      friezeMat,
-    );
-    friezeBand.position.y = topY - 0.06;
-    friezeBand.castShadow = true;
-    friezeBand.receiveShadow = true;
-    friezeBand.userData = { tileIndex: tile.index };
-    tileGroup.add(friezeBand);
-    pickableMeshes.push(friezeBand);
-
-    const capDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.05, TILE_SIZE * 0.96),
-      capMat,
-    );
-    capDeck.position.y = topY - 0.01;
-    capDeck.receiveShadow = true;
-    capDeck.userData = { tileIndex: tile.index };
-    tileGroup.add(capDeck);
-    pickableMeshes.push(capDeck);
-
-    const rotY = (2 - tile.facing) * (Math.PI / 2);
-
-    // 2. Superstructure by Modular Block Type
-    if (tile.blockType === 'pillar') {
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.10, 0.46), friezeMat);
-      plinth.position.y = topY + 0.05;
-      plinth.castShadow = true;
-      plinth.userData = { tileIndex: tile.index };
-      tileGroup.add(plinth);
-
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.165, 0.92, 12), pillarMat);
-      shaft.position.y = topY + 0.55;
-      shaft.castShadow = true;
-      shaft.userData = { tileIndex: tile.index };
-      tileGroup.add(shaft);
-      pickableMeshes.push(shaft);
-
-      const capital = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.42), friezeMat);
-      capital.position.y = topY + 1.05;
-      capital.castShadow = true;
-      tileGroup.add(capital);
-    } else if (tile.blockType === 'pavilion') {
-      // Four-column Royal Colonnade Pavilion (exact centerpiece from mockup!)
-      const offsets = [-0.40, 0.40];
-      for (const ox of offsets) {
-        for (const oz of offsets) {
-          const colBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.09, 10), friezeMat);
-          colBase.position.set(ox, topY + 0.045, oz);
-          tileGroup.add(colBase);
-
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.86, 10), pillarMat);
-          col.position.set(ox, topY + 0.50, oz);
-          col.castShadow = true;
-          col.userData = { tileIndex: tile.index };
-          tileGroup.add(col);
-          pickableMeshes.push(col);
-        }
-      }
-
-      const roofLower = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.11, 1.12), friezeMat);
-      roofLower.position.y = topY + 0.98;
-      roofLower.castShadow = true;
-      roofLower.receiveShadow = true;
-      roofLower.userData = { tileIndex: tile.index };
-      tileGroup.add(roofLower);
-      pickableMeshes.push(roofLower);
-
-      const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 1.02), capMat);
-      roofCap.position.y = topY + 1.07;
-      roofCap.castShadow = true;
-      roofCap.receiveShadow = true;
-      tileGroup.add(roofCap);
-    } else if (tile.blockType === 'shrine') {
-      // Summit Temple Spring Shrine (exact top-left temple from mockup!)
-      const templeGroup = new THREE.Group();
-      templeGroup.position.y = topY;
-      templeGroup.rotation.y = rotY;
-      tileGroup.add(templeGroup);
-
-      const core = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.82, 0.76), stoneMat);
-      core.position.y = 0.41;
-      core.castShadow = true;
-      core.userData = { tileIndex: tile.index };
-      templeGroup.add(core);
-      pickableMeshes.push(core);
-
-      // Warm glowing doorway portal
-      const portal = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.80), shrineGlowMat);
-      portal.position.y = 0.30;
-      templeGroup.add(portal);
-
-      for (const ox of [-0.44, 0.44]) {
-        for (const oz of [-0.44, 0, 0.44]) {
-          const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 0.12), pillarMat);
-          p.position.set(ox, 0.44, oz);
-          p.castShadow = true;
-          templeGroup.add(p);
-        }
-      }
-
-      const entablature = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.16, 1.16), friezeMat);
-      entablature.position.y = 0.95;
-      entablature.castShadow = true;
-      entablature.receiveShadow = true;
-      templeGroup.add(entablature);
-
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.10, 1.04), capMat);
-      crown.position.y = 1.08;
-      crown.castShadow = true;
-      templeGroup.add(crown);
-
-      // Spring water spout emerging from front base
-      const spout = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.32), waterMat);
-      spout.position.set(0, 0.04, 0.50);
-      templeGroup.add(spout);
-    } else if (tile.blockType === 'aqueduct' || tile.blockType === 'sluice') {
-      // Carved stone water trough + dynamic N/E/S/W branches
-      const hasWater = tile.waterFlow > 0.05;
-      const centerPool = new THREE.Mesh(
-        new THREE.BoxGeometry(0.56, 0.10, 0.56),
-        hasWater ? waterMat : dryChannelMat,
-      );
-      centerPool.position.y = topY + 0.04;
-      tileGroup.add(centerPool);
-
-      const armDirs = [
-        { idx: 0, ox: 0, oz: -0.40, sx: 0.50, sz: 0.54 },
-        { idx: 1, ox: 0.40, oz: 0, sx: 0.54, sz: 0.50 },
-        { idx: 2, ox: 0, oz: 0.40, sx: 0.50, sz: 0.54 },
-        { idx: 3, ox: -0.40, oz: 0, sx: 0.54, sz: 0.50 },
-      ];
-      for (const arm of armDirs) {
-        if (tile.waterConnections[arm.idx]) {
-          const stream = new THREE.Mesh(
-            new THREE.BoxGeometry(arm.sx, 0.10, arm.sz),
-            hasWater ? waterMat : dryChannelMat,
-          );
-          stream.position.set(arm.ox, topY + 0.04, arm.oz);
-          tileGroup.add(stream);
-        } else {
-          // Raised parapet curb wall sealing closed sides
-          const wall = new THREE.Mesh(
-            new THREE.BoxGeometry(
-              arm.oz === 0 ? 0.12 : 0.76,
-              0.18,
-              arm.ox === 0 ? 0.12 : 0.76,
-            ),
-            friezeMat,
-          );
-          wall.position.set(arm.ox * 0.82, topY + 0.09, arm.oz * 0.82);
-          wall.castShadow = true;
-          tileGroup.add(wall);
-        }
-      }
-
-      // Vertical Waterfall Cascade if dropping to a lower neighbor!
-      if (hasWater && tile.waterfallDrop > 0) {
-        const dropTiers = tile.waterfallDrop;
-        const fallH = dropTiers * TIER_HEIGHT + 0.08;
-        const sluiceGroup = new THREE.Group();
-        sluiceGroup.position.y = topY;
-        sluiceGroup.rotation.y = rotY;
-        tileGroup.add(sluiceGroup);
-
-        // Twin stone sluice cheeks framing the waterfall
-        for (const side of [-0.30, 0.30]) {
-          const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.24), friezeMat);
-          cheek.position.set(side, 0.10, 0.58);
-          cheek.castShadow = true;
-          sluiceGroup.add(cheek);
-        }
-
-        const curtainMat = new THREE.MeshPhysicalMaterial({
-          color: pal.water,
-          roughness: 0.12,
-          transparent: true,
-          opacity: 0.86,
-        });
-        const curtain = new THREE.Mesh(new THREE.BoxGeometry(0.46, fallH, 0.10), curtainMat);
-        curtain.position.set(0, -fallH * 0.5 + 0.06, 0.68);
-        sluiceGroup.add(curtain);
-        waterfallMeshes.push(curtain);
-
-        // Seed splash foam particles along this waterfall
-        for (let p = 0; p < 8; p++) {
-          foamMeta.push({
-            wx,
-            wz,
-            topY,
-            fallH,
-            facing: tile.facing,
-            t: (p / 8) % 1,
-            jitter: ((p % 5) - 2) * 0.08,
-            speed: 0.65 + (p % 3) * 0.14,
-          });
-        }
-      }
-    } else if (tile.blockType === 'canal') {
-      const hasWater = tile.waterFlow > 0.05;
-      const pool = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE_SIZE * 0.88, 0.12, TILE_SIZE * 0.88),
-        hasWater ? waterMat : dryChannelMat,
-      );
-      pool.position.y = topY + 0.03;
-      pool.userData = { tileIndex: tile.index };
-      tileGroup.add(pool);
-
-      // Low parapet rims on edges that don't connect to another canal
-      const rimOffsets = [
-        { dir: 0, x: 0, z: -0.58, sx: TILE_SIZE, sz: 0.14 },
-        { dir: 1, x: 0.58, z: 0, sx: 0.14, sz: TILE_SIZE },
-        { dir: 2, x: 0, z: 0.58, sx: TILE_SIZE, sz: 0.14 },
-        { dir: 3, x: -0.58, z: 0, sx: 0.14, sz: TILE_SIZE },
-      ];
-      for (const r of rimOffsets) {
-        if (!tile.waterConnections[r.dir]) {
-          const rim = new THREE.Mesh(new THREE.BoxGeometry(r.sx, 0.18, r.sz), friezeMat);
-          rim.position.set(r.x, topY + 0.08, r.z);
-          rim.castShadow = true;
-          tileGroup.add(rim);
-        }
-      }
-    } else if (tile.blockType === 'stair') {
-      const stairGroup = new THREE.Group();
-      stairGroup.position.y = topY;
-      stairGroup.rotation.y = rotY;
-      tileGroup.add(stairGroup);
-
-      const steps = 6;
-      for (let s = 0; s < steps; s++) {
-        const frac = (s + 1) / steps;
-        const stepMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.76, 0.14, 0.22),
-          s % 2 === 0 ? capMat : stoneMat,
-        );
-        stepMesh.position.set(0, -frac * TIER_HEIGHT + 0.08, 0.22 + frac * 0.72);
-        stepMesh.castShadow = true;
-        stepMesh.receiveShadow = true;
-        stepMesh.userData = { tileIndex: tile.index };
-        stairGroup.add(stepMesh);
-        pickableMeshes.push(stepMesh);
-      }
-
-      // Twin sloped balustrades matching the screenshot staircase!
-      for (const side of [-0.44, 0.44]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.20, 1.05), friezeMat);
-        rail.position.set(side, -TIER_HEIGHT * 0.42 + 0.12, 0.56);
-        rail.rotation.x = 0.64;
-        rail.castShadow = true;
-        stairGroup.add(rail);
-      }
-    } else if (tile.blockType === 'grove') {
-      // Recessed fertile garden soil bed framed by alabaster curbing
-      const soil = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE * 0.80, 0.07, TILE_SIZE * 0.80), soilMat);
-      soil.position.y = topY + 0.025;
-      soil.receiveShadow = true;
-      soil.userData = { tileIndex: tile.index };
-      tileGroup.add(soil);
-      pickableMeshes.push(soil);
-
+    if (tile.blockType === 'grove') {
       const slot = eco.getSpecimenSlot(tile.index);
       if (slot?.flower) {
         // Mount live equilibrium-settled 3D procedural hypergraph Flower!
@@ -580,7 +203,7 @@ function rebuildModularArchitecture() {
         });
         const flwMesh = new THREE.Mesh(flwGeo, flwMat);
         flwMesh.position.y = topY + 0.06;
-        flwMesh.scale.setScalar(0.78);
+        flwMesh.scale.setScalar(0.68);
         flwMesh.castShadow = true;
         flwMesh.receiveShadow = true;
         flwMesh.userData = { tileIndex: tile.index };
@@ -589,7 +212,7 @@ function rebuildModularArchitecture() {
 
         const bloomGeo = new THREE.BufferGeometry();
         const bloomMat = new THREE.PointsMaterial({
-          size: 8,
+          size: 2,
           sizeAttenuation: false,
           vertexColors: true,
           transparent: true,
@@ -597,13 +220,8 @@ function rebuildModularArchitecture() {
         });
         const bloomPts = new THREE.Points(bloomGeo, bloomMat);
         bloomPts.position.y = topY + 0.06;
-        bloomPts.scale.setScalar(0.78);
+        bloomPts.scale.setScalar(0.68);
         tileGroup.add(bloomPts);
-
-        // Subtle corner oasis fern tuft
-        const tuft = createPalmCluster(pal, true);
-        tuft.position.set(-0.36, topY + 0.05, -0.36);
-        tileGroup.add(tuft);
 
         flowerMeshByTile.set(tile.index, {
           mesh: flwMesh,
@@ -611,11 +229,6 @@ function rebuildModularArchitecture() {
           stateKey: '',
           locked: false,
         });
-      } else {
-        // Unplanted oasis grove renders signature Mesopotamian date palms!
-        const palms = createPalmCluster(pal, false);
-        palms.position.y = topY + 0.05;
-        tileGroup.add(palms);
       }
     }
   }
@@ -629,7 +242,7 @@ function rebuildModularArchitecture() {
       fGeo,
       new THREE.PointsMaterial({
         color: 0xffffff,
-        size: 5.5,
+        size: 1.8,
         sizeAttenuation: false,
         transparent: true,
         opacity: 0.85,
@@ -653,8 +266,10 @@ function rebuildModularArchitecture() {
   selectionFrameMesh.rotation.x = -Math.PI / 2;
   selectionFrameMesh.rotation.z = Math.PI / 4;
   worldGroup.add(selectionFrameMesh);
-  if (store.pendingPlantNodeId) {
-    for (const tile of eco.tiles.filter(t => eco.canPlant(t.index))) {
+  if (store.pendingPlantNodeId || (store.activeBuildTool && store.activeBuildTool !== 'expand')) {
+    const targets = eco.tiles.filter(t => store.pendingPlantNodeId
+      ? eco.canPlant(t.index) : t.unlocked && t.blockType === 'plaza');
+    for (const tile of targets) {
       const marker = selectionFrameMesh.clone();
       marker.position.set(tile.x * TILE_SIZE - halfOffset,
         BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12, tile.z * TILE_SIZE - halfOffset);
@@ -665,7 +280,7 @@ function rebuildModularArchitecture() {
 
 const architectureSignature = computed(() => {
   void store.simRevision;
-  const eco = store.ecosystemRef;
+  const eco = store.layoutPreview || store.ecosystemRef;
   if (!eco) return '';
   const tileSig = eco.tiles
     .map((t) => {
@@ -673,7 +288,7 @@ const architectureSignature = computed(() => {
       return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${hasFlw}`;
     })
     .join('|');
-  return `${Boolean(store.pendingPlantNodeId)}::${uiStore.theme}::${eco.seed}::${tileSig}`;
+  return `${store.activeBuildTool}::${store.cjmState.activeChapter?.step}::${Boolean(store.pendingPlantNodeId)}::${uiStore.theme}::${eco.seed}::${tileSig}`;
 });
 
 /**
@@ -681,7 +296,7 @@ const architectureSignature = computed(() => {
  * then locks them 100% still at static equilibrium (zero jitter!).
  */
 function syncFlowerGeometries(nowMs) {
-  const eco = store.ecosystemRef;
+  const eco = store.layoutPreview || store.ecosystemRef;
   if (!eco) return;
 
   const sig = architectureSignature.value;
@@ -701,7 +316,7 @@ function syncFlowerGeometries(nowMs) {
         ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.12
         : 0.14;
       selectionFrameMesh.position.set(wx, topY, wz);
-      selectionFrameMesh.visible = !store.pendingPlantNodeId;
+      selectionFrameMesh.visible = store.inspectorOpen && !store.layoutPreview;
     } else {
       selectionFrameMesh.visible = false;
     }
@@ -768,14 +383,14 @@ function animateWaterfallFoam(dt) {
     m.t = (m.t + dt * m.speed) % 1;
     let dx = 0;
     let dz = 0;
-    const out = 0.70 + m.t * 0.06;
+    const out = 0.625 + m.t * 0.235;
     if (m.facing === 0) { dx = m.jitter; dz = -out; }
     else if (m.facing === 1) { dx = out; dz = m.jitter; }
     else if (m.facing === 2) { dx = m.jitter; dz = out; }
     else { dx = -out; dz = m.jitter; }
 
     arr[i * 3] = m.wx + dx;
-    arr[i * 3 + 1] = m.topY - m.t * m.fallH + 0.05;
+    arr[i * 3 + 1] = m.topY - m.t * m.t * m.fallH + 0.01;
     arr[i * 3 + 2] = m.wz + dz;
   }
   posAttr.needsUpdate = true;
@@ -803,7 +418,7 @@ function onPointerDown(event) {
 }
 
 function onPointerMove(event) {
-  if (event.pointerType === 'touch') return;
+  if (store.layoutPreview || event.pointerType === 'touch') return;
   const idx = raycastTile(event.clientX, event.clientY);
   if (idx === null) {
     hoveredInfo.value = null;
@@ -829,6 +444,7 @@ function onPointerMove(event) {
 }
 
 function onPointerUp(event) {
+  if (store.layoutPreview) return;
   const dx = event.clientX - pointerDownPos.x;
   const dy = event.clientY - pointerDownPos.y;
   const elapsed = performance.now() - pointerDownPos.time;
@@ -923,7 +539,7 @@ function updateOrthographicFrustum() {
 
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
-  const frustumHalfHeight = Math.max(5.4, coreWidth * 0.52 / aspect);
+  const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
   camera.top = frustumHalfHeight;
@@ -955,11 +571,11 @@ onMounted(() => {
 
   // True 45° Isometric Orthographic Camera matching the Solar Lithic & Luxe mockups!
   camera = new THREE.OrthographicCamera(-6, 6, 6, -6, -30, 60);
-  camera.position.set(13.5, 11.6, 13.5);
+  camera.position.set(13.5, 13.4, 13.5);
   camera.zoom = 1.0;
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 1.25, 0);
+  controls.target.set(0, 2.27, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minZoom = 0.45;
@@ -969,11 +585,11 @@ onMounted(() => {
   controls.update();
 
   // Sunlit Editorial Mesopotamian Lighting with Soft Architectural Shadows
-  ambientHemi = new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, 1.15);
+  ambientHemi = new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, 1.35);
   scene.add(ambientHemi);
 
-  sunLight = new THREE.DirectionalLight(pal.sunColor, 1.85);
-  sunLight.position.set(9, 16, 7);
+  sunLight = new THREE.DirectionalLight(pal.sunColor, 2.45);
+  sunLight.position.set(-5, 12, 9);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 1024;
   sunLight.shadow.mapSize.height = 1024;
@@ -993,7 +609,7 @@ onMounted(() => {
 
   groundShadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 26),
-    new THREE.ShadowMaterial({ opacity: 0.11 }),
+    new THREE.ShadowMaterial({ opacity: 0.20 }),
   );
   groundShadowPlane.rotation.x = -Math.PI / 2;
   groundShadowPlane.position.y = 0.0;
@@ -1012,7 +628,7 @@ onMounted(() => {
     const dt = Math.min(0.08, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
 
-    if (store.simSpeed > 0 && store.authStatus === 'ready') {
+    if (!store.layoutPreview && store.simSpeed > 0 && store.authStatus === 'ready') {
       const interval = store.simSpeed >= 3 ? 1.0 : 2.4;
       simAccumulator += dt;
       if (simAccumulator >= interval) {

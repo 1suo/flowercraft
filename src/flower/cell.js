@@ -21,7 +21,7 @@ export class Cell {
     this.polarPump = 0.1;
     this.bloom = 0;
     this.divisionCooldown = id === 0 ? 9999 : 2;
-    this.lastGeneIndex = 0;
+    this.lastGeneIndex = -1;
 
     this.epigenetic = new Float32Array(4);
     if (epigenetic) {
@@ -87,19 +87,33 @@ export class Cell {
   /**
    * Selective membrane uptake from the terrace basin reservoir.
    */
-  absorbFromReservoir(reservoir, uptakeFactor = 0.2) {
+  affinity(chemical, contract) {
+    if (!contract) return 1;
+    let distance = 0;
+    for (let i=0; i<chemical.binding.length; i++) {
+      const delta = chemical.binding[i] - contract.opcodes[i] / 15;
+      distance += delta * delta;
+    }
+    return Math.exp(-9 * distance);
+  }
+
+  absorbFromReservoir(reservoir, uptakeFactor = 0.2, contract = null) {
     if (this.permeability <= 0.05 || uptakeFactor <= 0) return;
-    for (const [key, entry] of reservoir.entries()) {
+    // Competing species share finite membrane access. Normalize by the
+    // strongest available ligand so a poorly matched spring still feeds cells.
+    let peak = 1e-8;
+    for (const entry of reservoir.values()) {
+      if (entry.amount > 0.01) peak = Math.max(peak, this.affinity(entry.chemical, contract));
+    }
+    for (const entry of reservoir.values()) {
       if (entry.amount <= 0.01) continue;
       const chem = entry.chemical;
-      const selectivity = this.permeability * (0.35 + chem.traits.permeability * 0.65);
+      const selectivity = (0.09 + 2.4 * this.affinity(chem, contract) / peak) * this.permeability * (0.35 + chem.traits.permeability * 0.65);
       const draw = Math.min(entry.amount * 0.18, entry.amount * uptakeFactor * selectivity);
       if (draw > 0.002) {
         entry.amount -= draw;
         this.storeChemical(chem, draw);
-        if (chem.formula === 'H2O') {
-          this.moisture = clamp01(this.moisture + draw * 0.35);
-        }
+        this.moisture = clamp01(this.moisture + draw * chem.traits.mobility * 0.36);
       }
     }
   }
@@ -121,7 +135,7 @@ export class Cell {
     this.state8[1] = clamp01(this.moisture);
     this.state8[2] = clamp01(this.energy);
     this.state8[3] = clamp01(this.structuralMass);
-    this.state8[4] = clamp01(chromoLoad * inv * 1.35);
+    this.state8[4] = clamp01((chromoLoad + photoLoad) * inv * 0.65);
     this.state8[5] = clamp01(apexSignal);
     this.state8[6] = clamp01((degree - 3) / 6);
     this.state8[7] = clamp01(this.epigenetic[0] * 0.5 + 0.5);
@@ -133,6 +147,7 @@ export class Cell {
    */
   metabolize(intent, exudateSink = null) {
     this.age++;
+    this._cachedAppearance = null;
     if (this.divisionCooldown > 0 && this.id !== 0) this.divisionCooldown--;
 
     // 1. Apply GeneVM state updates
@@ -140,7 +155,7 @@ export class Cell {
     this.permeability = clamp(this.permeability * 0.55 + intent.permeability * 0.45, 0.08, 0.96);
     this.polarPump = clamp(this.polarPump * 0.5 + intent.polarPump * 0.5, -1, 1);
     this.morphogenesis.edgeScale = clamp(this.morphogenesis.edgeScale * 0.65 + intent.edgeScale * 0.35, 0.70, 1.40);
-    this.morphogenesis.anisotropy = clamp(this.morphogenesis.anisotropy * 0.65 + intent.anisotropy * 0.35, 0.74, 1.36);
+    this.morphogenesis.anisotropy = clamp(this.morphogenesis.anisotropy * 0.65 + intent.anisotropy * (0.24 + 0.22 * this.state8[4]), 0.68, 1.55);
     this.morphogenesis.curvature = clamp(this.morphogenesis.curvature * 0.6 + intent.curvature * 0.4, -0.9, 0.9);
     this.morphogenesis.tropism = clamp(this.morphogenesis.tropism * 0.65 + intent.tropism * 0.35, -0.9, 0.95);
 
@@ -182,17 +197,17 @@ export class Cell {
     if (!entries.length) return;
     entries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
 
-    const primary = entries[0];
-    const secondary = entries.length > 1 ? entries[1] : entries[0];
-
-    let transition = null;
-    let isUnary = false;
-    if (mode === 'cyclize' || mode === 'cleave') {
-      if (mode === 'cyclize' && this.lightExposure < 0.2) return;
-      transition = ChemicalRegistry.react(primary.chemical, null, mode);
-      isUnary = true;
-    } else {
-      transition = ChemicalRegistry.react(primary.chemical, secondary.chemical, mode);
+    const isUnary = mode === 'cyclize' || mode === 'cleave';
+    if (mode === 'cyclize' && this.lightExposure < 0.2) return;
+    let primary, secondary, transition;
+    // A highly concentrated inert species must not silence the whole cell.
+    search: for (let i=0; i<entries.length; i++) {
+      primary = entries[i];
+      for (let j=i; j<(isUnary ? i+1 : entries.length); j++) {
+        secondary = entries[j];
+        transition = ChemicalRegistry.react(primary.chemical, isUnary ? null : secondary.chemical, mode);
+        if (transition) break search;
+      }
     }
 
     if (!transition || !transition.products?.length) return;
@@ -262,6 +277,7 @@ export class Cell {
       structuralMass: clamp(this.structuralMass * 0.82, 0.2, 0.85),
       epigenetic: this.epigenetic,
     });
+    daughter.lastGeneIndex = this.lastGeneIndex;
     daughter.permeability = this.permeability;
     daughter.morphogenesis = { ...this.morphogenesis };
 
@@ -279,7 +295,7 @@ export class Cell {
   /**
    * O(1) cached Beer-Lambert chromophore RGB + bioluminescence projection.
    */
-  getAppearance(isRootBase = false) {
+  getAppearance() {
     if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision + Math.round(this.bloom * 20)) {
       return this._cachedAppearance;
     }
@@ -292,41 +308,27 @@ export class Cell {
 
     for (const { chemical, amount } of this.chemicals.values()) {
       const opt = chemical.optics;
-      // Sublinear amount weight + squared chromophore selectivity so trace floral pigments shine clearly
-      const weight = Math.pow(amount, 0.65) * (0.04 + opt.chromophore * opt.chromophore * 2.6);
-      rAcc += opt.rgb[0] * weight;
-      gAcc += opt.rgb[1] * weight;
-      bAcc += opt.rgb[2] * weight;
+      // Each species adds absorption to the optical path through the cell.
+      const weight = amount * opt.chromophore;
+      rAcc -= Math.log(Math.max(0.001,opt.rgb[0])) * weight;
+      gAcc -= Math.log(Math.max(0.001,opt.rgb[1])) * weight;
+      bAcc -= Math.log(Math.max(0.001,opt.rgb[2])) * weight;
       wAcc += weight;
       lumAcc += opt.luminescence * weight;
     }
 
-    let r = 0.26;
-    let g = 0.54;
-    let b = 0.32;
+    let r = 0.52;
+    let g = 0.52;
+    let b = 0.52;
     let lum = 0;
 
     if (wAcc > 1e-4) {
-      r = rAcc / wAcc;
-      g = gAcc / wAcc;
-      b = bAcc / wAcc;
+      const depth = Math.log1p(12*wAcc)/wAcc;
+      const base = Math.min(rAcc,gAcc,bAcc) * 0.8;
+      r = Math.exp((base-rAcc)*depth);
+      g = Math.exp((base-gAcc)*depth);
+      b = Math.exp((base-bAcc)*depth);
       lum = clamp01((lumAcc / wAcc) * (0.55 + this.bloom * 0.75));
-    }
-
-    // Basal structural lignification gives woody warm mahogany/olive stems near the root anchor
-    if (isRootBase) {
-      const bark = clamp01(this.structuralMass * 0.65);
-      r = r * (1 - bark) + 0.46 * bark;
-      g = g * (1 - bark) + 0.28 * bark;
-      b = b * (1 - bark) + 0.18 * bark;
-    } else if (this.bloom > 0.25) {
-      // Floral bloom boosts pigment vibrancy & crispness
-      const mean = (r + g + b) / 3;
-      const boost = 1 + this.bloom * 0.38;
-      r = clamp01(mean + (r - mean) * boost + this.bloom * 0.05);
-      g = clamp01(mean + (g - mean) * boost + this.bloom * 0.03);
-      b = clamp01(mean + (b - mean) * boost + this.bloom * 0.05);
-      lum = clamp01(lum + this.bloom * 0.18);
     }
 
     // Hydration/vitality dim when wilting
@@ -346,6 +348,7 @@ export class Cell {
   serialize() {
     return {
       id: this.id,
+      lastGeneIndex: this.lastGeneIndex,
       age: this.age,
       generation: this.generation,
       energy: Number(this.energy.toFixed(4)),
@@ -376,6 +379,7 @@ export class Cell {
       structuralMass: Number(data?.structuralMass) ?? 0.3,
       epigenetic: data?.epigenetic,
     });
+    cell.lastGeneIndex = Number.isInteger(data?.lastGeneIndex) ? data.lastGeneIndex : -1;
     cell.age = Number(data?.age) || 0;
     cell.permeability = Number(data?.permeability) ?? 0.5;
     cell.bloom = Number(data?.bloom) || 0;
