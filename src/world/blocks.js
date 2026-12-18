@@ -15,7 +15,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.0,
     yieldPerSeason: { water: 0, flora: 0, stone: 4 },
-    description: 'Carved basalt foundation capped with brushed gold-inlaid limestone.',
+    description: 'An open building site that produces four stone each season.',
   },
   grove: {
     id: 'grove',
@@ -29,7 +29,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: true,
     prestigeAura: 0.05,
     yieldPerSeason: { water: 0, flora: 14, stone: 0 },
-    description: 'Fertile irrigated planter bed hosting living procedural Edenica flora.',
+    description: 'Plant one seed here. Nearby channels supply irrigation.',
   },
   pillar: {
     id: 'pillar',
@@ -43,7 +43,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.18,
     yieldPerSeason: { water: 0, flora: 3, stone: 6 },
-    description: 'Fluted Mesopotamian column granting structural shelter (+18% vitality to neighbor groves).',
+    description: 'Support nearby groves. Place pillars side by side at the same height to link them.',
   },
   aqueduct: {
     id: 'aqueduct',
@@ -57,7 +57,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.08,
     yieldPerSeason: { water: 10, flora: 0, stone: 0 },
-    description: 'Carved gold-lined stone conduit routing spring water across level terraces.',
+    description: 'Connect neighboring water tiles at or below the spring. Straight spans can carry footbridges.',
   },
   sluice: {
     id: 'sluice',
@@ -71,7 +71,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.15,
     yieldPerSeason: { water: 16, flora: 4, stone: 0 },
-    description: 'Stepped spillway cascading water and dissolved plant pigments to lower tiers.',
+    description: 'Boost irrigation near a spillway. Water carries compounds to connected lower beds.',
   },
   stair: {
     id: 'stair',
@@ -85,7 +85,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.12,
     yieldPerSeason: { water: 0, flora: 0, stone: 8 },
-    description: 'Ceremonial stepped limestone stairs with twin brushed-gold balustrades.',
+    description: 'Join levels and bring an entrance to the adjoining pavilion.',
   },
   canal: {
     id: 'canal',
@@ -99,7 +99,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.10,
     yieldPerSeason: { water: 12, flora: 3, stone: 0 },
-    description: 'Deep obsidian water basin collecting waterfall cascades and hydrating nearby groves.',
+    description: 'Collect flowing water and irrigate the surrounding beds.',
   },
   pavilion: {
     id: 'pavilion',
@@ -113,7 +113,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.35,
     yieldPerSeason: { water: 0, flora: 15, stone: 12 },
-    description: 'Four-column golden entablature sanctuary boosting surrounding grove bloom by +35%.',
+    description: 'Shelter nearby beds. Level adjoining pavilions share a colonnade.',
   },
   shrine: {
     id: 'shrine',
@@ -127,7 +127,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.40,
     yieldPerSeason: { water: 36, flora: 12, stone: 10 },
-    description: 'High-elevation cuneiform temple spring generating perennial aqueduct water flow.',
+    description: 'Start a spring here and route water through level or lower channels.',
   },
 });
 

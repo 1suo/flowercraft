@@ -16,6 +16,82 @@ function inBounds(x, z, size) {
   return x >= 0 && z >= 0 && x < size && z < size;
 }
 
+// A dry site has mask zero. Wet masks specify every open edge, including
+// confluences. A descending distance to the spine proves source reachability.
+function collapseChannels(world, route, rng) {
+  const { tiles, size } = world;
+  const sites = tiles.filter(t => t.unlocked && (t.blockType === 'plaza' || route.includes(t)));
+  const index = new Map(sites.map((t,i) => [t.index,i]));
+  const links = sites.map(t => CARDINAL_DIRS.flatMap(d => {
+    const j = index.get(t.index + d.dx + size*d.dz);
+    return j == null ? [] : [{ j, out: 1 << d.dir, back: 1 << d.opp }];
+  }));
+  const distance = sites.map(t => route.includes(t) ? 0 : Infinity);
+  const queue = route.map(t => index.get(t.index));
+  for (const i of queue) {
+    for (const { j } of links[i]) {
+      if (distance[j] === Infinity && sites[j].elevation <= sites[i].elevation) {
+        distance[j] = distance[i]+1;
+        queue.push(j);
+      }
+    }
+  }
+  const limit = Math.min(sites.length-8, route.length+rng.int(2,5));
+  const domains = sites.map((t,i) => {
+    const masks = distance[i] ? [0] : [];
+    const available = links[i].reduce((bits,l) => bits | l.out,0);
+    for (let mask=1; mask<16; mask++) {
+      if (mask & ~available) continue;
+      if (!distance[i] || links[i].some(({j,out}) => (mask & out)
+        && distance[j] < distance[i] && sites[j].elevation >= t.elevation)) masks.push(mask);
+    }
+    return masks;
+  });
+
+  function solve(wave) {
+    let changed;
+    do {
+      changed = false;
+      const wet = wave.filter(options => !options.includes(0)).length;
+      if (wet > limit) return null;
+      for (let i=0; i<wave.length; i++) {
+        const valid = wave[i].filter(mask => {
+          if (mask && wet === limit && wave[i].includes(0)) return false;
+          return links[i].every(({j,out,back}) => wave[j].some(other =>
+            Boolean(mask & out) === Boolean(other & back)
+            && Boolean(mask & out) === Boolean(mask && other)));
+        });
+        if (!valid.length) return null;
+        if (valid.length < wave[i].length) {
+          wave[i] = valid;
+          changed = true;
+        }
+      }
+    } while (changed);
+    const entropy = Math.min(...wave.map(d => d.length > 1 ? d.length : Infinity));
+    if (entropy === Infinity) return wave;
+    const i = rng.pick(wave.flatMap((d,i) => d.length === entropy ? [i] : []));
+    const choices = wave[i].map(mask => ({
+      mask, weight: rng.next() * (mask ? 1 : 0.65),
+    })).sort((a,b) => b.weight-a.weight);
+    for (const {mask} of choices) {
+      const branch = wave.slice();
+      branch[i] = [mask];
+      const result = solve(branch);
+      if (result) return result;
+    }
+    return null;
+  }
+
+  const result = solve(domains);
+  if (!result) throw new Error('No consistent channel layout');
+  sites.forEach((t,i) => {
+    if (!result[i][0] || !distance[i]) return;
+    const drop = links[i].some(({j,out}) => (result[i][0] & out) && sites[j].elevation < t.elevation);
+    t.blockType = !t.elevation ? 'canal' : drop ? 'sluice' : 'aqueduct';
+  });
+}
+
 // Construct the catchment and circulation before allocating planting beds.
 // Distances here are in plots from the high corner of the unlocked court.
 export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, initialUnlockedRadius = 2 } = {}) {
@@ -83,17 +159,7 @@ export function generateModularWorld({ seed = 2026, size = WORLD_GRID_SIZE, init
     const next = route[i+1];
     if (next) t.facing = next.x > t.x ? 1 : 2;
   });
-  const pool = route.filter(t => t.elevation === 0);
-  const targetSize = rng.int(3, 6);
-  while (pool.length < targetSize) {
-    const rim = pool.flatMap(t => CARDINAL_DIRS.map(d => tiles[t.index+d.dx+d.dz*size]))
-      .filter(n => n?.unlocked && n.blockType === 'plaza' && n.elevation <= 1);
-    if (!rim.length) break;
-    const t = rng.pick(rim);
-    t.elevation = 0;
-    t.blockType = 'canal';
-    pool.push(t);
-  }
+  collapseChannels(world, route, rng);
   // Soften the edges of the stairway and lift neighboring gardens up to
   // meet the watercourse. Leave the water and pedestrian routes intact.
   for (const t of tiles.filter(t => t.unlocked && t.blockType === 'plaza')) {
@@ -212,21 +278,32 @@ export function recomputeWorldHydrology(world) {
           shade += 0.06;
         }
 
-        // Upstream groves at higher elevation near flowing water leach metabolites down into lower groves!
-        if (
-          t.blockType === 'grove'
-          && nb.blockType === 'grove'
-          && nb.elevation > t.elevation
-          && dist <= 2.3
-        ) {
-          t.upstreamIndices.push(nb.index);
-        }
       }
     }
 
     t.irrigation = Number(clamp01(bestWater).toFixed(3));
     t.prestigeBonus = Number(Math.min(0.65, aura).toFixed(3));
     t.sunlight = Number(clamp01(t.sunlight - shade + (t.blockType === 'shrine' ? 0.1 : 0)).toFixed(3));
+  }
+
+  // Trace only live downhill paths. A visited set collapses level pool
+  // cycles and prevents two arms of a fork from counting a recipient twice.
+  const beds = tiles.filter(t => t.unlocked && t.blockType === 'grove');
+  for (const bed of beds) {
+    const reached = new Set();
+    for (const d of CARDINAL_DIRS) {
+      const n = tileAt(bed.x+d.dx, bed.z+d.dz);
+      if (n?.waterFlow && n.elevation <= bed.elevation && n.waterConnections.some(Boolean)) reached.add(n);
+    }
+    for (const channel of reached) {
+      for (const d of CARDINAL_DIRS) {
+        const n = tileAt(channel.x+d.dx, channel.z+d.dz);
+        if (!n?.unlocked || n.elevation > channel.elevation) continue;
+        if (channel.waterConnections[d.dir]) reached.add(n);
+        if (n.blockType === 'grove' && n.elevation < bed.elevation
+          && !n.upstreamIndices.includes(bed.index)) n.upstreamIndices.push(bed.index);
+      }
+    }
   }
 
   return world;

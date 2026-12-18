@@ -658,6 +658,14 @@ export const useStore = defineStore('edenica', () => {
     });
   }
 
+  function setGardenMode(mode) {
+    if (mode !== 'Cultivation' && mode !== 'Succession') return;
+    simSpeed.value = 0;
+    ecosystemRef.value.naturalSelectionEnabled = mode === 'Succession';
+    bumpSim();
+    scheduleSave();
+  }
+
   function stepSeason(count = 1) {
     for (let i = 0; i < count; i++) {
       const res = ecosystemRef.value.stepSeason({
@@ -1155,6 +1163,7 @@ export const useStore = defineStore('edenica', () => {
     rotateSelectedBlock,
     sculptSelectedElevation,
     generateNewProceduralWorld,
+    setGardenMode,
     stepSeason,
     togglePinTile,
     uprootTileSpecimen,

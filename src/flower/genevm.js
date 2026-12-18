@@ -83,6 +83,7 @@ export function compileGeneContract(gene, geneIndex = 0) {
     repressor,
     sharpness,
     threshold,
+    thresholdPower: Math.pow(threshold, sharpness),
   };
 }
 
@@ -105,7 +106,7 @@ export function evaluatePromoterContract(contract, state8) {
   const net = clamp01(affinity - repression * 0.55);
   if (net <= contract.threshold * 0.45) return 0;
   const powered = Math.pow(net, contract.sharpness);
-  const kPow = Math.pow(contract.threshold, contract.sharpness);
+  const kPow = contract.thresholdPower ?? Math.pow(contract.threshold, contract.sharpness);
   return powered / (powered + kPow + 1e-6);
 }
 
@@ -122,7 +123,7 @@ export class GeneVM {
    * Selects top 2 activated genes from compiledContracts and executes their bytecode.
    * Writes deterministic metabolic, morphogenetic, and reproductive commands into `intent`.
    */
-  execute(compiledContracts, state8, epigenetic4, cellAge, generation, intent) {
+  execute(compiledContracts, state8, epigenetic4, cellAge, generation, intent, ligands = null) {
     const nGenes = compiledContracts.length;
     let bestIdx1 = -1;
     let bestAct1 = 0.08;
@@ -130,7 +131,17 @@ export class GeneVM {
     let bestAct2 = 0.08;
 
     for (let i = 0; i < nGenes; i++) {
-      const act = evaluatePromoterContract(compiledContracts[i], state8);
+      const gene = compiledContracts[i];
+      let act = evaluatePromoterContract(gene, state8);
+      if (ligands) {
+        // Compare the local binding field to both regulatory sequences.
+        // Empty cells contribute zero bias. No lookup by molecule or gene ID.
+        let bias = 0;
+        for (let k=0; k<4; k++) {
+          bias += ligands[k] * (gene.promoter[k] - gene.repressor[k]);
+        }
+        act = clamp01(act * (1 + Math.tanh(bias)));
+      }
       if (act > bestAct1) {
         bestAct2 = bestAct1;
         bestIdx2 = bestIdx1;

@@ -199,6 +199,11 @@
         <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-wide" style="color: var(--ed-text)">
           {{ store.activeBuildTool === 'expand' ? 'Tap an outer parcel' : store.activeBuildTool ? 'Tap an outlined terrace' : 'Build' }}
         </span>
+        <button v-if="!store.activeBuildTool" class="pointer-events-auto text-[11px] font-bold"
+          @click="uiStore.menuOpen = true">
+          {{ store.worldStats.mode }} · {{ store.worldStats.mode === 'Succession'
+            ? store.worldStats.nurserySlots + ' seed beds' : '+' + store.worldStats.irrigatedPlants * 2 + ' stone' }} ▾
+        </button>
         <button
           v-if="store.activeBuildTool"
           type="button"

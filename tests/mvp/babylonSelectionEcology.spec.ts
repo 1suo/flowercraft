@@ -167,3 +167,24 @@ it('previews layouts without editing the planted garden and applies the exact se
   restored.hydrateFromSnapshot(garden.toSnapshot());
   expect(restored.seed).toBe(0);
 });
+
+it('switches modes without advancing time and pays only occupied irrigated beds', () => {
+  setActivePinia(createPinia());
+  const store = useStore();
+  const garden = store.ecosystemRef;
+  garden.populateFounderGroves({initialAge:2});
+  const baseline = new EdenicaModularEcosystem();
+  baseline.hydrateFromSnapshot(garden.toSnapshot());
+  store.simSpeed = 3;
+  store.setGardenMode('Cultivation');
+  expect(store.simSpeed).toBe(0);
+  expect(store.worldStats.mode).toBe('Cultivation');
+  expect(store.worldStats.season).toBe(0);
+  const bonus = store.worldStats.irrigatedPlants*2;
+  expect(bonus).toBeGreaterThan(0);
+  expect(garden.stepSeason().harvest.stone).toBe(baseline.stepSeason().harvest.stone+bonus);
+  baseline.hydrateFromSnapshot(garden.toSnapshot());
+  expect(baseline.naturalSelectionEnabled).toBe(false);
+  store.setGardenMode('Succession');
+  expect(garden.naturalSelectionEnabled).toBe(true);
+});

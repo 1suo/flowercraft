@@ -289,6 +289,10 @@ export class EdenicaModularEcosystem {
       .sort((a, b) => this.tiles[b.tileIndex].elevation - this.tiles[a.tileIndex].elevation);
 
     const exudateByTile = new Map();
+    const outlets = new Uint8Array(this.tiles.length);
+    for (const slot of activeGroves) {
+      for (const index of this.tiles[slot.tileIndex].upstreamIndices) outlets[index]++;
+    }
 
     for (const slot of activeGroves) {
       const tile = this.tiles[slot.tileIndex];
@@ -298,8 +302,8 @@ export class EdenicaModularEcosystem {
         if (!upEx) continue;
         for (const [sk, entry] of upEx.entries()) {
           const cur = cascade.get(sk);
-          if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5);
-          else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 });
+          if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5 / outlets[upIdx]);
+          else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 / outlets[upIdx] });
         }
       }
 
@@ -316,6 +320,9 @@ export class EdenicaModularEcosystem {
       if (slot.flower.exudateBuffer.size > 0 && tile.irrigation > 0.35) {
         exudateByTile.set(tile.index, new Map(slot.flower.exudateBuffer));
       }
+
+      // Cultivated beds turn reliable irrigation into construction income.
+      if (!this.naturalSelectionEnabled && tile.irrigation >= 0.45) stoneGain += 2;
 
       const prestigeMult = 1 + tile.prestigeBonus;
       const bloomMult = 0.6 + slot.flower.fitness.reproductiveBloom * 0.9;
@@ -346,7 +353,7 @@ export class EdenicaModularEcosystem {
 
       if (openIrrigatedGroves.length > 0 && this.season % 2 === 0) {
         const fertile = activeGroves.filter(
-          (s) => s.flower
+          (s) => this.specimensByTile.get(s.tileIndex)?.flower === s.flower && s.flower
             && s.flower.age >= config.selection.matureAge
             && (s.flower.fitness.score >= 0.48 || s.pinned),
         );
@@ -466,6 +473,9 @@ export class EdenicaModularEcosystem {
       flowingWaterTiles: waterTiles.length,
       meanFitness: livingSlots.length ? Number((fitSum / livingSlots.length).toFixed(3)) : 0,
       highestGeneration: maxGen,
+      mode: this.naturalSelectionEnabled ? 'Succession' : 'Cultivation',
+      irrigatedPlants: livingSlots.filter(s => this.tiles[s.tileIndex].irrigation >= 0.45).length,
+      nurserySlots: groves.filter(t => t.irrigation >= 0.38 && !this.specimensByTile.get(t.index)?.flower).length,
       diversity: pairs ? Number(clamp01((distSum / pairs) * 2.4).toFixed(3)) : 0,
     };
   }

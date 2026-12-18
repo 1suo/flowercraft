@@ -2,6 +2,10 @@ import { config } from '../config.js';
 import { Chemical, ChemicalRegistry } from './chemical.js';
 import { clamp, clamp01 } from './determinism.js';
 
+// Compiled genes and registered molecules are immutable between mutations.
+// Share binding calculations across all cells that express the same gene.
+const receptorCache = new WeakMap();
+
 export class Cell {
   constructor(id, {
     generation = 0,
@@ -36,6 +40,7 @@ export class Cell {
     };
 
     this.chemicals = new Map(); // structuralKey -> { chemical, amount }
+    this.ligands = new Float32Array(4);
     this.state8 = new Float32Array(8);
 
     this._chemRevision = 0;
@@ -43,39 +48,25 @@ export class Cell {
     this._cachedAppearanceRev = -1;
   }
 
-  storeChemical(chemical, amount) {
-    if (!chemical || !(amount > 1e-5)) return;
-    const reg = ChemicalRegistry.register(chemical);
-    const key = reg.getStructuralKey();
-    const existing = this.chemicals.get(key);
-    if (existing) {
-      existing.amount = Math.min(12, existing.amount + amount);
-      this._chemRevision++;
-      return;
+  // Return the accepted quantity so rejected material stays with the donor.
+  storeChemical(chemical, amount, capacity = config.chemistry.maxCellSpecies) {
+    if (!chemical || !(amount > 0)) return 0;
+    const key = chemical.getStructuralKey();
+    let entry = this.chemicals.get(key);
+    if (!entry) {
+      if (this.chemicals.size >= capacity) return 0;
+      entry = { chemical: ChemicalRegistry.register(chemical), amount: 0 };
+      this.chemicals.set(key, entry);
     }
-
-    if (this.chemicals.size >= config.chemistry.maxCellSpecies) {
-      // Evict lowest-priority non-chromophore carrier so bioactive pigments are protected
-      let victimKey = null;
-      let victimScore = Infinity;
-      for (const [k, entry] of this.chemicals.entries()) {
-        const protect = 1 + entry.chemical.optics.chromophore * 3.5 + entry.chemical.traits.photosynthetic * 2.5;
-        const score = entry.amount * protect;
-        if (score < victimScore) {
-          victimScore = score;
-          victimKey = k;
-        }
-      }
-      const incomingScore = amount * (1 + reg.optics.chromophore * 3.5 + reg.traits.photosynthetic * 2.5);
-      if (victimKey && incomingScore > victimScore * 0.85) {
-        this.chemicals.delete(victimKey);
-      } else {
-        return;
-      }
-    }
-
-    this.chemicals.set(key, { chemical: reg, amount: Math.min(12, amount) });
+    const accepted = Math.min(12 - entry.amount, amount);
+    entry.amount += accepted;
     this._chemRevision++;
+    return accepted;
+  }
+
+  importChemical(chemical, amount) {
+    // Leave room for a reaction with two distinct products.
+    return this.storeChemical(chemical, amount, config.chemistry.maxCellSpecies - 2);
   }
 
   totalChemicalAmount() {
@@ -89,12 +80,18 @@ export class Cell {
    */
   affinity(chemical, contract) {
     if (!contract) return 1;
+    let sites = receptorCache.get(contract);
+    if (!sites) receptorCache.set(contract, sites = new WeakMap());
+    const cached = sites.get(chemical);
+    if (cached !== undefined) return cached;
     let distance = 0;
     for (let i=0; i<chemical.binding.length; i++) {
-      const delta = chemical.binding[i] - contract.opcodes[i] / 15;
+      const delta = chemical.binding[i] - contract.promoter[i];
       distance += delta * delta;
     }
-    return Math.exp(-9 * distance);
+    const binding = Math.exp(-12 * distance);
+    sites.set(chemical, binding);
+    return binding;
   }
 
   absorbFromReservoir(reservoir, uptakeFactor = 0.2, contract = null) {
@@ -111,9 +108,9 @@ export class Cell {
       const selectivity = (0.09 + 2.4 * this.affinity(chem, contract) / peak) * this.permeability * (0.35 + chem.traits.permeability * 0.65);
       const draw = Math.min(entry.amount * 0.18, entry.amount * uptakeFactor * selectivity);
       if (draw > 0.002) {
-        entry.amount -= draw;
-        this.storeChemical(chem, draw);
-        this.moisture = clamp01(this.moisture + draw * chem.traits.mobility * 0.36);
+        const accepted = this.importChemical(chem, draw);
+        entry.amount -= accepted;
+        this.moisture = clamp01(this.moisture + accepted * chem.traits.mobility * 0.36);
       }
     }
   }
@@ -122,15 +119,18 @@ export class Cell {
    * Computes the 8-channel input vector consumed by cis-regulatory promoters and GeneVM.
    */
   updateStateVector(apexSignal, degree) {
+    this.ligands.fill(0);
     let photoLoad = 0;
     let chromoLoad = 0;
     let total = 0;
     for (const { chemical, amount } of this.chemicals.values()) {
       total += amount;
+      for (let i=0; i<4; i++) this.ligands[i] += amount * chemical.binding[i];
       photoLoad += chemical.traits.photosynthetic * amount;
       chromoLoad += chemical.optics.chromophore * amount;
     }
     const inv = 1 / Math.max(0.25, total);
+    for (let i=0; i<4; i++) this.ligands[i] /= total + 0.25;
     this.state8[0] = clamp01(this.lightExposure);
     this.state8[1] = clamp01(this.moisture);
     this.state8[2] = clamp01(this.energy);
@@ -165,11 +165,11 @@ export class Cell {
     this.epigenetic[3] = clamp(this.epigenetic[3] * 0.88 + intent.epigeneticDelta3, -1, 1);
 
     // 2. Solar photosynthesis & metabolic respiration
-    let photoCapacity = 0.06;
-    let maxRigidity = 0;
+    let photoCapacity = 0;
+    let rigidLoad = 0;
     for (const { chemical, amount } of this.chemicals.values()) {
       photoCapacity += chemical.traits.photosynthetic * Math.sqrt(amount) * 0.28;
-      if (chemical.traits.rigidity > maxRigidity) maxRigidity = chemical.traits.rigidity;
+      rigidLoad += amount * chemical.traits.rigidity;
     }
 
     const hydrationEfficiency = 0.32 + this.moisture * 0.68;
@@ -177,7 +177,7 @@ export class Cell {
     const upkeep = 0.032 + this.structuralMass * 0.025 + this.bloom * 0.018;
     this.energy = clamp01(this.energy + solarGain - upkeep);
     this.moisture = clamp01(this.moisture - 0.024 * (0.5 + this.lightExposure * 0.7));
-    this.structuralMass = clamp(this.structuralMass + maxRigidity * 0.012, 0.2, 0.95);
+    this.structuralMass = clamp(this.structuralMass + 0.024 * rigidLoad / (1 + rigidLoad), 0, 0.95);
 
     // 3. Catalyzed molecular-graph reaction
     if (intent.reactionMode !== 'none' && intent.reactionRate > 0.14 && this.chemicals.size > 0) {
@@ -222,7 +222,34 @@ export class Cell {
 
     // Check thermodynamic / solar energy budget for endothermic synthesis
     const netEnergyCost = -transition.energyDelta * extent;
-    if (netEnergyCost > 0 && this.energy + this.lightExposure * 0.15 < netEnergyCost) return;
+    if (netEnergyCost > 0 && this.energy < netEnergyCost) return;
+
+    // Check the whole batch before withdrawing substrates. Repeated products
+    // share one storage slot but each contributes to its concentration.
+    const products = new Map();
+    for (const product of transition.products) {
+      const key = product.getStructuralKey();
+      products.set(key, (products.get(key) || 0) + extent);
+    }
+    let slots = this.chemicals.size;
+    for (const [key, quantity] of products) {
+      const entry = this.chemicals.get(key);
+      if (!entry) slots++;
+      if ((entry?.amount || 0) + quantity > 12) return;
+    }
+    // A saturated membrane can export a new product directly. Reject the
+    // batch if even one product would have nowhere to go.
+    const exportNew = slots > config.chemistry.maxCellSpecies;
+    if (exportNew) {
+      if (!exudateSink) return;
+      let exports = exudateSink.size;
+      for (const [key, quantity] of products) {
+        if (this.chemicals.has(key)) continue;
+        const entry = exudateSink.get(key);
+        if (!entry) exports++;
+        if (exports > 8 || (entry?.amount || 0) + quantity > 4) return;
+      }
+    }
 
     if (isUnary) {
       primary.amount -= extent;
@@ -233,20 +260,23 @@ export class Cell {
       secondary.amount -= extent;
     }
 
-    for (const [k, entry] of this.chemicals.entries()) {
-      if (entry.amount <= 1e-4) this.chemicals.delete(k);
-    }
-
-    for (const prod of transition.products) {
-      this.storeChemical(prod, extent);
-      // Trace secondary metabolites exude gently into the terrace water cascade!
-      if (exudateSink && prod.optics.chromophore > 0.18 && extent > 0.02) {
-        const leak = extent * 0.08;
-        const sk = prod.getStructuralKey();
-        const cur = exudateSink.get(sk);
-        if (cur) cur.amount = Math.min(4, cur.amount + leak);
-        else if (exudateSink.size < 8) exudateSink.set(sk, { chemical: prod, amount: leak });
+    // Reserve export slots before optional diffusion of existing products.
+    const output = exportNew ? [...transition.products].sort((a,b) =>
+      Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())))
+      : transition.products;
+    for (const prod of output) {
+      let leak = 0;
+      if (exudateSink) {
+        const key = prod.getStructuralKey();
+        const current = exudateSink.get(key);
+        if (current || exudateSink.size < 8) {
+          leak = exportNew && !this.chemicals.has(key) ? extent
+            : Math.min(4 - (current?.amount || 0), extent * this.permeability * prod.traits.mobility);
+          if (current) current.amount += leak;
+          else if (leak > 0) exudateSink.set(key, { chemical: prod, amount: leak });
+        }
       }
+      this.storeChemical(prod, extent - leak);
     }
 
     this.energy = clamp01(this.energy + transition.energyDelta * extent);
@@ -256,25 +286,30 @@ export class Cell {
   canDivide(meristemGate = 0.42) {
     if (this.id === 0) return false;
     if (this.divisionCooldown > 0) return false;
-    return this.energy >= meristemGate && this.moisture >= 0.18;
+    return this.energy >= meristemGate && this.moisture >= 0.18 && this.totalChemicalAmount() >= 0.04;
   }
 
   /**
    * Splits resources & epigenetic memory into a newly divided daughter cell.
    */
-  spawnDaughter(newId) {
-    this.energy = clamp01(this.energy - 0.18);
-    const sharedEnergy = this.energy * 0.48;
-    this.energy *= 0.52;
-    const sharedMoisture = this.moisture * 0.48;
-    this.moisture *= 0.52;
+  spawnDaughter(newId, siblingsLeft = 1, first = true) {
+    // Charge once per mesh edit. Split the remaining budget equally even
+    // when an edit inserts two vertices at once.
+    if (first) this.energy = clamp01(this.energy - 0.18);
+    const share = 1 / (1 + siblingsLeft);
+    const sharedEnergy = this.energy * share;
+    const sharedMoisture = this.moisture * share;
+    const structuralMass = this.structuralMass * share;
+    this.energy -= sharedEnergy;
+    this.moisture -= sharedMoisture;
+    this.structuralMass -= structuralMass;
     this.divisionCooldown = 4;
 
     const daughter = new Cell(newId, {
       generation: this.generation + 1,
-      energy: Math.max(0.28, sharedEnergy),
-      moisture: Math.max(0.32, sharedMoisture),
-      structuralMass: clamp(this.structuralMass * 0.82, 0.2, 0.85),
+      energy: sharedEnergy,
+      moisture: sharedMoisture,
+      structuralMass,
       epigenetic: this.epigenetic,
     });
     daughter.lastGeneIndex = this.lastGeneIndex;
@@ -282,9 +317,9 @@ export class Cell {
     daughter.morphogenesis = { ...this.morphogenesis };
 
     for (const entry of this.chemicals.values()) {
-      const splitAmt = entry.amount * 0.44;
+      const splitAmt = entry.amount * share;
       if (splitAmt > 0.005) {
-        entry.amount *= 0.56;
+        entry.amount -= splitAmt;
         daughter.storeChemical(entry.chemical, splitAmt);
       }
     }

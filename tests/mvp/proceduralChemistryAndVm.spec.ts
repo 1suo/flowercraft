@@ -1,3 +1,4 @@
+import { Cell } from '../../src/flower/cell.js';
 import { describe, expect, it } from 'vitest';
 import { Chemical, ChemicalRegistry, elementInfo } from '../../src/flower/chemical.js';
 import {
@@ -154,4 +155,33 @@ it('prevents copy number mutations from bypassing protected opcodes', () => {
     const child = parent.mutate({ stride: 'wild', lockShape: true, rng: new DeterministicRng(seed) });
     expect(child.genes).toHaveLength(parent.genes.length);
   }
+});
+
+it('shares a single division budget across two daughters without creating material', () => {
+  const parent = new Cell(1,{energy:.6,moisture:.36,structuralMass:.54});
+  const chemical = generateAqueductContext(0).molecules[0].chemical;
+  parent.storeChemical(chemical,1.2);
+  const cells = [parent,parent.spawnDaughter(2,2),parent.spawnDaughter(3,1,false)];
+  for (const cell of cells) {
+    expect(cell.energy).toBeCloseTo(.14);
+    expect(cell.moisture).toBeCloseTo(.12);
+    expect(cell.structuralMass).toBeCloseTo(.18);
+    expect(cell.totalChemicalAmount()).toBeCloseTo(.4);
+  }
+  expect(parent.storeChemical(chemical,20)).toBeCloseTo(11.6);
+  const reservoir = new Map([[chemical.getStructuralKey(),{chemical,amount:1}]]);
+  parent.absorbFromReservoir(reservoir);
+  expect([...reservoir.values()][0].amount).toBe(1);
+});
+
+it('balances reaction products across intracellular and exported inventories', () => {
+  const cell = new Cell(1);
+  const reagent = new Chemical({nodes:[{type:511,charge:0}],edges:[]});
+  cell.storeChemical(reagent,1);
+  const sink = new Map();
+  cell._runCatalyzedReaction('condense',1,sink);
+  expect(sink.size).toBeGreaterThan(0);
+  const sites = [...cell.chemicals.values(),...sink.values()]
+    .reduce((n,e) => n + e.amount*e.chemical.nodes.length,0);
+  expect(sites).toBeCloseTo(1);
 });

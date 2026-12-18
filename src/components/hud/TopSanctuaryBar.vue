@@ -48,7 +48,7 @@
         <!-- Clean Dropdown Menu -->
         <div
           v-if="uiStore.menuOpen"
-          class="absolute right-0 top-11 w-64 ed-card p-2.5 space-y-1.5 z-50"
+          class="absolute right-0 top-11 w-72 max-h-[75dvh] overflow-y-auto ed-card p-2.5 space-y-1.5 z-50"
         >
           <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
             Edenica Sanctuary Controls
@@ -76,14 +76,26 @@
             </span>
           </button>
 
-          <button
-            type="button"
-            class="ed-btn w-full !justify-between"
-            @click="store.ecosystemRef.naturalSelectionEnabled = !store.ecosystemRef.naturalSelectionEnabled; store.stepSeason(0)"
-          >
-            <span>Natural Selection</span>
-            <span>{{ store.ecosystemRef.naturalSelectionEnabled ? 'Active' : 'Paused' }}</span>
-          </button>
+          <fieldset class="px-1 py-2 text-xs">
+            <legend class="font-bold">Garden mode · switching pauses auto-seasons</legend>
+            <div class="grid grid-cols-2 gap-1 my-2">
+              <button v-for="mode in ['Cultivation', 'Succession']" :key="mode"
+                class="ed-btn !px-1" :class="{ 'ed-btn-lapis': mode === store.worldStats.mode }"
+                :aria-pressed="mode === store.worldStats.mode" @click="store.setGardenMode(mode)">
+                {{ mode }}
+              </button>
+            </div>
+            <p v-if="store.worldStats.mode === 'Cultivation'">
+              Choose every planting. Plants grow without dying or self-seeding.
+              Each occupied grove with at least 45% irrigation earns 2 extra stone per season.
+              <strong>+{{ store.worldStats.irrigatedPlants * 2 }} stone next season.</strong>
+            </p>
+            <p v-else>
+              Unpinned plants can die of age or starvation. Pin keepers before advancing.
+              Mature parents can seed one empty grove with at least 38% irrigation every even season.
+              <strong>{{ store.worldStats.nurserySlots }} suitable beds.</strong>
+            </p>
+          </fieldset>
 
           <button
             type="button"

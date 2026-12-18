@@ -42,6 +42,9 @@ const hoverPos = ref({ x: 0, y: 0 });
 
 import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
+import { terraceMaterial } from './terraceMaterial.js';
+
+const seasonTime = { value: 0 };
 let renderer = null;
 let scene = null;
 let camera = null;
@@ -61,6 +64,8 @@ let foamParticles = null;
 let foamMeta = [];
 const flowerMeshByTile = new Map(); // tileIndex -> { mesh, bloomPoints, stateKey, locked }
 let builtArchitectureSig = '';
+let targetGroup;
+let builtTargetSig = '';
 
 let pointerDownPos = { x: 0, y: 0, time: 0 };
 let simAccumulator = 0;
@@ -147,7 +152,7 @@ function rebuildModularArchitecture() {
   foamMeta = [];
   flowerMeshByTile.clear();
 
-  const surface = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.84 });
+  const surface = terraceMaterial(seasonTime, eco.seed);
   const lockedMat = new THREE.MeshBasicMaterial({ color: pal.lockedPlate, transparent: true,
     opacity: store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter ? 0.6 : 0, depthWrite: false });
 
@@ -266,6 +271,17 @@ function rebuildModularArchitecture() {
   selectionFrameMesh.rotation.x = -Math.PI / 2;
   selectionFrameMesh.rotation.z = Math.PI / 4;
   worldGroup.add(selectionFrameMesh);
+  targetGroup = new THREE.Group();
+  worldGroup.add(targetGroup);
+  builtTargetSig = '';
+}
+
+function updateTargets(eco) {
+  const sig = store.pendingPlantNodeId ? 'plant' : store.activeBuildTool || 'idle';
+  if (sig === builtTargetSig) return;
+  builtTargetSig = sig;
+  targetGroup.clear();
+  const halfOffset = ((eco.size - 1) * TILE_SIZE) * .5;
   if (store.pendingPlantNodeId || (store.activeBuildTool && store.activeBuildTool !== 'expand')) {
     const targets = eco.tiles.filter(t => store.pendingPlantNodeId
       ? eco.canPlant(t.index) : t.unlocked && t.blockType === 'plaza');
@@ -273,7 +289,8 @@ function rebuildModularArchitecture() {
       const marker = selectionFrameMesh.clone();
       marker.position.set(tile.x * TILE_SIZE - halfOffset,
         BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12, tile.z * TILE_SIZE - halfOffset);
-      worldGroup.add(marker);
+      marker.visible = true;
+      targetGroup.add(marker);
     }
   }
 }
@@ -288,7 +305,8 @@ const architectureSignature = computed(() => {
       return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${hasFlw}`;
     })
     .join('|');
-  return `${store.activeBuildTool}::${store.cjmState.activeChapter?.step}::${Boolean(store.pendingPlantNodeId)}::${uiStore.theme}::${eco.seed}::${tileSig}`;
+  const showOuter = store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter;
+  return `${showOuter}::${uiStore.theme}::${eco.seed}::${tileSig}`;
 });
 
 /**
@@ -304,6 +322,8 @@ function syncFlowerGeometries(nowMs) {
     builtArchitectureSig = sig;
     rebuildModularArchitecture();
   }
+
+  updateTargets(eco);
 
   // Position selection frame on active tile
   if (selectionFrameMesh) {
@@ -639,6 +659,7 @@ onMounted(() => {
 
     if (uiStore.activeScreen === 'garden') {
       controls.update();
+      seasonTime.value += dt;
       animateWaterfallFoam(dt);
       syncFlowerGeometries(now);
       renderer.render(scene, camera);

@@ -172,7 +172,7 @@ export class Flower {
 
         const degree = this.hypergraph.degree(v);
         const state8 = cell.updateStateVector(apexSignal, degree);
-        const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch);
+        const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
         if (intent.primaryGene >= 0) this.expressedGenes.add(intent.primaryGene);
         if (intent.secondaryGene >= 0) this.expressedGenes.add(intent.secondaryGene);
@@ -180,14 +180,7 @@ export class Flower {
         cell.metabolize(intent, this.exudateBuffer);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
-          // Meristematic 1-hop lateral inhibition: local energy/apex peaks win division priority!
-          let sharperNeighbors = 0;
-          for (const nbId of this.hypergraph.getNeighbors(v)) {
-            const nb = this.cells.get(nbId);
-            if (nb && nb.energy > cell.energy + 0.04) sharperNeighbors++;
-          }
-          const lateralFactor = 1 / (1 + sharperNeighbors * 0.65);
-          const priority = intent.rewriteWeight * lateralFactor * (0.18 + apexSignal ** 2)
+          const priority = intent.rewriteWeight * (0.18 + apexSignal ** 2)
             * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
           if (priority > 0.14) {
             rewriteRequests.push({
@@ -205,12 +198,22 @@ export class Flower {
 
       // 3. Apply top meristematic closed-manifold hypergraph rewrites
       if (rewriteRequests.length > 0 && this.hypergraph.vertexCount < this.hypergraph.maxVertices) {
+        // Compare peers at the same tick boundary. Earlier cells must not
+        // compete with neighbors that have yet to absorb or metabolize.
+        for (const request of rewriteRequests) {
+          const energy = this.cells.get(request.vertexId).energy;
+          let stronger = 0;
+          for (const id of this.hypergraph.getNeighbors(request.vertexId)) {
+            if (this.cells.get(id).energy > energy + 0.04) stronger++;
+          }
+          request.priority /= 1 + stronger * 0.65;
+        }
         rewriteRequests.sort((a, b) => b.priority - a.priority);
         const usedNeighborhood = new Set();
         let appliedCount = 0;
 
         for (const req of rewriteRequests) {
-          if (appliedCount >= maxRewritesPerTick) break;
+          if (req.priority <= 0.14 || appliedCount >= maxRewritesPerTick) break;
           if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) break;
           if (usedNeighborhood.has(req.vertexId)) continue;
 
@@ -233,10 +236,11 @@ export class Flower {
             usedNeighborhood.add(nb);
           }
 
+          if (patch) for (const id of patch.sources) usedNeighborhood.add(id);
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
             const source = patch ? this.cells.get(patch.sources[k]) : parentCell;
-            const daughter = source.spawnDaughter(newId);
+            const daughter = source.spawnDaughter(newId, patch ? 1 : res.newVertices.length - k, Boolean(patch) || k === 0);
             this.cells.set(newId, daughter);
             if (patch) {
               this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
@@ -280,11 +284,13 @@ export class Flower {
         // Hydraulic moisture & energy vascular equilibration (biased upward from root -> tips)
         const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
         const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
-        const mFlux = (cell.moisture - nb.moisture) * 0.16 + upSign * 0.025;
+        const mFlux = Math.max(-nb.moisture, cell.moisture-1,
+          Math.min(cell.moisture, 1-nb.moisture, (cell.moisture - nb.moisture) * 0.16 + upSign * 0.025));
         cell.moisture = clamp01(cell.moisture - mFlux);
         nb.moisture = clamp01(nb.moisture + mFlux);
 
-        const eFlux = (cell.energy - nb.energy) * 0.12 + pumpBias;
+        const eFlux = Math.max(-nb.energy, cell.energy-1,
+          Math.min(cell.energy, 1-nb.energy, (cell.energy - nb.energy) * 0.12 + pumpBias));
         cell.energy = clamp01(cell.energy - eFlux);
         nb.energy = clamp01(nb.energy + eFlux);
 
@@ -300,8 +306,7 @@ export class Flower {
           }
           if (flux > 0.05) {
             const transfer = flux * 0.12;
-            mobile.amount -= transfer;
-            sink.storeChemical(mobile.chemical, transfer);
+            mobile.amount -= sink.importChemical(mobile.chemical, transfer);
             source._chemRevision++;
           }
         }
