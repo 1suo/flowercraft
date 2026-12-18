@@ -8,7 +8,7 @@
 
 ## Water and seasonal ecology
 
-GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted seedlings and hydrated specimens. The [diorama](../components/diorama/README.md) fits the rendered canopy to the bed.
+GROVE_LEDGE_RADIUS sets the simulation boundary for new plants, transplanted seedlings and hydrated specimens. The [diorama](../components/diorama/README.md) uses a fixed scale across beds so specimens retain their relative sizes.
 
 
 `collapseChannels` uses four-bit cardinal masks. Zero denotes dry ground. Each possible branch must connect to a non-lower neighbor closer to the seeded course. Propagation enforces reciprocal ports and reserves at least eight plots for dry uses. The solver tries the smallest remaining domain first and backtracks on contradictions. WFC ends at generation. Subsequent player edits recompute hydrology without replacing blocks.

@@ -12,7 +12,7 @@
 
 Repressed cells run no gene program. Before expression the membrane has no promoter preference. Reaction energy is the change in total binding strength across all reactants and products, using bond order, site affinity and radius. Saturated molecules can exchange terminal sites without changing valence.
 
-The solver uses a 0.24 reference edge. Flower.tickIdlePhysics integrates damped vertex motion at 60 Hz with edge, hinge and planter constraints. The live pose starts the next visual interpolation. Saves and subsequent growth use the reference pose to keep development independent of frame rate.
+The solver uses a 0.24 reference edge. Flower.tickIdlePhysics integrates damped vertex motion at 60 Hz with edge, hinge, non-neighbor separation and planter constraints. Residual strain drives relaxation and damping dissipates motion without periodic wind forcing. The live pose starts the next visual interpolation. Saves and subsequent growth use the reference pose to keep development independent of frame rate.
 
 
 A compiled promoter and a registered molecule share a cached binding score. Each cell projects its concentration-weighted binding profile into four channels. GeneVM compares these with promoter and repressor fields before selecting the two active programs. Rigidity is weighted by local quantity.

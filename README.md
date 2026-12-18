@@ -5,7 +5,7 @@
 1. A seeded terrace generator sets out the stairway and main watercourse. Wave function collapse (WFC) solves connecting channels. The renderer assembles architecture around those connections.
 2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
 3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
-4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh relaxes continuously while visible.
+4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh dissipates strain while visible. Each view keeps its scale during growth.
 
 Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`localStorage` + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 

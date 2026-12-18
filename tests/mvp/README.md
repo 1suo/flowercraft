@@ -2,7 +2,7 @@
 
 ## Scope
 
-The physics suite checks continued vertex motion, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds and upward water and rose normals.
+The physics suite checks decaying vertex motion, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds, upward water and rose normals, bridge clearances and paired grove entrances.
 
 Deterministic Vitest unit and contract suites covering **Edenica**'s core biological pillars, modular Hanging Gardens world, CJM progression, and serverless/TON persistence boundaries:
 

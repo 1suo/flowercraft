@@ -25,7 +25,7 @@ Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen 
 
 ## Specimen ownership
 
-createRandomSeed registers a generation-zero hg01 lineage with the current spring, then opens it through openLineageInLab. Planting remains a separate action.
+createRandomSeed registers a generation-zero hg01 lineage with the current spring, then opens it at age zero through openLineageInLab. Reopening an existing lineage uses the 18-step preview. Planting remains a separate action.
 
 Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves the planted organism untouched. Lineage records store a genotype and canonical context, while planting starts a new organism under garden conditions.
 

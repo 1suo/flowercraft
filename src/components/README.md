@@ -15,7 +15,7 @@
 The garden and lab have separate pause controls. The garden advances only on its own screen outside layout previews. In Growth, create a random seed beside the specimen chooser. Inspection and breeding suspend automatic growth while tissue motion continues.
 
 
-`screens/PhytoLabScreen.vue` fits the camera to the specimen. Inspection pauses rotation and resolves a raycast hit to the nearest cell on that triangle. Restart recreates the initial mesh with the current genotype and context. AlchemyScreen exposes Spring mixtures and reaction previews through MoleculeGraphCard. LineageScreen handles ancestry and seed exchange.
+`screens/PhytoLabScreen.vue` preserves the orbit camera across growth and specimen changes. Inspection resolves a raycast hit to the nearest cell on that triangle. Comparison cards and portraits use a fixed frame so the same physical span occupies the same space across specimens. Restart recreates the initial mesh with the current genotype and context. AlchemyScreen exposes Spring mixtures and reaction previews through MoleculeGraphCard. LineageScreen handles ancestry and seed exchange.
 
 ## Related Components
 - [`../world/README.md`](../world/README.md)
