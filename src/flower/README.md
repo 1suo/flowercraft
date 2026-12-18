@@ -1,5 +1,7 @@
 # Biological Simulation Engine (`src/flower/`)
 
+Flower.offerCompound offers a finite copy of one context compound through normal membrane uptake with the complete competitor set. It returns the accepted amount without advancing age or changing the spring.
+
 ## From genome to visible tissue
 
 1. `genotype.js` serializes nucleotide sequences as hg01. Founder labels do not select organ templates. `genevm.js` evaluates regulated programs against local signals.

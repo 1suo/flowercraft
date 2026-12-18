@@ -1,5 +1,7 @@
 # Solar Lithic UI, Isometric 3D World & CJM Screens (`src/components/`)
 
+GardenOverlay opens PlantCare for occupied beds. Switch specimens, inspect telemetry and offer spring compounds here. Terraces opens the map and its optional build tools.
+
 ## Garden
 
 `diorama/BabylonDiorama.vue` renders the active ecosystem or the temporary layout preview. `terraceMesh.js` builds colored parcel geometry from adjacent heights, orientation, occupancy and seeded detail. Empty groves have ornamental palms. Ground tufts are scenery. Living specimens use the [simulation](../flower/README.md) surface.

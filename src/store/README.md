@@ -1,5 +1,7 @@
 # State Management (`src/store/`)
 
+New gardens start in Cultivation. showCare selects a living specimen. tendPlant spends eight Flora and credits plantsTended only after uptake succeeds.
+
 ## Overview
 Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen navigation state (`uiStore.js`), and the generated TON DNA Store v5 contract ABI (`DnaStore_DnaStore.ts`).
 

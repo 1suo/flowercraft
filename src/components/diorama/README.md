@@ -1,5 +1,7 @@
 # Garden rendering
 
+carePortrait.js renders the selected live mesh and glazed planter. BabylonDiorama continues the season clock but suspends terrace drawing and idle updates while the portrait owns physics.
+
 `BabylonDiorama.vue` owns the camera, picking, shared material and resource disposal. The architecture signature tracks layout, theme, outer visibility and bed occupancy. Selection targets and [living tissue](../../flower/README.md) update separately.
 
 `terraceMesh.js` orients local +Z toward a cardinal edge. It reads [world](../../world/README.md) neighbors to fit retaining bays, split channels, bridge abutments and level joins. Court-wide seeded dimensions align supports. Parcel streams vary details and roof choice. `architecturalParts.js` builds spans, covers, lattice and glazed trim in that same frame. Each part writes triangles into the parent buffer and restores the default finish.

@@ -1,5 +1,7 @@
 # MVP Contract & Engine Tests (`tests/mvp/`)
 
+babylonSelectionEcology.spec.ts checks feeding costs, rejected doses and persistence.
+
 ## Scope
 
 The physics suite checks sustained relaxation at 10 and 30 seconds, bounded frame displacement, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds, upward water and rose normals, bridge clearances and paired grove entrances.

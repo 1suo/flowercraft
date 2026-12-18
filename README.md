@@ -1,7 +1,7 @@
 # System Architecture — Edenica
 
 ## Project Overview
-**Edenica** is a sunlit isometric Hanging Gardens world-builder, procedural chemistry studio, and generative botanical breeding sanctuary built around four core pillars:
+**Edenica** is a plant care and breeding game with a procedural chemistry studio and optional terrace construction built around four core pillars:
 1. A seeded terrace generator sets out the stairway and main watercourse. Wave function collapse (WFC) solves connecting channels. The renderer assembles architecture around those connections.
 2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
 3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
