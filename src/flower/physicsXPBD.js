@@ -449,14 +449,14 @@ export class PhysicsXPBD {
     let dz = outZ / normalLength;
     const rParent = Math.hypot(cx, cz);
     if (tropismBias >= 0) {
-      const plumb = Math.max(0, 1 - cy * 1.4 - rParent * 0.85) * (0.32 + tropismBias * 0.52);
-      const sag = Math.max(0, cy - 0.42) * 0.72 + Math.max(0, rParent - 0.34) * 0.82;
-      dx *= (1 - plumb * 0.42);
-      dz *= (1 - plumb * 0.42);
-      dy += plumb * 0.82 - sag;
+      const plumb = Math.max(0, 1 - cy * 0.55 - rParent * 0.45) * (0.28 + tropismBias * 0.45);
+      const sag = Math.min(0.28, Math.max(0, rParent - 0.65) * 0.42);
+      dx *= (1 - plumb * 0.25);
+      dz *= (1 - plumb * 0.25);
+      dy += 0.16 + plumb * 0.62 - sag;
     } else {
       const pastRim = Math.max(0, rParent - this.ledgeRadius);
-      dy -= (0.22 + (-tropismBias) * 0.72 + pastRim * 1.05);
+      dy -= (0.14 + (-tropismBias) * 0.52 + pastRim * 0.85);
     }
 
     const norm = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
@@ -739,10 +739,10 @@ export class PhysicsXPBD {
       const z = pz[i];
       const r = Math.sqrt(x * x + z * z);
 
-      // Continuous gravity + cantilever overhang sag (smooth across trop = 0 with no sideways jump)
-      const grav = 0.34 + 0.26 * (1 - turg) + 0.28 * r;
-      const head = 1 / (1 + Math.max(0, y) * 2.1);
-      const upLift = (0.36 + Math.max(0, trop) * 0.88) * lightDirectionY * turg * Math.min(1.08, w) * head;
+      // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift
+      const grav = 0.18 + 0.19 * (1 - turg) + 0.21 * r;
+      const head = 1 / (1 + Math.max(0, y) * 0.72);
+      const upLift = (0.52 + Math.max(0, trop) * 0.90) * lightDirectionY * (0.42 + 0.58 * turg) * Math.min(1.08, w) * head;
       const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
 
       if (weeping <= 0) {

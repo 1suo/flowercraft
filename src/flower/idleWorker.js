@@ -30,9 +30,9 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   if(i>0u && w>0.){
     let f=env.params.x/200.;
     let r=length(p.xz);
-    let grav=.34+.26*(1.-t.x)+.28*r;
-    let head=1./(1.+max(0.,p.y)*2.1);
-    let upLift=(.36+max(0.,t.y)*.88)*env.params.w*t.x*min(1.08,w)*head;
+    let grav=.18+.19*(1.-t.x)+.21*r;
+    let head=1./(1.+max(0.,p.y)*.72);
+    let upLift=(.52+max(0.,t.y)*.90)*env.params.w*(.42+.58*t.x)*min(1.08,w)*head;
     let weeping=select(0.,min(1.,-t.y*8.5),t.y<0.);
     if(weeping<=0.){
       p.y+=f*(upLift-grav);

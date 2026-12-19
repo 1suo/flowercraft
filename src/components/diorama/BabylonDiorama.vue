@@ -381,6 +381,11 @@ function syncFlowerGeometries(nowMs, dt = 0) {
   for (const [tileIndex, handle] of flowerMeshByTile.entries()) {
     const slot = eco.getSpecimenSlot(tileIndex);
     if (!slot?.flower) continue;
+    if (handle.flower !== slot.flower) {
+      handle.flower = slot.flower;
+      handle.stateKey = '';
+      handle.unfolded = false;
+    }
 
     const stateKey = `${store.lastCare?.index === tileIndex ? store.lastCare.time : 0}:${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
     if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
