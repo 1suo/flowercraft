@@ -26,7 +26,7 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   let t=traits[i].prev.xy;
   let delta=traits[i].pos.xyz-x;
   let strain=delta/env.params.x;
-  var p=x+.16*(x-state[i].prev.xyz)+delta*((.46+.72*t.x+1.45*dot(strain,strain))/3600.);
+  var p=x+.16*(x-state[i].prev.xyz)+delta*((.18+.35*t.x+.75*dot(strain,strain))/3600.);
   if(i>0u && w>0.){
     let f=env.params.x/277.;
     let r=length(p.xz);
@@ -86,7 +86,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     let delta=predicted[j].xyz-x;
     let d=length(delta);
     if(d>.000001){
-      correction+=delta*((d-link.y)/d*.085*mix(.22,.78,link.z)*mass/(mass+traits[j].pos.w));
+      correction+=delta*((d-link.y)/d*.10*mix(.06,.92,link.z)*mass/(mass+traits[j].pos.w));
     }
   }
   let cell=bin(x);

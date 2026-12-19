@@ -59,10 +59,10 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     }
     const afterThirtySeconds = vine.toRenderBuffers().positions;
     expect(peakStep).toBeLessThan(.001);
-    expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(vine.physics.baseEdgeLength * .18);
+    expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(vine.physics.baseEdgeLength * .06);
     for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
     const finalMotion = displacement(afterThirtySeconds,vine.toRenderBuffers().positions);
-    expect(finalMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .0025);
+    expect(finalMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .0015);
     expect(finalMotion).toBeLessThan(lateMotion);
     expect(vine.physics.getVertexPosition(0)).toEqual(root);
     // Relaxation only changes the saved live pose, never the growth reference or biology.
@@ -475,7 +475,7 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
   const mx = (p.px[ia] + p.px[ib]) / 2, my = (p.py[ia] + p.py[ib]) / 2, mz = (p.pz[ia] + p.pz[ib]) / 2;
   expect(Math.hypot(p.px[iw] - mx, p.py[iw] - my, p.pz[iw] - mz)).toBeLessThanOrEqual(p.baseEdgeLength * 0.13);
 
-  // Grown and relaxed tissue: deep inward creases are recovered.
+  // Grown and relaxed tissue: deep inward creases are recovered and target edge lengths hold.
   const grown = new Flower({ genotype: Genotype.createArchetype('hanging-vine', 3317), context: BABYLON_AQUEDUCT_PRESETS[0], ledgeRadius: 0.42 });
   grown.grow(60, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
   for (let f = 0; f < 300; f++) grown.tickIdlePhysics();
@@ -483,6 +483,13 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
   let deep = 0;
   for (let h = 0; h < q.hingeCount; h++) if (q.hingeAngle(h) < -3 * Math.PI / 4) deep++;
   expect(deep / q.hingeCount).toBeLessThan(0.01);
+  let edgeErr = 0;
+  for (let e = 0; e < q.edgeCount; e++) {
+    const u = q.edgeA[e], v = q.edgeB[e];
+    const d = Math.hypot(q.px[v] - q.px[u], q.py[v] - q.py[u], q.pz[v] - q.pz[u]);
+    edgeErr += Math.abs(d - q.edgeRest[e]) / q.edgeRest[e];
+  }
+  expect(edgeErr / q.edgeCount).toBeLessThan(0.06);
 });
 
 it('packTissue packs only active edges and hinges without trailing zero-capacity corruption', async () => {

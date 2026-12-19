@@ -11,9 +11,10 @@ const CONTACT_SKIN = 0.5;
 // (decays with alpha to 0 by the final iteration so the settled pose stays relaxed).
 export const GROWTH_ANCHOR = 0.14;
 // Deepest inward (concave) dihedral a hinge may settle at before fold recovery
-// pushes it back; mild concavity at junctions and creases stays free.
-export const FOLD_LIMIT = -Math.PI / 3;
-const FOLD_STIFFNESS = 0.6;
+// pushes it back; allows natural degree-8/9 saddle ruffles up to -90 deg
+// without fighting target edge lengths, while still recovering deep self-folds.
+export const FOLD_LIMIT = -Math.PI / 2;
+const FOLD_STIFFNESS = 0.28;
 // Rest dihedral = gentle convex bias + gene curvature (-0.9..0.9) * gain.
 // Kept within physically realizable closed-manifold angles so petals unwrap
 // cleanly instead of inflating into a frustrated balloon.
@@ -431,7 +432,7 @@ export class PhysicsXPBD {
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
         // Strain stiffening keeps the live pose near the growth pose without freezing it.
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.46 + .72 * turgor[i] + 1.45 * strainSq) * hh;
+        const spring = (.18 + .35 * turgor[i] + .75 * strainSq) * hh;
         px[i] = x + .16 * vx + spring * ox;
         py[i] = y + .16 * vy + spring * oy;
         pz[i] = z + .16 * vz + spring * oz;
@@ -444,7 +445,7 @@ export class PhysicsXPBD {
       // Contacts change slowly at idle speeds: separate on alternate steps
       // with doubled strength to keep the same average push.
       const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
-      this.projectConstraints(.16, separate === 1, .12, 1, 2);
+      this.projectConstraints(.16, separate === 1, .32, 2, 2);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -911,7 +912,7 @@ export class PhysicsXPBD {
           }
         }
       }
-      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 2);
+      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 3);
     }
     this._poseRevision++;
   }
@@ -975,12 +976,22 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 1, separationScale = 1) {
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1) {
     const n = this.count;
-    const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeC, hingeD, hingeRest, hingeCount } = this;
+    const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
 
-    // 2. Structural edge distance constraints (primary shape authority)
-    const edgeStiff = strength * 0.78;
+    // 2. Signed dihedral bending + deep-fold recovery FIRST (soft enough not to
+    // fight target edge lengths on high-valence biological saddles/ruffles).
+    if (hingeCount) this._bendHinges(strength * 0.05, strength * FOLD_STIFFNESS);
+
+    // 3. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
+    if (separate && this._syncedRevision !== -1) {
+      this._separate(strength * .18 * (.35 + alpha * .65) * separationScale);
+    }
+
+    // 4. Structural edge distance constraints AFTER bending/separation so target
+    // edge length always has final authority over mesh geometry.
+    const edgeStiff = Math.min(0.95, strength * 0.92);
     for (let pass = 0; pass < edgePasses; pass++) {
       for (let e = 0; e < edgeCount; e++) {
         const a = edgeA[e];
@@ -1006,15 +1017,6 @@ export class PhysicsXPBD {
         py[b] -= dy * cB;
         pz[b] -= dz * cB;
       }
-    }
-
-    // 3. Signed dihedral bending with fold recovery. Distance hinges could not
-    // tell an outward fold from an inward crease, so creases never recovered.
-    if (hingeCount) this._bendHinges(strength * 0.22, strength * FOLD_STIFFNESS);
-
-    // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
-    if (separate && this._syncedRevision !== -1) {
-      this._separate(strength * .24 * (.35 + alpha * .65) * separationScale);
     }
 
     // 5. Stone planter basin, masonry wall cascade boundary & surrounding architectural colliders
