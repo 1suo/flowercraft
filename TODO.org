@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Give edge constraints final authority over soft bending/separation (~2-3% edge error)
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Ablation showed pure edge projection hits 1.96% mean edge error, while running `_bendHinges(0.22, 0.60)` AFTER edge projection exploded edge error 5x to 10-14% (min 0.49, max 1.54) because degree-8/9 saddle vertices cannot flatten without crushing/stretching edges. Reordered `projectConstraints()` to run soft bending (`0.05`) + deep-fold recovery (`0.28` below `-90 deg`) + separation FIRST, then edge projection (`min(0.95, strength*0.92)`, 3 passes in `step()`, 2 passes at `strength=0.32` in `relax()`) LAST before environment clamping, and gave edges dominant weight in `idleWorker.js` (`mix(.06, .92, link.z)`). Softened `relax()` restoring spring to `.18/.35/.75` so vines drape smoothly without stretching edges. Mean edge error dropped from 10-14% -> 2.0-3.8% across star-lotus, hanging-vine, and spiral-succulent with <1% deep creases. Added explicit mean edge error <6% assertion in `manifoldAndPhysics.spec.ts`. Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Preserve vertex coordinates across reloads and prevent mesh meatball on compact fallback
     Files changed: src/store/index.js, src/flower/flower.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: TODO.org
