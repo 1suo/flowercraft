@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Fix real-app garden lag: MSAA/composite-bound rendering at high DPI
+    Files changed: src/components/diorama/{BabylonDiorama.vue,renderScale.js (new)}, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/components/diorama/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Physics work did not change real-app lag because it was never the browser bottleneck. Headless Brave + CDP against the running dev server (Intel iGPU, dpr 2): garden 30-35 fps with JS physics/growth/snapshots ~2.5% of time and no long tasks; WebGL GPU time 2-4.5 ms/frame; trace showed GPU process main thread 93% busy, ~650 ms/s in SwapBuffers/Graphics.Pipeline (MSAA resolve + composite of 2880x1596 canvas). Lab (2.5x fewer pixels) ran 60 fps. New renderScale policy: no MSAA and <=1.5x on dpr >= 1.5, adaptive 0.25 steps down to 1x under sustained >22 ms frames, cool-down probe back up; ?aa/?dpr/?adaptive overrides; dev-only __edenicaGarden handle. Interleaved A/B in one session: old 18-19 fps vs new 32-49 fps (absolute numbers depressed by the user's own tab sharing the iGPU). Verified test:mvp (87/87), typecheck. No build or dev server started (profiled the user's running server).
+
     [2026-12-19] Smooth continuous growth and keep relaxed pose across reloads
     Files changed: src/flower/{physicsXPBD,idleCompute,flower}.js, src/components/diorama/{tissueMotion.js,BabylonDiorama.vue}, src/components/screens/PhytoLabScreen.vue, src/world/modularEcosystem.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: src/flower/README.md, src/components/diorama/README.md, src/world/README.md (COMPONENT), TODO.org
