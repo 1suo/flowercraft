@@ -40,6 +40,7 @@ const compute = createIdleCompute();
 const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 1.6e-4 };
 const BACKGROUND_RELAX_INTERVAL = 3;
 let relaxFrame = 0;
+let renderScale = null;
 
 // Unfold each growth step over (almost) the whole automatic season interval
 // used by the frame loop, so consecutive steps blend into continuous motion.
@@ -57,6 +58,7 @@ const hoverPos = ref({ x: 0, y: 0 });
 
 import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
+import { createRenderScale } from './renderScale.js';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from './tissueMotion.js';
 import { terraceMaterial } from './terraceMaterial.js';
 
@@ -682,6 +684,13 @@ function updateFocus(dt) {
   camera.updateProjectionMatrix();
 }
 
+// Resolution-only change: keep the camera frustum and focus flight untouched.
+function applyRenderScale() {
+  if (!containerRef.value || !renderer) return;
+  renderer.setPixelRatio(renderScale.ratio);
+  renderer.setSize(Math.max(64, containerRef.value.clientWidth), Math.max(64, containerRef.value.clientHeight), false);
+}
+
 function updateOrthographicFrustum() {
   if (!containerRef.value || !renderer || !camera) return;
   const w = Math.max(64, containerRef.value.clientWidth);
@@ -706,17 +715,21 @@ onMounted(() => {
 
   const pal = getThemePalette(uiStore.theme === 'dark');
 
+  renderScale = createRenderScale(window.devicePixelRatio || 1, globalThis.location?.search || '');
   renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: renderScale.antialias,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(renderScale.ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
   renderer.setClearColor(pal.bg, 1);
+
+  // Dev-only handle for in-page render profiling (scripts/README.md).
+  if (import.meta.env.DEV) globalThis.__edenicaGarden = { renderer, THREE, get scene() { return scene; }, get camera() { return camera; } };
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(pal.bg);
@@ -799,6 +812,7 @@ onMounted(() => {
     }
 
     if (uiStore.activeScreen === 'garden') {
+      if (renderScale.observe(rawSec, now)) applyRenderScale();
       seasonTime.value += dt;
       syncFlowerGeometries(now, dt);
       updateFocus(dt);

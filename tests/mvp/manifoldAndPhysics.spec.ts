@@ -423,3 +423,33 @@ it('keeps pre-existing tissue anchored through a growth step and continues from 
   plant.grow(1, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
   for (let i = 1; i < drawn.length; i++) expect(p.prevPx[i]).toBeCloseTo(drawn[i], 5);
 });
+
+it('renders high-DPI gardens without MSAA at <= 1.5x and steps resolution down only under sustained slow frames', async () => {
+  const { createRenderScale } = await import('../../src/components/diorama/renderScale.js');
+  const hi = createRenderScale(2, '');
+  expect(hi.antialias).toBe(false);
+  expect(hi.ratio).toBe(1.5);
+  expect(createRenderScale(1, '').antialias).toBe(true);
+  expect(createRenderScale(2, '?aa=1&dpr=2').ratio).toBe(2);
+  expect(createRenderScale(2, '?aa=1&dpr=2').antialias).toBe(true);
+
+  // One slow hiccup inside a fast window changes nothing.
+  for (let f = 0; f < 59; f++) expect(hi.observe(1 / 60, f * 16)).toBe(false);
+  expect(hi.observe(0.05, 1000)).toBe(false);
+  // A window of mostly slow frames drops one step, never below 1x.
+  let changed = false;
+  for (let f = 0; f < 60; f++) changed = hi.observe(0.04, 2000 + f * 40) || changed;
+  expect(changed).toBe(true);
+  expect(hi.ratio).toBe(1.25);
+  for (let w = 0; w < 5; w++) for (let f = 0; f < 60; f++) hi.observe(0.04, 5000 + w * 3000 + f * 40);
+  expect(hi.ratio).toBe(1);
+  // Fast frames raise it again only after the cool-down.
+  for (let f = 0; f < 60; f++) hi.observe(1 / 60, 12000 + f * 16);
+  expect(hi.ratio).toBe(1);
+  for (let f = 0; f < 60; f++) hi.observe(1 / 60, 60000 + f * 16);
+  expect(hi.ratio).toBe(1.25);
+  // Pinned resolution never adapts.
+  const pinned = createRenderScale(2, '?adaptive=0');
+  for (let f = 0; f < 120; f++) pinned.observe(0.05, f * 50);
+  expect(pinned.ratio).toBe(1.5);
+});
