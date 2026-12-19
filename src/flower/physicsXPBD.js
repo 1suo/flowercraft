@@ -14,9 +14,11 @@ export const GROWTH_ANCHOR = 0.14;
 // pushes it back; mild concavity at junctions and creases stays free.
 export const FOLD_LIMIT = -Math.PI / 3;
 const FOLD_STIFFNESS = 0.6;
-// Rest dihedral = base convex fold + gene curvature (-0.9..0.9) * gain.
-export const HINGE_BASE_ANGLE = 0.45;
-export const HINGE_CURVE_GAIN = 0.9;
+// Rest dihedral = gentle convex bias + gene curvature (-0.9..0.9) * gain.
+// Kept within physically realizable closed-manifold angles so petals unwrap
+// cleanly instead of inflating into a frustrated balloon.
+export const HINGE_BASE_ANGLE = 0.08;
+export const HINGE_CURVE_GAIN = 0.28;
 const BEND_DEADBAND = 0.01;
 const DIHEDRAL_GRAD_SIGN = -1;
 
@@ -429,20 +431,20 @@ export class PhysicsXPBD {
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
         // Strain stiffening keeps the live pose near the growth pose without freezing it.
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.32 + .55 * turgor[i] + 1.1 * strainSq) * hh;
-        px[i] = x + .24 * vx + spring * ox;
-        py[i] = y + .24 * vy + spring * oy;
-        pz[i] = z + .24 * vz + spring * oz;
+        const spring = (.46 + .72 * turgor[i] + 1.45 * strainSq) * hh;
+        px[i] = x + .16 * vx + spring * ox;
+        py[i] = y + .16 * vy + spring * oy;
+        pz[i] = z + .16 * vz + spring * oz;
         lastX[i] = x;
         lastY[i] = y;
         lastZ[i] = z;
       }
       // Ongoing tropism/gravity settle balanced against the restoring spring.
-      this.applyTropism(this.baseEdgeLength * hh * 20);
+      this.applyTropism(this.baseEdgeLength * hh * 13);
       // Contacts change slowly at idle speeds: separate on alternate steps
       // with doubled strength to keep the same average push.
       const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
-      this.projectConstraints(.16, separate === 1, .14, 1, 2);
+      this.projectConstraints(.16, separate === 1, .12, 1, 2);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -1208,6 +1210,8 @@ export class PhysicsXPBD {
         drive -= foldStiffness * (theta - FOLD_LIMIT);
       }
       if (drive === 0) continue;
+      if (drive > 0.35) drive = 0.35;
+      else if (drive < -0.35) drive = -0.35;
 
       const i1 = 1 / n1sq, i2 = 1 / n2sq;
       const s1 = el * i1, s2 = el * i2;
@@ -1226,13 +1230,20 @@ export class PhysicsXPBD {
       const u4x = -t14 * N1x * i1 - t24 * N2x * i2;
       const u4y = -t14 * N1y * i1 - t24 * N2y * i2;
       const u4z = -t14 * N1z * i1 - t24 * N2z * i2;
-      const denom = w1 * (u1x * u1x + u1y * u1y + u1z * u1z)
-        + w2 * (u2x * u2x + u2y * u2y + u2z * u2z)
-        + w3 * (u3x * u3x + u3y * u3y + u3z * u3z)
-        + w4 * (u4x * u4x + u4y * u4y + u4z * u4z);
+      const u1sq = u1x * u1x + u1y * u1y + u1z * u1z;
+      const u2sq = u2x * u2x + u2y * u2y + u2z * u2z;
+      const u3sq = u3x * u3x + u3y * u3y + u3z * u3z;
+      const u4sq = u4x * u4x + u4y * u4y + u4z * u4z;
+      const denom = w1 * u1sq + w2 * u2sq + w3 * u3sq + w4 * u4sq;
       if (!(denom > 1e-12)) continue;
 
-      const lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
+      let lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
+      // Cap per-hinge vertex displacement so sliver triangles never kick/oscillate.
+      const maxGrad = Math.sqrt(Math.max(w1 * w1 * u1sq, w2 * w2 * u2sq, w3 * w3 * u3sq, w4 * w4 * u4sq));
+      const maxDisp = this.baseEdgeLength * 0.12;
+      if (maxGrad > 1e-12 && Math.abs(lambda) * maxGrad > maxDisp) {
+        lambda = Math.sign(lambda) * (maxDisp / maxGrad);
+      }
       const l1 = lambda * w1, l2 = lambda * w2, l3 = lambda * w3, l4 = lambda * w4;
       px[x1] += l1 * u1x; py[x1] += l1 * u1y; pz[x1] += l1 * u1z;
       px[x2] += l2 * u2x; py[x2] += l2 * u2y; pz[x2] += l2 * u2z;

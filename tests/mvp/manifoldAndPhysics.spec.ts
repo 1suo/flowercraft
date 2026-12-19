@@ -463,10 +463,10 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
   plant.grow(12, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 6 });
   const p = plant.physics;
   // Direct edge split placement: midpoint plus a small bulge, never far off the edge.
-  const [a, b] = [1, 2];
+  const faces = plant.hypergraph.faces;
+  const [a, b] = [faces[0][0], faces[0][1]];
   const id = 9000;
   const ia = p._idToIdx[a], ib = p._idToIdx[b];
-  const faces = plant.hypergraph.faces;
   const f1 = faces.find(f => (f[0] === a && f[1] === b) || (f[1] === a && f[2] === b) || (f[2] === a && f[0] === b));
   const f2 = faces.find(f => (f[0] === b && f[1] === a) || (f[1] === b && f[2] === a) || (f[2] === b && f[0] === a));
   const c = f1!.find(v => v !== a && v !== b)!, d = f2!.find(v => v !== a && v !== b)!;
