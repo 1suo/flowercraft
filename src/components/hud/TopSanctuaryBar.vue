@@ -22,7 +22,8 @@
           type="button"
           class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5"
           title="Stone · Tap to get more with Stars"
-          @click="stoneMenuOpen = !stoneMenuOpen"
+          :aria-expanded="uiStore.stoneMenuOpen"
+          @click="uiStore.toggleStoneMenu()"
         >
           <span style="color: var(--ed-gold)">◆</span>
           <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
@@ -31,16 +32,23 @@
         </button>
       </div>
 
-      <!-- Right: Advance Season + Sanctuary Options Menu -->
+      <!-- Right: Live/Paused Season Pill + Sanctuary Options Menu -->
       <div class="relative flex items-center gap-1.5 shrink-0">
+        <!-- Invisible backdrop to dismiss open popovers on outside click -->
+        <div
+          v-if="uiStore.stoneMenuOpen || uiStore.menuOpen"
+          class="fixed inset-0 z-40"
+          @click="uiStore.closeMenus()"
+        />
+
         <!-- Stone Packs (Telegram Stars) Popover -->
         <div
-          v-if="stoneMenuOpen"
+          v-if="uiStore.stoneMenuOpen"
           class="absolute right-0 top-11 w-64 ed-card p-2.5 space-y-1.5 z-50"
         >
           <div class="flex items-center justify-between px-1">
             <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">Stone Packs</span>
-            <button type="button" class="text-xs px-1 opacity-70" @click="stoneMenuOpen = false">×</button>
+            <button type="button" class="text-xs px-1 opacity-70" aria-label="Close stone packs" @click="uiStore.closeMenus()">×</button>
           </div>
           <button
             v-for="pack in STONE_PACKS"
@@ -53,13 +61,25 @@
             <span class="font-mono-num" style="color: var(--ed-lapis)">{{ pack.stars }} ★</span>
           </button>
         </div>
-        <span class="text-xs font-bold whitespace-nowrap">Season {{ store.worldStats.season }}</span>
 
         <button
           type="button"
-          class="ed-btn !py-1.5 !px-2.5 !text-sm"
+          class="ed-btn !py-1 !px-2 !text-xs whitespace-nowrap"
+          :class="store.simSpeed === 0 ? 'ed-btn-terracotta' : ''"
+          :title="store.simSpeed ? 'Seasons running · Tap to pause' : 'Seasons paused · Tap to resume'"
+          :aria-pressed="store.simSpeed === 0"
+          @click="store.togglePause()"
+        >
+          <span class="text-[10px]" aria-hidden="true">{{ store.simSpeed ? '❚❚' : '▶' }}</span>
+          <span class="font-mono-num">S{{ store.worldStats.season }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="ed-btn !py-1 !px-2.5 !text-sm"
           aria-label="Sanctuary Menu"
-          @click="uiStore.menuOpen = !uiStore.menuOpen"
+          :aria-expanded="uiStore.menuOpen"
+          @click="uiStore.toggleMenu()"
         >
           ☰
         </button>
@@ -135,7 +155,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
@@ -143,19 +163,27 @@ import { STONE_PACKS } from '../../contracts/stonePacks.js';
 
 const store = useStore();
 const uiStore = useUiStore();
-const stoneMenuOpen = ref(false);
 
 async function buyPack(packId) {
-  stoneMenuOpen.value = false;
+  uiStore.closeMenus();
   await store.buyStonePack(packId);
 }
+
+function onKeyDown(event) {
+  if (event.key === 'Escape' && (uiStore.menuOpen || uiStore.stoneMenuOpen)) {
+    uiStore.closeMenus();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown));
 </script>
 
 <style scoped>
 @media (max-width: 639px) {
-  .resources > div { padding: 5px 6px; font-size: 11px; gap: 3px; white-space: nowrap; }
+  .resources > * { padding: 5px 6px; font-size: 11px; gap: 3px; white-space: nowrap; }
 }
 @media (max-width: 359px) {
-  .resources > div { padding-inline: 3px; font-size: 10px; }
+  .resources > * { padding-inline: 3px; font-size: 10px; }
 }
 </style>

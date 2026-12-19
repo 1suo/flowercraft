@@ -20,6 +20,7 @@
   --ed-terracotta: #c46d52;
   --ed-gold: #c69244;
   --ed-emerald: #3a874c;
+  --ed-danger: #c53629;
   --ed-shadow: 0 8px 24px rgba(84, 62, 36, 0.09);
   --ed-shadow-lg: 0 18px 42px rgba(72, 52, 28, 0.14);
 }
@@ -39,6 +40,7 @@
   --ed-terracotta: #cf765a;
   --ed-gold: #daa44c;
   --ed-emerald: #48a860;
+  --ed-danger: #f06458;
   --ed-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   --ed-shadow-lg: 0 22px 50px rgba(0, 0, 0, 0.65);
 }
@@ -68,6 +70,11 @@
   select,
   textarea {
     font: inherit;
+  }
+
+  select option {
+    background: var(--ed-card);
+    color: var(--ed-text);
   }
 
   button:disabled {
@@ -192,6 +199,15 @@
   background: linear-gradient(180deg, #d7a354 0%, #bd8434 100%);
   border-color: #b57c2d;
   color: #ffffff;
+}
+
+.ed-btn-danger {
+  color: var(--ed-danger);
+  border-color: color-mix(in srgb, var(--ed-danger) 35%, var(--ed-border));
+}
+
+.ed-btn-danger:hover:not(:disabled) {
+  border-color: var(--ed-danger);
 }
 
 .ed-build-card {

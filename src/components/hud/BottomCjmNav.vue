@@ -5,7 +5,7 @@
         v-for="tab in navTabs"
         :key="tab.id"
         type="button"
-        class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl py-1.5 px-2 text-xs font-bold transition-all"
+        class="relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl py-1.5 px-2 text-xs font-bold transition-all"
         :class="uiStore.activeScreen === tab.id ? 'ed-pill-lapis' : 'hover:opacity-80'"
         :style="uiStore.activeScreen !== tab.id ? { color: 'var(--ed-text-muted)' } : {}"
         @click="onSelectTab(tab.id)"
@@ -14,12 +14,19 @@
           <path :d="tab.icon" />
         </svg>
         <span class="text-[10.5px] sm:text-xs tracking-wide">{{ tab.label }}</span>
+        <span
+          v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
+          class="absolute top-1.5 right-3 sm:static h-2 w-2 rounded-full"
+          style="background: var(--ed-terracotta)"
+          aria-hidden="true"
+        />
       </button>
     </div>
   </nav>
 </template>
 
 <script setup>
+import { computed } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 
@@ -32,10 +39,15 @@ const navTabs = [
   { id: 'lineage', icon: 'M9 3H15V9H9ZM12 9V12M5 15V12H19V15M2 15H8V21H2ZM16 15H22V21H16Z', label: 'Lineage' },
 ];
 
+const activeChapterScreen = computed(() => store.cjmState.activeChapter?.targetScreen || null);
+
 function onSelectTab(id) {
   if (id === 'garden' && uiStore.activeScreen === 'garden') {
+    store.exitGardenSubmode();
+  } else if (id !== 'garden') {
     store.layoutPreview = null;
-    store.gardenView = 'garden';
+    store.activeBuildTool = null;
+    store.pendingPlantNodeId = null;
   }
   uiStore.setScreen(id);
 }
