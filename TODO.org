@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Dedupe offline season catch-up on tab resume and preserve tissueDisplay across rebuilds
+    Files changed: src/store/index.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. Returning to the tab after >=3s ran `advanceOfflineSeasons()` twice (once from `visibilitychange`, then immediately again from `BabylonDiorama.vue`'s `rawSec` check), causing sudden multi-season burst-growth (and unexpected Succession turnover). Added a `dedupe` 2.5s cooldown guard in `advanceOfflineSeasons`, raised `BabylonDiorama.vue`'s rAF sleep-catchup threshold to `5.0s` with `{ dedupe: true }`, and preserved `reused.mesh.userData.tissueDisplay` across architecture rebuilds (`userData.tileIndex = tile.index`). Verified babylonSelectionEcology + manifoldAndPhysics (34/34) and typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Restore responsive relaxation and fix WebGPU packTissue mesh collapse on focus
     Files changed: src/flower/{physicsXPBD,idleWorker,idleCompute}.js, src/store/index.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology}.spec.ts
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
