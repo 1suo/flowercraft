@@ -416,8 +416,15 @@ export const useStore = defineStore('edenica', () => {
       if (!localTimer && typeof localStorage !== 'undefined') {
         localTimer = setTimeout(() => {
           localTimer = null;
-          if (localDirty) persistLocal(Date.now());
-        }, 450);
+          if (!localDirty) return;
+          if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => {
+              if (localDirty) persistLocal(Date.now());
+            }, { timeout: 2000 });
+          } else {
+            persistLocal(Date.now());
+          }
+        }, 8000);
       }
     } else {
       persistLocal(Date.now());
@@ -441,7 +448,7 @@ export const useStore = defineStore('edenica', () => {
           if (res?.user) profile.value = normalizeUserSnapshot(res.user);
         })
         .catch(() => {});
-    }, 1500);
+    }, deferLocal ? 10000 : 1500);
   }
 
   function advanceOfflineSeasons(elapsedMs, { notify = true } = {}) {
@@ -1193,7 +1200,7 @@ export const useStore = defineStore('edenica', () => {
     labFlowerRef.value.grow(steps, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: 8,
+      physicsStepsPerGrow: 5,
     });
     cjmProgress.value.labGrows += 1;
     bumpSim();

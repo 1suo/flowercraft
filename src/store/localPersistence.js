@@ -81,17 +81,23 @@ export function writeLocalSession(sessionObj) {
  * 5 MB quota, automatically retries with coordinate-stripped compact specimen records
  * so terrain, shrines, chemistry, resources, season, and biological cells never fail to save.
  */
+let lsQuotaExceeded = false;
+
 export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
   void writeIdbRecord(LOCAL_WORLD_KEY, fullPayload);
   if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(fullPayload));
-  } catch {
-    if (typeof buildCompactPayload === 'function') {
-      try {
-        localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(buildCompactPayload()));
-      } catch {}
+  if (!lsQuotaExceeded) {
+    try {
+      localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(fullPayload));
+      return;
+    } catch {
+      lsQuotaExceeded = true;
     }
+  }
+  if (typeof buildCompactPayload === 'function') {
+    try {
+      localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(buildCompactPayload()));
+    } catch {}
   }
 }
 

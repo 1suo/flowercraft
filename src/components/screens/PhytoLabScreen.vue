@@ -538,7 +538,7 @@ function syncStudioSpecimen(now, dt = 0) {
   if (!flw) return;
 
   const lerp = growthProgress(flw, now);
-  const sig = `${flw.id}:${flw.age}:${store.simRevision}`;
+  const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}:${flw._stateMutationRev}`;
   const moved = flw.physics.relax(dt, compute);
   if (sig === lastSignature && flowerMesh) {
     if (moved || !unfolded) updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp);
