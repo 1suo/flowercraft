@@ -28,19 +28,18 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   let strain=delta/env.params.x;
   var p=x+.25*(x-state[i].prev.xyz)+delta*((.3+.6*t.x+2.*dot(strain,strain))/3600.);
   if(i>0u && w>0.){
-    let f=env.params.x/200.;
+    let f=env.params.x/128.;
     let r=length(p.xz);
-    let grav=.18+.19*(1.-t.x)+.21*r;
-    let head=1./(1.+max(0.,p.y)*.72);
-    let upLift=(.52+max(0.,t.y)*.90)*env.params.w*(.42+.58*t.x)*min(1.08,w)*head;
+    let grav=.12+.14*(1.-t.x)+.12*r;
+    let head=1./(1.+max(0.,p.y)*.65);
+    let upLift=(.34+max(0.,t.y)*.94)*env.params.w*(.38+.62*t.x)*min(1.08,w)*head;
     let weeping=select(0.,min(1.,-t.y*8.5),t.y<0.);
     if(weeping<=0.){
       p.y+=f*(upLift-grav);
-      let coreR=env.params.x*1.4;
-      if(r>.0001 && r<coreR){
-        let s=(f*.07*(1.-r/coreR))/r;
-        p.x+=p.x*s;
-        p.z+=p.z*s;
+      if(r>.0001){
+        let spread=(f*.08/(1.+r*1.4))/r;
+        p.x+=p.x*spread;
+        p.z+=p.z*spread;
       }
     }else{
       let uprightVy=upLift-grav;
@@ -84,7 +83,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     let delta=predicted[j].xyz-x;
     let d=length(delta);
     if(d>.000001){
-      correction+=delta*((d-link.y)/d*.075*mix(.22,.78,link.z)*mass/(mass+traits[j].pos.w));
+      correction+=delta*((d-link.y)/d*.085*mix(.22,.78,link.z)*mass/(mass+traits[j].pos.w));
     }
   }
   let cell=bin(x);
@@ -100,7 +99,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
       let d=length(delta);
       if(d<radius && !adjacent(i,j)){
         let dir=select(vec3f(select(-1.,1.,i>j),0.,0.),delta/max(d,1e-12),d>0.);
-        correction+=dir*((radius-d)*.075*.24*(.35+.12*.65));
+        correction+=dir*((radius-d)*.085*.24*(.35+.14*.65));
       }
     }
   }

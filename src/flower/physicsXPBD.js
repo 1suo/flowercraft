@@ -369,8 +369,8 @@ export class PhysicsXPBD {
       }
       // Growth loads persist between divisions. Let the tissue creep toward
       // equilibrium under the same local light, turgor and tropism signals.
-      this.applyTropism(this.baseEdgeLength * h*h * 18);
-      this.projectConstraints(.12, true, .075, 1);
+      this.applyTropism(this.baseEdgeLength * h*h * 28);
+      this.projectConstraints(.14, true, .085, 1);
     }
     this._poseRevision++;
     return true;
@@ -442,29 +442,17 @@ export class PhysicsXPBD {
       }
     }
 
-    // Gravitropic plumb-line righting on young basal stems + downward cantilever sag on tall/overhanging shoots
+    // Keep the oriented local face normal as the emergence direction so shoots
+    // branch naturally along their meristem axis instead of collapsing into a blob.
     const normalLength = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
-    let dx = outX / normalLength;
-    let dy = outY / normalLength;
-    let dz = outZ / normalLength;
-    const rParent = Math.hypot(cx, cz);
-    if (tropismBias >= 0) {
-      const plumb = Math.max(0, 1 - cy * 0.55 - rParent * 0.45) * (0.28 + tropismBias * 0.45);
-      const sag = Math.min(0.28, Math.max(0, rParent - 0.65) * 0.42);
-      dx *= (1 - plumb * 0.25);
-      dz *= (1 - plumb * 0.25);
-      dy += 0.16 + plumb * 0.62 - sag;
-    } else {
-      const pastRim = Math.max(0, rParent - this.ledgeRadius);
-      dy -= (0.14 + (-tropismBias) * 0.52 + pastRim * 0.85);
-    }
+    outY += tropismBias * normalLength * 0.65;
 
-    const norm = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    const norm = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
     const step = this.baseEdgeLength * extrudeOutward;
     this._clampPointToEnvironment(
-      cx + (dx / norm) * step,
-      cy + (dy / norm) * step,
-      cz + (dz / norm) * step,
+      cx + (outX / norm) * step,
+      cy + (outY / norm) * step,
+      cz + (outZ / norm) * step,
       cx,
       cy,
       cz,
@@ -719,7 +707,7 @@ export class PhysicsXPBD {
       const alpha = 1.0 - progress * 0.88;
 
       this.applyTropism(alpha * this.baseEdgeLength / 30);
-      this.projectConstraints(alpha, iter % 4 === 0 || iter === totalIters - 1, 1, 3);
+      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 2);
     }
     this._poseRevision++;
   }
@@ -740,17 +728,17 @@ export class PhysicsXPBD {
       const r = Math.sqrt(x * x + z * z);
 
       // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift
-      const grav = 0.18 + 0.19 * (1 - turg) + 0.21 * r;
-      const head = 1 / (1 + Math.max(0, y) * 0.72);
-      const upLift = (0.52 + Math.max(0, trop) * 0.90) * lightDirectionY * (0.42 + 0.58 * turg) * Math.min(1.08, w) * head;
+      const grav = 0.12 + 0.14 * (1 - turg) + 0.12 * r;
+      const head = 1 / (1 + Math.max(0, y) * 0.65);
+      const upLift = (0.34 + Math.max(0, trop) * 0.94) * lightDirectionY * (0.38 + 0.62 * turg) * Math.min(1.08, w) * head;
       const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
 
       if (weeping <= 0) {
         py[i] = y + forceScale * (upLift - grav);
-        if (r > 1e-4 && r < coreR) {
-          const s = (forceScale * 0.07 * (1 - r / coreR)) / r;
-          px[i] = x + x * s;
-          pz[i] = z + z * s;
+        if (r > 1e-4) {
+          const spread = (forceScale * 0.08 / (1 + r * 1.4)) / r;
+          px[i] = x + x * spread;
+          pz[i] = z + z * spread;
         }
       } else {
         const uprightVy = upLift - grav;

@@ -158,23 +158,11 @@ export class Flower {
       const idToIdx = this.physics._idToIdx;
       let minY = 0;
       let maxY = this.physics.baseEdgeLength;
-      let comX = 0;
-      let comZ = 0;
-      let bodyCount = 0;
       for (const v of this.hypergraph.vertexSet) {
         const idx = idToIdx[v];
         const y = idx >= 0 ? py[idx] : 0.2;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
-        if (v !== 0 && idx >= 0) {
-          comX += px[idx];
-          comZ += pz[idx];
-          bodyCount++;
-        }
-      }
-      if (bodyCount > 0) {
-        comX /= bodyCount;
-        comZ /= bodyCount;
       }
       const heightSpan = maxY - minY;
       const invRadialSpan = 1 / (this.physics.baseEdgeLength * 2.6);
@@ -209,11 +197,7 @@ export class Flower {
         cell.metabolize(intent, this.exudateBuffer);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
-          // Auxin/mechanical balance gently promotes lateral branching opposite canopy lean
-          // so specimens develop balanced multi-sided crowns instead of one lopsided spear.
-          const leanDot = x * comX + z * comZ;
-          const balance = leanDot < -1e-4 ? 1.18 : leanDot > 0.04 ? 0.88 : 1.0;
-          const priority = intent.rewriteWeight * (0.32 + 0.64 * apexSignal) * balance
+          const priority = intent.rewriteWeight * (0.18 + apexSignal ** 2)
             * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
           if (priority > 0.14) {
             rewriteRequests.push({
