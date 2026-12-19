@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Fix mesh balloon inflation and breathing oscillation during unwrapping
+    Files changed: src/flower/{physicsXPBD,idleWorker,idleCompute}.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Diagnosed why meshes inflated/breathed instead of unwrapping: (1) HINGE_BASE_ANGLE=0.45 + HINGE_CURVE_GAIN=0.9 set dihedral targets up to +1.22 rad (+70 deg) per edge, which is geometrically impossible on a closed 2-manifold (icosahedron is 41.8 deg; 150-vertex surface averages ~12 deg), causing internal frustration, ballooning (+79% volume on star-lotus), and 16.6% concave creases; lowered to 0.08 + curve*0.28. (2) Unclamped _bendHinges gradients on sliver triangles kicked vertices up to 0.018-0.023/frame (~25% of baseEdgeLength); clamped angular drive to +/-0.35 and per-hinge vertex displacement to 0.12*L. (3) Overdamped relax() (velocity carry 0.16, spring .46/.72/1.45, tropism 13 / WGSL /277, WebGPU Jacobi gain 0.085) to stop ringing. Metrics on star-lotus: volume inflation +79% -> ~0%, sharp creases (>120 deg) 0% across all 3 archetypes, per-frame direction flips down 6x (0.059 -> 0.010). Verified test:mvp (90/90), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Dedupe offline season catch-up on tab resume and preserve tissueDisplay across rebuilds
     Files changed: src/store/index.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/babylonSelectionEcology.spec.ts
     Docs updated: TODO.org
