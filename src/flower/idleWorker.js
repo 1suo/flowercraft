@@ -16,7 +16,7 @@ fn hash(c:vec3i)->u32 {
   let h=vec3u(c)*vec3u(73856093,19349663,83492791);
   return (h.x^h.y^h.z)%arrayLength(&heads);
 }
-fn bin(p:vec3f)->vec3i { return vec3i(floor(p/(env.params.x*.52))); }
+fn bin(p:vec3f)->vec3i { return vec3i(floor(p/(env.params.x*1.32))); }
 @compute @workgroup_size(64)
 fn predict(@builtin(global_invocation_id) id:vec3u) {
   let i=id.x;
@@ -90,7 +90,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     }
   }
   let cell=bin(x);
-  let radius=env.params.x*.52;
+  let radius=env.params.x*1.32;
   for(var a=0;a<27;a++){
     let c=cell+vec3i(a%3,(a/3)%3,a/9)-vec3i(1);
     var head=atomicLoad(&heads[hash(c)]);
@@ -102,7 +102,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
       let d=length(delta);
       if(d<radius && !adjacent(i,j)){
         let dir=select(vec3f(select(-1.,1.,i>j),0.,0.),delta/max(d,1e-12),d>0.);
-        correction+=dir*((radius-d)*.14*.24*(.35+.16*.65));
+        correction+=dir*((radius-d)*.10*.32*(.35+.16*.65));
       }
     }
   }

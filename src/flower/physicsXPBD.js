@@ -6,7 +6,11 @@ export const RIM_BAND = 0.06;
 // Margin around the live tissue bounds when culling environment boxes.
 const BOX_CULL_MARGIN = 0.3;
 // Verlet contact-list skin as a fraction of the separation radius.
-const CONTACT_SKIN = 0.5;
+const CONTACT_SKIN = 0.25;
+// Non-adjacent vertex separation radius as a multiple of baseEdgeLength.
+// Above ~1.25*L, adjacent triangles cannot fold past ~90 deg and non-adjacent
+// petals/branches cannot slice through each other's interiors.
+const SEPARATION_RADIUS_SCALE = 1.32;
 // Per-iteration pull of pre-existing vertices toward their previous growth pose
 // (decays with alpha to 0 by the final iteration so the settled pose stays relaxed).
 export const GROWTH_ANCHOR = 0.14;
@@ -986,7 +990,7 @@ export class PhysicsXPBD {
 
     // 3. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
     if (separate && this._syncedRevision !== -1) {
-      this._separate(strength * .18 * (.35 + alpha * .65) * separationScale);
+      this._separate(strength * .32 * (.35 + alpha * .65) * separationScale);
     }
 
     // 4. Structural edge distance constraints AFTER bending/separation so target
@@ -1261,7 +1265,7 @@ export class PhysicsXPBD {
   _separate(pushScale) {
     const n = this.count;
     const { px, py, pz } = this;
-    const repulseR = this.baseEdgeLength * 0.52;
+    const repulseR = this.baseEdgeLength * SEPARATION_RADIUS_SCALE;
     const repulseR2 = repulseR * repulseR;
     if (n <= 96) {
       for (let i = 1; i < n; i++) {
