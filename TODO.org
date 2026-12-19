@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Mobile-first UI overhaul: full-viewport Garden, large 3D Lab with Run/Stop, and organized Lineage tabs
+    Files changed: src/App.vue, src/store/index.js, src/components/hud/{GardenOverlay,ToastTicker}.vue, src/components/screens/{PhytoLabScreen,LineageScreen}.vue
+    Docs updated: src/components/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Removed the `pb-[216px]` dead band covering the lower Garden screen in `App.vue` (`pt-[48px] pb-[54px]`), compacted the CJM guide pill and bottom action row in `GardenOverlay.vue`, and anchored `ToastTicker.vue` at top-center (`top-[54px]`) so toasts never cover bottom actions. Redesigned `PhytoLabScreen.vue` around a large `52dvh` (`lg:col-span-7`) 3D specimen canvas with floating minimal controls, replaced `+1 Step` with a clear `Run / Stop` primary toggle alongside `Restart`, `Shrine`, and `Plant`, defaulted the workbench below to `Breed` interactions (`store.labMode = 'breed'`), and moved passive fitness/pigments/genes into `Stats & Genes`. Organized `LineageScreen.vue` with mobile-first `Specimens` / `Tree` / `Goals & TON` tabs putting 1-tap `Lab`/`Plant`/`Seed`/`Mint` actions and quick seed import up front. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Fix disappearing plant meshes in WebGL2 caused by stale normal BufferAttribute count after growth
     Files changed: src/components/diorama/BabylonDiorama.vue, src/components/screens/PhytoLabScreen.vue
     Docs updated: TODO.org
