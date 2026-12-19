@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Eliminate remaining syncFromFlower, GeneVM, and solute transfer allocations
+    Files changed: src/flower/{physicsXPBD,idleCompute,flower,genevm}.js
+    Docs updated: TODO.org
+    Notes: WAITING for review. Reused edge/hinge/adjTargets/adjEdges/cursor typed arrays with capacity doubling in PhysicsXPBD.syncFromFlower (updated idleCompute.packTissue to read edgeCount/hingeCount instead of .length), hoisted getRest closure to _getEdgeRest(), replaced per-cell runGene closure in GeneVM.execute with a 2-pass loop, and skipped source._chemRevision++ when sink.importChemical returns 0. Results: edenicaModularWorld7x7 avgSeasonStepMs 27.0 -> 20.0 ms, avg60FpsRenderFrameMs 1.41 -> 0.725 ms; profile:relaxation avg 0.87 -> 0.615 ms, median 0.44 -> 0.316 ms, p95 1.01 -> 0.699 ms, max 21.1 -> 15.4 ms (under 16.67 ms 60 FPS budget). Verified test:mvp (89/89), test:core, test:e2e (1/1), typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Performance review & fused signed dihedral bending optimization
     Files changed: src/flower/physicsXPBD.js
     Docs updated: TODO.org
