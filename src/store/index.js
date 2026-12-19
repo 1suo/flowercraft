@@ -509,11 +509,16 @@ export const useStore = defineStore('edenica', () => {
     }, deferLocal ? 10000 : 1500);
   }
 
-  function advanceOfflineSeasons(elapsedMs, { notify = true } = {}) {
+  let lastOfflineAdvanceAt = 0;
+
+  function advanceOfflineSeasons(elapsedMs, { notify = true, dedupe = false } = {}) {
     if (simSpeed.value <= 0 || !(elapsedMs > 0)) return 0;
+    const now = Date.now();
+    if (dedupe && now - lastOfflineAdvanceAt < 2500) return 0;
     const intervalMs = secondsPerSeason(simSpeed.value) * 1000;
     const count = Math.min(MAX_OFFLINE_SEASONS, Math.floor(elapsedMs / intervalMs));
     if (count <= 0) return 0;
+    lastOfflineAdvanceAt = now;
 
     let pollenAdded = 0;
     let stoneAdded = 0;

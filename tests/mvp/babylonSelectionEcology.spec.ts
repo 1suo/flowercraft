@@ -650,6 +650,11 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
     expect(store2.worldStats.season).toBeGreaterThanOrEqual(seasonBeforeClose + 8);
     expect(store2.resources.pollen).toBeGreaterThan(pollenBeforeClose);
 
+    // An immediate rAF catch-up after boot/visibility catch-up must be deduped instead of double-advancing.
+    const seasonAfterBoot = store2.worldStats.season;
+    expect(store2.advanceOfflineSeasons(10500, { notify: false, dedupe: true })).toBe(0);
+    expect(store2.worldStats.season).toBe(seasonAfterBoot);
+
     // Pausing on Manual (simSpeed = 0) and exercising QuotaExceededError compact fallback preserves exact season
     store2.simSpeed = 0;
     failFullWorldOnce = true;

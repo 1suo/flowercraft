@@ -312,7 +312,7 @@ function rebuildModularArchitecture() {
         if (reused) {
           previousByFlower.delete(slot.flower);
           reused.mesh.position.y = topY + 0.06;
-          reused.mesh.userData = { tileIndex: tile.index };
+          reused.mesh.userData.tileIndex = tile.index;
           reused.bloomPoints.position.y = topY + 0.06;
           tileGroup.add(reused.mesh);
           pickableMeshes.push(reused.mesh);
@@ -881,9 +881,9 @@ onMounted(() => {
     lastFrameTime = now;
 
     if (!store.layoutPreview && store.authStatus === 'ready') {
-      if (rawSec >= 3.0 && store.simSpeed > 0) {
+      if (rawSec >= 5.0 && store.simSpeed > 0) {
         simAccumulator = 0;
-        store.advanceOfflineSeasons(rawSec * 1000, { notify: rawSec >= 12.0 });
+        store.advanceOfflineSeasons(rawSec * 1000, { notify: rawSec >= 12.0, dedupe: true });
       } else if (store.hasPendingAutoSeason()) {
         store.stepAutoSeasonFrame();
       } else if (store.simSpeed > 0) {
