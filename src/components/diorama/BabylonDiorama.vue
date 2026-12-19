@@ -41,6 +41,80 @@ const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 1.6e-4 };
 const BACKGROUND_RELAX_INTERVAL = 3;
 let relaxFrame = 0;
 let renderScale = null;
+let beeMesh = null;
+const MAX_BEES = 32;
+const beeDummy = new THREE.Object3D();
+const beeColor = new THREE.Color();
+const beeA = new THREE.Vector3();
+const beeB = new THREE.Vector3();
+const beePos = new THREE.Vector3();
+
+function tileWorldTop(eco, tileIndex, yOffset = 0.06, out = new THREE.Vector3()) {
+  const tile = eco.tiles[tileIndex];
+  if (!tile) return out.set(0, 1, 0);
+  const halfOffset = ((eco.size - 1) * TILE_SIZE) * 0.5;
+  return out.set(
+    tile.x * TILE_SIZE - halfOffset,
+    BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + yOffset,
+    tile.z * TILE_SIZE - halfOffset,
+  );
+}
+
+function stopWorldPos(eco, stop, out = new THREE.Vector3()) {
+  const handle = flowerMeshByTile.get(stop.tileIndex);
+  const phys = handle?.flower?.physics;
+  if (handle?.mesh && phys) {
+    const idx = phys._idToIdx ? phys._idToIdx[stop.vertexId] : -1;
+    if (idx >= 0 && idx < phys.count) {
+      out.set(phys.px[idx], phys.py[idx], phys.pz[idx]);
+      return handle.mesh.localToWorld(out);
+    }
+  }
+  return tileWorldTop(eco, stop.tileIndex, 0.35, out);
+}
+
+function updateBees(nowSec) {
+  if (!beeMesh) return;
+  const eco = store.layoutPreview || store.ecosystemRef;
+  const flights = eco?.pollinatorFlights;
+  if (!eco || !Array.isArray(flights) || flights.length === 0) {
+    beeMesh.count = 0;
+    return;
+  }
+  const n = Math.min(MAX_BEES, flights.length);
+  beeMesh.count = n;
+  for (let i = 0; i < n; i++) {
+    const fl = flights[i];
+    const segs = 1 + fl.stops.length; // hive -> s0 -> ... -> hive
+    const phase = (nowSec * 0.28 + i * 0.31) % 1;
+    const scaled = phase * segs;
+    const seg = Math.min(segs - 1, Math.floor(scaled));
+    const u = scaled - seg;
+    if (seg === 0) tileWorldTop(eco, fl.hiveTile, 0.48, beeA);
+    else stopWorldPos(eco, fl.stops[seg - 1], beeA);
+    if (seg === segs - 1) tileWorldTop(eco, fl.hiveTile, 0.48, beeB);
+    else stopWorldPos(eco, fl.stops[seg], beeB);
+
+    beePos.lerpVectors(beeA, beeB, u);
+    beePos.y += Math.sin(u * Math.PI) * 0.42 + Math.sin(nowSec * 14 + i * 2.1) * 0.03;
+    beeDummy.position.copy(beePos);
+    beeDummy.lookAt(beeB);
+    const wingPulse = 0.85 + Math.abs(Math.sin(nowSec * 36 + i)) * 0.35;
+    beeDummy.scale.set(wingPulse, 0.7, 1.2);
+    beeDummy.updateMatrix();
+    beeMesh.setMatrixAt(i, beeDummy.matrix);
+
+    const rgb = fl.color || [0.95, 0.74, 0.22];
+    beeColor.setRGB(
+      Math.min(1, rgb[0] * 0.8 + 0.25),
+      Math.min(1, rgb[1] * 0.8 + 0.18),
+      Math.min(1, rgb[2] * 0.6 + 0.08),
+    );
+    beeMesh.setColorAt(i, beeColor);
+  }
+  beeMesh.instanceMatrix.needsUpdate = true;
+  if (beeMesh.instanceColor) beeMesh.instanceColor.needsUpdate = true;
+}
 
 // Unfold each growth step over (almost) the whole automatic season interval
 // used by the frame loop, so consecutive steps blend into continuous motion.
@@ -783,6 +857,15 @@ onMounted(() => {
   groundShadowPlane.receiveShadow = true;
   scene.add(groundShadowPlane);
 
+  beeMesh = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.055, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    MAX_BEES,
+  );
+  beeMesh.count = 0;
+  beeMesh.frustumCulled = false;
+  scene.add(beeMesh);
+
   updateOrthographicFrustum();
   syncFlowerGeometries(performance.now());
 
@@ -816,6 +899,7 @@ onMounted(() => {
       if (renderScale.observe(rawSec, now)) applyRenderScale();
       seasonTime.value += dt;
       syncFlowerGeometries(now, dt);
+      updateBees(now / 1000);
       updateFocus(dt);
       controls.update();
       renderer.render(scene, camera);
@@ -830,6 +914,11 @@ onBeforeUnmount(() => {
   compute.dispose();
   if (controls) controls.dispose();
   disposeAllFlowerHandles();
+  if (beeMesh) {
+    beeMesh.geometry.dispose();
+    beeMesh.material.dispose();
+    beeMesh = null;
+  }
   disposeWorld();
   if (renderer) renderer.dispose();
 });

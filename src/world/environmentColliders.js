@@ -268,6 +268,8 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
           false,
           distSq - 0.05,
         );
+      } else if (kind === 'apiary') {
+        pushWorldBox(rawBoxes, cx - 0.40, nTop, cz - 0.40, cx + 0.40, nTop + 0.80, cz + 0.40, false, distSq);
       } else if (kind === 'pillar') {
         const detail = new DeterministicRng('pillar:' + world.seed + ':' + tile.index);
         const links = neighbors.map((nb) => nb?.elevation === tile.elevation && nb.blockType === 'pillar');

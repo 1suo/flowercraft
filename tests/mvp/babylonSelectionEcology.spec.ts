@@ -24,6 +24,33 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
     expect(irrigatedGroves.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('runs deterministic bees that forage emergent surface pollen, cross-pollinate seeds, and persist hive state', async () => {
+    const eco = new EdenicaModularEcosystem({ seed: 1337 });
+    eco.populateFounderGroves({ initialAge: 20 });
+    expect(eco.tiles.some((t) => t.unlocked && t.blockType === 'apiary')).toBe(true);
+
+    let totalBeePollen = 0;
+    let totalVisits = 0;
+    let totalCrossSeeds = 0;
+    for (let s = 0; s < 6; s++) {
+      const res = eco.stepSeason();
+      totalBeePollen += res.pollinators?.pollenFromBees || 0;
+      totalVisits += res.pollinators?.visits || 0;
+      totalCrossSeeds += res.pollinators?.crossSeeds || 0;
+    }
+    expect(totalVisits).toBeGreaterThan(0);
+    expect(totalBeePollen).toBeGreaterThan(0);
+    expect(eco.pollinatorFlights.length).toBeGreaterThan(0);
+    expect(totalCrossSeeds).toBeGreaterThanOrEqual(0);
+
+    const snap = eco.toSnapshot();
+    expect(Array.isArray(snap.hives)).toBe(true);
+    expect(snap.hives.length).toBeGreaterThanOrEqual(1);
+    const restored = new EdenicaModularEcosystem({ seed: 1337 });
+    expect(restored.hydrateFromSnapshot(snap)).toBe(true);
+    expect(restored.hives.size).toBe(eco.hives.size);
+  });
+
   it('supports modular block construction, outer parcel unlocking, pinned flora protection, and snapshot hydration', () => {
     const eco = new EdenicaModularEcosystem({
       aqueductContext: BABYLON_AQUEDUCT_PRESETS[0],

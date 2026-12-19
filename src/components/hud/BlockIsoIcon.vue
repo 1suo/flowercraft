@@ -68,6 +68,15 @@
       <polygon points="52,24 32,34 32,43 52,33" fill="#e7d4b5" />
     </g>
 
+    <!-- APIARY -->
+    <g v-else-if="type === 'apiary'">
+      <polygon points="32,48 16,40 32,32 48,40" fill="#d8c19c" stroke="#aa8a5d" stroke-width="1" />
+      <rect x="21" y="20" width="22" height="19" rx="2" fill="#d6a04e" stroke="#8a5f22" stroke-width="1.2" />
+      <line x1="23" y1="26" x2="41" y2="26" stroke="#5c3e14" stroke-width="2" />
+      <line x1="23" y1="32" x2="41" y2="32" stroke="#5c3e14" stroke-width="2" />
+      <polygon points="32,10 18,19 46,19" fill="#c46d52" stroke="#8a442d" stroke-width="1" />
+    </g>
+
     <!-- PAVILION -->
     <g v-else-if="type === 'pavilion'">
       <polygon points="32,47 14,38 32,29 50,38" fill="#dfd0b6" stroke="#b39468" stroke-width="1" />

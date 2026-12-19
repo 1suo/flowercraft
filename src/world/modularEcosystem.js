@@ -13,6 +13,7 @@ import { Genotype } from '../flower/genotype.js';
 import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSelection.js';
 import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { buildGroveEnvironmentColliders } from './environmentColliders.js';
+import { hydrateHives, serializeHives, stepPollinators, syncHives } from './pollinators.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
 export const GROVE_LEDGE_RADIUS = 0.86;
@@ -308,6 +309,15 @@ export class EdenicaModularEcosystem {
         pinned: i === 0,
       });
     }
+
+    // Seed one starter apiary on an open plaza tile near the center so new worlds begin with foraging bees.
+    if (!this.tiles.some((t) => t.unlocked && t.blockType === 'apiary')) {
+      const plaza = this.tiles
+        .filter((t) => t.unlocked && t.blockType === 'plaza')
+        .sort((a, b) => (Math.abs(a.x - 3) + Math.abs(a.z - 3)) - (Math.abs(b.x - 3) + Math.abs(b.z - 3)))[0];
+      if (plaza) plaza.blockType = 'apiary';
+    }
+    syncHives(this);
 
     this._recordHistory();
   }
@@ -645,16 +655,33 @@ export class EdenicaModularEcosystem {
           const sortedParents = fertile
             .slice()
             .sort((a, b) => (b.flower.fitness.score + (b.pinned ? 0.2 : 0)) - (a.flower.fitness.score + (a.pinned ? 0.2 : 0)));
-          const parentA = sortedParents[0];
-          const parentB = sortedParents.length > 1 && this._rng.chance(0.6) ? sortedParents[1] : null;
+          // Prefer cross-pollinated seeds deposited by bees when available.
+          let crossSeed = null;
+          let crossOwner = null;
+          for (const s of sortedParents) {
+            const idx = s.flower.seeds.findIndex((sd) => sd.crossPollinated);
+            if (idx >= 0) {
+              crossSeed = s.flower.seeds.splice(idx, 1)[0];
+              crossOwner = s;
+              break;
+            }
+          }
+          const parentA = crossOwner || sortedParents[0];
+          const parentB = crossOwner
+            ? null
+            : sortedParents.length > 1 && this._rng.chance(0.6) ? sortedParents[1] : null;
 
-          let childGeno = parentB
-            ? Genotype.crossover(parentA.flower.genotype, parentB.flower.genotype, this._rng)
-            : parentA.flower.genotype.clone();
-          childGeno = childGeno.mutate({ stride: 'explore', rng: this._rng });
+          let childGeno = crossSeed
+            ? Genotype.fromHexString(crossSeed.genotypeHex)
+            : parentB
+              ? Genotype.crossover(parentA.flower.genotype, parentB.flower.genotype, this._rng)
+              : parentA.flower.genotype.clone().mutate({ stride: 'explore', rng: this._rng });
+          if (!crossSeed && parentB) childGeno = childGeno.mutate({ stride: 'explore', rng: this._rng });
 
-          const nextGen = Math.max(parentA.flower.generation, parentB?.flower?.generation || 0) + 1;
-          const parentIds = [parentA.nodeId, parentB?.nodeId].filter(Boolean);
+          const nextGen = (crossOwner ? crossOwner.flower.generation : Math.max(parentA.flower.generation, parentB?.flower?.generation || 0)) + 1;
+          const parentIds = crossSeed
+            ? [parentA.nodeId, crossSeed.donorNodeId].filter(Boolean)
+            : [parentA.nodeId, parentB?.nodeId].filter(Boolean);
 
           const targetContext = this.getContextForTile(targetTile.index);
           const seedling = new Flower({
@@ -692,6 +719,9 @@ export class EdenicaModularEcosystem {
       }
     }
 
+    const poll = stepPollinators(this);
+    job.floraGain += poll.pollenGain;
+
     this._recordHistory();
     const result = {
       season: this.season,
@@ -699,6 +729,11 @@ export class EdenicaModularEcosystem {
         water: Math.round(job.waterGain),
         flora: Math.round(job.floraGain),
         stone: Math.round(job.stoneGain),
+      },
+      pollinators: {
+        visits: poll.totalVisits,
+        crossSeeds: poll.crossSeeds,
+        pollenFromBees: Math.round(poll.pollenGain),
       },
     };
     if (typeof job.onComplete === 'function') {
@@ -798,6 +833,7 @@ export class EdenicaModularEcosystem {
         tileIndex: t.index,
         context: toCanonicalContextObject(this.getShrineContext(t.index)),
       })),
+      hives: serializeHives(this),
       tiles: this.tiles.map((t) => ({
         index: t.index,
         x: t.x,
@@ -854,6 +890,7 @@ export class EdenicaModularEcosystem {
       }
     }
     this._ensureShrineContexts(this.aqueductContext);
+    hydrateHives(this, snap.hives);
     this.specimensByTile.clear();
 
     if (Array.isArray(snap.specimens)) {

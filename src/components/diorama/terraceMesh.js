@@ -270,7 +270,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab(border/2,top-.039,(half+inset)/2,half+inset-.004,.035,border-.004,cap,.004);
     }
     dir=2;
-    if (kind === 'plaza' || kind === 'pillar' || stair) {
+    if (kind === 'plaza' || kind === 'pillar' || kind === 'apiary' || stair) {
       slab(0,top-.039,0,inset*2-.005,.035,inset*2-.005,cap,.004);
     }
   }
@@ -351,6 +351,20 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
       for (dir=0;dir<4;dir++) parts.frieze(roof+.14,half-.016,1.21,.078);
     }
+  } else if (kind === 'apiary') {
+    dir = tile.facing;
+    // Stepped stone plinth with a cedar-and-bronze louvered skep cabinet
+    slab(0,top,0,.78,.08,.78,course);
+    slab(0,top+.08,0,.64,.05,.64,cap);
+    slab(0,top+.13,0,.46,.42,.46,course);
+    // Warm bronze bands & recessed flight slots
+    for (let k=0;k<3;k++) {
+      const y = top+.20+k*.11;
+      slab(0,y,.235,.32,.032,.03,trim);
+      slab(0,y,-.235,.32,.032,.03,trim);
+    }
+    slab(0,top+.55,0,.58,.06,.58,cap);
+    loft(0,0,[[top+.61,.24,1,trim],[top+.71,.16,.8,ivory],[top+.79,.05,1,trim]],8);
   } else if (kind === 'pillar') {
     slab(0,top,0,0.54,0.1,0.54,stone);
     const shaft = links.some(Boolean) ? parts.joinHeight : detail.range(.76,1.46);
