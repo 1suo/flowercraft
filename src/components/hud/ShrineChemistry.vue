@@ -116,10 +116,10 @@
 
     <!-- Compact In-Garden Shrine Chemistry Dock -->
     <div class="ed-card px-3 py-2.5 space-y-2">
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5">
         <button
           type="button"
-          class="nav-arrow"
+          class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Previous shrine"
           :disabled="shrines.length < 2"
           @click="cycle(-1)"
@@ -132,15 +132,15 @@
           title="Composite Beer-Lambert Chromophore Tint"
         />
         <div class="min-w-0 flex-1">
-          <strong class="shrine-title block truncate">{{ summary.title }}</strong>
+          <strong class="font-display text-sm font-bold block truncate">{{ summary.title }}</strong>
           <small class="block truncate text-[11px]" style="color: var(--ed-text-muted)">
             <template v-if="shrines.length > 1">Shrine {{ current + 1 }}/{{ shrines.length }} · </template>
-            Tier {{ tile.elevation + 1 }} · Feeds {{ fedGroves.length }} grove{{ fedGroves.length === 1 ? '' : 's' }}
+            Tier {{ (tile?.elevation ?? 0) + 1 }} · Feeds {{ fedGroves.length }} grove{{ fedGroves.length === 1 ? '' : 's' }}
           </small>
         </div>
         <button
           type="button"
-          class="nav-arrow"
+          class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Next shrine"
           :disabled="shrines.length < 2"
           @click="cycle(1)"
@@ -149,7 +149,7 @@
         </button>
         <button
           type="button"
-          class="nav-arrow"
+          class="ed-btn !p-0 h-8 w-8 text-sm leading-none shrink-0"
           aria-label="Return to garden"
           @click="store.gardenView = 'garden'"
         >
@@ -347,17 +347,5 @@ function runCatalysis() {
 .crucible-sheet {
   max-height: min(52dvh, 440px);
   overflow-y: auto;
-}
-.shrine-title {
-  font: 600 17px Georgia, serif;
-}
-.nav-arrow {
-  min-width: 32px;
-  min-height: 34px;
-  font: 22px Georgia, serif;
-  line-height: 1;
-}
-.nav-arrow:disabled {
-  opacity: 0.35;
 }
 </style>

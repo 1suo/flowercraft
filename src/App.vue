@@ -8,7 +8,7 @@
       <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
-      <!-- Screen 1: Isometric Modular Hanging Gardens World & Architecture Dock -->
+      <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
       <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[48px] pb-[54px]">
         <BabylonDiorama ref="dioramaRef" />
       </div>
@@ -17,19 +17,16 @@
       <!-- Screen 2: Phyto-Lab (3D Specimen Studio, GeneVM & Artificial Selection Breeding) -->
       <PhytoLabScreen v-else-if="uiStore.activeScreen === 'lab'" />
 
-      <!-- Screen 3: Alchemy (Procedural Molecular Graphs & Stoichiometric Crucible) -->
-      <AlchemyScreen v-else-if="uiStore.activeScreen === 'alchemy'" />
-
-      <!-- Screen 4: Lineage (Phylogenetic Tree, EDENICA1 Seeds & TON DNA Store v5) -->
+      <!-- Screen 3: Lineage (Phylogenetic Tree, EDENICA1 Seeds, Milestones & TON DNA Store v5) -->
       <LineageScreen
         v-else-if="uiStore.activeScreen === 'lineage'"
         @mint-lineage="onMintLineage"
       />
 
-      <!-- Bottom 4-Screen Customer Journey Navigation -->
+      <!-- Bottom 3-Screen Customer Journey Navigation -->
       <BottomCjmNav />
 
-      <!-- Non-Intrusive Top-Left Editorial Feedback Toasts -->
+      <!-- Non-Intrusive Top-Center Editorial Feedback Toasts -->
       <ToastTicker />
 
       <!-- Startup Loading Overlay while Sanctuary & Cloud State Hydrate -->
@@ -43,7 +40,7 @@
         >
           <div class="ed-spinner" aria-hidden="true" />
           <div class="text-center">
-            <div class="font-serif text-xl tracking-[0.18em] uppercase" style="color: var(--ed-text)">
+            <div class="font-display text-xl tracking-[0.18em] uppercase" style="color: var(--ed-text)">
               Edenica
             </div>
             <div class="mt-1 text-xs font-medium" style="color: var(--ed-text-muted)">
@@ -64,7 +61,6 @@ import BottomCjmNav from './components/hud/BottomCjmNav.vue';
 import GardenOverlay from './components/hud/GardenOverlay.vue';
 import ToastTicker from './components/hud/ToastTicker.vue';
 import TopSanctuaryBar from './components/hud/TopSanctuaryBar.vue';
-import AlchemyScreen from './components/screens/AlchemyScreen.vue';
 import LineageScreen from './components/screens/LineageScreen.vue';
 import PhytoLabScreen from './components/screens/PhytoLabScreen.vue';
 import { useStore } from './store/index.js';

@@ -711,3 +711,61 @@ it('starts with a 3x3 court and 1 plant, supports Save to Library / Remove in Ca
   expect(eco.getSpecimenSlot(slot.tileIndex)?.flower).toBeNull();
   expect(store.gardenView).toBe('garden');
 });
+
+it('keeps end-to-end CJM hooks, popover hygiene, Lab mode preservation, and planting-to-build transitions smooth', async () => {
+  const { CJM_CHAPTERS } = await import('../../src/contracts/cjm.js');
+  const { useUiStore } = await import('../../src/store/uiStore.js');
+
+  setActivePinia(createPinia());
+  const store = useStore();
+  const uiStore = useUiStore();
+  store.ecosystemRef.populateFounderGroves();
+
+  // Popovers are mutually exclusive and reset on screen navigation; legacy 'alchemy' normalizes to 'garden'
+  uiStore.toggleMenu();
+  expect(uiStore.menuOpen).toBe(true);
+  uiStore.toggleStoneMenu();
+  expect(uiStore.menuOpen).toBe(false);
+  expect(uiStore.stoneMenuOpen).toBe(true);
+  uiStore.setScreen('alchemy');
+  expect(uiStore.activeScreen).toBe('garden');
+  expect(uiStore.stoneMenuOpen).toBe(false);
+
+  // Milestone toast priority: a subsequent normal toast must not hide a milestone celebration
+  uiStore.addToast({ type: 'success', priority: 'milestone', title: 'Milestone Complete · Shrine Chemistry' });
+  uiStore.addToast({ type: 'success', title: 'Preset Infused' });
+  expect(uiStore.toasts[0].priority).toBe('milestone');
+  expect(uiStore.toasts[1].title).toBe('Preset Infused');
+
+  // Step 5 followChapter routes to expand first, then resumes/advances seasons once a parcel is unlocked
+  const expandChapter = CJM_CHAPTERS.find((c) => c.id === 'hanging-grandeur')!;
+  store.followChapter(expandChapter);
+  expect(store.activeBuildTool).toBe('expand');
+  store.cjmProgress.parcelsUnlocked = 1;
+  store.setSimSpeed(0);
+  store.followChapter(expandChapter);
+  expect(store.activeBuildTool).toBeNull();
+  expect(store.simSpeed).toBeGreaterThan(0);
+
+  // Planting-to-build escape hatch switches cleanly from pendingPlantNodeId into grove build tool
+  store.createRandomSeed();
+  const firstLineageId = store.lineages[0]?.nodeId;
+  expect(firstLineageId).toBeTruthy();
+  store.beginPlantingLineageInGarden(firstLineageId);
+  expect(store.pendingPlantNodeId).toBe(firstLineageId);
+  store.beginBuildingGroveFromPlanting();
+  expect(store.pendingPlantNodeId).toBeNull();
+  expect(store.gardenView).toBe('build');
+  expect(store.activeBuildTool).toBe('grove');
+
+  // exitGardenSubmode clears all garden overlays cleanly
+  store.exitGardenSubmode();
+  expect(store.gardenView).toBe('garden');
+  expect(store.activeBuildTool).toBeNull();
+  expect(store.inspectorOpen).toBe(false);
+
+  // Switching active specimen in Lab preserves Breed mode instead of yanking to Stats & Genes
+  store.labMode = 'breed';
+  store.openLineageInLab(firstLineageId);
+  expect(store.labMode).toBe('breed');
+});

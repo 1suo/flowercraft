@@ -79,11 +79,20 @@ export function projectCjmState(progress = {}, worldStats = {}) {
   const chapters = CJM_CHAPTERS.map((ch) => {
     const completed = claimedSet.has(ch.id) || ch.check(ctx);
     const claimed = claimedSet.has(ch.id);
+    let statusHint = '';
+    if (!completed && ch.id === 'hanging-grandeur') {
+      if (ctx.parcelsUnlocked < 1) {
+        statusHint = 'Unlock 1 outer parcel';
+      } else if (ctx.season < 3) {
+        statusHint = `Season ${ctx.season}/3`;
+      }
+    }
     return {
       ...ch,
       completed,
       claimed,
       claimable: completed && !claimed,
+      statusHint,
     };
   });
 

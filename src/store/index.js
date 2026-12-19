@@ -223,18 +223,44 @@ export const useStore = defineStore('edenica', () => {
   }, { deep: true, flush: 'sync' });
 
   function followChapter(chapter) {
+    if (!chapter) return;
     if (chapter.targetScreen === 'lab') {
       labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
       uiStore.setScreen('lab');
       return;
     }
     if (chapter.id === 'alchemical-spring' || chapter.targetScreen === 'alchemy') {
-      showShrine();
+      if (!showShrine()) {
+        uiStore.setScreen('garden');
+        selectBuildTool('shrine');
+      }
       return;
     }
     if (chapter.targetScreen === 'garden') {
-      if (chapter.step === 1) showCare();
-      else selectBuildTool('expand');
+      uiStore.setScreen('garden');
+      if (chapter.step === 1) {
+        if (worldStats.value.plantedCount > 0) {
+          showCare();
+        } else {
+          const emptyGrove = tilesView.value.find((t) => t.unlocked && t.blockType === 'grove' && !t.hasFlower);
+          if (emptyGrove) {
+            selectedTileIndex.value = emptyGrove.index;
+            gardenView.value = 'garden';
+            inspectorOpen.value = true;
+          } else {
+            selectBuildTool('grove');
+          }
+        }
+        return;
+      }
+      if (chapter.id === 'hanging-grandeur' && cjmProgress.value.parcelsUnlocked >= 1 && worldStats.value.season < 3) {
+        exitGardenSubmode();
+        if (simSpeed.value === 0) togglePause();
+        else stepSeason(1);
+        return;
+      }
+      selectBuildTool('expand');
+      return;
     }
     uiStore.setScreen(chapter.targetScreen);
   }
@@ -908,6 +934,8 @@ export const useStore = defineStore('edenica', () => {
         resources.value.stone += ch.reward.stone || 0;
         uiStore.addToast({
           type: 'success',
+          priority: 'milestone',
+          duration: 5000,
           title: `Milestone Complete · ${ch.title}`,
           message: `+${ch.reward.pollen || 0} Pollen · +${ch.reward.stone || 0} Stone`,
         });
@@ -1010,6 +1038,23 @@ export const useStore = defineStore('edenica', () => {
     if (activeBuildTool.value) {
       buildBlockOnTile(tileIndex, activeBuildTool.value);
     }
+  }
+
+  function exitGardenSubmode() {
+    layoutPreview.value = null;
+    activeBuildTool.value = null;
+    pendingPlantNodeId.value = null;
+    inspectorOpen.value = false;
+    gardenView.value = 'garden';
+  }
+
+  function beginBuildingGroveFromPlanting() {
+    pendingPlantNodeId.value = null;
+    layoutPreview.value = null;
+    inspectorOpen.value = false;
+    gardenView.value = 'build';
+    activeBuildTool.value = 'grove';
+    uiStore.setScreen('garden');
   }
 
   function selectBuildTool(typeId) {
@@ -1364,7 +1409,7 @@ export const useStore = defineStore('edenica', () => {
     bumpSim();
   }
 
-  function openTileInLab(tileIndex = selectedTileIndex.value) {
+  function openTileInLab(tileIndex = selectedTileIndex.value, { mode = null } = {}) {
     const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
     if (slot?.flower) {
       labSourceTileIndex.value = tileIndex;
@@ -1372,7 +1417,7 @@ export const useStore = defineStore('edenica', () => {
       if (Number.isInteger(feeding)) selectedShrineIndex.value = feeding;
       loadFlowerIntoLab(slot.flower, slot.nodeId);
     }
-    labMode.value = 'ontogenesis';
+    if (mode === 'breed' || mode === 'ontogenesis') labMode.value = mode;
     uiStore.setScreen('lab');
   }
 
@@ -1382,11 +1427,11 @@ export const useStore = defineStore('edenica', () => {
       name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
       genotypeHex, context: activeShrineContext.value, persistRemote: true,
     });
-    openLineageInLab(nodeId, 0);
+    openLineageInLab(nodeId, 0, { mode: 'ontogenesis' });
     scheduleSave();
   }
 
-  function openLineageInLab(nodeId, initialAge = 18) {
+  function openLineageInLab(nodeId, initialAge = 18, { mode = null, switchScreen = true } = {}) {
     const item = lineages.value.find((x) => x.nodeId === nodeId);
     if (!item) return;
     labSourceTileIndex.value = null;
@@ -1403,8 +1448,8 @@ export const useStore = defineStore('edenica', () => {
     breedingCandidates.value = [];
     labMateNodeId.value = null;
     labActiveNodeId.value = item.nodeId;
-    labMode.value = 'ontogenesis';
-    uiStore.setScreen('lab');
+    if (mode === 'breed' || mode === 'ontogenesis') labMode.value = mode;
+    if (switchScreen) uiStore.setScreen('lab');
     bumpSim();
   }
 
@@ -1738,6 +1783,12 @@ export const useStore = defineStore('edenica', () => {
 
   function deleteLineage(nodeId) {
     lineages.value = lineages.value.filter((x) => x.nodeId !== nodeId);
+    if (labMateNodeId.value === nodeId) {
+      labMateNodeId.value = null;
+    }
+    if (labActiveNodeId.value === nodeId && lineages.value.length > 0) {
+      openLineageInLab(lineages.value[0].nodeId, 18, { switchScreen: false });
+    }
     persistLocal();
     if (!usingDevelopmentSession.value && rawInitData) {
       void apiRequest('/api/lineages', {
@@ -1898,6 +1949,8 @@ export const useStore = defineStore('edenica', () => {
 
     canAfford,
     handleTileClick,
+    exitGardenSubmode,
+    beginBuildingGroveFromPlanting,
     selectBuildTool,
     buildBlockOnTile,
     unlockSelectedParcel,

@@ -113,11 +113,11 @@
                 <button
                   v-if="store.lineages.length > 1"
                   type="button"
-                  class="ed-btn !py-1 !px-2 !text-[11px]"
+                  class="ed-btn ed-btn-danger !py-1 !px-2 !text-[11px]"
                   title="Remove lineage"
-                  @click.stop="store.deleteLineage(item.nodeId)"
+                  @click.stop="onDeleteLineage(item.nodeId)"
                 >
-                  ✕
+                  {{ confirmDeleteId === item.nodeId ? 'Sure?' : '✕' }}
                 </button>
               </div>
             </div>
@@ -226,7 +226,8 @@
                 <div
                   v-for="ch in store.cjmState.chapters"
                   :key="ch.id"
-                  class="ed-card-muted px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                  class="ed-card-muted px-2.5 py-2 flex items-center justify-between gap-2 text-xs transition-colors"
+                  :style="store.cjmState.activeChapter?.id === ch.id ? { borderColor: 'var(--ed-lapis)' } : {}"
                 >
                   <div class="min-w-0">
                     <div class="font-bold flex items-center gap-1.5">
@@ -235,16 +236,32 @@
                       </span>
                       <span class="truncate">{{ ch.title }}</span>
                     </div>
+                    <div class="mt-0.5 text-[11px] truncate" style="color: var(--ed-text-muted)">
+                      {{ ch.completed ? 'Completed' : (ch.statusHint || ch.subtitle) }}
+                      <span class="font-mono-num">
+                        · +{{ ch.reward.pollen }}✿ +{{ ch.reward.stone }}◆
+                      </span>
+                    </div>
                   </div>
                   <button
                     v-if="!ch.completed"
                     type="button"
-                    class="ed-btn !py-1 !px-2 !text-[10.5px] shrink-0"
+                    class="ed-btn !py-1 !px-2.5 !text-[10.5px] shrink-0"
+                    :class="store.cjmState.activeChapter?.id === ch.id ? 'ed-btn-lapis' : ''"
                     @click="store.followChapter(ch)"
                   >
                     Go →
                   </button>
                 </div>
+              </div>
+
+              <div
+                v-if="!store.cjmState.activeChapter"
+                class="ed-card-muted px-2.5 py-2 text-[11.5px] font-semibold flex items-center gap-1.5"
+                style="border-color: var(--ed-gold); color: var(--ed-gold)"
+              >
+                <span aria-hidden="true">✦</span>
+                <span>All sanctuary milestones complete. Breed rare lineages, share seeds, or mint on TON.</span>
               </div>
             </div>
 
@@ -307,7 +324,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { TonConnectButton, useTonConnectUI } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
@@ -320,6 +337,23 @@ const { tonConnectUI } = useTonConnectUI();
 
 const selectedNodeId = ref(store.labActiveNodeId || store.lineages[0]?.nodeId || null);
 const seedInput = ref('');
+const confirmDeleteId = ref(null);
+let deleteTimer = null;
+onBeforeUnmount(() => clearTimeout(deleteTimer));
+
+function onDeleteLineage(nodeId) {
+  if (confirmDeleteId.value !== nodeId) {
+    confirmDeleteId.value = nodeId;
+    clearTimeout(deleteTimer);
+    deleteTimer = setTimeout(() => { confirmDeleteId.value = null; }, 3000);
+    return;
+  }
+  confirmDeleteId.value = null;
+  store.deleteLineage(nodeId);
+  if (selectedNodeId.value === nodeId) {
+    selectedNodeId.value = store.lineages[0]?.nodeId || null;
+  }
+}
 const mobileTab = ref('specimens');
 const mobileTabs = [
   { id: 'specimens', label: 'Specimens' },

@@ -223,7 +223,7 @@
           </div>
 
           <!-- 2x2 Diverse Offspring Screening Grid -->
-          <div class="grid grid-cols-2 gap-2 pb-2">
+          <div v-if="store.breedingCandidates.length" class="grid grid-cols-2 gap-2 pb-2">
             <div
               v-for="(cand, idx) in store.breedingCandidates"
               :key="cand.genotypeHex.slice(0, 24) + idx"
@@ -265,6 +265,21 @@
                 </button>
               </div>
             </div>
+          </div>
+
+          <!-- Empty State Prompt Before First Breeding Batch -->
+          <div v-else class="ed-card-muted p-4 text-center space-y-2.5">
+            <div class="text-xs font-extrabold">Ready to screen 4 seedlings</div>
+            <p class="text-[11.5px] leading-relaxed" style="color: var(--ed-text-muted)">
+              Cross with a second parent or self-mutate, lock traits you want to keep, and compare four viable offspring side by side.
+            </p>
+            <button
+              type="button"
+              class="ed-btn ed-btn-lapis !py-1.5 !px-3.5 !text-xs"
+              @click="store.generateLabBreedingBatch()"
+            >
+              Grow 4 seedlings
+            </button>
           </div>
         </template>
 
