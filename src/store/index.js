@@ -126,6 +126,8 @@ export const useStore = defineStore('edenica', () => {
   const feedCost = { flora: 8 };
   const lastCare = shallowRef(null);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
+  const selectedShrineIndex = ref(null);
+  const labSourceTileIndex = ref(null);
   const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
   const pendingPlantNodeId = ref(null); // When set, clicking an empty grove plants this lineage!
   const founderCatalog = buildFounderLineages();
@@ -149,6 +151,12 @@ export const useStore = defineStore('edenica', () => {
   function followChapter(chapter) {
     if (chapter.targetScreen === 'lab') {
       labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
+      uiStore.setScreen('lab');
+      return;
+    }
+    if (chapter.id === 'alchemical-spring' || chapter.targetScreen === 'alchemy') {
+      showShrine();
+      return;
     }
     if (chapter.targetScreen === 'garden') {
       if (chapter.step === 1) showCare();
@@ -451,8 +459,12 @@ export const useStore = defineStore('edenica', () => {
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
     if (firstGrove) {
       selectedTileIndex.value = firstGrove.tileIndex;
+      labSourceTileIndex.value = firstGrove.tileIndex;
+      const feedingShrine = ecosystemRef.value.tiles[firstGrove.tileIndex]?.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feedingShrine)) selectedShrineIndex.value = feedingShrine;
       loadFlowerIntoLab(firstGrove.flower, firstGrove.nodeId);
     } else {
+      labSourceTileIndex.value = null;
       const f0 = founderCatalog[0];
       const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
       seedFlw.grow(16, { physicsStepsPerGrow: 10 });
@@ -490,11 +502,46 @@ export const useStore = defineStore('edenica', () => {
         flowerName: slot?.flower?.name || '',
         flowerGen: slot?.flower?.generation || 0,
         flowerSummary: slot?.flower ? slot.flower.getTelemetrySummary() : null,
+        shrineTitle: t.unlocked && t.blockType === 'shrine' ? eco.getShrineContext(t.index).title : '',
+        effectiveSpringTitle: t.unlocked && t.blockType === 'grove' ? eco.getContextForTile(t.index).title : '',
       };
     });
   });
 
   const selectedTile = computed(() => tilesView.value[selectedTileIndex.value] || tilesView.value[0]);
+
+  const unlockedShrines = computed(() => {
+    void simRevision.value;
+    const ordered = ecosystemRef.value.getUnlockedShrines();
+    return ordered.map((t) => tilesView.value[t.index]).filter(Boolean);
+  });
+
+  const activeShrineIndex = computed(() => {
+    void simRevision.value;
+    if (selectedTile.value?.unlocked && selectedTile.value?.blockType === 'shrine') {
+      return selectedTile.value.index;
+    }
+    if (
+      selectedShrineIndex.value !== null
+      && tilesView.value[selectedShrineIndex.value]?.unlocked
+      && tilesView.value[selectedShrineIndex.value]?.blockType === 'shrine'
+    ) {
+      return selectedShrineIndex.value;
+    }
+    return unlockedShrines.value[0]?.index ?? null;
+  });
+
+  const activeShrineContext = computed(() => {
+    void simRevision.value;
+    const idx = activeShrineIndex.value;
+    return idx !== null ? ecosystemRef.value.getShrineContext(idx) : ecosystemRef.value.aqueductContext;
+  });
+
+  const activeShrineFedGroves = computed(() => {
+    void simRevision.value;
+    const idx = activeShrineIndex.value;
+    return idx !== null ? ecosystemRef.value.getShrineFedGroves(idx) : [];
+  });
 
   const selectedSpecimenSlot = computed(() => {
     void simRevision.value;
@@ -503,7 +550,7 @@ export const useStore = defineStore('edenica', () => {
 
   const aqueductSummary = computed(() => {
     void simRevision.value;
-    return summarizeContextSpectrum(ecosystemRef.value.aqueductContext);
+    return summarizeContextSpectrum(activeShrineContext.value);
   });
 
   const labTelemetry = computed(() => {
@@ -545,13 +592,37 @@ export const useStore = defineStore('edenica', () => {
   const caring = computed(() => gardenView.value === 'care' && selectedTile.value.hasFlower
     && !layoutPreview.value && !pendingPlantNodeId.value && !activeBuildTool.value);
 
+  const controllingShrine = computed(() => gardenView.value === 'shrine'
+    && selectedTile.value?.unlocked && selectedTile.value?.blockType === 'shrine'
+    && !layoutPreview.value && !pendingPlantNodeId.value && !activeBuildTool.value);
+
   function showCare(index = selectedTileIndex.value) {
     const plant = tilesView.value[index]?.hasFlower ? tilesView.value[index]
       : tilesView.value.find(t => t.hasFlower);
     selectBuildTool(null);
     layoutPreview.value = null;
     gardenView.value = plant ? 'care' : 'garden';
-    if (plant) selectedTileIndex.value = plant.index;
+    if (plant) {
+      selectedTileIndex.value = plant.index;
+      const feeding = plant.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feeding)) selectedShrineIndex.value = feeding;
+    }
+  }
+
+  function showShrine(index = activeShrineIndex.value) {
+    const shrine = index !== null && tilesView.value[index]?.unlocked && tilesView.value[index]?.blockType === 'shrine'
+      ? tilesView.value[index]
+      : unlockedShrines.value[0] || null;
+    selectBuildTool(null);
+    layoutPreview.value = null;
+    inspectorOpen.value = false;
+    uiStore.setScreen('garden');
+    gardenView.value = shrine ? 'shrine' : 'garden';
+    if (shrine) {
+      selectedTileIndex.value = shrine.index;
+      selectedShrineIndex.value = shrine.index;
+    }
+    return Boolean(shrine);
   }
 
   function tendPlant(compoundId) {
@@ -588,6 +659,10 @@ export const useStore = defineStore('edenica', () => {
 
     if (!activeBuildTool.value && gardenView.value !== 'build' && selectedTile.value.hasFlower) {
       showCare(tileIndex);
+      return;
+    }
+    if (!activeBuildTool.value && gardenView.value !== 'build' && tile.blockType === 'shrine') {
+      showShrine(tileIndex);
       return;
     }
     if (activeBuildTool.value === 'expand') {
@@ -644,6 +719,7 @@ export const useStore = defineStore('edenica', () => {
       return false;
     }
     spendCost(def.cost);
+    if (def.id === 'shrine') selectedShrineIndex.value = tileIndex;
     activeBuildTool.value = null;
     cjmProgress.value.blocksBuilt += 1;
     bumpSim();
@@ -707,6 +783,10 @@ export const useStore = defineStore('edenica', () => {
   function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
     const current = ecosystemRef.value;
     const preview = new EdenicaModularEcosystem({ seed, vertical, aqueductContext: current.aqueductContext });
+    const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
+    preview.getUnlockedShrines().forEach((s, idx) => {
+      if (orderedContexts[idx]) preview.shrineContexts.set(s.index, orderedContexts[idx]);
+    });
     const beds = preview.tiles.filter(t => t.unlocked && t.blockType === 'grove')
       .sort((a,b) => b.elevation - a.elevation);
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
@@ -805,10 +885,11 @@ export const useStore = defineStore('edenica', () => {
     const tile = ecosystemRef.value.tiles[tileIndex];
     if (!founder || !ecosystemRef.value.canPlant(tileIndex)) return;
 
+    const tileContext = ecosystemRef.value.getContextForTile(tileIndex);
     const flw = new Flower({
       name: founder.name,
       genotype: founder.genotypeHex,
-      context: ecosystemRef.value.aqueductContext,
+      context: tileContext,
       generation: 0,
       ledgeRadius: GROVE_LEDGE_RADIUS,
     });
@@ -821,7 +902,7 @@ export const useStore = defineStore('edenica', () => {
     const reg = registerLineage({
       name: founder.name,
       genotypeHex: founder.genotypeHex,
-      context: ecosystemRef.value.aqueductContext,
+      context: tileContext,
       generation: 0,
       persistRemote: true,
     });
@@ -843,6 +924,9 @@ export const useStore = defineStore('edenica', () => {
   function openTileInLab(tileIndex = selectedTileIndex.value) {
     const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
     if (slot?.flower) {
+      labSourceTileIndex.value = tileIndex;
+      const feeding = ecosystemRef.value.tiles[tileIndex]?.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feeding)) selectedShrineIndex.value = feeding;
       loadFlowerIntoLab(slot.flower, slot.nodeId);
     }
     labMode.value = 'ontogenesis';
@@ -853,7 +937,7 @@ export const useStore = defineStore('edenica', () => {
     const genotypeHex = new Genotype().toHexString();
     const { nodeId } = registerLineage({
       name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
-      genotypeHex, context: ecosystemRef.value.aqueductContext, persistRemote: true,
+      genotypeHex, context: activeShrineContext.value, persistRemote: true,
     });
     openLineageInLab(nodeId, 0);
     scheduleSave();
@@ -862,10 +946,11 @@ export const useStore = defineStore('edenica', () => {
   function openLineageInLab(nodeId, initialAge = 18) {
     const item = lineages.value.find((x) => x.nodeId === nodeId);
     if (!item) return;
+    labSourceTileIndex.value = null;
     const flw = new Flower({
       name: item.name,
       genotype: item.genotypeHex,
-      context: item.context || ecosystemRef.value.aqueductContext,
+      context: item.context || activeShrineContext.value,
       generation: item.generation,
       parentIds: item.parentNodeIds,
       ledgeRadius: 0.5,
@@ -987,10 +1072,11 @@ export const useStore = defineStore('edenica', () => {
       return false;
     }
 
+    const tileContext = ecosystemRef.value.getContextForTile(tileIndex);
     const flw = new Flower({
       name: item.name,
       genotype: item.genotypeHex,
-      context: ecosystemRef.value.aqueductContext,
+      context: tileContext,
       generation: item.generation,
       parentIds: item.parentNodeIds,
       ledgeRadius: GROVE_LEDGE_RADIUS,
@@ -1017,30 +1103,44 @@ export const useStore = defineStore('edenica', () => {
     return true;
   }
 
-  // --- Alchemy Spring Chemistry Actions (Screen 3) ---
-  function applySpring(context, credit = true) {
-    ecosystemRef.value.setAqueductContext(context);
-    labFlowerRef.value?.setContext(context);
+  // --- Per-Shrine Spring Chemistry Actions ---
+  function applySpring(context, credit = true, shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    if (targetIdx !== null) selectedShrineIndex.value = targetIdx;
+    const applied = ecosystemRef.value.setShrineContext(targetIdx, context);
+    if (labFlowerRef.value) {
+      const srcIdx = labSourceTileIndex.value;
+      if (srcIdx !== null && ecosystemRef.value.getSpecimenSlot(srcIdx)?.flower) {
+        if (targetIdx === null || ecosystemRef.value.tileReceivesFromShrine(srcIdx, targetIdx)) {
+          labFlowerRef.value.setContext(ecosystemRef.value.getContextForTile(srcIdx));
+        }
+      } else {
+        labFlowerRef.value.setContext(applied);
+      }
+    }
     breedingCandidates.value = [];
     if (credit) cjmProgress.value.alchemyInfusions += 1;
     bumpSim();
     scheduleSave();
+    return applied;
   }
 
-  function selectSpringPreset(presetKey) {
+  function selectSpringPreset(presetKey, shrineTileIndex = activeShrineIndex.value) {
     const preset = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
     if (!preset) return;
-    applySpring(preset);
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    applySpring(preset, true, targetIdx);
+    const fed = targetIdx !== null ? ecosystemRef.value.getShrineFedGroves(targetIdx).length : 0;
     uiStore.addToast({
       type: 'success',
       title: `${preset.title} Infused`,
-      message: 'Flowing through all Garden Shrines and Phyto-Lab.',
+      message: fed > 0 ? `Flowing to ${fed} downstream grove${fed === 1 ? '' : 's'}.` : 'Active on selected Shrine.',
     });
   }
 
-  function brewNewMolecularSpring() {
+  function brewNewMolecularSpring(shrineTileIndex = activeShrineIndex.value) {
     const brewed = generateAqueductContext(Date.now());
-    applySpring(brewed);
+    applySpring(brewed, true, shrineTileIndex);
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
@@ -1048,33 +1148,45 @@ export const useStore = defineStore('edenica', () => {
     });
   }
 
-  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense') {
-    const result = reactSpring(ecosystemRef.value.aqueductContext, molIndexA, molIndexB, mode);
+  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense', shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    const result = reactSpring(baseCtx, molIndexA, molIndexB, mode);
     if (!result) {
-      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The spring is unchanged.' });
+      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The shrine spring is unchanged.' });
       return null;
     }
-    applySpring(result.context);
+    applySpring(result.context, true, targetIdx);
     const mainProd = result.product;
     uiStore.addToast({
       type: 'success',
       title: `Synthesized ${mainProd.formula}`,
-      message: 'Stoichiometric product infused into the Edenica Spring.',
+      message: 'Stoichiometric product infused into this Shrine spring.',
     });
     return mainProd;
   }
 
-  function driftSpringChemistry() {
-    const drifted = mutateContextChemistry(ecosystemRef.value.aqueductContext, Date.now(), 0.25);
-    applySpring(drifted);
+  function driftSpringChemistry(shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    const drifted = mutateContextChemistry(baseCtx, Date.now(), 0.25);
+    applySpring(drifted, true, targetIdx);
   }
 
-  function setSpringFlowRate(rate) {
+  function setSpringFlowRate(rate, shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
     const next = normalizeContext({
-      ...ecosystemRef.value.aqueductContext,
+      ...baseCtx,
       infusionRate: rate,
     });
-    applySpring(next, false);
+    applySpring(next, false, targetIdx);
   }
 
   // --- Lineage & Seed Share Codes & TON DNA Store v5 (Screen 4) ---
@@ -1086,7 +1198,7 @@ export const useStore = defineStore('edenica', () => {
       n: item.name,
       g: item.genotypeHex,
       gen: item.generation || 0,
-      c: item.context || toCanonicalContextObject(ecosystemRef.value.aqueductContext),
+      c: item.context || toCanonicalContextObject(activeShrineContext.value),
     };
     return `EDENICA1:${encodeBase64Url(JSON.stringify(payload))}`;
   }
@@ -1243,8 +1355,12 @@ export const useStore = defineStore('edenica', () => {
     simRevision,
     simSpeed,
     inspectorOpen,
-    gardenView, caring, showCare, tendPlant, feedCost, lastCare,
+    gardenView, caring, controllingShrine, showCare, showShrine, tendPlant, feedCost, lastCare,
     selectedTileIndex,
+    unlockedShrines,
+    activeShrineIndex,
+    activeShrineContext,
+    activeShrineFedGroves,
     activeBuildTool,
     pendingPlantNodeId,
     founderCatalog,

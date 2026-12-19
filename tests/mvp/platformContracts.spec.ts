@@ -66,12 +66,15 @@ describe('Platform, TON DNA Store v5, and Persistence Contracts', () => {
         unlocked: true,
       })),
       specimens: [{ tileIndex: 24, nodeId: 'abc', pinned: true }],
+      shrines: [{ tileIndex: 8, context: toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[2]) }],
     });
     expect(sanctuary.version).toBe(SANCTUARY_STATE_VERSION);
     expect(sanctuary.tiles.length).toBe(49);
     expect(sanctuary.resources.water).toBe(310);
     expect(sanctuary.amberYield).toBe(42.6);
     expect(sanctuary.specimens[0].pinned).toBe(true);
+    expect(sanctuary.shrines).toHaveLength(1);
+    expect(sanctuary.shrines[0].tileIndex).toBe(8);
   });
 
   it('paces anonymous TON RPC getter calls and rejects malformed WebP buffers', async () => {

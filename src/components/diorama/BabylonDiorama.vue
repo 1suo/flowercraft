@@ -296,11 +296,23 @@ function rebuildModularArchitecture() {
 }
 
 function updateTargets(eco) {
-  const sig = store.pendingPlantNodeId ? 'plant' : store.activeBuildTool || 'idle';
+  const shrineKey = store.controllingShrine ? `shrine:${store.selectedTileIndex}:${store.simRevision}` : '';
+  const sig = store.pendingPlantNodeId ? 'plant' : shrineKey || store.activeBuildTool || 'idle';
   if (sig === builtTargetSig) return;
   builtTargetSig = sig;
   targetGroup.clear();
   const halfOffset = ((eco.size - 1) * TILE_SIZE) * .5;
+  if (store.controllingShrine) {
+    const fedGroves = eco.getShrineFedGroves ? eco.getShrineFedGroves(store.selectedTileIndex) : [];
+    for (const tile of fedGroves) {
+      const marker = selectionFrameMesh.clone();
+      marker.position.set(tile.x * TILE_SIZE - halfOffset,
+        BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12, tile.z * TILE_SIZE - halfOffset);
+      marker.visible = true;
+      targetGroup.add(marker);
+    }
+    return;
+  }
   if (store.pendingPlantNodeId || (store.activeBuildTool && store.activeBuildTool !== 'expand')) {
     const targets = eco.tiles.filter(t => store.pendingPlantNodeId
       ? eco.canPlant(t.index) : t.unlocked && t.blockType === 'plaza');
@@ -360,7 +372,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
         ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.12
         : 0.14;
       selectionFrameMesh.position.set(wx, topY, wz);
-      selectionFrameMesh.visible = store.inspectorOpen && !store.layoutPreview;
+      selectionFrameMesh.visible = (store.inspectorOpen || store.controllingShrine) && !store.layoutPreview;
     } else {
       selectionFrameMesh.visible = false;
     }
@@ -457,7 +469,7 @@ function onPointerDown(event) {
 }
 
 function onPointerMove(event) {
-  if (store.caring || store.layoutPreview || event.pointerType === 'touch') return;
+  if (store.caring || store.controllingShrine || store.layoutPreview || event.pointerType === 'touch') return;
   const idx = raycastTile(event.clientX, event.clientY);
   if (idx === null) {
     hoveredInfo.value = null;
@@ -476,9 +488,16 @@ function onPointerMove(event) {
   }
 
   const def = getBlockDef(tile.blockType);
+  const isShrine = tile.blockType === 'shrine';
   hoveredInfo.value = {
-    title: slot?.flower ? slot.flower.name : def.name,
-    detail: `Tier ${tile.elevation + 1} · ${Math.round(tile.irrigation * 100)}% Water`,
+    title: slot?.flower
+      ? slot.flower.name
+      : isShrine
+        ? `${def.name} · ${store.ecosystemRef.getShrineContext(idx).title}`
+        : def.name,
+    detail: isShrine
+      ? `Tier ${tile.elevation + 1} · Tap to control spring chemistry`
+      : `Tier ${tile.elevation + 1} · ${Math.round(tile.irrigation * 100)}% Water`,
   };
 }
 
@@ -490,7 +509,8 @@ function onPointerUp(event) {
   if (Math.hypot(dx, dy) > 7 || elapsed > 450) return;
 
   const idx = raycastTile(event.clientX, event.clientY);
-  if (store.caring && (idx === null || !store.tilesView[idx]?.hasFlower)) {
+  const hitTile = idx !== null ? store.tilesView[idx] : null;
+  if ((store.caring || store.controllingShrine) && (!hitTile || (!hitTile.hasFlower && hitTile.blockType !== 'shrine'))) {
     store.gardenView = 'garden';
   } else if (idx !== null) {
     store.handleTileClick(idx);
@@ -574,7 +594,12 @@ function updateFocus(dt) {
   const view = store.layoutPreview || store.ecosystemRef;
   if (!view) return;
   const mesh = store.caring && flowerMeshByTile.get(store.selectedTileIndex)?.mesh;
-  const key = mesh ? mesh.uuid : builtArchitectureSig;
+  const shrineTile = !mesh && store.controllingShrine ? view.tiles[store.selectedTileIndex] : null;
+  const key = mesh
+    ? mesh.uuid
+    : shrineTile
+      ? `shrine:${shrineTile.index}:${shrineTile.elevation}:${builtArchitectureSig}`
+      : builtArchitectureSig;
   if (key !== focusKey) {
     focusKey = key;
     hoveredInfo.value = null;
@@ -583,6 +608,17 @@ function updateFocus(dt) {
       const sphere = mesh.geometry.boundingSphere;
       const center = mesh.localToWorld(sphere.center.clone());
       const radius = Math.max(.54,sphere.radius*plantScale);
+      flight = { target:center, zoom:Math.min(controls.maxZoom, .76*Math.min(camera.right,camera.top)/radius) };
+    } else if (shrineTile) {
+      overview ??= { target:controls.target.clone(), zoom:camera.zoom };
+      const halfOffset = ((view.size - 1) * TILE_SIZE) * 0.5;
+      const topY = BASE_FOUNDATION + shrineTile.elevation * TIER_HEIGHT;
+      const center = new THREE.Vector3(
+        shrineTile.x * TILE_SIZE - halfOffset,
+        topY + 0.62,
+        shrineTile.z * TILE_SIZE - halfOffset,
+      );
+      const radius = 1.45;
       flight = { target:center, zoom:Math.min(controls.maxZoom, .76*Math.min(camera.right,camera.top)/radius) };
     } else {
       const highest = Math.max(...view.tiles.filter(t=>t.unlocked).map(t=>t.elevation));
@@ -618,7 +654,7 @@ function updateOrthographicFrustum() {
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
   const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
-  if (store.caring) focusKey = undefined;
+  if (store.caring || store.controllingShrine) focusKey = undefined;
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
   camera.top = frustumHalfHeight;
@@ -712,7 +748,7 @@ onMounted(() => {
       if (store.hasPendingAutoSeason()) {
         store.stepAutoSeasonFrame();
       } else if (store.simSpeed > 0) {
-        const interval = store.simSpeed >= 3 ? 1.0 : store.caring ? 8 : 2.4;
+        const interval = store.simSpeed >= 3 ? 1.0 : (store.caring || store.controllingShrine) ? 8 : 2.4;
         simAccumulator += dt;
         if (simAccumulator >= interval) {
           simAccumulator = 0;

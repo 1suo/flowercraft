@@ -1,5 +1,6 @@
 <template>
   <PlantCare v-if="store.caring" />
+  <ShrineChemistry v-else-if="store.controllingShrine" />
   <template v-else-if="store.layoutPreview">
     <div class="fixed top-16 z-30 left-1/2 -translate-x-1/2 w-[min(94vw,400px)] ed-card p-3">
       <div class="flex items-center justify-between text-sm font-bold">
@@ -60,6 +61,10 @@
             <div class="text-[11px]" style="color: var(--ed-text-muted)">
               <template v-if="tile.hasFlower">
                 Gen {{ tile.flowerGen }} · {{ tile.flowerSummary?.formLabel }} · Fit {{ Math.round((tile.flowerSummary?.fitness?.score || 0) * 100) }}%
+                <template v-if="tile.effectiveSpringTitle"> · {{ tile.effectiveSpringTitle }}</template>
+              </template>
+              <template v-else-if="tile.blockType === 'shrine' && tile.shrineTitle">
+                {{ tile.shrineTitle }} · {{ tile.def.description }}
               </template>
               <template v-else>
                 {{ tile.def.description }}
@@ -112,6 +117,14 @@
           </template>
 
           <template v-else>
+            <button
+              v-if="tile.blockType === 'shrine'"
+              type="button"
+              class="ed-btn ed-btn-lapis !py-1 !px-2.5 !text-[11px] flex-1"
+              @click="store.showShrine(tile.index)"
+            >
+              Chemistry
+            </button>
             <button
               type="button"
               class="ed-btn !py-1 !px-2 !text-[11px]"
@@ -183,6 +196,7 @@
 
   <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="fixed z-30 bottom-16 inset-x-0 flex justify-center gap-2">
     <button v-if="store.worldStats.plantedCount" class="ed-btn ed-btn-lapis" @click="store.showCare()">My plants</button>
+    <button v-if="store.unlockedShrines.length" class="ed-btn" @click="store.showShrine()">Shrine</button>
     <button class="ed-btn" @click="store.createRandomSeed()">Random seed</button>
     <button class="ed-btn" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
   </div>
@@ -260,6 +274,7 @@ import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { BUILDABLE_BLOCK_LIST, MAX_ELEVATION, parcelUnlockCost } from '../../world/blocks.js';
 import PlantCare from './PlantCare.vue';
+import ShrineChemistry from './ShrineChemistry.vue';
 import BlockIsoIcon from './BlockIsoIcon.vue';
 
 const store = useStore();

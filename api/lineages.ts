@@ -107,6 +107,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (normalized.aqueductContext) {
         normalized.aqueductContext = validateContextSource(normalized.aqueductContext);
       }
+      if (Array.isArray(normalized.shrines)) {
+        normalized.shrines = normalized.shrines.map((entry: any) => ({
+          tileIndex: entry.tileIndex,
+          context: validateContextSource(entry.context),
+        }));
+      }
 
       const sanctuaryRef = userRef.collection('sanctuary').doc('state');
       const result = await db.runTransaction(async (tx) => {

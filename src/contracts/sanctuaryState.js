@@ -31,6 +31,12 @@ export function normalizeSanctuaryRecord(raw = {}) {
     aqueductContext: source.aqueductContext && typeof source.aqueductContext === 'object'
       ? source.aqueductContext
       : null,
+    shrines: Array.isArray(source.shrines)
+      ? source.shrines
+          .filter((s) => Number.isInteger(Number(s?.tileIndex)) && Number(s.tileIndex) >= 0 && Number(s.tileIndex) < SANCTUARY_TILE_COUNT && s?.context && typeof s.context === 'object')
+          .slice(0, SANCTUARY_TILE_COUNT)
+          .map((s) => ({ tileIndex: Math.trunc(Number(s.tileIndex)), context: s.context }))
+      : [],
     tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, SANCTUARY_TILE_COUNT) : [],
     specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, SANCTUARY_TILE_COUNT) : [],
     updatedAt: Math.max(0, Math.floor(Number(source.updatedAt) || Date.now())),

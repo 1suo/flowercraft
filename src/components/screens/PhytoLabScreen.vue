@@ -84,7 +84,7 @@
           <span>{{ store.labMode === 'breed' ? 'Choose parents, then grow and compare seedlings.' : store.cjmState.activeChapter.step === 2 ? 'Growth here affects only the lab copy.' : 'Your cutting is ready to breed.' }}</span>
           <button v-if="store.cjmState.activeChapter.step === 3 && store.labMode !== 'breed'" class="ed-btn ed-btn-lapis" @click="switchToBreedingMode">Breed →</button>
         </div>
-        <button v-else-if="store.cjmState.activeChapter?.targetScreen === 'alchemy'" class="ed-btn ed-btn-lapis" @click="uiStore.setScreen('alchemy')">Next · Change the spring →</button>
+        <button v-else-if="store.cjmState.activeChapter?.id === 'alchemical-spring'" class="ed-btn ed-btn-lapis" @click="store.showShrine()">Next · Tune Shrine chemistry →</button>
         <!-- Workbench Mode Segmented Switch -->
         <div class="ed-card p-1.5 grid grid-cols-2 gap-1.5 shrink-0">
           <button
@@ -180,9 +180,9 @@
                 type="button"
                 class="text-[11px] font-bold underline"
                 style="color: var(--ed-lapis)"
-                @click="uiStore.setScreen('alchemy')"
+                @click="store.showShrine()"
               >
-                Edit spring →
+                Tune Shrine →
               </button>
             </div>
 

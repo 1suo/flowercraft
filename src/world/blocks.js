@@ -129,7 +129,7 @@ export const BLOCK_TYPES = Object.freeze({
     canHoldFlower: false,
     prestigeAura: 0.40,
     yieldPerSeason: { water: 36, flora: 12, stone: 10 },
-    description: 'Start a spring here and route water through level or lower channels.',
+    description: 'Control spring chemistry here and route its compounds through level or lower channels.',
   },
 });
 

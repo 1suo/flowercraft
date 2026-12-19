@@ -377,3 +377,110 @@ it('collides growing garden specimens against adjacent architectural structures 
     expect(dispersed!.age).toBeLessThanOrEqual(4);
   }
 });
+
+it('scopes chemistry per Shrine, blends meeting channels at confluences, focuses the Shrine controller on click, and round-trips per-shrine snapshots', async () => {
+  const { CJM_CHAPTERS } = await import('../../src/contracts/cjm.js');
+  const { recomputeWorldHydrology } = await import('../../src/world/wfcGenerator.js');
+
+  setActivePinia(createPinia());
+  const store = useStore();
+  const eco = store.ecosystemRef;
+  eco.specimensByTile.clear();
+
+  // Clear inner 5x5 unlocked court to a clean testbed with two independent wings + central confluence
+  for (const t of eco.tiles) {
+    t.unlocked = t.x >= 1 && t.x <= 5 && t.z >= 1 && t.z <= 5;
+    t.blockType = 'plaza';
+    t.elevation = 1;
+    t.facing = 2;
+  }
+  const idx = (x: number, z: number) => z * eco.size + x;
+  const setTile = (x: number, z: number, blockType: string, elevation: number) => {
+    const t = eco.tiles[idx(x, z)];
+    t.unlocked = true;
+    t.blockType = blockType;
+    t.elevation = elevation;
+    return t.index;
+  };
+
+  // West Wing: Shrine A (1,1) -> Aqueduct (1,2) -> Grove A (1,4) [isolated] and Aqueduct (2,1) -> Confluence Canal (3,1)
+  const shrineA = setTile(1, 1, 'shrine', 3);
+  setTile(1, 2, 'aqueduct', 3);
+  setTile(1, 3, 'aqueduct', 2);
+  const groveA = setTile(1, 4, 'grove', 2);
+  setTile(2, 1, 'aqueduct', 3);
+
+  // East Wing: Shrine B (5,1) -> Aqueduct (5,2) -> Grove B (5,4) [isolated] and Aqueduct (4,1) -> Confluence Canal (3,1)
+  const shrineB = setTile(5, 1, 'shrine', 3);
+  setTile(5, 2, 'aqueduct', 3);
+  setTile(5, 3, 'aqueduct', 2);
+  const groveB = setTile(5, 4, 'grove', 2);
+  setTile(4, 1, 'aqueduct', 3);
+
+  // Central Confluence: Canal (3,1) -> Canal (3,2) -> Confluence Grove AB (3,3)
+  setTile(3, 1, 'canal', 2);
+  setTile(3, 2, 'canal', 2);
+  const groveAB = setTile(3, 3, 'grove', 2);
+
+  recomputeWorldHydrology(eco.world);
+  eco._ensureShrineContexts();
+
+  expect(eco.tiles[groveA].shrineSources).toEqual([{ tileIndex: shrineA, weight: 1 }]);
+  expect(eco.tiles[groveB].shrineSources).toEqual([{ tileIndex: shrineB, weight: 1 }]);
+  expect(eco.tiles[groveAB].shrineSources.length).toBe(2);
+  expect(eco.tiles[groveAB].shrineSources[0].weight).toBeCloseTo(0.5, 3);
+  expect(eco.tiles[groveAB].shrineSources[1].weight).toBeCloseTo(0.5, 3);
+
+  store.sowFounderOnTile(store.founderCatalog[0].seedKey, groveA);
+  store.sowFounderOnTile(store.founderCatalog[1].seedKey, groveB);
+  store.sowFounderOnTile(store.founderCatalog[2].seedKey, groveAB);
+
+  // Clicking Shrine A focuses the in-garden Shrine Chemistry Controller on Shrine A
+  store.gardenView = 'garden';
+  store.handleTileClick(shrineA);
+  expect(store.controllingShrine).toBe(true);
+  expect(store.activeShrineIndex).toBe(shrineA);
+  store.selectSpringPreset(BABYLON_AQUEDUCT_PRESETS[0].key);
+  store.setSpringFlowRate(0.30);
+
+  // Clicking Shrine B focuses Shrine B and edits Shrine B independently without clobbering Grove A
+  store.handleTileClick(shrineB);
+  expect(store.controllingShrine).toBe(true);
+  expect(store.activeShrineIndex).toBe(shrineB);
+  store.selectSpringPreset(BABYLON_AQUEDUCT_PRESETS[2].key);
+  store.setSpringFlowRate(0.70);
+
+  const flwA = eco.getSpecimenSlot(groveA)!.flower!;
+  const flwB = eco.getSpecimenSlot(groveB)!.flower!;
+  const flwAB = eco.getSpecimenSlot(groveAB)!.flower!;
+
+  expect(flwA.context.title).toBe(BABYLON_AQUEDUCT_PRESETS[0].title);
+  expect(flwA.context.infusionRate).toBe(0.30);
+  expect(flwB.context.title).toBe(BABYLON_AQUEDUCT_PRESETS[2].title);
+  expect(flwB.context.infusionRate).toBe(0.70);
+  expect(flwAB.context.title).toContain('+ Blend');
+  expect(flwAB.context.infusionRate).toBeCloseTo(0.50, 3);
+
+  const keysA = new Set(BABYLON_AQUEDUCT_PRESETS[0].molecules.map((m) => m.chemical.getStructuralKey()));
+  const keysB = new Set(BABYLON_AQUEDUCT_PRESETS[2].molecules.map((m) => m.chemical.getStructuralKey()));
+  const keysAB = new Set(flwAB.context.molecules.map((m) => m.chemical.getStructuralKey()));
+  expect([...keysA].some((k) => keysAB.has(k))).toBe(true);
+  expect([...keysB].some((k) => keysAB.has(k))).toBe(true);
+
+  // Opening Grove B in Lab remembers Shrine B when routing back via CJM Shrine Chemistry chapter
+  store.openTileInLab(groveB);
+  const shrineChapter = CJM_CHAPTERS.find((c) => c.id === 'alchemical-spring')!;
+  expect(shrineChapter.targetScreen).toBe('garden');
+  store.followChapter(shrineChapter);
+  expect(store.controllingShrine).toBe(true);
+  expect(store.activeShrineIndex).toBe(shrineB);
+
+  // Snapshot round-trip preserves distinct per-shrine contexts
+  const snap = eco.toSnapshot();
+  expect(snap.shrines.length).toBe(2);
+  const restored = new EdenicaModularEcosystem({ seed: 1 });
+  expect(restored.hydrateFromSnapshot(snap)).toBe(true);
+  expect(restored.getShrineContext(shrineA).title).toBe(BABYLON_AQUEDUCT_PRESETS[0].title);
+  expect(restored.getShrineContext(shrineB).title).toBe(BABYLON_AQUEDUCT_PRESETS[2].title);
+  expect(restored.getContextForTile(groveAB).infusionRate).toBeCloseTo(0.50, 3);
+});

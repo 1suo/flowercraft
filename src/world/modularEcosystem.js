@@ -1,6 +1,12 @@
 import { config } from '../config.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
-import { BABYLON_AQUEDUCT_PRESETS, normalizeContext, toCanonicalContextObject } from '../flower/contextChemistry.js';
+import {
+  BABYLON_AQUEDUCT_PRESETS,
+  generateAqueductContext,
+  normalizeContext,
+  serializeCanonicalContext,
+  toCanonicalContextObject,
+} from '../flower/contextChemistry.js';
 import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
@@ -11,6 +17,47 @@ import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from '
 
 export const GROVE_LEDGE_RADIUS = 0.44;
 
+function blendShrineContexts(weightedEntries) {
+  if (!weightedEntries.length) return normalizeContext(BABYLON_AQUEDUCT_PRESETS[0]);
+  if (weightedEntries.length === 1) return weightedEntries[0].context;
+
+  const firstCtx = weightedEntries[0].context;
+  const firstSerial = serializeCanonicalContext(firstCtx);
+  if (weightedEntries.every((e) => serializeCanonicalContext(e.context) === firstSerial)) {
+    return firstCtx;
+  }
+
+  let totalWeight = 0;
+  for (const e of weightedEntries) totalWeight += e.weight;
+  if (!(totalWeight > 0)) return firstCtx;
+
+  let infusionRate = 0;
+  const byKey = new Map();
+  for (const { context, weight } of weightedEntries) {
+    const w = weight / totalWeight;
+    infusionRate += context.infusionRate * w;
+    for (const { chemical, amount } of context.molecules) {
+      const sk = chemical.getStructuralKey();
+      const cur = byKey.get(sk);
+      if (cur) cur.amount += amount * w;
+      else byKey.set(sk, { chemical, amount: amount * w });
+    }
+  }
+
+  const molecules = [...byKey.values()]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 16)
+    .map((m) => ({ chemical: m.chemical, amount: Math.max(0.01, Number(m.amount.toFixed(4))) }));
+
+  return normalizeContext({
+    key: 'blended',
+    title: `${firstCtx.title} + Blend`,
+    subtitle: `Blended from ${weightedEntries.length} shrines`,
+    infusionRate,
+    molecules,
+  });
+}
+
 /**
  * Unites the procedural terraced world (`7x7` stepped alabaster & lapis terraces,
  * aqueduct rivers, waterfall sluices, pillars, pavilions, and staircases) with Edenica's
@@ -20,11 +67,14 @@ export class EdenicaModularEcosystem {
   constructor({ seed = 2026, vertical = false, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
     this.aqueductContext = normalizeContext(aqueductContext);
+    this.shrineContexts = new Map(); // shrine tileIndex -> normalizedContext
+    this._tileContextCache = null;
     this.naturalSelectionEnabled = true;
     this.season = 0;
     this._rng = new DeterministicRng(seed);
 
     this.world = generateModularWorld({ seed, vertical, size: WORLD_GRID_SIZE });
+    this._ensureShrineContexts(this.aqueductContext);
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
     this.history = [];
     this.recentEvents = [];
@@ -53,12 +103,158 @@ export class EdenicaModularEcosystem {
     return this.specimensByTile.get(tileIndex) || null;
   }
 
+  getUnlockedShrines() {
+    return this.tiles
+      .filter((t) => t.unlocked && getBlockDef(t.blockType).waterSource)
+      .sort((a, b) => (b.elevation - a.elevation) || (a.index - b.index));
+  }
+
+  _ensureShrineContexts(defaultContext = this.aqueductContext) {
+    const shrines = this.getUnlockedShrines();
+    const validIndices = new Set(shrines.map((t) => t.index));
+    for (const idx of [...this.shrineContexts.keys()]) {
+      if (!validIndices.has(idx)) this.shrineContexts.delete(idx);
+    }
+
+    for (const shrine of shrines) {
+      if (this.shrineContexts.has(shrine.index)) continue;
+      if (this.shrineContexts.size === 0) {
+        this.shrineContexts.set(shrine.index, normalizeContext(defaultContext));
+      } else {
+        const usedKeys = new Set([...this.shrineContexts.values()].map((c) => c.key));
+        const unusedPreset = BABYLON_AQUEDUCT_PRESETS.find((p) => !usedKeys.has(p.key));
+        const fresh = unusedPreset
+          ? normalizeContext(unusedPreset)
+          : generateAqueductContext(this.seed * 31 + shrine.index + 1);
+        this.shrineContexts.set(shrine.index, fresh);
+      }
+    }
+
+    if (shrines.length > 0) {
+      this.aqueductContext = this.shrineContexts.get(shrines[0].index) || normalizeContext(defaultContext);
+    }
+    this._tileContextCache = null;
+  }
+
+  _nearestShrineIndex(tile) {
+    const shrines = this.getUnlockedShrines();
+    if (!shrines.length || !tile) return null;
+    let best = shrines[0];
+    let bestDist = Math.hypot(best.x - tile.x, best.z - tile.z);
+    for (let i = 1; i < shrines.length; i++) {
+      const s = shrines[i];
+      const d = Math.hypot(s.x - tile.x, s.z - tile.z);
+      if (d < bestDist - 1e-6) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best.index;
+  }
+
+  getShrineContext(tileIndex) {
+    if (this.shrineContexts.has(tileIndex)) {
+      return this.shrineContexts.get(tileIndex);
+    }
+    const primary = this.getUnlockedShrines()[0];
+    return (primary && this.shrineContexts.get(primary.index)) || this.aqueductContext;
+  }
+
+  tileReceivesFromShrine(tileIndex, shrineIndex) {
+    const tile = this.tiles[tileIndex];
+    if (!tile || !Number.isInteger(shrineIndex)) return false;
+    if (tile.index === shrineIndex) return true;
+    const sources = (tile.shrineSources || []).filter((s) => this.shrineContexts.has(s.tileIndex) && s.weight > 0);
+    if (sources.length > 0) {
+      return sources.some((s) => s.tileIndex === shrineIndex);
+    }
+    return this._nearestShrineIndex(tile) === shrineIndex;
+  }
+
+  getShrineFedGroves(shrineIndex) {
+    return this.tiles.filter(
+      (t) => t.unlocked
+        && t.blockType === 'grove'
+        && (t.shrineSources || []).some((s) => s.tileIndex === shrineIndex && s.weight > 0),
+    );
+  }
+
+  getContextForTile(tileIndex) {
+    const tile = this.tiles[tileIndex];
+    if (!tile) return this.aqueductContext;
+    if (tile.unlocked && getBlockDef(tile.blockType).waterSource) {
+      return this.getShrineContext(tile.index);
+    }
+    if (!this._tileContextCache) this._tileContextCache = new Map();
+    if (this._tileContextCache.has(tile.index)) {
+      return this._tileContextCache.get(tile.index);
+    }
+
+    const sources = (tile.shrineSources || []).filter((s) => this.shrineContexts.has(s.tileIndex) && s.weight > 0);
+    let resolved;
+    if (sources.length === 1) {
+      resolved = this.shrineContexts.get(sources[0].tileIndex);
+    } else if (sources.length > 1) {
+      resolved = blendShrineContexts(
+        sources.map((s) => ({ context: this.shrineContexts.get(s.tileIndex), weight: s.weight })),
+      );
+    } else {
+      const nearestIdx = this._nearestShrineIndex(tile);
+      resolved = nearestIdx !== null ? this.getShrineContext(nearestIdx) : this.aqueductContext;
+    }
+
+    this._tileContextCache.set(tile.index, resolved);
+    return resolved;
+  }
+
+  _syncSpecimenContexts({ changedShrineIndex = null } = {}) {
+    this._tileContextCache = null;
+    for (const slot of this.specimensByTile.values()) {
+      if (!slot.flower) continue;
+      const nextCtx = this.getContextForTile(slot.tileIndex);
+      const changed = serializeCanonicalContext(slot.flower.context) !== serializeCanonicalContext(nextCtx);
+      const fedByTarget = changedShrineIndex !== null && this.tileReceivesFromShrine(slot.tileIndex, changedShrineIndex);
+      if (changed || fedByTarget) {
+        slot.flower.setContext(nextCtx);
+      }
+    }
+  }
+
+  setShrineContext(tileIndex, nextContext) {
+    this._flushPendingSeason();
+    const normalized = normalizeContext(nextContext);
+    const tile = this.tiles[tileIndex];
+    const targetShrine = tile?.unlocked && getBlockDef(tile.blockType).waterSource
+      ? tile
+      : this.getUnlockedShrines()[0] || null;
+
+    if (!targetShrine) {
+      this.aqueductContext = normalized;
+      this._syncSpecimenContexts();
+      this._logEvent(`Summit spring infused with ${normalized.title}`);
+      return normalized;
+    }
+
+    this.shrineContexts.set(targetShrine.index, normalized);
+    const primary = this.getUnlockedShrines()[0];
+    if (primary) {
+      this.aqueductContext = this.shrineContexts.get(primary.index) || normalized;
+    }
+    this._syncSpecimenContexts({ changedShrineIndex: targetShrine.index });
+    this._logEvent(`Shrine (${targetShrine.x + 1},${targetShrine.z + 1}) infused with ${normalized.title}`);
+    return normalized;
+  }
+
   setAqueductContext(nextContext) {
     this._flushPendingSeason();
     this.aqueductContext = normalizeContext(nextContext);
+    for (const shrine of this.getUnlockedShrines()) {
+      this.shrineContexts.set(shrine.index, this.aqueductContext);
+    }
+    this._tileContextCache = null;
     for (const slot of this.specimensByTile.values()) {
       if (slot.flower) {
-        slot.flower.setContext(this.aqueductContext);
+        slot.flower.setContext(this.getContextForTile(slot.tileIndex));
       }
     }
     this._logEvent(`Summit spring infused with ${this.aqueductContext.title}`);
@@ -79,10 +275,11 @@ export class EdenicaModularEcosystem {
     for (let i = 0; i < count; i++) {
       const tile = unlockedGroves[i];
       const founder = founders[i];
+      const tileContext = this.getContextForTile(tile.index);
       const flower = new Flower({
         name: founder.name,
         genotype: founder.genotypeHex,
-        context: this.aqueductContext,
+        context: tileContext,
         generation: 0,
         ledgeRadius: GROVE_LEDGE_RADIUS,
       });
@@ -98,7 +295,7 @@ export class EdenicaModularEcosystem {
         const reg = onRegisterLineage({
           name: founder.name,
           genotypeHex: founder.genotypeHex,
-          context: this.aqueductContext,
+          context: tileContext,
           generation: 0,
           parentIds: [],
           flower,
@@ -125,11 +322,20 @@ export class EdenicaModularEcosystem {
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
+    const prevOrderedContexts = this.getUnlockedShrines().map((s) => this.getShrineContext(s.index));
     const nextWorld = generateModularWorld({ seed: newSeed, vertical, size: WORLD_GRID_SIZE });
     if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
     this._rng = new DeterministicRng(newSeed);
     this.world = nextWorld;
+    this.shrineContexts.clear();
+    const nextShrines = this.getUnlockedShrines();
+    nextShrines.forEach((shrine, i) => {
+      if (prevOrderedContexts[i]) {
+        this.shrineContexts.set(shrine.index, prevOrderedContexts[i]);
+      }
+    });
+    this._ensureShrineContexts(prevOrderedContexts[0] || this.aqueductContext);
     this.specimensByTile.clear();
 
     if (preserved.length > 0) {
@@ -144,6 +350,7 @@ export class EdenicaModularEcosystem {
           pinned: entry.pinned,
         });
       });
+      this._syncSpecimenContexts();
     } else if (!keepExistingFlora) {
       this.populateFounderGroves({ initialAge: 16 });
     }
@@ -237,6 +444,8 @@ export class EdenicaModularEcosystem {
     }
 
     recomputeWorldHydrology(this.world);
+    this._ensureShrineContexts();
+    this._syncSpecimenContexts();
     this._syncAllEnvironmentColliders();
     return { ok: true, tile };
   }
@@ -247,6 +456,7 @@ export class EdenicaModularEcosystem {
     if (!tile || !tile.unlocked) return false;
     tile.facing = (tile.facing + 1) & 3;
     recomputeWorldHydrology(this.world);
+    this._syncSpecimenContexts();
     this._syncAllEnvironmentColliders();
     return true;
   }
@@ -259,6 +469,8 @@ export class EdenicaModularEcosystem {
     if (next === tile.elevation) return false;
     tile.elevation = next;
     recomputeWorldHydrology(this.world);
+    this._ensureShrineContexts();
+    this._syncSpecimenContexts();
     this._syncAllEnvironmentColliders();
     return true;
   }
@@ -269,6 +481,8 @@ export class EdenicaModularEcosystem {
     if (!tile || tile.unlocked) return false;
     tile.unlocked = true;
     recomputeWorldHydrology(this.world);
+    this._ensureShrineContexts();
+    this._syncSpecimenContexts();
     this._syncAllEnvironmentColliders();
     this._logEvent(`Unlocked outer terrace parcel (${tile.x + 1}, ${tile.z + 1})`);
     return true;
@@ -441,9 +655,10 @@ export class EdenicaModularEcosystem {
           const nextGen = Math.max(parentA.flower.generation, parentB?.flower?.generation || 0) + 1;
           const parentIds = [parentA.nodeId, parentB?.nodeId].filter(Boolean);
 
+          const targetContext = this.getContextForTile(targetTile.index);
           const seedling = new Flower({
             genotype: childGeno,
-            context: this.aqueductContext,
+            context: targetContext,
             generation: nextGen,
             parentIds,
             ledgeRadius: GROVE_LEDGE_RADIUS,
@@ -461,7 +676,7 @@ export class EdenicaModularEcosystem {
               tileIndex: targetTile.index,
               flower: seedling,
               genotypeHex: childGeno.toHexString(),
-              context: this.aqueductContext,
+              context: targetContext,
               generation: nextGen,
               parentIds,
             });
@@ -578,6 +793,10 @@ export class EdenicaModularEcosystem {
       season: this.season,
       naturalSelectionEnabled: this.naturalSelectionEnabled,
       aqueductContext: toCanonicalContextObject(this.aqueductContext),
+      shrines: this.getUnlockedShrines().map((t) => ({
+        tileIndex: t.index,
+        context: toCanonicalContextObject(this.getShrineContext(t.index)),
+      })),
       tiles: this.tiles.map((t) => ({
         index: t.index,
         x: t.x,
@@ -623,6 +842,17 @@ export class EdenicaModularEcosystem {
     }
 
     recomputeWorldHydrology(this.world);
+    this.shrineContexts.clear();
+    if (Array.isArray(snap.shrines)) {
+      for (const entry of snap.shrines) {
+        const idx = Number(entry?.tileIndex);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= this.tiles.length) continue;
+        const tile = this.tiles[idx];
+        if (!tile?.unlocked || !getBlockDef(tile.blockType).waterSource || !entry.context) continue;
+        this.shrineContexts.set(idx, normalizeContext(entry.context));
+      }
+    }
+    this._ensureShrineContexts(this.aqueductContext);
     this.specimensByTile.clear();
 
     if (Array.isArray(snap.specimens)) {

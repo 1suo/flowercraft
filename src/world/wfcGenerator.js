@@ -207,13 +207,16 @@ export function recomputeWorldHydrology(world) {
     t.sunlight = clamp01(0.52 + t.elevation * 0.16);
     t.prestigeBonus = 0;
     t.upstreamIndices = [];
+    t.shrineSources = [];
   }
 
   // 1. BFS downhill/level water propagation from all unlocked `shrine` spring blocks
+  const sources = [];
   const queue = [];
   for (const t of tiles) {
     if (t.unlocked && getBlockDef(t.blockType).waterSource) {
       t.waterFlow = 1.0;
+      sources.push(t);
       queue.push(t);
     }
   }
@@ -254,11 +257,47 @@ export function recomputeWorldHydrology(world) {
     }
   }
 
-  // 2. Compute Grove irrigation, architectural prestige aura, shading, and upstream cascade links
+  // 1b. Per-shrine hydraulic reach so each shrine routes its own spring chemistry
+  // downstream and blends proportionally where channels or splash zones meet.
+  const reachByShrine = new Map();
+  for (const shrine of sources) {
+    const flow = new Float32Array(tiles.length);
+    flow[shrine.index] = 1.0;
+    const sq = [shrine];
+    while (sq.length) {
+      const cur = sq.shift();
+      for (const d of CARDINAL_DIRS) {
+        const nb = tileAt(cur.x + d.dx, cur.z + d.dz);
+        if (!nb || !nb.unlocked) continue;
+        if (!getBlockDef(nb.blockType).waterConductive) continue;
+        if (nb.elevation <= cur.elevation) {
+          const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
+          if (nextFlow > flow[nb.index] + 0.02) {
+            flow[nb.index] = nextFlow;
+            sq.push(nb);
+          }
+        }
+      }
+    }
+    reachByShrine.set(shrine.index, flow);
+  }
+
+  // 2. Compute Grove irrigation, architectural prestige aura, shading, and per-shrine chemistry weights
   for (const t of tiles) {
     let bestWater = t.elevation === 0 ? 0.35 : 0.22;
     let aura = 0;
     let shade = 0;
+    const contribByShrine = sources.length && t.unlocked ? new Map() : null;
+
+    if (contribByShrine && getBlockDef(t.blockType).waterSource) {
+      contribByShrine.set(t.index, 1.0);
+    } else if (contribByShrine) {
+      for (const [shrineIdx, flow] of reachByShrine.entries()) {
+        if (flow[t.index] > 0) {
+          contribByShrine.set(shrineIdx, flow[t.index]);
+        }
+      }
+    }
 
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
@@ -270,8 +309,20 @@ export function recomputeWorldHydrology(world) {
 
         if (nb.waterFlow > 0 && dist <= 1.5) {
           const splashBonus = nb.blockType === 'sluice' ? 0.22 : 0;
-          const contrib = (nb.waterFlow * (dist <= 1.05 ? 0.88 : 0.55)) + splashBonus;
+          const distScale = dist <= 1.05 ? 0.88 : 0.55;
+          const contrib = (nb.waterFlow * distScale) + splashBonus;
           if (contrib > bestWater) bestWater = contrib;
+
+          if (contribByShrine && !getBlockDef(t.blockType).waterSource) {
+            for (const [shrineIdx, flow] of reachByShrine.entries()) {
+              const sFlow = flow[nb.index];
+              if (sFlow > 0) {
+                const sContrib = (sFlow * distScale) + splashBonus;
+                const prev = contribByShrine.get(shrineIdx) || 0;
+                if (sContrib > prev) contribByShrine.set(shrineIdx, sContrib);
+              }
+            }
+          }
         }
 
         if (nbDef.prestigeAura > 0 && dist <= 1.5) {
@@ -282,6 +333,19 @@ export function recomputeWorldHydrology(world) {
           shade += 0.06;
         }
 
+      }
+    }
+
+    if (contribByShrine && contribByShrine.size > 0) {
+      let sum = 0;
+      for (const v of contribByShrine.values()) sum += v;
+      if (sum > 0) {
+        t.shrineSources = [...contribByShrine.entries()]
+          .map(([tileIndex, val]) => ({
+            tileIndex,
+            weight: Number((val / sum).toFixed(4)),
+          }))
+          .sort((a, b) => (b.weight - a.weight) || (a.tileIndex - b.tileIndex));
       }
     }
 
