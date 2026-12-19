@@ -16,7 +16,7 @@ Provides the unified **Edenica** Pinia store (`index.js`), durable `IndexedDB` +
     - *Shrine Chemistry:* Scoped per-shrine presets (`selectSpringPreset`), procedural brewing (`brewNewMolecularSpring`), live stoichiometric crucible catalysis (`catalyzeCrucibleReaction`), mineral drift (`driftSpringChemistry`), and flow concentration (`setSpringFlowRate`), updating only specimens fed by the edited Shrine (plus the active Lab cutting when sourced from a fed grove or standalone).
     - *Phyto-Lab:* `openTileInLab`, `openLineageInLab`, `growLabSpecimen`, `regrowLabSpecimen`, 1- or 2-parent `generateLabBreedingBatch`, `adoptBredCandidate`, and `beginPlantingLineageInGarden`.
     - *Lineage, Referrals & TON:* Portable `EDENICA1:<base64url>` seed export/import/share (with backward-compatible `BABYLON1:` import), Telegram referral deep links (`inviteLink`, `shareInviteLink`, `startParam` binding via `/api/sync`), TonConnect proof session callbacks (`x-edenica-wallet-session`), and `mintLineageToTon()`.
-- `uiStore.js` (`useUiStore`): Manages `activeScreen` (`'garden' | 'lab' | 'alchemy' | 'lineage'`), `theme` (`'light'` Solar Lithic default, `'dark'` Obsidian Luxe toggle), `menuOpen`, and status `toasts`.
+- `uiStore.js` (`useUiStore`): Manages `activeScreen` (`'garden' | 'lab' | 'lineage'`, normalizing legacy `'alchemy'` to `'garden'`), `theme` (`'light'` Solar Lithic default, `'dark'` Obsidian Luxe toggle), mutually exclusive `menuOpen` / `stoneMenuOpen` popovers (`toggleMenu`, `toggleStoneMenu`, `closeMenus`), and priority-ordered status `toasts` (`priority: 'milestone' | 'normal'`).
 - `DnaStore_DnaStore.ts`: Generated Tact TypeScript wrapper and BOC serializers (`storeDeployDna`, `DnaStore`) for TON DNA Store v5.
 
 ## Related Components
