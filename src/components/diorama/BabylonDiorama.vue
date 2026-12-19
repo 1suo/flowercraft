@@ -333,6 +333,7 @@ function rebuildModularArchitecture() {
           flwMesh.scale.setScalar(plantScale);
           flwMesh.castShadow = true;
           flwMesh.receiveShadow = true;
+          flwMesh.frustumCulled = false;
           flwMesh.userData = { tileIndex: tile.index };
           tileGroup.add(flwMesh);
           pickableMeshes.push(flwMesh);

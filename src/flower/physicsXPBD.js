@@ -416,19 +416,20 @@ export class PhysicsXPBD {
         const v2 = vx * vx + vy * vy + vz * vz;
         if (v2 > speedSq) speedSq = v2;
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
-        // Strain stiffening limits deflection without a hard position clamp.
+        // Strain stiffening keeps the live pose close to the growth pose so
+        // growth steps do not jump back and forth ("breathe").
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.22 + .45 * turgor[i] + .8 * strainSq) * hh;
-        px[i] = x + .30 * vx + spring * ox;
-        py[i] = y + .30 * vy + spring * oy;
-        pz[i] = z + .30 * vz + spring * oz;
+        const spring = (.65 + .95 * turgor[i] + 2.0 * strainSq) * hh;
+        px[i] = x + .18 * vx + spring * ox;
+        py[i] = y + .18 * vy + spring * oy;
+        pz[i] = z + .18 * vz + spring * oz;
         lastX[i] = x;
         lastY[i] = y;
         lastZ[i] = z;
       }
-      // Growth loads persist between divisions. Let the tissue creep toward
-      // equilibrium under the same local light, turgor and tropism signals.
-      this.applyTropism(this.baseEdgeLength * hh * 34);
+      // Gentle ongoing tropism/gravity settle matching the growth solve scale
+      // so plants stay calm between growth steps instead of ballooning & snapping.
+      this.applyTropism(this.baseEdgeLength * hh * 8);
       // Contacts change slowly at idle speeds: separate on alternate steps
       // with doubled strength to keep the same average push.
       const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;

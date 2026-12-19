@@ -570,10 +570,12 @@ function syncStudioSpecimen(now, dt = 0) {
     flowerMesh = new THREE.Mesh(geo, mat);
     flowerMesh.castShadow = true;
     flowerMesh.receiveShadow = true;
+    flowerMesh.frustumCulled = false;
     scene.add(flowerMesh);
     wire = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       wireframe: true, transparent: true, opacity: 0.6, color: 0xfff3cc,
     }));
+    wire.frustumCulled = false;
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = 1;
     mat.polygonOffsetUnits = 1;
