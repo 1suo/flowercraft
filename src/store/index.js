@@ -154,7 +154,7 @@ export const useStore = defineStore('edenica', () => {
   const labFlowerRef = shallowRef(null);
   const labActiveNodeId = ref(null);
   const labMateNodeId = ref(null);
-  const labMode = ref('ontogenesis'); // 'ontogenesis' | 'breed'
+  const labMode = ref('breed'); // 'breed' | 'ontogenesis'
   const breeding = ref({
     stride: 'explore', // 'refine' | 'explore' | 'wild'
     lockShape: false,

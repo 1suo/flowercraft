@@ -25,7 +25,7 @@
     </div>
   </template>
   <template v-else>
-  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[60px] right-3 z-30 w-[min(23rem,94vw)]">
+  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[54px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-3 z-30 w-[min(22rem,94vw)]">
     <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="text-xs font-extrabold uppercase tracking-wider">
@@ -156,18 +156,13 @@
       </template>
     </div>
 
-    <!-- 2. Guided Customer Journey Map (CJM) Milestone Card -->
+    <!-- 2. Guided Customer Journey Map (CJM) Compact Pill -->
     <div
       v-else-if="activeChapter && !store.activeBuildTool && store.gardenView !== 'build' && store.worldStats.plantedCount"
-      class="pointer-events-auto ed-card px-3.5 py-2 w-full flex items-center justify-between gap-2.5"
+      class="pointer-events-auto ed-card px-3 py-1.5 w-full flex items-center justify-between gap-2"
     >
-      <div class="min-w-0">
-        <div class="text-sm font-bold" style="color: var(--ed-lapis)">
-          {{ activeChapter.step }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
-        </div>
-        <div class="text-xs leading-snug mt-1" style="color: var(--ed-text-muted)">
-          {{ activeChapter.subtitle }}
-        </div>
+      <div class="min-w-0 truncate text-xs font-bold" style="color: var(--ed-lapis)">
+        {{ activeChapter.step }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
       </div>
       <button
         v-if="activeChapter.step !== 5"
@@ -183,7 +178,7 @@
   <!-- Banner When Planting a Specimen from Phyto-Lab or Lineage -->
   <div
     v-if="store.pendingPlantNodeId"
-    class="pointer-events-auto fixed top-[60px] right-3 max-w-[94vw] z-40 ed-card px-4 py-2 flex items-center gap-3"
+    class="pointer-events-auto fixed top-[54px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-3 max-w-[94vw] z-40 ed-card px-3.5 py-2 flex items-center gap-3"
   >
     <span class="text-xs font-bold" style="color: var(--ed-lapis)">
       {{ store.tilesView.some(t => t.unlocked && t.blockType === 'grove' && !t.hasFlower)
@@ -194,11 +189,13 @@
     </button>
   </div>
 
-  <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="fixed z-30 bottom-16 inset-x-0 flex justify-center gap-2">
-    <button v-if="store.worldStats.plantedCount" class="ed-btn ed-btn-lapis" @click="store.showCare()">My plants</button>
-    <button v-if="store.unlockedShrines.length" class="ed-btn" @click="store.showShrine()">Shrine</button>
-    <button class="ed-btn" @click="store.createRandomSeed()">Random seed</button>
-    <button class="ed-btn" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
+  <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="pointer-events-none fixed z-30 bottom-[58px] inset-x-0 px-2 flex justify-center">
+    <div class="pointer-events-auto flex items-center justify-center gap-1.5 max-w-full overflow-x-auto py-0.5">
+      <button v-if="store.worldStats.plantedCount" class="ed-btn ed-btn-lapis !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.showCare()">My plants</button>
+      <button v-if="store.unlockedShrines.length" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.showShrine()">Shrine</button>
+      <button class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.createRandomSeed()">New seed</button>
+      <button class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
+    </div>
   </div>
   <!-- Build palette -->
   <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[58px] left-0 right-0 z-30 px-3 sm:px-5 pb-2">
