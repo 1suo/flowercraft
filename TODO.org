@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Add startup loading overlay with live hydration status messages
+    Files changed: src/App.vue, src/store/index.js
+    Docs updated: TODO.org
+    Notes: WAITING for review. Added `loadingMessage` ref in `src/store/index.js` updating across IndexedDB read, Telegram cloud sync, and offline season catch-up (with 1-frame `requestAnimationFrame` yields before heavy work so the spinner paints immediately instead of showing a frozen scene), plus a Solar Lithic `<Transition name="ed-fade">` loading overlay in `src/App.vue` while `store.authStatus !== 'ready'`. Verified babylonSelectionEcology (19/19) and typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Compact 3x3 starter court with 1 plant, 100k garden vertex cap, and Save to Library / Remove in Care
     Files changed: src/config.js, src/contracts/cjm.js, src/world/{wfcGenerator,blocks,modularEcosystem}.js, src/store/index.js, src/components/hud/PlantCare.vue, scripts/core-invariants.mjs, tests/mvp/{terraceAssembly,babylonSelectionEcology}.spec.ts
     Docs updated: TODO.org
