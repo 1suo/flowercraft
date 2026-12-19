@@ -26,18 +26,18 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   let t=traits[i].prev.xy;
   let delta=traits[i].pos.xyz-x;
   let strain=delta/env.params.x;
-  var p=x+.25*(x-state[i].prev.xyz)+delta*((.3+.6*t.x+2.*dot(strain,strain))/3600.);
+  var p=x+.30*(x-state[i].prev.xyz)+delta*((.22+.45*t.x+.8*dot(strain,strain))/3600.);
   if(i>0u && w>0.){
-    let f=env.params.x/128.;
+    let f=env.params.x/106.;
     let r=length(p.xz);
-    let grav=.12+.14*(1.-t.x)+.12*r;
-    let head=1./(1.+max(0.,p.y)*.65);
-    let upLift=(.34+max(0.,t.y)*.94)*env.params.w*(.38+.62*t.x)*min(1.08,w)*head;
+    let grav=.09+.14*(1.-t.x)+.11*r;
+    let head=1./(1.+max(0.,p.y)*.55);
+    let upLift=(.42+max(0.,t.y)*.96)*env.params.w*(.40+.60*t.x)*min(1.12,w)*head;
     let weeping=select(0.,min(1.,-t.y*8.5),t.y<0.);
     if(weeping<=0.){
       p.y+=f*(upLift-grav);
       if(r>.0001){
-        let spread=(f*.08/(1.+r*1.4))/r;
+        let spread=(f*.12/(1.+r*1.1))/r;
         p.x+=p.x*spread;
         p.z+=p.z*spread;
       }

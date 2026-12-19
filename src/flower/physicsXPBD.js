@@ -359,17 +359,17 @@ export class PhysicsXPBD {
         // Strain stiffening limits deflection without a hard position clamp.
         const strainSq = ((x-pose.x[i])**2 + (y-pose.y[i])**2 + (z-pose.z[i])**2)
           / (this.baseEdgeLength*this.baseEdgeLength);
-        const spring = (.3 + .6*this.turgor[i] + 2*strainSq) * h*h;
-        this.px[i] += .25*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
-        this.py[i] += .25*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
-        this.pz[i] += .25*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
+        const spring = (.22 + .45*this.turgor[i] + .8*strainSq) * h*h;
+        this.px[i] += .30*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
+        this.py[i] += .30*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
+        this.pz[i] += .30*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
         pose.lastX[i] = x;
         pose.lastY[i] = y;
         pose.lastZ[i] = z;
       }
       // Growth loads persist between divisions. Let the tissue creep toward
       // equilibrium under the same local light, turgor and tropism signals.
-      this.applyTropism(this.baseEdgeLength * h*h * 28);
+      this.applyTropism(this.baseEdgeLength * h*h * 34);
       this.projectConstraints(.14, true, .085, 1);
     }
     this._poseRevision++;
@@ -502,8 +502,10 @@ export class PhysicsXPBD {
       const id = this.indexToId[i];
       const cell = cellsById.get(id);
       this._cellsByIndex[i] = cell;
-      // Anchor root vertex 0 firmly; give basal frame 1..3 heavier mass for a sturdy stem base
-      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.45 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.5);
+      // Anchor root vertex 0 firmly; give basal frame 1..3 and lignified mature cells
+      // steadier mass so existing stems don't jitter when new shoot tips divide.
+      const ageMass = cell ? Math.min(1.6, cell.age * 0.035) : 0;
+      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.7 + ageMass);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
       this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
@@ -707,7 +709,7 @@ export class PhysicsXPBD {
       const alpha = 1.0 - progress * 0.88;
 
       this.applyTropism(alpha * this.baseEdgeLength / 30);
-      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 2);
+      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 1);
     }
     this._poseRevision++;
   }
@@ -728,15 +730,15 @@ export class PhysicsXPBD {
       const r = Math.sqrt(x * x + z * z);
 
       // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift
-      const grav = 0.12 + 0.14 * (1 - turg) + 0.12 * r;
-      const head = 1 / (1 + Math.max(0, y) * 0.65);
-      const upLift = (0.34 + Math.max(0, trop) * 0.94) * lightDirectionY * (0.38 + 0.62 * turg) * Math.min(1.08, w) * head;
+      const grav = 0.09 + 0.14 * (1 - turg) + 0.11 * r;
+      const head = 1 / (1 + Math.max(0, y) * 0.55);
+      const upLift = (0.42 + Math.max(0, trop) * 0.96) * lightDirectionY * (0.40 + 0.60 * turg) * Math.min(1.12, w) * head;
       const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
 
       if (weeping <= 0) {
         py[i] = y + forceScale * (upLift - grav);
         if (r > 1e-4) {
-          const spread = (forceScale * 0.08 / (1 + r * 1.4)) / r;
+          const spread = (forceScale * 0.12 / (1 + r * 1.1)) / r;
           px[i] = x + x * spread;
           pz[i] = z + z * spread;
         }
@@ -910,7 +912,7 @@ export class PhysicsXPBD {
     if (boxCount > 0) {
       const boxes = this.envBoxes;
       const safeR2 = this.envSafeRadiusSq;
-      const sampleCount = edgePasses > 1 ? 3 : 1;
+      const sampleCount = strength > 0.5 ? 3 : 1;
       for (let e = 0; e < edgeCount; e++) {
         const a = edgeA[e];
         const b = edgeB[e];
@@ -964,8 +966,10 @@ export class PhysicsXPBD {
             else if (axis === 4) oz = -best;
             else oz = best;
 
-            if (wA > 0) { px[a] += ox; py[a] += oy; pz[a] += oz; }
-            if (wB > 0) { px[b] += ox; py[b] += oy; pz[b] += oz; }
+            const bA = 1 - t;
+            const bB = t;
+            if (wA > 0) { px[a] += ox * bA; py[a] += oy * bA; pz[a] += oz * bA; }
+            if (wB > 0) { px[b] += ox * bB; py[b] += oy * bB; pz[b] += oz * bB; }
           }
         }
       }
