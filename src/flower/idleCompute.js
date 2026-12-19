@@ -27,8 +27,8 @@ export function packTissue(p) {
     traits[base + 5] = p.tropism[i];
   }
   const cursor=offsets.slice();
-  for (const [a,b,rest,edge] of pairs) {
-    for (let k=0; k<a.length; k++) {
+  for (const [a,b,rest,edge,len] of pairs) {
+    for (let k=0; k<len; k++) {
       const ca = 4 * cursor[a[k]]++;
       links[ca] = b[k];
       links[ca + 1] = rest[k];
@@ -97,7 +97,7 @@ export function createIdleCompute() {
             pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }
           // The GPU kernel bends with distance hinges; recover inward creases on CPU.
-          solver._bendHinges?.(0,.085*.6);
+          solver._bendHinges?.(0,.14*.6);
           solver._trackMotion?.(speedSq,steps);
           solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };

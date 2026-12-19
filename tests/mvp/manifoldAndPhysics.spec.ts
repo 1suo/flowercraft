@@ -484,3 +484,32 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
   for (let h = 0; h < q.hingeCount; h++) if (q.hingeAngle(h) < -3 * Math.PI / 4) deep++;
   expect(deep / q.hingeCount).toBeLessThan(0.01);
 });
+
+it('packTissue packs only active edges and hinges without trailing zero-capacity corruption', async () => {
+  const { packTissue } = await import('../../src/flower/idleCompute.js');
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 5150),
+    context: BABYLON_AQUEDUCT_PRESETS[2],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(35, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
+  const p = plant.physics;
+  p.relax(1 / 60);
+  // Capacity-doubled arrays have trailing zeros beyond edgeCount / hingeCount.
+  expect(p.edgeA.length).toBeGreaterThan(p.edgeCount);
+  expect(p.hingeC.length).toBeGreaterThan(p.hingeCount);
+  const packed = packTissue(p);
+  const totalLinks = 2 * (p.edgeCount + p.hingeCount);
+  expect(packed.offsets[p.count]).toBe(totalLinks);
+  expect(packed.links.length).toBe(totalLinks * 4);
+  for (let i = 0; i < p.count; i++) {
+    for (let k = packed.offsets[i]; k < packed.offsets[i + 1]; k++) {
+      const target = packed.links[k * 4];
+      const rest = packed.links[k * 4 + 1];
+      expect(target).not.toBe(i);
+      expect(target).toBeGreaterThanOrEqual(0);
+      expect(target).toBeLessThan(p.count);
+      expect(rest).toBeGreaterThan(0);
+    }
+  }
+});
