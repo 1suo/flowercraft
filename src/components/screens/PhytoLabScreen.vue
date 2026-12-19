@@ -589,21 +589,27 @@ function syncStudioSpecimen(now, dt = 0) {
     scene.add(wire, marker, bloomPoints);
   }
 
-  const geo = flowerMesh.geometry;
+  let geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
   if (!posAttr || posAttr.array.length !== buffers.positions.length) {
-    geo.deleteAttribute('normal');
-    geo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
+    const nextGeo = new THREE.BufferGeometry();
+    nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+    nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
+    nextGeo.computeVertexNormals();
+    nextGeo.computeBoundingSphere();
+    flowerMesh.geometry = nextGeo;
+    if (wire) wire.geometry = nextGeo;
+    geo.dispose();
+    geo = nextGeo;
   } else {
     posAttr.array.set(buffers.positions);
     posAttr.needsUpdate = true;
     const colAttr = geo.getAttribute('color');
     colAttr.array.set(buffers.colors);
     colAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
   }
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
 
   const n = buffers.bloomAnchors.length;
   if (n > 0) {

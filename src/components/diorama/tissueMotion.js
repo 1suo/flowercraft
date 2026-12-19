@@ -56,6 +56,11 @@ export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1,
     let x = t >= 1 ? px[i] : prevPx[i] * from + px[i] * t;
     let y = t >= 1 ? py[i] : prevPy[i] * from + py[i] * t;
     let z = t >= 1 ? pz[i] : prevPz[i] * from + pz[i] * t;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      x = Number.isFinite(px[i]) ? px[i] : 0;
+      y = Number.isFinite(py[i]) ? py[i] : 0;
+      z = Number.isFinite(pz[i]) ? pz[i] : 0;
+    }
     if (i < filtered) {
       x = dx[i] * keep + x * smoothing;
       y = dy[i] * keep + y * smoothing;
