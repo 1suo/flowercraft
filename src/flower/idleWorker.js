@@ -30,32 +30,34 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   if(i>0u && w>0.){
     let f=env.params.x/200.;
     let r=length(p.xz);
-    let grav=.30+.24*(1.-t.x);
-    if(t.y>=0.){
-      let head=1./(1.+max(0.,p.y)*1.8);
-      let lift=(.34+t.y*.92)*env.params.w*t.x*min(1.1,w)*head;
-      p.y+=f*(lift-grav);
-      let coreR=env.params.x*1.5;
+    let grav=.34+.26*(1.-t.x)+.28*r;
+    let head=1./(1.+max(0.,p.y)*2.1);
+    let upLift=(.36+max(0.,t.y)*.88)*env.params.w*t.x*min(1.08,w)*head;
+    let weeping=select(0.,min(1.,-t.y*8.5),t.y<0.);
+    if(weeping<=0.){
+      p.y+=f*(upLift-grav);
+      let coreR=env.params.x*1.4;
       if(r>.0001 && r<coreR){
-        let s=(f*.08*(1.-r/coreR))/r;
+        let s=(f*.07*(1.-r/coreR))/r;
         p.x+=p.x*s;
         p.z+=p.z*s;
       }
     }else{
+      let uprightVy=upLift-grav;
+      var weepV=vec3f(0.);
       let rim=env.params.y+.08;
       if(r<rim){
         var dir=p.xz/max(r,.0001);
         if(r<=.0001){dir=vec2f(cos(f32(i)*2.4),sin(f32(i)*2.4));}
         let archFade=.45+.55*(1.-r/rim);
-        p.x+=dir.x*f*.90*archFade;
-        p.z+=dir.y*f*.90*archFade;
-        p.y+=f*(.14*t.x-grav*.4);
+        weepV=vec3f(dir.x*.92*archFade,.14*t.x-grav*.42,dir.y*.92*archFade);
       }else{
-        let s=(f*.08/(1.+(r-rim)*2.5))/r;
-        p.y+=f*(t.y*1.05-grav);
-        p.x+=p.x*s;
-        p.z+=p.z*s;
+        let s=(.08/(1.+(r-rim)*2.5))/r;
+        weepV=vec3f(p.x*s,t.y*1.05-grav,p.z*s);
       }
+      p.x+=f*weeping*weepV.x;
+      p.z+=f*weeping*weepV.z;
+      p.y+=f*((1.-weeping)*uprightVy+weeping*weepV.y);
     }
   }
   if(i==0u){p=x;}
@@ -110,25 +112,37 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     p.x*=scale; p.z*=scale;
   }
   let boxCount=u32(env.extra.y);
-  if(boxCount>0u && !(p.y>=.03 && dot(p.xz,p.xz)<env.extra.z)){
+  if(boxCount>0u && !(p.y>=.09 && dot(p.xz,p.xz)<env.extra.z)){
+    let prev=state[i].pos.xyz;
     for(var b=0u;b<boxCount;b++){
       let lo=env.boxes[b].lo;
       let hi=env.boxes[b].hi;
       if(p.x<=lo.x || p.x>=hi.x || p.y<=lo.y || p.y>=hi.y || p.z<=lo.z || p.z>=hi.z){continue;}
-      var best=p.x-lo.x;
-      var axis=0u;
-      let dxHi=hi.x-p.x;
-      if(dxHi<best){best=dxHi;axis=1u;}
-      if(lo.w>.5){
-        let dyLo=p.y-lo.y;
-        if(dyLo<best){best=dyLo;axis=2u;}
+      var anchorAxis=6u;
+      var anchorBest=1e9;
+      if(prev.x<=lo.x+1e-4 && p.x-lo.x<anchorBest){anchorBest=p.x-lo.x;anchorAxis=0u;}
+      if(prev.x>=hi.x-1e-4 && hi.x-p.x<anchorBest){anchorBest=hi.x-p.x;anchorAxis=1u;}
+      if(lo.w>.5 && prev.y<=lo.y+1e-4 && p.y-lo.y<anchorBest){anchorBest=p.y-lo.y;anchorAxis=2u;}
+      if(prev.y>=hi.y-1e-4 && hi.y-p.y<anchorBest){anchorBest=hi.y-p.y;anchorAxis=3u;}
+      if(prev.z<=lo.z+1e-4 && p.z-lo.z<anchorBest){anchorBest=p.z-lo.z;anchorAxis=4u;}
+      if(prev.z>=hi.z-1e-4 && hi.z-p.z<anchorBest){anchorBest=hi.z-p.z;anchorAxis=5u;}
+      var axis=anchorAxis;
+      if(axis==6u){
+        var best=p.x-lo.x;
+        axis=0u;
+        let dxHi=hi.x-p.x;
+        if(dxHi<best){best=dxHi;axis=1u;}
+        if(lo.w>.5){
+          let dyLo=p.y-lo.y;
+          if(dyLo<best){best=dyLo;axis=2u;}
+        }
+        let dyHi=hi.y-p.y;
+        if(dyHi<best){best=dyHi;axis=3u;}
+        let dzLo=p.z-lo.z;
+        if(dzLo<best){best=dzLo;axis=4u;}
+        let dzHi=hi.z-p.z;
+        if(dzHi<best){axis=5u;}
       }
-      let dyHi=hi.y-p.y;
-      if(dyHi<best){best=dyHi;axis=3u;}
-      let dzLo=p.z-lo.z;
-      if(dzLo<best){best=dzLo;axis=4u;}
-      let dzHi=hi.z-p.z;
-      if(dzHi<best){axis=5u;}
       if(axis==0u){p.x=lo.x;}
       else if(axis==1u){p.x=hi.x;}
       else if(axis==2u){p.y=lo.y;}

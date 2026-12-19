@@ -741,11 +741,15 @@ onMounted(() => {
   lastFrameTime = performance.now();
   const loop = (now) => {
     animFrameId = requestAnimationFrame(loop);
-    const dt = Math.min(0.08, (now - lastFrameTime) / 1000);
+    const rawSec = Math.max(0, (now - lastFrameTime) / 1000);
+    const dt = Math.min(0.08, rawSec);
     lastFrameTime = now;
 
-    if (uiStore.activeScreen === 'garden' && !store.layoutPreview && store.authStatus === 'ready') {
-      if (store.hasPendingAutoSeason()) {
+    if (!store.layoutPreview && store.authStatus === 'ready') {
+      if (rawSec >= 3.0 && store.simSpeed > 0) {
+        simAccumulator = 0;
+        store.advanceOfflineSeasons(rawSec * 1000, { notify: rawSec >= 12.0 });
+      } else if (store.hasPendingAutoSeason()) {
         store.stepAutoSeasonFrame();
       } else if (store.simSpeed > 0) {
         const interval = store.simSpeed >= 3 ? 1.0 : (store.caring || store.controllingShrine) ? 8 : 2.4;

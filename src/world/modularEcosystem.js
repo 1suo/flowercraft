@@ -15,7 +15,7 @@ import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { buildGroveEnvironmentColliders } from './environmentColliders.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
-export const GROVE_LEDGE_RADIUS = 0.44;
+export const GROVE_LEDGE_RADIUS = 0.86;
 
 function blendShrineContexts(weightedEntries) {
   if (!weightedEntries.length) return normalizeContext(BABYLON_AQUEDUCT_PRESETS[0]);
@@ -517,7 +517,7 @@ export class EdenicaModularEcosystem {
    * Advances one plant step of an in-progress or newly started season so live 60 FPS
    * auto-seasons spread multi-plant growth across consecutive frames without blocking.
    */
-  stepSeasonIncremental({ onNaturalBirth = null, onComplete = null } = {}) {
+  stepSeasonIncremental({ onNaturalBirth = null, onComplete = null, physicsStepsPerGrow = 8 } = {}) {
     if (!this._pendingSeason) {
       this.season++;
       recomputeWorldHydrology(this.world);
@@ -556,6 +556,7 @@ export class EdenicaModularEcosystem {
         exudateByTile,
         outlets,
         cursor: 0,
+        physicsStepsPerGrow,
         onNaturalBirth,
         onComplete,
       };
@@ -584,7 +585,7 @@ export class EdenicaModularEcosystem {
           terraceLight: tile.sunlight,
           terraceMoisture: effectiveMoisture,
           upstreamCascade: cascade,
-          physicsStepsPerGrow: 8,
+          physicsStepsPerGrow: job.physicsStepsPerGrow ?? 8,
         });
 
         if (slot.flower.exudateBuffer.size > 0 && tile.irrigation > 0.35) {
@@ -667,7 +668,7 @@ export class EdenicaModularEcosystem {
           seedling.grow(2, {
             terraceLight: targetTile.sunlight,
             terraceMoisture: targetTile.irrigation,
-            physicsStepsPerGrow: 8,
+            physicsStepsPerGrow: job.physicsStepsPerGrow ?? 8,
           });
 
           let newNodeId = seedling.id;
@@ -713,11 +714,11 @@ export class EdenicaModularEcosystem {
    *    chromophores into downstream groves and applying Pavilion/Pillar prestige bonuses.
    * 3. Executes natural selection turnover & cross-pollinated seed dispersal into open irrigated Groves.
    */
-  stepSeason({ onNaturalBirth = null } = {}) {
+  stepSeason({ onNaturalBirth = null, physicsStepsPerGrow = 8 } = {}) {
     this._flushPendingSeason();
     let finalResult = null;
     while (!finalResult) {
-      const step = this.stepSeasonIncremental({ onNaturalBirth });
+      const step = this.stepSeasonIncremental({ onNaturalBirth, physicsStepsPerGrow });
       if (step.done) finalResult = step.result;
     }
     return finalResult;
@@ -784,7 +785,7 @@ export class EdenicaModularEcosystem {
     };
   }
 
-  toSnapshot() {
+  toSnapshot({ includeCoordinates = true } = {}) {
     this._flushPendingSeason();
     return {
       version: 'edenica-modular-1',
@@ -814,7 +815,7 @@ export class EdenicaModularEcosystem {
           pinned: s.pinned,
           plantedSeason: s.plantedSeason,
           soilEnrichment: Number((s.soilEnrichment || 0).toFixed(3)),
-          specimen: s.flower.toSnapshot({ includeCoordinates: true }),
+          specimen: s.flower.toSnapshot({ includeCoordinates }),
         })),
     };
   }
@@ -873,6 +874,12 @@ export class EdenicaModularEcosystem {
     }
 
     this._syncAllEnvironmentColliders();
+    for (const slot of this.specimensByTile.values()) {
+      if (slot.flower?.physics?.needsEnvironmentSettle?.()) {
+        slot.flower.physics.step(8);
+        slot.flower.physics.snapshotPreviousPositions();
+      }
+    }
     this._recordHistory();
     return true;
   }

@@ -178,6 +178,109 @@ export class PhysicsXPBD {
     this.solveVersion = (this.solveVersion ?? 0) + 1;
   }
 
+  needsEnvironmentSettle() {
+    const floorY = Math.min(-0.02, this.groundFloorY);
+    const { px, py, pz, count, envBoxes, envBoxCount, envSafeRadiusSq, edgeA, edgeB, edgeRest, edgeCount } = this;
+    for (let i = 1; i < count; i++) {
+      const x = px[i], y = py[i], z = pz[i];
+      if (y < floorY - 2e-3) return true;
+      if (envBoxCount > 0 && !(y >= 0.09 && x * x + z * z < envSafeRadiusSq)) {
+        for (let b = 0; b < envBoxCount; b++) {
+          const o = b * 7;
+          if (
+            x > envBoxes[o] + 2e-3 && x < envBoxes[o + 3] - 2e-3
+            && y > envBoxes[o + 1] + 2e-3 && y < envBoxes[o + 4] - 2e-3
+            && z > envBoxes[o + 2] + 2e-3 && z < envBoxes[o + 5] - 2e-3
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    for (let e = 0; e < edgeCount; e++) {
+      const a = edgeA[e], b = edgeB[e];
+      const dist = Math.hypot(px[b] - px[a], py[b] - py[a], pz[b] - pz[a]);
+      if (dist > edgeRest[e] * 2.25) return true;
+    }
+    return false;
+  }
+
+  _clampPointToEnvironment(x, y, z, ax = x, ay = y, az = z) {
+    const ledgeR = this.ledgeRadius;
+    const wallR = ledgeR + 0.06;
+    const floorY = Math.min(-0.02, this.groundFloorY);
+    const r = Math.sqrt(x * x + z * z);
+    if (r < ledgeR) {
+      if (y < 0.03) y = 0.03;
+    } else {
+      if (y < floorY) y = floorY;
+      if (y < 0.02 && r < wallR) {
+        const scaleOut = wallR / Math.max(1e-4, r);
+        x *= scaleOut;
+        z *= scaleOut;
+      }
+    }
+
+    const boxCount = this.envBoxCount;
+    const boxes = this.envBoxes;
+    if (boxCount > 0 && !(y >= 0.09 && x * x + z * z < this.envSafeRadiusSq)) {
+      for (let b = 0; b < boxCount; b++) {
+        const o = b * 7;
+        const minX = boxes[o];
+        if (x <= minX) continue;
+        const maxX = boxes[o + 3];
+        if (x >= maxX) continue;
+        const minY = boxes[o + 1];
+        if (y <= minY) continue;
+        const maxY = boxes[o + 4];
+        if (y >= maxY) continue;
+        const minZ = boxes[o + 2];
+        if (z <= minZ) continue;
+        const maxZ = boxes[o + 5];
+        if (z >= maxZ) continue;
+
+        const allowBottom = boxes[o + 6] > 0.5;
+        // Prefer faces on which the anchor/previous point stood outside so thin walls cannot be tunneled
+        let anchorAxis = -1;
+        let anchorBest = Infinity;
+        if (ax <= minX + 1e-4 && x - minX < anchorBest) { anchorBest = x - minX; anchorAxis = 0; }
+        if (ax >= maxX - 1e-4 && maxX - x < anchorBest) { anchorBest = maxX - x; anchorAxis = 1; }
+        if (allowBottom && ay <= minY + 1e-4 && y - minY < anchorBest) { anchorBest = y - minY; anchorAxis = 2; }
+        if (ay >= maxY - 1e-4 && maxY - y < anchorBest) { anchorBest = maxY - y; anchorAxis = 3; }
+        if (az <= minZ + 1e-4 && z - minZ < anchorBest) { anchorBest = z - minZ; anchorAxis = 4; }
+        if (az >= maxZ - 1e-4 && maxZ - z < anchorBest) { anchorBest = maxZ - z; anchorAxis = 5; }
+
+        let axis = anchorAxis;
+        if (axis < 0) {
+          let best = x - minX;
+          axis = 0;
+          const dxHi = maxX - x;
+          if (dxHi < best) { best = dxHi; axis = 1; }
+          if (allowBottom) {
+            const dyLo = y - minY;
+            if (dyLo < best) { best = dyLo; axis = 2; }
+          }
+          const dyHi = maxY - y;
+          if (dyHi < best) { best = dyHi; axis = 3; }
+          const dzLo = z - minZ;
+          if (dzLo < best) { best = dzLo; axis = 4; }
+          const dzHi = maxZ - z;
+          if (dzHi < best) { axis = 5; }
+        }
+
+        if (axis === 0) x = minX;
+        else if (axis === 1) x = maxX;
+        else if (axis === 2) y = minY;
+        else if (axis === 3) y = maxY;
+        else if (axis === 4) z = minZ;
+        else z = maxZ;
+      }
+    }
+    this._clampedX = x;
+    this._clampedY = y;
+    this._clampedZ = z;
+  }
+
   relax(dt, accelerator) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
     const h = 1 / 60;
@@ -339,15 +442,36 @@ export class PhysicsXPBD {
       }
     }
 
-    // Keep the oriented local face normal as the emergence direction.
+    // Gravitropic plumb-line righting on young basal stems + downward cantilever sag on tall/overhanging shoots
     const normalLength = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
-    outY += tropismBias * normalLength * 0.65;
+    let dx = outX / normalLength;
+    let dy = outY / normalLength;
+    let dz = outZ / normalLength;
+    const rParent = Math.hypot(cx, cz);
+    if (tropismBias >= 0) {
+      const plumb = Math.max(0, 1 - cy * 1.4 - rParent * 0.85) * (0.32 + tropismBias * 0.52);
+      const sag = Math.max(0, cy - 0.42) * 0.72 + Math.max(0, rParent - 0.34) * 0.82;
+      dx *= (1 - plumb * 0.42);
+      dz *= (1 - plumb * 0.42);
+      dy += plumb * 0.82 - sag;
+    } else {
+      const pastRim = Math.max(0, rParent - this.ledgeRadius);
+      dy -= (0.22 + (-tropismBias) * 0.72 + pastRim * 1.05);
+    }
 
-    const norm = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
+    const norm = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     const step = this.baseEdgeLength * extrudeOutward;
-    this.px[idx] = cx + (outX / norm) * step;
-    this.py[idx] = cy + (outY / norm) * step;
-    this.pz[idx] = cz + (outZ / norm) * step;
+    this._clampPointToEnvironment(
+      cx + (dx / norm) * step,
+      cy + (dy / norm) * step,
+      cz + (dz / norm) * step,
+      cx,
+      cy,
+      cz,
+    );
+    this.px[idx] = this._clampedX;
+    this.py[idx] = this._clampedY;
+    this.pz[idx] = this._clampedZ;
     this.invMass[idx] = newId === 0 ? 0 : 1;
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
@@ -357,12 +481,19 @@ export class PhysicsXPBD {
     this.seedNewVertex(id, face, morph.edgeScale * morph.anisotropy, morph.tropism);
     const i = this._idToIdx[id];
     const parent = this._idToIdx[face[corner]];
-    this.px[i] += (this.px[parent] - this.prevPx[i]) / morph.anisotropy;
-    this.prevPx[i] = this.px[parent];
-    this.py[i] += (this.py[parent] - this.prevPy[i]) / morph.anisotropy;
-    this.prevPy[i] = this.py[parent];
-    this.pz[i] += (this.pz[parent] - this.prevPz[i]) / morph.anisotropy;
-    this.prevPz[i] = this.pz[parent];
+    const pxParent = this.px[parent];
+    const pyParent = this.py[parent];
+    const pzParent = this.pz[parent];
+    const nx = this.px[i] + (pxParent - this.prevPx[i]) / morph.anisotropy;
+    const ny = this.py[i] + (pyParent - this.prevPy[i]) / morph.anisotropy;
+    const nz = this.pz[i] + (pzParent - this.prevPz[i]) / morph.anisotropy;
+    this._clampPointToEnvironment(nx, ny, nz, pxParent, pyParent, pzParent);
+    this.px[i] = this._clampedX;
+    this.prevPx[i] = pxParent;
+    this.py[i] = this._clampedY;
+    this.prevPy[i] = pyParent;
+    this.pz[i] = this._clampedZ;
+    this.prevPz[i] = pzParent;
   }
 
   /**
@@ -597,7 +728,7 @@ export class PhysicsXPBD {
     const lightDirectionY = this.lightDirectionY ?? 1;
     const { px, py, pz, invMass, tropism, turgor, count } = this;
     const rim = this.ledgeRadius + 0.08;
-    const coreR = this.baseEdgeLength * 1.5;
+    const coreR = this.baseEdgeLength * 1.4;
     for (let i = 1; i < count; i++) {
       const w = invMass[i];
       if (w === 0) continue;
@@ -608,34 +739,40 @@ export class PhysicsXPBD {
       const z = pz[i];
       const r = Math.sqrt(x * x + z * z);
 
-      // Downward gravitational acceleration increases as turgor falls; active
-      // phototropic lift scales by invMass (F/m) and hydraulic head loss with height
-      // so heavy or tall canopies naturally arch under their own weight.
-      const grav = 0.30 + 0.24 * (1 - turg);
-      if (trop >= 0) {
-        const head = 1 / (1 + Math.max(0, y) * 1.8);
-        const lift = (0.34 + trop * 0.92) * lightDirectionY * turg * Math.min(1.1, w) * head;
-        py[i] = y + forceScale * (lift - grav);
+      // Continuous gravity + cantilever overhang sag (smooth across trop = 0 with no sideways jump)
+      const grav = 0.34 + 0.26 * (1 - turg) + 0.28 * r;
+      const head = 1 / (1 + Math.max(0, y) * 2.1);
+      const upLift = (0.36 + Math.max(0, trop) * 0.88) * lightDirectionY * turg * Math.min(1.08, w) * head;
+      const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
+
+      if (weeping <= 0) {
+        py[i] = y + forceScale * (upLift - grav);
         if (r > 1e-4 && r < coreR) {
-          const s = (forceScale * 0.08 * (1 - r / coreR)) / r;
+          const s = (forceScale * 0.07 * (1 - r / coreR)) / r;
           px[i] = x + x * s;
           pz[i] = z + z * s;
         }
       } else {
-        // Arch outward past the stone basin rim first, then cascade downward under gravity!
+        const uprightVy = upLift - grav;
+        let weepVx = 0;
+        let weepVz = 0;
+        let weepVy = 0;
         if (r < rim) {
           const rx = r > 1e-4 ? x / r : Math.cos(i * 2.4);
           const rz = r > 1e-4 ? z / r : Math.sin(i * 2.4);
           const archFade = 0.45 + 0.55 * (1 - r / rim);
-          px[i] = x + rx * forceScale * 0.90 * archFade;
-          pz[i] = z + rz * forceScale * 0.90 * archFade;
-          py[i] = y + forceScale * (0.14 * turg - grav * 0.4);
+          weepVx = rx * 0.92 * archFade;
+          weepVz = rz * 0.92 * archFade;
+          weepVy = 0.14 * turg - grav * 0.42;
         } else {
-          const s = (forceScale * 0.08 / (1 + (r - rim) * 2.5)) / r;
-          py[i] = y + forceScale * (trop * 1.05 - grav);
-          px[i] = x + x * s;
-          pz[i] = z + z * s;
+          const s = (0.08 / (1 + (r - rim) * 2.5)) / r;
+          weepVx = x * s;
+          weepVz = z * s;
+          weepVy = trop * 1.05 - grav;
         }
+        px[i] = x + forceScale * weeping * weepVx;
+        pz[i] = z + forceScale * weeping * weepVz;
+        py[i] = y + forceScale * ((1 - weeping) * uprightVy + weeping * weepVy);
       }
     }
   }
@@ -770,72 +907,79 @@ export class PhysicsXPBD {
     px[0] = 0;
     py[0] = 0.02;
     pz[0] = 0;
-    const ledgeR = this.ledgeRadius;
-    const wallR = ledgeR + 0.06;
-    const floorY = Math.min(-0.02, this.groundFloorY);
-    const boxCount = this.envBoxCount;
-    const boxes = this.envBoxes;
-    const safeR2 = this.envSafeRadiusSq;
+    const anchorX = this.reference ? this.reference.lastX : this.prevPx;
+    const anchorY = this.reference ? this.reference.lastY : this.prevPy;
+    const anchorZ = this.reference ? this.reference.lastZ : this.prevPz;
     for (let i = 1; i < n; i++) {
-      let x = px[i];
-      let z = pz[i];
-      const r2 = x * x + z * z;
-      const r = Math.sqrt(r2);
-      if (r < ledgeR) {
-        if (py[i] < 0.03) py[i] = 0.03;
-      } else {
-        if (py[i] < floorY) py[i] = floorY;
-        if (py[i] < 0.02 && r < wallR) {
-          const scaleOut = wallR / Math.max(1e-4, r);
-          x *= scaleOut;
-          z *= scaleOut;
-          px[i] = x;
-          pz[i] = z;
-        }
-      }
+      this._clampPointToEnvironment(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i]);
+      px[i] = this._clampedX;
+      py[i] = this._clampedY;
+      pz[i] = this._clampedZ;
+    }
 
-      if (boxCount > 0 && !(py[i] >= 0.03 && x * x + z * z < safeR2)) {
-        let y = py[i];
-        for (let b = 0; b < boxCount; b++) {
-          const o = b * 7;
-          const minX = boxes[o];
-          if (x <= minX) continue;
-          const maxX = boxes[o + 3];
-          if (x >= maxX) continue;
-          const minY = boxes[o + 1];
-          if (y <= minY) continue;
-          const maxY = boxes[o + 4];
-          if (y >= maxY) continue;
-          const minZ = boxes[o + 2];
-          if (z <= minZ) continue;
-          const maxZ = boxes[o + 5];
-          if (z >= maxZ) continue;
+    // 5b. Structural edge-span collision pushout so triangles drape over stone corners, curbs, and roofs
+    const boxCount = this.envBoxCount;
+    if (boxCount > 0) {
+      const boxes = this.envBoxes;
+      const safeR2 = this.envSafeRadiusSq;
+      const sampleCount = edgePasses > 1 ? 3 : 1;
+      for (let e = 0; e < edgeCount; e++) {
+        const a = edgeA[e];
+        const b = edgeB[e];
+        if (a === 0 || b === 0) continue;
+        const wA = invMass[a];
+        const wB = invMass[b];
+        if (wA + wB === 0) continue;
 
-          let best = x - minX;
-          let axis = 0;
-          const dxHi = maxX - x;
-          if (dxHi < best) { best = dxHi; axis = 1; }
-          if (boxes[o + 6] > 0.5) {
-            const dyLo = y - minY;
-            if (dyLo < best) { best = dyLo; axis = 2; }
+        for (let sIdx = 0; sIdx < sampleCount; sIdx++) {
+          const t = sampleCount === 1 ? 0.5 : (sIdx + 1) * 0.25;
+          const mx = px[a] + (px[b] - px[a]) * t;
+          const my = py[a] + (py[b] - py[a]) * t;
+          const mz = pz[a] + (pz[b] - pz[a]) * t;
+          if (my >= 0.09 && mx * mx + mz * mz < safeR2) continue;
+
+          for (let k = 0; k < boxCount; k++) {
+            const o = k * 7;
+            const minX = boxes[o];
+            if (mx <= minX) continue;
+            const maxX = boxes[o + 3];
+            if (mx >= maxX) continue;
+            const minY = boxes[o + 1];
+            if (my <= minY) continue;
+            const maxY = boxes[o + 4];
+            if (my >= maxY) continue;
+            const minZ = boxes[o + 2];
+            if (mz <= minZ) continue;
+            const maxZ = boxes[o + 5];
+            if (mz >= maxZ) continue;
+
+            let best = mx - minX;
+            let axis = 0;
+            const dxHi = maxX - mx;
+            if (dxHi < best) { best = dxHi; axis = 1; }
+            if (boxes[o + 6] > 0.5) {
+              const dyLo = my - minY;
+              if (dyLo < best) { best = dyLo; axis = 2; }
+            }
+            const dyHi = maxY - my;
+            if (dyHi < best) { best = dyHi; axis = 3; }
+            const dzLo = mz - minZ;
+            if (dzLo < best) { best = dzLo; axis = 4; }
+            const dzHi = maxZ - mz;
+            if (dzHi < best) { best = dzHi; axis = 5; }
+
+            let ox = 0, oy = 0, oz = 0;
+            if (axis === 0) ox = -best;
+            else if (axis === 1) ox = best;
+            else if (axis === 2) oy = -best;
+            else if (axis === 3) oy = best;
+            else if (axis === 4) oz = -best;
+            else oz = best;
+
+            if (wA > 0) { px[a] += ox; py[a] += oy; pz[a] += oz; }
+            if (wB > 0) { px[b] += ox; py[b] += oy; pz[b] += oz; }
           }
-          const dyHi = maxY - y;
-          if (dyHi < best) { best = dyHi; axis = 3; }
-          const dzLo = z - minZ;
-          if (dzLo < best) { best = dzLo; axis = 4; }
-          const dzHi = maxZ - z;
-          if (dzHi < best) { axis = 5; }
-
-          if (axis === 0) x = minX;
-          else if (axis === 1) x = maxX;
-          else if (axis === 2) y = minY;
-          else if (axis === 3) y = maxY;
-          else if (axis === 4) z = minZ;
-          else z = maxZ;
         }
-        px[i] = x;
-        py[i] = y;
-        pz[i] = z;
       }
     }
   }

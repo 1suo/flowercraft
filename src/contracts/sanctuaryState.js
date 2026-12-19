@@ -39,6 +39,8 @@ export function normalizeSanctuaryRecord(raw = {}) {
       : [],
     tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, SANCTUARY_TILE_COUNT) : [],
     specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, SANCTUARY_TILE_COUNT) : [],
-    updatedAt: Math.max(0, Math.floor(Number(source.updatedAt) || Date.now())),
+    simSpeed: Number.isFinite(Number(source.simSpeed)) ? Math.max(0, Math.min(3, Math.trunc(Number(source.simSpeed)))) : undefined,
+    savedAt: Number.isFinite(Number(source.savedAt)) ? Math.max(0, Math.floor(Number(source.savedAt))) : undefined,
+    updatedAt: Math.max(0, Math.floor(Number(source.updatedAt ?? source.savedAt) || Date.now())),
   };
 }

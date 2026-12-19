@@ -484,3 +484,159 @@ it('scopes chemistry per Shrine, blends meeting channels at confluences, focuses
   expect(restored.getShrineContext(shrineB).title).toBe(BABYLON_AQUEDUCT_PRESETS[2].title);
   expect(restored.getContextForTile(groveAB).infusionRate).toBeCloseTo(0.50, 3);
 });
+
+it('prevents plant edges from intersecting Three.js terraceMesh stone, curbs, sluices, and shrines, and re-settles penetrating legacy saves', async () => {
+  const THREE = await import('three');
+  const { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } = await import('../../src/components/diorama/terraceMesh.js');
+  const { PLANT_WORLD_SCALE } = await import('../../src/world/environmentColliders.js');
+
+  const eco = new EdenicaModularEcosystem({ seed: 2026 });
+  eco.naturalSelectionEnabled = false;
+  eco.populateFounderGroves({ initialAge: 14 });
+  for (let s = 0; s < 24; s++) eco.stepSeason();
+  for (const slot of eco.specimensByTile.values()) {
+    for (let f = 0; f < 60; f++) slot.flower!.tickIdlePhysics();
+  }
+
+  const pal = {
+    stoneMain: 0xe5d1b0, stoneCourse: 0xd4bc95, stoneCap: 0xf1e4cc, trimFrieze: 0xc57857,
+    pillarStone: 0xf3e7d1, soil: 0x5c4430, water: 0x197e93, palmTrunk: 0x8c5e3b, palmLeaf: 0x458548,
+  };
+  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const halfOffset = ((eco.size - 1) * TILE_SIZE) * 0.5;
+  const worldGroup = new THREE.Group();
+  const archMeshes: any[] = [];
+  for (const tile of eco.tiles) {
+    if (!tile.unlocked) continue;
+    const g = new THREE.Group();
+    g.position.set(tile.x * TILE_SIZE - halfOffset, 0, tile.z * TILE_SIZE - halfOffset);
+    const m = terraceMesh(eco, tile, pal, Boolean(eco.getSpecimenSlot(tile.index)?.flower), mat);
+    m.material = mat;
+    g.add(m);
+    worldGroup.add(g);
+    archMeshes.push(m);
+  }
+  worldGroup.updateMatrixWorld(true);
+
+  const ray = new THREE.Raycaster();
+  const pA = new THREE.Vector3();
+  const pB = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  let intersections = 0;
+  for (const [idx, slot] of eco.specimensByTile.entries()) {
+    const tile = eco.tiles[idx];
+    const ox = tile.x * TILE_SIZE - halfOffset;
+    const oy = BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.06;
+    const oz = tile.z * TILE_SIZE - halfOffset;
+    const p = slot.flower!.physics;
+    for (let e = 0; e < p.edgeCount; e++) {
+      const a = p.edgeA[e];
+      const b = p.edgeB[e];
+      if (a === 0 || b === 0) continue;
+      pA.set(ox + p.px[a] * PLANT_WORLD_SCALE, oy + p.py[a] * PLANT_WORLD_SCALE, oz + p.pz[a] * PLANT_WORLD_SCALE);
+      pB.set(ox + p.px[b] * PLANT_WORLD_SCALE, oy + p.py[b] * PLANT_WORLD_SCALE, oz + p.pz[b] * PLANT_WORLD_SCALE);
+      dir.subVectors(pB, pA);
+      const len = dir.length();
+      if (len < 1e-5) continue;
+      dir.divideScalar(len);
+      ray.set(pA, dir);
+      ray.near = 0;
+      ray.far = len;
+      for (const h of ray.intersectObjects(archMeshes, false)) {
+        const surf = h.object.geometry.getAttribute('surface');
+        if (surf && surf.getX(h.face!.a) === 3) continue; // ignore ornamental grass blades
+        intersections++;
+        break;
+      }
+    }
+  }
+  expect(intersections).toBe(0);
+
+  // Legacy snapshot with a vertex sunk deep inside own terrace stone automatically re-settles on load
+  const corruptSnap = eco.toSnapshot();
+  const firstSpec = corruptSnap.specimens[0];
+  firstSpec.specimen.coordinates['1'] = [0.2, -1.1, 0.2];
+  const recovered = new EdenicaModularEcosystem({ seed: 1 });
+  expect(recovered.hydrateFromSnapshot(corruptSnap)).toBe(true);
+  const recPhys = recovered.getSpecimenSlot(firstSpec.tileIndex)!.flower!.physics;
+  expect(recPhys.getVertexPosition(1).y).toBeGreaterThanOrEqual(0.015);
+});
+
+it('persists full world, UI, shrine, and Lab state across sessions (with quota fallback) and ticks offline seasons while closed', async () => {
+  const { vi } = await import('vitest');
+  const { useUiStore } = await import('../../src/store/uiStore.js');
+  const { LOCAL_SESSION_KEY, LOCAL_WORLD_KEY } = await import('../../src/store/localPersistence.js');
+
+  const storage = new Map<string, string>();
+  let failFullWorldOnce = false;
+  const mockLs = {
+    getItem: (k: string) => (storage.has(k) ? storage.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      if (failFullWorldOnce && k === LOCAL_WORLD_KEY && v.includes('"coordinates"')) {
+        throw new Error('QuotaExceededError');
+      }
+      storage.set(k, String(v));
+    },
+    removeItem: (k: string) => { storage.delete(k); },
+    clear: () => { storage.clear(); },
+  };
+  vi.stubGlobal('localStorage', mockLs);
+
+  try {
+    setActivePinia(createPinia());
+    const store1 = useStore();
+    const ui1 = useUiStore();
+    await store1.initializeSession();
+
+    ui1.theme = 'dark';
+    ui1.setScreen('lab');
+    store1.simSpeed = 3; // 1.0s per season
+    store1.selectSpringPreset(BABYLON_AQUEDUCT_PRESETS[3].key);
+    const labAgeBefore = store1.labTelemetry!.age;
+    store1.growLabSpecimen(3);
+    expect(store1.labTelemetry!.age).toBe(labAgeBefore + 3);
+    store1.persistLocal();
+
+    const seasonBeforeClose = store1.worldStats.season;
+    const waterBeforeClose = store1.resources.water;
+
+    // Backdate savedAt by 10.5 seconds to simulate closing the app for 10.5s with Fast seasons enabled
+    const tenSecAgo = Date.now() - 10500;
+    const savedWorld = JSON.parse(storage.get(LOCAL_WORLD_KEY)!);
+    savedWorld.savedAt = tenSecAgo;
+    storage.set(LOCAL_WORLD_KEY, JSON.stringify(savedWorld));
+    const savedSession = JSON.parse(storage.get(LOCAL_SESSION_KEY)!);
+    savedSession.savedAt = tenSecAgo;
+    storage.set(LOCAL_SESSION_KEY, JSON.stringify(savedSession));
+
+    // Reopen app in a fresh Pinia instance
+    setActivePinia(createPinia());
+    const store2 = useStore();
+    const ui2 = useUiStore();
+    await store2.initializeSession();
+
+    expect(ui2.theme).toBe('dark');
+    expect(ui2.activeScreen).toBe('lab');
+    expect(store2.simSpeed).toBe(3);
+    expect(store2.aqueductSummary.title).toBe(BABYLON_AQUEDUCT_PRESETS[3].title);
+    expect(store2.labTelemetry!.age).toBe(labAgeBefore + 3);
+    expect(store2.worldStats.season).toBeGreaterThanOrEqual(seasonBeforeClose + 10);
+    expect(store2.resources.water).toBeGreaterThan(waterBeforeClose);
+
+    // Pausing on Manual (simSpeed = 0) and exercising QuotaExceededError compact fallback preserves exact season
+    store2.simSpeed = 0;
+    failFullWorldOnce = true;
+    store2.persistLocal(Date.now() - 20000);
+    expect(storage.get(LOCAL_WORLD_KEY)!.includes('"coordinates"')).toBe(false);
+    const pausedSeason = store2.worldStats.season;
+
+    setActivePinia(createPinia());
+    const store3 = useStore();
+    await store3.initializeSession();
+    expect(store3.simSpeed).toBe(0);
+    expect(store3.worldStats.season).toBe(pausedSeason);
+    expect(store3.worldStats.plantedCount).toBe(store2.worldStats.plantedCount);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -24,18 +24,36 @@ import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
 import { getBlockDef, parcelUnlockCost } from '../world/blocks.js';
 import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
+import {
+  LOCAL_LINEAGES_KEY,
+  LOCAL_SESSION_KEY,
+  LOCAL_WORLD_KEY,
+  readIdbRecord,
+  readLocalJson,
+  writeLocalLineages,
+  writeLocalSession,
+  writeLocalWorld,
+} from './localPersistence.js';
 import { useUiStore } from './uiStore.js';
 
-const LOCAL_WORLD_KEY = 'edenica:world:v2';
-const LOCAL_LINEAGES_KEY = 'edenica:lineages:v2';
 const WALLET_TOKEN_PREFIX = 'edenica:ton-session:';
+const MAX_OFFLINE_SEASONS = 60;
 
 let activeLocalSaveFlush = null;
+let activeVisibilityResume = null;
+let hiddenSinceMs = 0;
 if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => activeLocalSaveFlush?.());
   window.addEventListener('pagehide', () => activeLocalSaveFlush?.());
   window.addEventListener('visibilitychange', () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      hiddenSinceMs = Date.now();
       activeLocalSaveFlush?.();
+    } else if (document.visibilityState === 'visible' && hiddenSinceMs > 0) {
+      const elapsed = Date.now() - hiddenSinceMs;
+      hiddenSinceMs = 0;
+      activeVisibilityResume?.(elapsed);
     }
   });
 }
@@ -310,58 +328,111 @@ export const useStore = defineStore('edenica', () => {
 
   let localTimer = null;
   let localDirty = false;
+  let hydratingSession = false;
 
-  function persistLocal() {
+  function buildSessionRecord(now = Date.now()) {
+    return {
+      theme: uiStore.theme === 'dark' ? 'dark' : 'light',
+      activeScreen: ['garden', 'lab', 'lineage'].includes(uiStore.activeScreen) ? uiStore.activeScreen : 'garden',
+      simSpeed: simSpeed.value,
+      selectedTileIndex: selectedTileIndex.value,
+      selectedShrineIndex: selectedShrineIndex.value,
+      gardenView: gardenView.value,
+      labActiveNodeId: labActiveNodeId.value,
+      labSourceTileIndex: labSourceTileIndex.value,
+      labMateNodeId: labMateNodeId.value,
+      labMode: labMode.value,
+      breeding: { ...breeding.value },
+      savedAt: now,
+    };
+  }
+
+  function persistSessionOnly(now = Date.now()) {
+    if (hydratingSession) return;
+    writeLocalSession(buildSessionRecord(now));
+  }
+
+  function persistLocal(now = Date.now()) {
+    if (hydratingSession) return;
     localDirty = false;
     if (localTimer) {
       clearTimeout(localTimer);
       localTimer = null;
     }
-    if (typeof localStorage === 'undefined') return;
+    persistSessionOnly(now);
     try {
-      const payload = {
-        ...ecosystemRef.value.toSnapshot(),
+      const labSnap = labFlowerRef.value ? labFlowerRef.value.toSnapshot({ includeCoordinates: true }) : null;
+      const fullPayload = {
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
         resources: { ...resources.value },
         cjmProgress: { ...cjmProgress.value },
+        simSpeed: simSpeed.value,
+        savedAt: now,
+        labSpecimen: labSnap,
       };
-      localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(payload));
-      localStorage.setItem(LOCAL_LINEAGES_KEY, JSON.stringify(lineages.value));
+      writeLocalWorld(fullPayload, () => ({
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: false }),
+        resources: { ...resources.value },
+        cjmProgress: { ...cjmProgress.value },
+        simSpeed: simSpeed.value,
+        savedAt: now,
+      }));
+      writeLocalLineages(lineages.value);
     } catch {}
   }
 
   activeLocalSaveFlush = () => {
-    if (localDirty) persistLocal();
+    persistLocal(Date.now());
   };
+
+  watch(
+    [
+      () => uiStore.theme,
+      () => uiStore.activeScreen,
+      simSpeed,
+      selectedTileIndex,
+      selectedShrineIndex,
+      gardenView,
+      labActiveNodeId,
+      labSourceTileIndex,
+      labMateNodeId,
+      labMode,
+      breeding,
+    ],
+    () => {
+      if (authStatus.value === 'ready' && !hydratingSession) {
+        persistSessionOnly(Date.now());
+      }
+    },
+    { deep: true, flush: 'sync' },
+  );
 
   let remoteTimer = null;
   function scheduleSave({ deferLocal = false } = {}) {
     autoClaimReadyCjmChapters();
     if (deferLocal) {
       localDirty = true;
+      persistSessionOnly(Date.now());
       if (!localTimer && typeof localStorage !== 'undefined') {
         localTimer = setTimeout(() => {
           localTimer = null;
-          if (!localDirty) return;
-          if (typeof requestIdleCallback === 'function') {
-            requestIdleCallback(() => {
-              if (localDirty) persistLocal();
-            }, { timeout: 1000 });
-          } else {
-            persistLocal();
-          }
-        }, 1600);
+          if (localDirty) persistLocal(Date.now());
+        }, 450);
       }
     } else {
-      persistLocal();
+      persistLocal(Date.now());
     }
     if (usingDevelopmentSession.value || !rawInitData) return;
     if (remoteTimer) clearTimeout(remoteTimer);
     remoteTimer = setTimeout(() => {
+      const now = Date.now();
       const payload = {
-        ...ecosystemRef.value.toSnapshot(),
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
         amberYield: resources.value.flora,
         resources: { ...resources.value },
         cjmProgress: { ...cjmProgress.value },
+        simSpeed: simSpeed.value,
+        savedAt: now,
       };
       void apiRequest('/api/lineages', {
         body: { action: 'saveSanctuary', sanctuary: payload },
@@ -370,24 +441,89 @@ export const useStore = defineStore('edenica', () => {
           if (res?.user) profile.value = normalizeUserSnapshot(res.user);
         })
         .catch(() => {});
-    }, 2000);
+    }, 1500);
   }
+
+  function advanceOfflineSeasons(elapsedMs, { notify = true } = {}) {
+    if (simSpeed.value <= 0 || !(elapsedMs > 0)) return 0;
+    const intervalMs = simSpeed.value >= 3 ? 1000 : 2400;
+    const count = Math.min(MAX_OFFLINE_SEASONS, Math.floor(elapsedMs / intervalMs));
+    if (count <= 0) return 0;
+
+    let waterAdded = 0;
+    let floraAdded = 0;
+    let stoneAdded = 0;
+    for (let i = 0; i < count; i++) {
+      const res = ecosystemRef.value.stepSeason({
+        physicsStepsPerGrow: i === count - 1 ? 8 : 2,
+        onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
+      });
+      waterAdded += res.harvest.water;
+      floraAdded += res.harvest.flora;
+      stoneAdded += res.harvest.stone;
+      applySeasonHarvest(res);
+    }
+
+    bumpSim();
+    scheduleSave();
+    if (notify) {
+      uiStore.addToast({
+        type: 'success',
+        title: `+${count} Offline Season${count === 1 ? '' : 's'}`,
+        message: `Harvested +${waterAdded} Water · +${floraAdded} Flora · +${stoneAdded} Stone while away.`,
+      });
+    }
+    return count;
+  }
+
+  activeVisibilityResume = (elapsedMs) => {
+    if (authStatus.value === 'ready' && !layoutPreview.value && simSpeed.value > 0 && elapsedMs >= 2400) {
+      advanceOfflineSeasons(elapsedMs, { notify: elapsedMs >= 10000 });
+    }
+  };
 
   // --- Bootstrap Session ---
   async function initializeSession() {
     authStatus.value = 'loading';
+    hydratingSession = true;
     rawInitData = readTelegramInitDataSafe();
 
-    try {
-      const savedLin = JSON.parse(localStorage.getItem(LOCAL_LINEAGES_KEY) || '[]');
-      if (Array.isArray(savedLin)) {
-        lineages.value = savedLin.filter((x) => typeof x?.genotypeHex === 'string' && x.genotypeHex.startsWith('hg01'));
+    // 1. Read local snapshots (IndexedDB + localStorage) BEFORE any network or lineage writes
+    const [idbWorld, idbLineages] = await Promise.all([
+      readIdbRecord(LOCAL_WORLD_KEY),
+      readIdbRecord(LOCAL_LINEAGES_KEY),
+    ]);
+    const lsWorld = readLocalJson(LOCAL_WORLD_KEY, null);
+    const lsLineages = readLocalJson(LOCAL_LINEAGES_KEY, []);
+    const localSession = readLocalJson(LOCAL_SESSION_KEY, null);
+
+    const pickFresherWorld = (a, b) => {
+      const validA = a && a.version === 'edenica-modular-1' && Array.isArray(a.tiles);
+      const validB = b && b.version === 'edenica-modular-1' && Array.isArray(b.tiles);
+      if (validA && !validB) return a;
+      if (validB && !validA) return b;
+      if (!validA && !validB) return null;
+      const tA = Number(a.savedAt ?? a.updatedAt) || 0;
+      const tB = Number(b.savedAt ?? b.updatedAt) || 0;
+      if (tA !== tB) return tA >= tB ? a : b;
+      return (Number(a.season) || 0) >= (Number(b.season) || 0) ? a : b;
+    };
+
+    const bestLocalWorld = pickFresherWorld(idbWorld, lsWorld);
+    const mergedLineages = new Map();
+    for (const src of [Array.isArray(idbLineages) ? idbLineages : [], Array.isArray(lsLineages) ? lsLineages : []]) {
+      for (const x of src) {
+        if (typeof x?.genotypeHex === 'string' && x.genotypeHex.startsWith('hg01') && x.nodeId && !mergedLineages.has(x.nodeId)) {
+          mergedLineages.set(x.nodeId, x);
+        }
       }
-    } catch {
-      lineages.value = [];
     }
+    lineages.value = [...mergedLineages.values()].slice(0, 80);
 
     let hydrated = false;
+    let hydratedRecord = null;
+    let needsRemoteUpload = false;
 
     if (rawInitData) {
       try {
@@ -396,12 +532,19 @@ export const useStore = defineStore('edenica', () => {
         authenticated.value = true;
         usingDevelopmentSession.value = false;
 
-        if (syncRes?.sanctuary && syncRes.sanctuary.version === 'edenica-modular-1') {
-          const norm = normalizeSanctuaryRecord(syncRes.sanctuary);
-          hydrated = ecosystemRef.value.hydrateFromSnapshot(norm);
+        const remoteWorld = syncRes?.sanctuary && syncRes.sanctuary.version === 'edenica-modular-1'
+          ? normalizeSanctuaryRecord(syncRes.sanctuary)
+          : null;
+        const chosen = pickFresherWorld(bestLocalWorld, remoteWorld);
+        if (chosen) {
+          hydrated = ecosystemRef.value.hydrateFromSnapshot(chosen);
           if (hydrated) {
-            resources.value = { ...norm.resources };
-            cjmProgress.value = { ...cjmProgress.value, ...(norm.cjmProgress || {}) };
+            hydratedRecord = chosen;
+            if (chosen.resources) resources.value = { ...resources.value, ...chosen.resources };
+            if (chosen.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...chosen.cjmProgress };
+            if (chosen === bestLocalWorld && remoteWorld !== bestLocalWorld) {
+              needsRemoteUpload = true;
+            }
           }
         }
 
@@ -430,15 +573,13 @@ export const useStore = defineStore('edenica', () => {
       usingDevelopmentSession.value = true;
     }
 
-    if (!hydrated) {
+    if (!hydrated && bestLocalWorld) {
       try {
-        const localData = JSON.parse(localStorage.getItem(LOCAL_WORLD_KEY) || 'null');
-        if (localData && localData.version === 'edenica-modular-1') {
-          hydrated = ecosystemRef.value.hydrateFromSnapshot(localData);
-          if (hydrated) {
-            if (localData.resources) resources.value = { ...resources.value, ...localData.resources };
-            if (localData.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...localData.cjmProgress };
-          }
+        hydrated = ecosystemRef.value.hydrateFromSnapshot(bestLocalWorld);
+        if (hydrated) {
+          hydratedRecord = bestLocalWorld;
+          if (bestLocalWorld.resources) resources.value = { ...resources.value, ...bestLocalWorld.resources };
+          if (bestLocalWorld.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...bestLocalWorld.cjmProgress };
         }
       } catch {
         hydrated = false;
@@ -452,24 +593,106 @@ export const useStore = defineStore('edenica', () => {
         onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
           registerLineage({ name, genotypeHex, context, generation, parentIds }),
       });
-      persistLocal();
     }
 
-    // Select first planted grove and seed the Phyto-Lab specimen
+    // Restore persisted UI & Lab session preferences
+    const savedSpeed = localSession?.simSpeed ?? hydratedRecord?.simSpeed;
+    if (savedSpeed === 0 || savedSpeed === 1 || savedSpeed === 3) {
+      simSpeed.value = savedSpeed;
+    }
+    if (localSession?.theme === 'dark' || localSession?.theme === 'light') {
+      uiStore.theme = localSession.theme;
+    }
+    if (['garden', 'lab', 'lineage'].includes(localSession?.activeScreen)) {
+      uiStore.activeScreen = localSession.activeScreen;
+    }
+    if (localSession?.labMode === 'breed' || localSession?.labMode === 'ontogenesis') {
+      labMode.value = localSession.labMode;
+    }
+    if (localSession?.breeding && typeof localSession.breeding === 'object') {
+      breeding.value = {
+        stride: ['refine', 'explore', 'wild'].includes(localSession.breeding.stride) ? localSession.breeding.stride : 'explore',
+        lockShape: Boolean(localSession.breeding.lockShape),
+        lockColor: Boolean(localSession.breeding.lockColor),
+        mutateChemistry: Boolean(localSession.breeding.mutateChemistry),
+      };
+    }
+
+    // Restore active tile, shrine & Lab specimen
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
-    if (firstGrove) {
+    const savedTileIdx = Number.isInteger(localSession?.selectedTileIndex)
+      && localSession.selectedTileIndex >= 0
+      && localSession.selectedTileIndex < ecosystemRef.value.tiles.length
+      ? localSession.selectedTileIndex
+      : null;
+
+    if (savedTileIdx !== null) {
+      selectedTileIndex.value = savedTileIdx;
+    } else if (firstGrove) {
       selectedTileIndex.value = firstGrove.tileIndex;
-      labSourceTileIndex.value = firstGrove.tileIndex;
+    }
+
+    if (
+      Number.isInteger(localSession?.selectedShrineIndex)
+      && ecosystemRef.value.tiles[localSession.selectedShrineIndex]?.unlocked
+      && ecosystemRef.value.tiles[localSession.selectedShrineIndex]?.blockType === 'shrine'
+    ) {
+      selectedShrineIndex.value = localSession.selectedShrineIndex;
+    } else if (firstGrove) {
       const feedingShrine = ecosystemRef.value.tiles[firstGrove.tileIndex]?.shrineSources?.[0]?.tileIndex;
       if (Number.isInteger(feedingShrine)) selectedShrineIndex.value = feedingShrine;
-      loadFlowerIntoLab(firstGrove.flower, firstGrove.nodeId);
+    }
+
+    const selTileObj = ecosystemRef.value.tiles[selectedTileIndex.value];
+    if (localSession?.gardenView === 'care' && ecosystemRef.value.getSpecimenSlot(selectedTileIndex.value)?.flower) {
+      gardenView.value = 'care';
+    } else if (localSession?.gardenView === 'shrine' && selTileObj?.unlocked && selTileObj?.blockType === 'shrine') {
+      gardenView.value = 'shrine';
+    } else if (localSession?.gardenView === 'build') {
+      gardenView.value = 'build';
     } else {
-      labSourceTileIndex.value = null;
-      const f0 = founderCatalog[0];
-      const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
-      seedFlw.grow(16, { physicsStepsPerGrow: 10 });
-      const reg = registerLineage({ name: f0.name, genotypeHex: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
-      loadFlowerIntoLab(seedFlw, reg.nodeId);
+      gardenView.value = 'garden';
+    }
+
+    let restoredLab = false;
+    const savedLabSnap = bestLocalWorld?.labSpecimen || hydratedRecord?.labSpecimen;
+    if (savedLabSnap?.genotypeHex) {
+      try {
+        labFlowerRef.value = markRaw(Flower.fromSnapshot(savedLabSnap, { ledgeRadius: 0.5 }));
+        labActiveNodeId.value = localSession?.labActiveNodeId || savedLabSnap.id;
+        labSourceTileIndex.value = Number.isInteger(localSession?.labSourceTileIndex) ? localSession.labSourceTileIndex : null;
+        labMateNodeId.value = localSession?.labMateNodeId || null;
+        restoredLab = true;
+      } catch {
+        restoredLab = false;
+      }
+    }
+
+    if (!restoredLab) {
+      if (firstGrove) {
+        labSourceTileIndex.value = firstGrove.tileIndex;
+        loadFlowerIntoLab(firstGrove.flower, firstGrove.nodeId);
+      } else {
+        labSourceTileIndex.value = null;
+        const f0 = founderCatalog[0];
+        const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+        seedFlw.grow(16, { physicsStepsPerGrow: 10 });
+        const reg = registerLineage({ name: f0.name, genotypeHex: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+        loadFlowerIntoLab(seedFlw, reg.nodeId);
+      }
+    }
+
+    hydratingSession = false;
+
+    // Advance elapsed offline seasons from the world snapshot's authoritative timestamp
+    const lastSavedAt = Number(hydratedRecord?.savedAt ?? hydratedRecord?.updatedAt ?? localSession?.savedAt) || 0;
+    const offlineAdvanced = hydrated && lastSavedAt > 0 && simSpeed.value > 0
+      ? advanceOfflineSeasons(Date.now() - lastSavedAt, { notify: true })
+      : 0;
+
+    if (!offlineAdvanced) {
+      if (needsRemoteUpload) scheduleSave();
+      else persistLocal(Date.now());
     }
 
     authStatus.value = 'ready';
@@ -972,12 +1195,9 @@ export const useStore = defineStore('edenica', () => {
       terraceMoisture: 0.9,
       physicsStepsPerGrow: 8,
     });
-    const firstLabGrow = cjmProgress.value.labGrows === 0;
     cjmProgress.value.labGrows += 1;
     bumpSim();
-    if (firstLabGrow) {
-      scheduleSave({ deferLocal: true });
-    }
+    scheduleSave({ deferLocal: true });
   }
 
   function regrowLabSpecimen() {
@@ -992,6 +1212,7 @@ export const useStore = defineStore('edenica', () => {
     });
     labFlowerRef.value = markRaw(fresh);
     bumpSim();
+    scheduleSave({ deferLocal: true });
   }
 
   function generateLabBreedingBatch() {
@@ -1402,6 +1623,8 @@ export const useStore = defineStore('edenica', () => {
     hasPendingAutoSeason,
     stepAutoSeasonFrame,
     stepSeason,
+    advanceOfflineSeasons,
+    persistLocal,
     togglePinTile,
     uprootTileSpecimen,
     sowFounderOnTile,

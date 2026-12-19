@@ -12,7 +12,7 @@ const CURB = TILE_SIZE * 0.09;
 const CHANNEL_RADIUS = TILE_SIZE * 0.235;
 const BRIDGE_DEPTH = CHANNEL_RADIUS * 1.4;
 const MAX_ENV_BOXES = 48;
-const SKIN_PAD_WORLD = 0.022;
+const SKIN_PAD_WORLD = 0.024;
 
 function getNeighbor(world, tile, { dx, dz }) {
   const x = tile.x + dx;
@@ -43,15 +43,8 @@ function computeCourtJoinHeight(seed) {
   return order.range(0.88, 1.14);
 }
 
-function computeCourtBayWidth(seed) {
-  const order = new DeterministicRng('order:' + seed);
-  order.int(6, 9);
-  order.range(0.69, 0.94);
-  return order.range(0.47, 0.96);
-}
-
 // Rotates parcel-local [uMin..uMax, vMin..vMax] (where +Z points along `dir`) into world XZ bounds.
-function pushOrientedBox(rawBoxes, cx, cz, dir, uMin, uMax, yMin, yMax, vMin, vMax, allowBottom) {
+function pushOrientedBox(rawBoxes, cx, cz, dir, uMin, uMax, yMin, yMax, vMin, vMax, allowBottom, distBias = 0) {
   const { dx, dz } = CARDINAL_DIRS[dir & 3];
   let minX = Infinity;
   let maxX = -Infinity;
@@ -67,15 +60,17 @@ function pushOrientedBox(rawBoxes, cx, cz, dir, uMin, uMax, yMin, yMax, vMin, vM
       if (wz > maxZ) maxZ = wz;
     }
   }
+  const midX = 0.5 * (minX + maxX);
+  const midZ = 0.5 * (minZ + maxZ);
   rawBoxes.push({
     minX: minX - SKIN_PAD_WORLD,
-    minY: yMin - SKIN_PAD_WORLD,
+    minY: yMin - (allowBottom ? SKIN_PAD_WORLD : 0),
     minZ: minZ - SKIN_PAD_WORLD,
     maxX: maxX + SKIN_PAD_WORLD,
     maxY: yMax + SKIN_PAD_WORLD,
     maxZ: maxZ + SKIN_PAD_WORLD,
     allowBottom: allowBottom ? 1 : 0,
-    distSq: cx * cx + cz * cz,
+    distSq: midX * midX + midZ * midZ + distBias,
   });
 }
 
@@ -94,8 +89,9 @@ function pushWorldBox(rawBoxes, minX, minY, minZ, maxX, maxY, maxZ, allowBottom,
 
 /**
  * Builds deterministic AABB colliders (in the specimen's local simulation coordinate frame)
- * for surrounding terrace retaining walls, lower landing decks, grove lattice screens,
- * temple shrines, colonnade pavilions, pillars, and stairways around `tileIndex`.
+ * covering the grove's own 1.32x1.32 stone foundation, planter curbs, and lattice screens,
+ * plus surrounding 5x5 terrace foundations, channel curbs, temple shrines, colonnade pavilions,
+ * gilded pillars, stairways, and bridges.
  */
 export function buildGroveEnvironmentColliders(world, tileIndex) {
   const grove = world?.tiles?.[tileIndex];
@@ -106,18 +102,48 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
   const invScale = 1 / PLANT_WORLD_SCALE;
   const gTop = BASE_FOUNDATION + grove.elevation * TIER_HEIGHT;
   const gOriginY = gTop + 0.06;
-  const groundFloorY = (0.02 - gOriginY) * invScale;
+  const groundFloorY = (0.024 - gOriginY) * invScale;
 
   const joinHeight = computeCourtJoinHeight(world.seed);
-  const bayWidth = computeCourtBayWidth(world.seed);
   const rawBoxes = [];
 
-  // 1. Grove's own seeded exposed lattice screens (matches terraceMesh.js 'frame:' stream).
+  // 1. Grove's own solid 1.32x1.32 stone masonry block & soil deck (prevents sinking through own terrace!)
+  // Soil top is gTop + 0.05; with SKIN_PAD_WORLD (0.024) this holds vertices at >= gTop + 0.074 (sim y >= 0.025).
+  pushWorldBox(
+    rawBoxes,
+    -HALF_TILE,
+    -0.6,
+    -HALF_TILE,
+    HALF_TILE,
+    gTop + 0.052,
+    HALF_TILE,
+    false,
+    0,
+  );
+
+  // 2. Grove's 4 raised stone planter curbs, outer exposed parapets, and seeded lattice screens.
   const groveNeighbors = CARDINAL_DIRS.map((d) => getNeighbor(world, grove, d));
+  const groveLandings = groveNeighbors.map(
+    (nb, i) => hasBridgeOnTile(world, nb) && !nb.waterConnections[(i + 2) % 4],
+  );
   const groveSpans = new DeterministicRng('frame:' + world.seed + ':' + grove.index);
-  let safeRadiusWorld = 0.44;
+  const safeRadiusWorld = 0.44;
+
   for (let dir = 0; dir < 4; dir++) {
     const n = groveNeighbors[dir];
+    const exposedParapet = !grove.waterConnections[dir] && (!n || (n.elevation < grove.elevation && n.blockType !== 'stair'));
+    const outerV = exposedParapet ? HALF_TILE : 0.585;
+    const curbTop = exposedParapet ? gTop + 0.098 : gTop + 0.092;
+
+    if (!groveLandings[dir]) {
+      pushOrientedBox(rawBoxes, 0, 0, dir, -0.64, 0.64, gTop, curbTop, 0.485, outerV, false, 0.01);
+    } else {
+      const gap = BRIDGE_DEPTH * 0.5;
+      pushOrientedBox(rawBoxes, 0, 0, dir, -0.58, -gap, gTop, curbTop, 0.485, outerV, false, 0.01);
+      pushOrientedBox(rawBoxes, 0, 0, dir, gap, 0.58, gTop, curbTop, 0.485, outerV, false, 0.01);
+      pushOrientedBox(rawBoxes, 0, 0, dir, -gap, gap, gTop, gTop + 0.066, HALF_TILE - 0.2, HALF_TILE, false, 0.01);
+    }
+
     if (!n || n.elevation >= grove.elevation || n.blockType === 'stair' || !groveSpans.chance(0.5)) continue;
     const screenH = groveSpans.range(0.21, 0.41);
     pushOrientedBox(
@@ -125,18 +151,18 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
       0,
       0,
       dir,
-      -0.50,
-      0.50,
-      gTop + 0.06,
-      gTop + 0.11 + screenH,
+      -0.51,
       0.51,
-      0.57,
+      gTop + 0.06,
+      gTop + 0.125 + screenH,
+      0.505,
+      0.575,
       false,
+      0.02,
     );
-    safeRadiusWorld = Math.min(safeRadiusWorld, 0.47);
   }
 
-  // 2. Surrounding 5x5 unlocked parcels: masonry walls, landing decks, and superstructures.
+  // 3. Surrounding 5x5 unlocked parcels: masonry walls, channel curbs, and superstructures.
   for (let dzTile = -2; dzTile <= 2; dzTile++) {
     for (let dxTile = -2; dxTile <= 2; dxTile++) {
       if (dxTile === 0 && dzTile === 0) continue;
@@ -151,14 +177,16 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
       const distSq = cx * cx + cz * cz;
       const kind = tile.blockType;
       const nTop = BASE_FOUNDATION + tile.elevation * TIER_HEIGHT;
-      const isWater = kind === 'canal' || kind === 'aqueduct' || kind === 'sluice';
-      const deckTop = nTop + (isWater ? -0.04 : 0.02);
+      const isPool = kind === 'canal';
+      const isChannel = kind === 'aqueduct' || kind === 'sluice';
+      const isWater = isPool || isChannel;
+      const deckTop = nTop + (isWater ? -0.035 : kind === 'grove' ? 0.052 : 0.02);
 
-      // Solid terrace masonry block (retaining cliff wall if higher, landing deck if lower/equal)
+      // Solid terrace masonry foundation block
       pushWorldBox(
         rawBoxes,
         cx - HALF_TILE,
-        -0.5,
+        -0.6,
         cz - HALF_TILE,
         cx + HALF_TILE,
         deckTop,
@@ -167,130 +195,118 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
         distSq,
       );
 
-      if (Math.abs(dxTile) <= 1 && Math.abs(dzTile) <= 1 && deckTop > gOriginY + 0.05) {
-        safeRadiusWorld = Math.min(safeRadiusWorld, HALF_TILE - SKIN_PAD_WORLD - 0.04);
+      const neighbors = CARDINAL_DIRS.map((d) => getNeighbor(world, tile, d));
+
+      // Raised perimeter curbs on adjacent 3x3 parcels so drooping branches drape over stone rims
+      if (Math.abs(dxTile) <= 1 && Math.abs(dzTile) <= 1) {
+        if (isWater) {
+          // Closed channel/pool stone bank curbs (nTop + 0.12)
+          for (let dir = 0; dir < 4; dir++) {
+            if (tile.waterConnections[dir]) continue;
+            pushOrientedBox(rawBoxes, cx, cz, dir, -HALF_TILE, HALF_TILE, nTop - 0.14, nTop + 0.122, HALF_TILE - CURB, HALF_TILE, false);
+          }
+          // Aqueduct & sluice corner masonry piers / bollards
+          if (isChannel) {
+            const reach = HALF_TILE - CHANNEL_RADIUS;
+            const mid = (HALF_TILE + CHANNEL_RADIUS) * 0.5;
+            for (let dir = 0; dir < 4; dir++) {
+              const hasBollard = tile.waterConnections[dir] && tile.waterConnections[(dir + 3) % 4];
+              const pierTop = hasBollard ? nTop + 0.235 : nTop + 0.065;
+              pushOrientedBox(
+                rawBoxes,
+                cx,
+                cz,
+                dir,
+                mid - reach * 0.5,
+                mid + reach * 0.5,
+                nTop - 0.14,
+                pierTop,
+                mid - reach * 0.5,
+                mid + reach * 0.5,
+                false,
+              );
+            }
+          }
+        } else if (kind === 'grove') {
+          for (let dir = 0; dir < 4; dir++) {
+            pushOrientedBox(rawBoxes, cx, cz, dir, -0.58, 0.58, nTop, nTop + 0.095, 0.485, HALF_TILE, false);
+          }
+        } else if (kind !== 'stair') {
+          for (let dir = 0; dir < 4; dir++) {
+            const nb = neighbors[dir];
+            const exposed = !tile.waterConnections[dir] && (!nb || (nb.elevation < tile.elevation && nb.blockType !== 'stair'));
+            if (exposed) {
+              pushOrientedBox(rawBoxes, cx, cz, dir, -HALF_TILE, HALF_TILE, nTop, nTop + 0.098, HALF_TILE - CURB, HALF_TILE, false);
+            }
+          }
+        }
       }
 
       if (kind === 'shrine' || kind === 'pavilion') {
         const temple = kind === 'shrine';
         const detail = new DeterministicRng(kind + ':' + world.seed + ':' + tile.index);
         const spans = new DeterministicRng('frame:' + world.seed + ':' + tile.index);
-        const neighbors = CARDINAL_DIRS.map((d) => getNeighbor(world, tile, d));
-        const landings = neighbors.map((nb, i) => hasBridgeOnTile(world, nb) && !nb.waterConnections[(i + 2) % 4]);
         const links = neighbors.map((nb) => nb?.elevation === tile.elevation && nb.blockType === kind);
         const joinedHall = !temple && links.some(Boolean);
         const roofType = joinedHall ? 'terrace' : spans.pick(temple ? ['vault', 'terrace'] : ['vault', 'awning', 'terrace']);
-        if (roofType !== 'awning' && !temple) spans.chance(0.4);
 
         const h = temple ? detail.range(0.98, 1.28) : joinHeight;
-        const radius = temple ? 0.10 : 0.087;
-        const inset = HALF_TILE - radius * 1.6 - 0.075;
         const roofY = nTop + h + 0.12;
-        const colHalf = radius * 1.55;
+        const roofTop = roofY + (roofType === 'awning' ? 0.20 : temple ? 0.54 : 0.42);
+        const bodyHalf = temple ? 0.625 : 0.61;
 
-        // 4 corner columns
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            pushWorldBox(
-              rawBoxes,
-              cx + sx * inset - colHalf,
-              nTop,
-              cz + sz * inset - colHalf,
-              cx + sx * inset + colHalf,
-              roofY,
-              cz + sz * inset + colHalf,
-              false,
-              distSq,
-            );
-          }
-        }
-
-        // Temple inner sanctuary cella
-        if (temple) {
-          pushWorldBox(
-            rawBoxes,
-            cx - 0.26,
-            nTop,
-            cz - 0.26,
-            cx + 0.26,
-            roofY,
-            cz + 0.26,
-            false,
-            distSq,
-          );
-        }
-
-        // Side screens & intermediate columns on closed facades
-        const bays = Math.max(1, Math.round((2 * inset) / bayWidth));
-        for (let dir = 0; dir < 4; dir++) {
-          const nb = neighbors[dir];
-          const joined = !temple && nb?.blockType === 'pavilion' && nb.elevation === tile.elevation;
-          const entrance = tile.waterConnections[dir] || landings[dir] || nb?.blockType === 'stair' || dir === tile.facing;
-          if (!entrance && !joined) {
-            if (temple || spans.chance(0.7)) {
-              const screenH = h * (temple ? 0.69 : 0.38);
-              pushOrientedBox(rawBoxes, cx, cz, dir, -inset, inset, nTop + 0.12, nTop + 0.19 + screenH, inset - 0.05, inset + 0.05, false);
-            } else if (bays > 1) {
-              for (let i = 1; i < bays; i++) {
-                const u = inset * ((2 * i) / bays - 1);
-                pushOrientedBox(rawBoxes, cx, cz, dir, u - colHalf, u + colHalf, nTop, roofY, inset - colHalf, inset + colHalf, false);
-              }
-            }
-          }
-        }
-
-        // Roof entablature & vault/terrace cap (elevated obstacle: allowBottom = true)
-        const roofTop = roofY + (roofType === 'awning' ? 0.18 : temple ? 0.50 : 0.38);
-        const roofHalf = roofType === 'awning' ? inset + 0.04 : 0.61;
+        // Solid architectural envelope from plinth through colonnade/sanctum to roof crest
+        // so branches wrap around sacred shrines and pavilions without poking through columns or roofs.
         pushWorldBox(
           rawBoxes,
-          cx - roofHalf,
-          roofY - 0.04,
-          cz - roofHalf,
-          cx + roofHalf,
+          cx - bodyHalf,
+          nTop,
+          cz - bodyHalf,
+          cx + bodyHalf,
           roofTop,
-          cz + roofHalf,
-          true,
-          distSq,
+          cz + bodyHalf,
+          false,
+          distSq - 0.05,
         );
       } else if (kind === 'pillar') {
         const detail = new DeterministicRng('pillar:' + world.seed + ':' + tile.index);
-        const neighbors = CARDINAL_DIRS.map((d) => getNeighbor(world, tile, d));
         const links = neighbors.map((nb) => nb?.elevation === tile.elevation && nb.blockType === 'pillar');
         const hasLink = links.some(Boolean);
         const shaft = hasLink ? joinHeight : detail.range(0.76, 1.46);
-        const colR = detail.range(0.106, 0.156) * 1.5;
+        const colR = detail.range(0.106, 0.156) * 1.6 + 0.02;
 
-        pushWorldBox(rawBoxes, cx - 0.27, nTop, cz - 0.27, cx + 0.27, nTop + 0.11, cz + 0.27, false, distSq);
+        pushWorldBox(rawBoxes, cx - 0.28, nTop, cz - 0.28, cx + 0.28, nTop + 0.115, cz + 0.28, false, distSq);
         pushWorldBox(
           rawBoxes,
           cx - colR,
           nTop + 0.10,
           cz - colR,
           cx + colR,
-          nTop + shaft + (hasLink ? 0.44 : 0.31),
+          nTop + shaft + (hasLink ? 0.45 : 0.33),
           cz + colR,
           false,
           distSq,
         );
         for (let dir = 0; dir < 4; dir++) {
           if (!links[dir]) continue;
-          pushOrientedBox(rawBoxes, cx, cz, dir, -0.15, 0.15, nTop + 0.12 + shaft, nTop + 0.25 + shaft, 0, HALF_TILE, true);
+          pushOrientedBox(rawBoxes, cx, cz, dir, -0.16, 0.16, nTop + 0.12 + shaft, nTop + 0.26 + shaft, 0, HALF_TILE, true);
         }
       } else if (kind === 'stair') {
         const back = getNeighbor(world, tile, CARDINAL_DIRS[(tile.facing + 2) % 4]);
         const rise = back && back.elevation > tile.elevation ? (back.elevation - tile.elevation) * TIER_HEIGHT : 0;
         if (rise > 0.01) {
-          for (let s = 0; s < 3; s++) {
-            const v0 = -HALF_TILE + (s / 3) * TILE_SIZE;
-            const v1 = -HALF_TILE + ((s + 1) / 3) * TILE_SIZE;
-            const stepTop = nTop + rise * (1 - s / 3) + 0.12;
-            pushOrientedBox(rawBoxes, cx, cz, tile.facing, -0.58, 0.58, nTop, stepTop, v0, v1, false);
+          for (let s = 0; s < 5; s++) {
+            const v0 = -HALF_TILE + (s / 5) * TILE_SIZE;
+            const v1 = -HALF_TILE + ((s + 1) / 5) * TILE_SIZE;
+            const stepTop = nTop + rise * (1 - s / 5) + 0.17;
+            pushOrientedBox(rawBoxes, cx, cz, tile.facing, -0.60, 0.60, nTop, stepTop, v0, v1, false);
           }
         }
-      } else if (hasBridgeOnTile(world, tile)) {
+      }
+
+      if (hasBridgeOnTile(world, tile)) {
         const bridgeDir = tile.waterConnections[0] ? 0 : 1;
-        const spanHalf = CHANNEL_RADIUS + CURB * 0.7;
+        const spanHalf = CHANNEL_RADIUS + CURB * 0.75;
         pushOrientedBox(
           rawBoxes,
           cx,
@@ -299,9 +315,9 @@ export function buildGroveEnvironmentColliders(world, tileIndex) {
           -spanHalf,
           spanHalf,
           nTop,
-          nTop + BRIDGE_DEPTH * 0.48,
-          -BRIDGE_DEPTH * 0.5,
-          BRIDGE_DEPTH * 0.5,
+          nTop + BRIDGE_DEPTH * 0.52,
+          -BRIDGE_DEPTH * 0.52,
+          BRIDGE_DEPTH * 0.52,
           true,
         );
       }
