@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Restore apical branching silhouettes and lively continuous tissue relaxation
+    Files changed: src/flower/{flower,physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Fixed blobby plant silhouettes and muted idle relaxation by: (1) restoring quadratic apical dominance (`0.18 + apexSignal ** 2`) in `Flower.grow()` so shoot tips extrude distinct branches/stems instead of inflating flanks uniformly, (2) restoring oriented local face-normal emergence (`outY += tropismBias * normalLength * 0.65`) in `seedNewVertex` (still clamped to architectural colliders), (3) restoring `iter % 2` self-separation with `edgePasses = 2` in `step()` so branches stay separated without over-freezing stored strain before `relax()`, and (4) restoring lively continuous `relax()` tropism creep (`* 28`, stiffness `.085`, mirrored in `idleWorker.js` `f = env.params.x / 128`) with balanced gravity (`0.12 + 0.14*(1-turg) + 0.12*r`) and subtle radial crown spreading. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Rebalance upright stem buoyancy vs cantilever gravity and rebind hydrated flower handles in BabylonDiorama
     Files changed: src/flower/{physicsXPBD,idleWorker}.js, src/components/diorama/BabylonDiorama.vue
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
