@@ -4,6 +4,7 @@ import { BABYLON_AQUEDUCT_PRESETS } from '../../src/flower/contextChemistry.js';
 import { Flower } from '../../src/flower/flower.js';
 import { Genotype } from '../../src/flower/genotype.js';
 import { Hypergraph } from '../../src/flower/hypergraph.js';
+import { PhysicsXPBD } from '../../src/flower/physicsXPBD.js';
 
 describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
   it('preserves spherical Euler characteristic (V - E + F = 2) and closed half-edges across all rewrite families', () => {
@@ -328,4 +329,51 @@ it('balances gravity and hydraulic head without hyper-stretching stems, preserve
   expect(packed.params[4]).toBeCloseTo(-0.9, 5);
   expect(packed.params[5]).toBe(1);
   expect(packed.params.slice(8, 15)).toEqual(new Float32Array([0.14, -1.5, -2.0, 0, 2.0, 2.5, 2.0]));
+});
+
+it('caps idle solver steps per frame, sleeps once settled, wakes on growth and keeps the weeping rim load continuous', () => {
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(30, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 6 });
+  const p = plant.physics;
+  p.relax(1 / 60);
+
+  // A slow 12.5 FPS frame must not pay for a five-step backlog.
+  const tropism = vi.spyOn(p, 'applyTropism');
+  p.relax(0.08);
+  expect(tropism).toHaveBeenCalledTimes(2);
+  tropism.mockClear();
+  p.relax(0.08, undefined, { maxSteps: 1 });
+  expect(tropism).toHaveBeenCalledTimes(1);
+  tropism.mockRestore();
+
+  // Sub-threshold motion for 45 steps puts the tissue to sleep without moving it.
+  for (let f = 0; f < 50; f++) p.relax(1 / 60, undefined, { sleepSpeed: 1 });
+  expect(p.sleeping).toBe(true);
+  const frozen = p.py.slice();
+  expect(p.relax(1 / 60, undefined, { sleepSpeed: 1 })).toBe(false);
+  expect(p.py).toEqual(frozen);
+
+  // Growth replaces the reference pose and wakes the solver.
+  plant.grow(1, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 6 });
+  expect(p.relax(1 / 60)).toBe(true);
+  expect(p.sleeping).toBe(false);
+
+  // Weeping load is continuous across the rim (no chatter source).
+  const probe = new PhysicsXPBD({ ledgeRadius: 0.42 });
+  const rim = probe.ledgeRadius + 0.08;
+  const load = (r: number) => {
+    probe.px[1] = r; probe.py[1] = 0.05; probe.pz[1] = 0;
+    probe.invMass[1] = 1; probe.tropism[1] = -0.2; probe.turgor[1] = 0.7;
+    probe.count = 2;
+    probe.applyTropism(1);
+    return [probe.px[1] - r, probe.py[1] - 0.05];
+  };
+  const inside = load(rim - 1e-4);
+  const outside = load(rim + 1e-4);
+  expect(Math.abs(inside[0] - outside[0])).toBeLessThan(0.01);
+  expect(Math.abs(inside[1] - outside[1])).toBeLessThan(0.01);
 });

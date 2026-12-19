@@ -83,13 +83,19 @@ export function createIdleCompute() {
         worker.onmessage=({data})=>{
           if (data.ready) { ready=true; return; }
           if (data.error || !pending || !data.every(Number.isFinite)) return fail();
-          const {pose,solver,revision}=pending;
+          const {pose,solver,revision,steps}=pending;
           pending=null;
           if (solver.reference!==pose || solver.solveVersion!==revision) return;
+          let speedSq=0;
           for (let i=1;i<solver.count;i++) {
-            solver.px[i]=data[i*8]; solver.py[i]=data[i*8+1]; solver.pz[i]=data[i*8+2];
-            pose.lastX[i]=data[i*8+4]; pose.lastY[i]=data[i*8+5]; pose.lastZ[i]=data[i*8+6];
+            const x=data[i*8], y=data[i*8+1], z=data[i*8+2];
+            const lx=data[i*8+4], ly=data[i*8+5], lz=data[i*8+6];
+            const v2=(x-lx)**2+(y-ly)**2+(z-lz)**2;
+            if (v2>speedSq) speedSq=v2;
+            solver.px[i]=x; solver.py[i]=y; solver.pz[i]=z;
+            pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }
+          solver._trackMotion?.(speedSq,steps);
           solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };
         worker.postMessage({warmup:true});
@@ -105,7 +111,7 @@ export function createIdleCompute() {
       const init=owner!==p || version!==p.solveVersion ? packTissue(p) : null;
       owner=p;
       version=p.solveVersion;
-      pending={pose:p.reference,solver:p,revision:version,start:performance.now()};
+      pending={pose:p.reference,solver:p,revision:version,steps,start:performance.now()};
       worker.postMessage({init,steps},init ? Object.values(init).map(a=>a.buffer) : []);
       p.accumulator-=steps/60;
       return true;

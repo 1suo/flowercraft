@@ -16,7 +16,8 @@
     "test:e2e": "vitest run tests/e2e",
     "test:api-types": "tsc -p tsconfig.api.json",
     "test:staging-readiness": "node --use-env-proxy scripts/staging-readiness.mjs",
-    "profile:chemistry": "node scripts/profile-chemistry.mjs"
+    "profile:chemistry": "node scripts/profile-chemistry.mjs",
+    "profile:relaxation": "node scripts/profile-relaxation.mjs"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",

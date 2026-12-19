@@ -42,17 +42,20 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
         p.z+=p.z*spread;
       }
     }else{
+      // Smooth arching/trailing blend across the rim band (RIM_BAND = .06).
       let uprightVy=upLift-grav;
-      var weepV=vec3f(0.);
       let rim=env.params.y+.08;
-      if(r<rim){
+      let outer=smoothstep(0.,1.,clamp((r-rim+.06)/.12,0.,1.));
+      var weepV=vec3f(0.);
+      if(outer<1.){
         var dir=p.xz/max(r,.0001);
         if(r<=.0001){dir=vec2f(cos(f32(i)*2.4),sin(f32(i)*2.4));}
-        let archFade=.45+.55*(1.-r/rim);
-        weepV=vec3f(dir.x*.92*archFade,.14*t.x-grav*.42,dir.y*.92*archFade);
-      }else{
-        let s=(.08/(1.+(r-rim)*2.5))/r;
-        weepV=vec3f(p.x*s,t.y*1.05-grav,p.z*s);
+        let archFade=(.45+.55*(1.-r/rim))*(1.-outer);
+        weepV=vec3f(dir.x*.92*archFade,(.14*t.x-grav*.42)*(1.-outer),dir.y*.92*archFade);
+      }
+      if(outer>0.){
+        let s=(.08/(1.+(r-rim)*2.5))/r*outer;
+        weepV+=vec3f(p.x*s,(t.y*1.05-grav)*outer,p.z*s);
       }
       p.x+=f*weeping*weepV.x;
       p.z+=f*weeping*weepV.z;

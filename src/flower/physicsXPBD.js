@@ -1,6 +1,13 @@
 import { config } from '../config.js';
 import { clamp } from './determinism.js';
 
+// Half-width of the weeping rim blend band (simulation units).
+export const RIM_BAND = 0.06;
+// Margin around the live tissue bounds when culling environment boxes.
+const BOX_CULL_MARGIN = 0.3;
+// Verlet contact-list skin as a fraction of the separation radius.
+const CONTACT_SKIN = 0.5;
+
 // Growth solves a reproducible reference pose. Idle Verlet integration continues
 // on the live coordinates with the same edge, hinge and planter constraints.
 export class PhysicsXPBD {
@@ -105,7 +112,6 @@ export class PhysicsXPBD {
     this.invMass = grow(this.invMass);
     this.tropism = grow(this.tropism);
     this.turgor = grow(this.turgor);
-    this.bins = new Int32Array(nextCap*3);
     this.capacity = nextCap;
   }
 
@@ -206,23 +212,26 @@ export class PhysicsXPBD {
   }
 
   _clampPointToEnvironment(x, y, z, ax = x, ay = y, az = z) {
+    this._clampPoint(x, y, z, ax, ay, az, this.envBoxes, this.envBoxCount);
+  }
+
+  // Same planter, floor and AABB rules against an explicit (possibly culled) box list.
+  _clampPoint(x, y, z, ax, ay, az, boxes, boxCount) {
     const ledgeR = this.ledgeRadius;
     const wallR = ledgeR + 0.06;
     const floorY = Math.min(-0.02, this.groundFloorY);
-    const r = Math.sqrt(x * x + z * z);
-    if (r < ledgeR) {
+    const r2 = x * x + z * z;
+    if (r2 < ledgeR * ledgeR) {
       if (y < 0.03) y = 0.03;
     } else {
       if (y < floorY) y = floorY;
-      if (y < 0.02 && r < wallR) {
-        const scaleOut = wallR / Math.max(1e-4, r);
+      if (y < 0.02 && r2 < wallR * wallR) {
+        const scaleOut = wallR / Math.max(1e-4, Math.sqrt(r2));
         x *= scaleOut;
         z *= scaleOut;
       }
     }
 
-    const boxCount = this.envBoxCount;
-    const boxes = this.envBoxes;
     if (boxCount > 0 && !(y >= 0.09 && x * x + z * z < this.envSafeRadiusSq)) {
       for (let b = 0; b < boxCount; b++) {
         const o = b * 7;
@@ -281,7 +290,9 @@ export class PhysicsXPBD {
     this._clampedZ = z;
   }
 
-  relax(dt, accelerator) {
+  // Options: maxSteps caps 60 Hz solver steps per call (no backlog catch-up);
+  // sleepSpeed is the per-step peak vertex speed below which tissue may sleep.
+  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5 } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
     const h = 1 / 60;
     let initializedPose = false;
@@ -349,31 +360,77 @@ export class PhysicsXPBD {
     this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
     if (this.accumulator < h) return initializedPose;
     const pose = this.reference;
+    // Settled tissue sleeps until growth, chemistry or architecture changes
+    // its reference, rest lengths or colliders.
+    this._sleepSpeedSq = sleepSpeed * sleepSpeed;
+    if (this.sleeping) {
+      if (this._sleepPose === pose && this._sleepVersion === this.solveVersion) {
+        this.accumulator = 0;
+        return initializedPose;
+      }
+      this.wake();
+    }
     if (accelerator?.advance(this)) return true;
+    // Never catch up a backlog: slow frames would otherwise pay for more
+    // solver steps exactly when the main thread is already behind.
+    const budget = Math.max(1, maxSteps) * h;
+    if (this.accumulator > budget) this.accumulator = budget;
+    const { px, py, pz, turgor, count } = this;
+    const { x: rx, y: ry, z: rz, lastX, lastY, lastZ } = pose;
+    const invL2 = 1 / (this.baseEdgeLength * this.baseEdgeLength);
+    const hh = h * h;
     while (this.accumulator >= h) {
       this.accumulator -= h;
       // Dissipate stored strain without injecting periodic forces. Turgid
       // tissue resists displacement more strongly than dehydrated tissue.
-      for (let i=1; i<this.count; i++) {
-        const x = this.px[i], y = this.py[i], z = this.pz[i];
+      let speedSq = 0;
+      for (let i = 1; i < count; i++) {
+        const x = px[i], y = py[i], z = pz[i];
+        const vx = x - lastX[i], vy = y - lastY[i], vz = z - lastZ[i];
+        const v2 = vx * vx + vy * vy + vz * vz;
+        if (v2 > speedSq) speedSq = v2;
+        const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
         // Strain stiffening limits deflection without a hard position clamp.
-        const strainSq = ((x-pose.x[i])**2 + (y-pose.y[i])**2 + (z-pose.z[i])**2)
-          / (this.baseEdgeLength*this.baseEdgeLength);
-        const spring = (.22 + .45*this.turgor[i] + .8*strainSq) * h*h;
-        this.px[i] += .30*(x-pose.lastX[i]) + spring*(pose.x[i]-x);
-        this.py[i] += .30*(y-pose.lastY[i]) + spring*(pose.y[i]-y);
-        this.pz[i] += .30*(z-pose.lastZ[i]) + spring*(pose.z[i]-z);
-        pose.lastX[i] = x;
-        pose.lastY[i] = y;
-        pose.lastZ[i] = z;
+        const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
+        const spring = (.22 + .45 * turgor[i] + .8 * strainSq) * hh;
+        px[i] = x + .30 * vx + spring * ox;
+        py[i] = y + .30 * vy + spring * oy;
+        pz[i] = z + .30 * vz + spring * oz;
+        lastX[i] = x;
+        lastY[i] = y;
+        lastZ[i] = z;
       }
       // Growth loads persist between divisions. Let the tissue creep toward
       // equilibrium under the same local light, turgor and tropism signals.
-      this.applyTropism(this.baseEdgeLength * h*h * 34);
-      this.projectConstraints(.14, true, .085, 1);
+      this.applyTropism(this.baseEdgeLength * hh * 34);
+      // Contacts change slowly at idle speeds: separate on alternate steps
+      // with doubled strength to keep the same average push.
+      const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
+      this.projectConstraints(.14, separate === 1, .085, 1, 2);
+      this._trackMotion(speedSq, 1);
     }
     this._poseRevision++;
     return true;
+  }
+
+  // Per-step peak vertex speed (squared). Sustained sub-threshold motion is
+  // invisible creep, so the solver stops until something changes.
+  _trackMotion(speedSq, steps) {
+    if (speedSq < (this._sleepSpeedSq ?? 0)) {
+      this._calmSteps = (this._calmSteps ?? 0) + steps;
+      if (this._calmSteps >= 45) {
+        this.sleeping = true;
+        this._sleepPose = this.reference;
+        this._sleepVersion = this.solveVersion;
+      }
+    } else {
+      this._calmSteps = 0;
+    }
+  }
+
+  wake() {
+    this.sleeping = false;
+    this._calmSteps = 0;
   }
 
   hasVertex(id) {
@@ -619,14 +676,6 @@ export class PhysicsXPBD {
         this.adjEdges[cb] = e;
       }
 
-      const desiredHeads = 2 ** Math.ceil(Math.log2(Math.max(4, 4 * n)));
-      if (!this.heads || this.heads.length !== desiredHeads) {
-        this.heads = new Int32Array(desiredHeads);
-      }
-      if (!this.next || this.next.length < n) {
-        this.next = new Int32Array(this.capacity);
-      }
-
       this._syncedRevision = hypergraph.topologyRevision;
     }
 
@@ -743,22 +792,28 @@ export class PhysicsXPBD {
           pz[i] = z + z * spread;
         }
       } else {
+        // Blend the arching (inside) and trailing (outside) loads across a
+        // band around the rim. A hard switch makes rim vertices chatter forever.
         const uprightVy = upLift - grav;
+        const edge = clamp((r - rim + RIM_BAND) / (2 * RIM_BAND), 0, 1);
+        const outer = edge * edge * (3 - 2 * edge);
         let weepVx = 0;
         let weepVz = 0;
         let weepVy = 0;
-        if (r < rim) {
+        if (outer < 1) {
+          const inner = 1 - outer;
           const rx = r > 1e-4 ? x / r : Math.cos(i * 2.4);
           const rz = r > 1e-4 ? z / r : Math.sin(i * 2.4);
-          const archFade = 0.45 + 0.55 * (1 - r / rim);
+          const archFade = (0.45 + 0.55 * (1 - r / rim)) * inner;
           weepVx = rx * 0.92 * archFade;
           weepVz = rz * 0.92 * archFade;
-          weepVy = 0.14 * turg - grav * 0.42;
-        } else {
-          const s = (0.08 / (1 + (r - rim) * 2.5)) / r;
-          weepVx = x * s;
-          weepVz = z * s;
-          weepVy = trop * 1.05 - grav;
+          weepVy = (0.14 * turg - grav * 0.42) * inner;
+        }
+        if (outer > 0) {
+          const s = (0.08 / (1 + (r - rim) * 2.5)) / r * outer;
+          weepVx += x * s;
+          weepVz += z * s;
+          weepVy += (trop * 1.05 - grav) * outer;
         }
         px[i] = x + forceScale * weeping * weepVx;
         pz[i] = z + forceScale * weeping * weepVz;
@@ -767,10 +822,8 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 1) {
+  projectConstraints(alpha, separate, strength, edgePasses = 1, separationScale = 1) {
     const n = this.count;
-    const repulseR = this.baseEdgeLength * 0.52;
-    const repulseR2 = repulseR * repulseR;
     const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeC, hingeD, hingeRest, hingeCount } = this;
 
     // 2. Structural edge distance constraints (primary shape authority)
@@ -830,87 +883,28 @@ export class PhysicsXPBD {
     }
 
     // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
-    if (separate && this.heads) {
-      const pushScale = strength * .24 * (.35 + alpha * .65);
-      const { heads, next, px, py, pz, bins } = this;
-      const invRepulseR = 1 / repulseR;
-      if (n <= 96) {
-        for (let i = 1; i < n; i++) {
-          for (let j = 0; j < i; j++) {
-            const dx = px[i] - px[j];
-            if (Math.abs(dx) >= repulseR) continue;
-            const dy = py[i] - py[j];
-            if (Math.abs(dy) >= repulseR) continue;
-            const dz = pz[i] - pz[j];
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 >= repulseR2 || this.isAdjacent(i, j)) continue;
-            const d = Math.sqrt(d2);
-            const push = (repulseR - d) * pushScale;
-            const sx = d ? dx / d * push : push;
-            const sy = d ? dy / d * push : 0;
-            const sz = d ? dz / d * push : 0;
-            px[i] += sx; py[i] += sy; pz[i] += sz;
-            if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
-          }
-        }
-      } else {
-        const mask = heads.length - 1;
-        heads.fill(-1);
-        for (let i = 0; i < n; i++) {
-          // Insert after querying so every pair is processed once.
-          const x = bins[3 * i] = Math.floor(px[i] * invRepulseR);
-          const y = bins[3 * i + 1] = Math.floor(py[i] * invRepulseR);
-          const z = bins[3 * i + 2] = Math.floor(pz[i] * invRepulseR);
-          for (let u = x - 1; u <= x + 1; u++) {
-            const hu = Math.imul(u, 73856093);
-            for (let v = y - 1; v <= y + 1; v++) {
-              const huv = hu ^ Math.imul(v, 19349663);
-              for (let w = z - 1; w <= z + 1; w++) {
-                for (let j = heads[(huv ^ Math.imul(w, 83492791)) & mask]; j >= 0; j = next[j]) {
-                  if (bins[3 * j] !== u || bins[3 * j + 1] !== v || bins[3 * j + 2] !== w) continue;
-                  const dx = px[i] - px[j];
-                  if (Math.abs(dx) >= repulseR) continue;
-                  const dy = py[i] - py[j];
-                  if (Math.abs(dy) >= repulseR) continue;
-                  const dz = pz[i] - pz[j];
-                  const d2 = dx * dx + dy * dy + dz * dz;
-                  if (d2 >= repulseR2 || this.isAdjacent(i, j)) continue;
-                  const d = Math.sqrt(d2);
-                  const push = (repulseR - d) * pushScale;
-                  const sx = d ? dx / d * push : push;
-                  const sy = d ? dy / d * push : 0;
-                  const sz = d ? dz / d * push : 0;
-                  px[i] += sx; py[i] += sy; pz[i] += sz;
-                  if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
-                }
-              }
-            }
-          }
-          const key = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
-          next[i] = heads[key];
-          heads[key] = i;
-        }
-      }
+    if (separate && this._syncedRevision !== -1) {
+      this._separate(strength * .24 * (.35 + alpha * .65) * separationScale);
     }
 
     // 5. Stone planter basin, masonry wall cascade boundary & surrounding architectural colliders
     px[0] = 0;
     py[0] = 0.02;
     pz[0] = 0;
+    const boxCount = this._cullEnvironmentBoxes();
+    const boxes = this._localBoxes;
     const anchorX = this.reference ? this.reference.lastX : this.prevPx;
     const anchorY = this.reference ? this.reference.lastY : this.prevPy;
     const anchorZ = this.reference ? this.reference.lastZ : this.prevPz;
     for (let i = 1; i < n; i++) {
-      this._clampPointToEnvironment(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i]);
+      this._clampPoint(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i], boxes, boxCount);
       px[i] = this._clampedX;
       py[i] = this._clampedY;
       pz[i] = this._clampedZ;
     }
 
     // 5b. Structural edge-span collision pushout so triangles drape over stone corners, curbs, and roofs
-    const boxCount = this.envBoxCount;
     if (boxCount > 0) {
-      const boxes = this.envBoxes;
       const safeR2 = this.envSafeRadiusSq;
       const sampleCount = strength > 0.5 ? 3 : 1;
       for (let e = 0; e < edgeCount; e++) {
@@ -920,6 +914,22 @@ export class PhysicsXPBD {
         const wA = invMass[a];
         const wB = invMass[b];
         if (wA + wB === 0) continue;
+        // The safe crown cylinder is convex: spans with both ends inside it
+        // cannot sample a collider.
+        const ax = px[a], ay = py[a], az = pz[a];
+        const bx = px[b], by = py[b], bz = pz[b];
+        if (ay >= 0.09 && by >= 0.09 && ax * ax + az * az < safeR2 && bx * bx + bz * bz < safeR2) continue;
+        // Samples lie inside the span's bounds: skip spans touching no box.
+        const sMinX = ax < bx ? ax : bx, sMaxX = ax < bx ? bx : ax;
+        const sMinY = ay < by ? ay : by, sMaxY = ay < by ? by : ay;
+        const sMinZ = az < bz ? az : bz, sMaxZ = az < bz ? bz : az;
+        let touches = false;
+        for (let k = 0; k < boxCount; k++) {
+          const o = k * 7;
+          if (sMaxX > boxes[o] && sMinX < boxes[o + 3] && sMaxY > boxes[o + 1] && sMinY < boxes[o + 4]
+            && sMaxZ > boxes[o + 2] && sMinZ < boxes[o + 5]) { touches = true; break; }
+        }
+        if (!touches) continue;
 
         for (let sIdx = 0; sIdx < sampleCount; sIdx++) {
           const t = sampleCount === 1 ? 0.5 : (sIdx + 1) * 0.25;
@@ -976,6 +986,174 @@ export class PhysicsXPBD {
     }
   }
 
+  // Keep only architectural boxes near the live tissue, preserving their order.
+  // Returns 0 when every vertex sits inside the safe crown cylinder, since
+  // neither vertices nor spans between them can then be tested against boxes.
+  _cullEnvironmentBoxes() {
+    const total = this.envBoxCount;
+    if (total === 0) return 0;
+    const { px, py, pz, count, envBoxes, envSafeRadiusSq } = this;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    let exposed = false;
+    for (let i = 1; i < count; i++) {
+      const x = px[i], y = py[i], z = pz[i];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+      if (!exposed && !(y >= 0.09 && x * x + z * z < envSafeRadiusSq)) exposed = true;
+    }
+    if (!exposed) return 0;
+    const m = BOX_CULL_MARGIN;
+    minX -= m; minY -= m; minZ -= m;
+    maxX += m; maxY += m; maxZ += m;
+    if (!this._localBoxes || this._localBoxes.length < total * 7) this._localBoxes = new Float32Array(total * 7);
+    const out = this._localBoxes;
+    let kept = 0;
+    for (let b = 0; b < total; b++) {
+      const o = b * 7;
+      if (envBoxes[o] >= maxX || envBoxes[o + 3] <= minX
+        || envBoxes[o + 1] >= maxY || envBoxes[o + 4] <= minY
+        || envBoxes[o + 2] >= maxZ || envBoxes[o + 5] <= minZ) continue;
+      const d = kept * 7;
+      for (let k = 0; k < 7; k++) out[d + k] = envBoxes[o + k];
+      kept++;
+    }
+    return kept;
+  }
+
+  // Non-adjacent separation. Small meshes scan pairs directly. Larger meshes
+  // keep a Verlet contact list (non-adjacent pairs within R + skin) built with
+  // a spatial hash and reused until a vertex has moved half the skin, so idle
+  // steps touch only near-contact pairs instead of 27 hash cells per vertex.
+  _separate(pushScale) {
+    const n = this.count;
+    const { px, py, pz } = this;
+    const repulseR = this.baseEdgeLength * 0.52;
+    const repulseR2 = repulseR * repulseR;
+    if (n <= 96) {
+      for (let i = 1; i < n; i++) {
+        for (let j = 0; j < i; j++) {
+          const dx = px[i] - px[j];
+          if (Math.abs(dx) >= repulseR) continue;
+          const dy = py[i] - py[j];
+          if (Math.abs(dy) >= repulseR) continue;
+          const dz = pz[i] - pz[j];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 >= repulseR2 || this.isAdjacent(i, j)) continue;
+          const d = Math.sqrt(d2);
+          const push = (repulseR - d) * pushScale;
+          const sx = d ? dx / d * push : push;
+          const sy = d ? dy / d * push : 0;
+          const sz = d ? dz / d * push : 0;
+          px[i] += sx; py[i] += sy; pz[i] += sz;
+          if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
+        }
+      }
+      return;
+    }
+    if (!this._contactsValid(n, repulseR * CONTACT_SKIN * 0.5)) this._buildContacts(n, repulseR * (1 + CONTACT_SKIN));
+    const pairI = this._pairI, pairJ = this._pairJ, pairCount = this._pairCount;
+    for (let k = 0; k < pairCount; k++) {
+      const i = pairI[k];
+      const j = pairJ[k];
+      const dx = px[i] - px[j];
+      if (dx >= repulseR || dx <= -repulseR) continue;
+      const dy = py[i] - py[j];
+      if (dy >= repulseR || dy <= -repulseR) continue;
+      const dz = pz[i] - pz[j];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= repulseR2) continue;
+      const d = Math.sqrt(d2);
+      const push = (repulseR - d) * pushScale;
+      const sx = d ? dx / d * push : push;
+      const sy = d ? dy / d * push : 0;
+      const sz = d ? dz / d * push : 0;
+      px[i] += sx; py[i] += sy; pz[i] += sz;
+      if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
+    }
+  }
+
+  _contactsValid(n, halfSkin) {
+    if (this._pairTopology !== this._syncedRevision || this._pairVertices !== n || !this._pairX) return false;
+    const { px, py, pz } = this;
+    const bx = this._pairX, by = this._pairY, bz = this._pairZ;
+    const limit = halfSkin * halfSkin;
+    for (let i = 0; i < n; i++) {
+      const dx = px[i] - bx[i], dy = py[i] - by[i], dz = pz[i] - bz[i];
+      if (dx * dx + dy * dy + dz * dz > limit) return false;
+    }
+    return true;
+  }
+
+  // Spatial hash with insertion after querying: pairs come out once, ordered
+  // by the later vertex, matching the Gauss-Seidel order of a direct scan.
+  _buildContacts(n, radius) {
+    const { px, py, pz } = this;
+    const radius2 = radius * radius;
+    const desiredHeads = 2 ** Math.ceil(Math.log2(Math.max(4, 4 * n)));
+    if (!this._heads || this._heads.length !== desiredHeads) this._heads = new Int32Array(desiredHeads);
+    if (!this._next || this._next.length < n) {
+      this._next = new Int32Array(this.capacity);
+      this._bins = new Int32Array(this.capacity * 3);
+    }
+    if (!this._pairX || this._pairX.length < n) {
+      this._pairX = new Float32Array(this.capacity);
+      this._pairY = new Float32Array(this.capacity);
+      this._pairZ = new Float32Array(this.capacity);
+    }
+    if (!this._pairI) {
+      this._pairI = new Uint16Array(1024);
+      this._pairJ = new Uint16Array(1024);
+    }
+    const heads = this._heads, next = this._next, bins = this._bins;
+    const inv = 1 / radius;
+    const mask = heads.length - 1;
+    heads.fill(-1);
+    let pairI = this._pairI, pairJ = this._pairJ, count = 0;
+    for (let i = 0; i < n; i++) {
+      const x = bins[3 * i] = Math.floor(px[i] * inv);
+      const y = bins[3 * i + 1] = Math.floor(py[i] * inv);
+      const z = bins[3 * i + 2] = Math.floor(pz[i] * inv);
+      for (let u = x - 1; u <= x + 1; u++) {
+        const hu = Math.imul(u, 73856093);
+        for (let v = y - 1; v <= y + 1; v++) {
+          const huv = hu ^ Math.imul(v, 19349663);
+          for (let w = z - 1; w <= z + 1; w++) {
+            for (let j = heads[(huv ^ Math.imul(w, 83492791)) & mask]; j >= 0; j = next[j]) {
+              if (bins[3 * j] !== u || bins[3 * j + 1] !== v || bins[3 * j + 2] !== w) continue;
+              const dx = px[i] - px[j];
+              const dy = py[i] - py[j];
+              const dz = pz[i] - pz[j];
+              if (dx * dx + dy * dy + dz * dz >= radius2 || this.isAdjacent(i, j)) continue;
+              if (count === pairI.length) {
+                const gi = new Uint16Array(count * 2); gi.set(pairI); pairI = gi;
+                const gj = new Uint16Array(count * 2); gj.set(pairJ); pairJ = gj;
+              }
+              pairI[count] = i;
+              pairJ[count] = j;
+              count++;
+            }
+          }
+        }
+      }
+      const key = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+      next[i] = heads[key];
+      heads[key] = i;
+    }
+    this._pairI = pairI;
+    this._pairJ = pairJ;
+    this._pairCount = count;
+    this._pairX.set(px.subarray(0, n));
+    this._pairY.set(py.subarray(0, n));
+    this._pairZ.set(pz.subarray(0, n));
+    this._pairTopology = this._syncedRevision;
+    this._pairVertices = n;
+  }
+
   exportCoordinatesById() {
     const out = {};
     for (let i = 0; i < this.count; i++) {
@@ -1011,5 +1189,6 @@ export class PhysicsXPBD {
       this.prevPz[idx] = z;
     }
     this._poseRevision++;
+    this.wake();
   }
 }

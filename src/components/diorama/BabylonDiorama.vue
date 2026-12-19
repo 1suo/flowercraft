@@ -35,6 +35,11 @@ import { PLANT_WORLD_SCALE } from '../../world/environmentColliders.js';
 import { createIdleCompute } from '../../flower/idleCompute.js';
 let computeOwner;
 const compute = createIdleCompute();
+// Background relaxation: one solver step per call every third frame; sleeps
+// below 1e-3 edge lengths per step (about 0.5 px/s at overview zoom).
+const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 1.6e-4 };
+const BACKGROUND_RELAX_INTERVAL = 3;
+let relaxFrame = 0;
 const store = useStore();
 const uiStore = useUiStore();
 
@@ -354,6 +359,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
   }
 
   updateTargets(eco);
+  relaxFrame++;
   const selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
   if (computeOwner !== selected) {
     // Cancel late GPU writes before the previous plant returns to CPU steps.
@@ -391,7 +397,18 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
     const lerp = growthProgress(slot.flower, nowMs, handle.fast);
     const focused = store.caring && store.selectedTileIndex === tileIndex;
-    const moved = slot.flower.physics.relax(dt, focused ? compute : undefined);
+    // Background beds are small on screen: relax them at a third of the rate
+    // (one solver step every third frame, staggered by bed) and let them sleep
+    // at a coarser speed. Same trajectory and equilibrium, just slower.
+    let moved = false;
+    handle.relaxDt = (handle.relaxDt || 0) + dt;
+    if (focused) {
+      moved = slot.flower.physics.relax(handle.relaxDt, compute);
+      handle.relaxDt = 0;
+    } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
+      moved = slot.flower.physics.relax(handle.relaxDt, undefined, BACKGROUND_RELAX);
+      handle.relaxDt = 0;
+    }
     if (handle.stateKey === stateKey) {
       if (moved || !handle.unfolded) {
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp);
