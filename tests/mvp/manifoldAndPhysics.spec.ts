@@ -65,7 +65,10 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     expect(finalMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .0025);
     expect(finalMotion).toBeLessThan(lateMotion);
     expect(vine.physics.getVertexPosition(0)).toEqual(root);
-    expect(vine.toSnapshot()).toEqual(saved);
+    // Relaxation only changes the saved live pose, never the growth reference or biology.
+    const withoutPose = ({ pose, settled, ...rest }: any) => rest;
+    expect(withoutPose(vine.toSnapshot())).toEqual(withoutPose(saved));
+    expect(vine.toSnapshot().pose).not.toEqual(saved.pose);
 
     // Next growth step must interpolate smoothly from previous settled state -> new settled state
     vine.grow(1, { terraceLight: 0.76, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
@@ -376,4 +379,47 @@ it('caps idle solver steps per frame, sleeps once settled, wakes on growth and k
   const outside = load(rim + 1e-4);
   expect(Math.abs(inside[0] - outside[0])).toBeLessThan(0.01);
   expect(Math.abs(inside[1] - outside[1])).toBeLessThan(0.01);
+});
+
+it('restores the relaxed live pose and settled state from snapshots instead of relaxing again', () => {
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(30, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 6 });
+  for (let f = 0; f < 600; f++) plant.tickIdlePhysics();
+  for (let f = 0; f < 50; f++) plant.physics.relax(1 / 60, undefined, { sleepSpeed: 1 });
+  expect(plant.physics.sleeping).toBe(true);
+
+  const snap = JSON.parse(JSON.stringify(plant.toSnapshot()));
+  expect(snap.pose).toBeTruthy();
+  expect(snap.settled).toBe(true);
+  const restored = Flower.fromSnapshot(snap, { ledgeRadius: 0.42 });
+  const p = restored.physics, q = plant.physics;
+  expect(p.sleeping).toBe(true);
+  for (let i = 1; i < q.count; i++) {
+    expect(Math.abs(p.px[i] - q.px[i])).toBeLessThan(2e-4);
+    expect(Math.abs(p.reference!.y[i] - q.reference!.y[i])).toBeLessThan(2e-4);
+  }
+  expect(restored.toSnapshot().coordinates).toEqual(plant.toSnapshot().coordinates);
+  // Next growth starts from the restored on-screen pose.
+  restored.grow(1, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 6 });
+  for (let i = 1; i < q.count; i++) expect(Math.abs(p.prevPx[i] - q.px[i])).toBeLessThan(2e-4);
+});
+
+it('keeps pre-existing tissue anchored through a growth step and continues from the drawn interpolation', () => {
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(40, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
+  const p = plant.physics;
+  p.relax(1 / 60);
+  // Simulate a view that had drawn 40% of the previous unfolding.
+  const drawn = Array.from({ length: p.count }, (_, i) => p.prevPx[i] * .6 + p.px[i] * .4);
+  p.displayProgress = .4;
+  plant.grow(1, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
+  for (let i = 1; i < drawn.length; i++) expect(p.prevPx[i]).toBeCloseTo(drawn[i], 5);
 });

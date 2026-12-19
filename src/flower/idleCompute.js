@@ -92,6 +92,7 @@ export function createIdleCompute() {
             const lx=data[i*8+4], ly=data[i*8+5], lz=data[i*8+6];
             const v2=(x-lx)**2+(y-ly)**2+(z-lz)**2;
             if (v2>speedSq) speedSq=v2;
+            solver.prevPx[i]+=x-solver.px[i]; solver.prevPy[i]+=y-solver.py[i]; solver.prevPz[i]+=z-solver.pz[i];
             solver.px[i]=x; solver.py[i]=y; solver.pz[i]=z;
             pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }

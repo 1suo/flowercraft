@@ -139,6 +139,9 @@ export class Flower {
     this.physics.snapshotPreviousPositions();
 
     for (let s = 0; s < steps; s++) {
+      // Vertices present before this step's divisions keep their growth pose
+      // anchored during the solve (see PhysicsXPBD.step anchorCount).
+      const settledCount = this.physics.count;
       this.age++;
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
@@ -274,7 +277,7 @@ export class Flower {
 
       // 4. Relax 3D manifold coordinates with SoA XPBD
       this.physics.syncFromFlower(this.hypergraph, this.cells);
-      this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight });
+      this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight, anchorCount: settledCount });
 
       // 5. Evaluate natural ecological fitness & seed condensation
       this.evaluateFitness(terraceLight, terraceMoisture);
@@ -537,9 +540,8 @@ export class Flower {
   }
 
   toRenderBuffers(lerp = 1.0) {
-    const tRaw = clamp01(lerp);
-    // Smoothstep easing for graceful unfolding of new leaves, stems, and petals
-    const t = tRaw * tRaw * (3 - 2 * tRaw);
+    // Linear blend, matching tissueMotion.growthEase (no per-step pulse).
+    const t = clamp01(lerp);
     const invT = 1 - t;
 
     if (this.physics._syncedRevision !== this.hypergraph.topologyRevision) {
@@ -646,6 +648,8 @@ export class Flower {
       expressedGenes: [...this.expressedGenes],
       fitness: { ...this.fitness },
       coordinates: includeCoordinates ? this.physics.exportCoordinatesById() : undefined,
+      pose: includeCoordinates ? this.physics.exportLivePoseById() : undefined,
+      settled: includeCoordinates && this.physics.sleeping ? true : undefined,
     };
   }
 
@@ -680,6 +684,8 @@ export class Flower {
     if (snapshot?.coordinates) {
       flower.physics.importCoordinatesById(snapshot.coordinates);
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
+      // Resume the relaxed pose the player last saw (older saves lack it).
+      if (snapshot.pose) flower.physics.restoreLivePose(snapshot.pose, snapshot.settled === true);
     } else {
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
       flower.physics.step(8);

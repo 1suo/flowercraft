@@ -7,6 +7,8 @@ export const RIM_BAND = 0.06;
 const BOX_CULL_MARGIN = 0.3;
 // Verlet contact-list skin as a fraction of the separation radius.
 const CONTACT_SKIN = 0.5;
+// Per-iteration pull of pre-existing vertices toward their previous growth pose.
+export const GROWTH_ANCHOR = 0.5;
 
 // Growth solves a reproducible reference pose. Idle Verlet integration continues
 // on the live coordinates with the same edge, hinge and planter constraints.
@@ -158,9 +160,24 @@ export class PhysicsXPBD {
   snapshotPreviousPositions() {
     // Animate from the currently displayed pose, but grow from the reference
     // pose so elapsed wall time cannot affect development or seed replay.
-    this.prevPx.set(this.px);
-    this.prevPy.set(this.py);
-    this.prevPz.set(this.pz);
+    // displayProgress is the eased interpolation weight the view last drew
+    // (prev -> live). Starting from that blend keeps the mesh continuous when
+    // a growth step lands before the previous unfolding finished.
+    const t = this.displayProgress ?? 1;
+    if (t >= 1) {
+      this.prevPx.set(this.px);
+      this.prevPy.set(this.py);
+      this.prevPz.set(this.pz);
+    } else {
+      const { px, py, pz, prevPx, prevPy, prevPz } = this;
+      const from = 1 - Math.max(0, t);
+      for (let i = 0; i < this.count; i++) {
+        prevPx[i] = prevPx[i] * from + px[i] * (1 - from);
+        prevPy[i] = prevPy[i] * from + py[i] * (1 - from);
+        prevPz[i] = prevPz[i] * from + pz[i] * (1 - from);
+      }
+    }
+    this.displayProgress = undefined;
     this.previousReference = this.reference;
     if (this.reference) {
       this.px.set(this.reference.x);
@@ -408,6 +425,7 @@ export class PhysicsXPBD {
       const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
       this.projectConstraints(.14, separate === 1, .085, 1, 2);
       this._trackMotion(speedSq, 1);
+      this._carryUnfoldStart(lastX, lastY, lastZ);
     }
     this._poseRevision++;
     return true;
@@ -425,6 +443,19 @@ export class PhysicsXPBD {
       }
     } else {
       this._calmSteps = 0;
+    }
+  }
+
+  // The view draws prev + t * (live - prev). Shifting prev by each live
+  // relaxation step keeps (prev - live) equal to the growth offset, so live
+  // relaxation is shown at full speed and only the growth change itself is
+  // interpolated: no per-season ramp or pause in the visible motion.
+  _carryUnfoldStart(fromX, fromY, fromZ) {
+    const { px, py, pz, prevPx, prevPy, prevPz, count } = this;
+    for (let i = 1; i < count; i++) {
+      prevPx[i] += px[i] - fromX[i];
+      prevPy[i] += py[i] - fromY[i];
+      prevPz[i] += pz[i] - fromZ[i];
     }
   }
 
@@ -747,17 +778,36 @@ export class PhysicsXPBD {
   }
 
   // Establish the next developmental pose before resuming idle integration.
-  step(iterations = 14, { lightDirectionY = 1.0 } = {}) {
+  // anchorCount: vertices that already existed before this growth step. They
+  // are pulled back toward their previous reference each iteration, so a
+  // division reshapes its neighbourhood while the rest of the tissue drifts
+  // gradually across steps instead of jumping every season.
+  step(iterations = 14, { lightDirectionY = 1.0, anchorCount = 0, anchorStrength = GROWTH_ANCHOR } = {}) {
     const n = this.count;
     if (n <= 1) return;
 
     this.lightDirectionY = lightDirectionY;
+    const anchored = Math.min(anchorCount, n);
+    let ax = null, ay = null, az = null;
+    if (anchored > 1 && anchorStrength > 0) {
+      ax = this.px.slice(0, anchored);
+      ay = this.py.slice(0, anchored);
+      az = this.pz.slice(0, anchored);
+    }
+    const { px, py, pz } = this;
     const totalIters = Math.max(4, iterations * 3);
     for (let iter = 0; iter < totalIters; iter++) {
       const progress = iter / Math.max(1, totalIters - 1);
       const alpha = 1.0 - progress * 0.88;
 
       this.applyTropism(alpha * this.baseEdgeLength / 30);
+      if (ax) {
+        for (let i = 1; i < anchored; i++) {
+          px[i] += (ax[i] - px[i]) * anchorStrength;
+          py[i] += (ay[i] - py[i]) * anchorStrength;
+          pz[i] += (az[i] - pz[i]) * anchorStrength;
+        }
+      }
       this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 1);
     }
     this._poseRevision++;
@@ -1164,6 +1214,77 @@ export class PhysicsXPBD {
       ];
     }
     return out;
+  }
+
+  // Relaxed live pose (what the player sees) when it differs from the growth
+  // reference. Saved next to the reference so a reload resumes the settled
+  // shape instead of relaxing again from the growth pose.
+  exportLivePoseById() {
+    if (!this.reference) return undefined;
+    const out = {};
+    for (let i = 0; i < this.count; i++) {
+      out[this.indexToId[i]] = [
+        Math.round(this.px[i] * 10000) / 10000,
+        Math.round(this.py[i] * 10000) / 10000,
+        Math.round(this.pz[i] * 10000) / 10000,
+      ];
+    }
+    return out;
+  }
+
+  // Call after importCoordinatesById + syncFromFlower. The imported positions
+  // become the growth reference; the live pose resumes at rest (zero velocity)
+  // and, if it was settled when saved, starts asleep.
+  restoreLivePose(coords, settled = false) {
+    if (!coords || typeof coords !== 'object') return false;
+    const n = this.count;
+    const ref = {
+      x: this.px.slice(), y: this.py.slice(), z: this.pz.slice(), count: n,
+      lastX: null, lastY: null, lastZ: null,
+    };
+    let restored = 0;
+    for (const [key, vec] of Object.entries(coords)) {
+      const id = Number(key);
+      const idx = Number.isInteger(id) && id >= 0 && id < this._idToIdx.length ? this._idToIdx[id] : -1;
+      if (idx < 1 || idx >= n || !Array.isArray(vec) || vec.length < 3) continue;
+      const x = Number(vec[0]), y = Number(vec[1]), z = Number(vec[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      this.px[idx] = x; this.py[idx] = y; this.pz[idx] = z;
+      restored++;
+    }
+    if (!restored) return false;
+    this.prevPx.set(this.px);
+    this.prevPy.set(this.py);
+    this.prevPz.set(this.pz);
+    ref.lastX = this.px.slice();
+    ref.lastY = this.py.slice();
+    ref.lastZ = this.pz.slice();
+    this.reference = ref;
+    this.previousReference = null;
+    this.accumulator = 0;
+    this.wake();
+    if (settled) {
+      this.sleeping = true;
+      this._sleepPose = ref;
+      this._sleepVersion = this.solveVersion;
+    }
+    this._poseRevision++;
+    return true;
+  }
+
+  // Return to the growth reference (e.g. before re-settling legacy saves).
+  discardLivePose() {
+    if (!this.reference) return;
+    this.px.set(this.reference.x);
+    this.py.set(this.reference.y);
+    this.pz.set(this.reference.z);
+    this.prevPx.set(this.px);
+    this.prevPy.set(this.py);
+    this.prevPz.set(this.pz);
+    this.reference = null;
+    this.previousReference = null;
+    this.wake();
+    this._poseRevision++;
   }
 
   importCoordinatesById(coords = {}) {

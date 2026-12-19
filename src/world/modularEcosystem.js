@@ -876,6 +876,7 @@ export class EdenicaModularEcosystem {
     this._syncAllEnvironmentColliders();
     for (const slot of this.specimensByTile.values()) {
       if (slot.flower?.physics?.needsEnvironmentSettle?.()) {
+        slot.flower.physics.discardLivePose();
         slot.flower.physics.step(8);
         slot.flower.physics.snapshotPreviousPositions();
       }

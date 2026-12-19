@@ -1,8 +1,24 @@
-// Spread the visible growth over most of a season. A paused clock still
-// allows the current step to finish and the solver to continue relaxing.
-export function growthProgress(flower, now, fast = false) {
+// Spread the visible growth over the interval until the next growth step so
+// the mesh moves continuously instead of pulsing once per season. The third
+// argument is the duration in ms (legacy boolean: fast 900 ms / normal 2200 ms).
+// A paused clock still allows the current step to finish and relaxation to continue.
+export function growthProgress(flower, now, duration = 2200) {
   if (!flower.lastGrowAt) return 1;
-  return Math.min(1, Math.max(0, (now - flower.lastGrowAt) / (fast ? 900 : 2200)));
+  const ms = duration === true ? 900 : duration === false ? 2200 : Math.max(1, duration);
+  return Math.min(1, Math.max(0, (now - flower.lastGrowAt) / ms));
+}
+
+// Linear blend weight shared with Flower.toRenderBuffers. Linear motion over
+// the whole season interval has no per-step acceleration/deceleration pulse.
+export function growthEase(progress) {
+  return Math.min(1, Math.max(0, progress));
+}
+
+// Views low-pass the drawn pose with this time constant. Vertex slots are
+// append-only, so the filter state survives divisions and topology rebuilds.
+export const DISPLAY_SMOOTHING_SEC = 0.12;
+export function displaySmoothing(dt) {
+  return dt > 0 ? 1 - Math.exp(-dt / DISPLAY_SMOOTHING_SEC) : 1;
 }
 
 // Topology and pigments are unchanged between biological steps. Stream only
@@ -10,51 +26,64 @@ export function growthProgress(flower, now, fast = false) {
 // Plant materials use flatShading (normals from screen-space derivatives), so
 // vertex normals are rebuilt only when topology or colours are rebuilt, not
 // per frame. The bounding sphere is derived from the vertex bounds in one pass.
-export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1) {
+// smoothing (0..1] moves each drawn vertex that fraction toward its target
+// (prev -> live blend); 1 draws the target exactly.
+export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1, smoothing = 1) {
   const { px, py, pz, prevPx, prevPy, prevPz, faceIndices, count } = physics;
-  const t = progress * progress * (3 - 2 * progress);
+  const t = growthEase(progress);
   const from = 1 - t;
-  const geometry = mesh.geometry;
-  const position = geometry.getAttribute('position');
-  const out = position.array;
-  const corners = Math.min(faceIndices.length, out.length / 3);
+  // Remember what is targeted on screen so the next growth step starts from it.
+  physics.displayProgress = t;
+
+  let display = mesh.userData.tissueDisplay;
+  if (!display || display.physics !== physics || display.x.length < count) {
+    const cap = Math.max(64, physics.capacity || count);
+    const grown = { physics, count: 0, x: new Float32Array(cap), y: new Float32Array(cap), z: new Float32Array(cap) };
+    if (display && display.physics === physics) {
+      grown.x.set(display.x.subarray(0, display.count));
+      grown.y.set(display.y.subarray(0, display.count));
+      grown.z.set(display.z.subarray(0, display.count));
+      grown.count = display.count;
+    }
+    display = mesh.userData.tissueDisplay = grown;
+  }
+  const dx = display.x, dy = display.y, dz = display.z;
+  const filtered = smoothing < 1 ? Math.min(display.count, count) : 0;
+  const keep = 1 - smoothing;
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  if (t >= 1) {
-    for (let k = 0, o = 0; k < corners; k++, o += 3) {
-      const i = faceIndices[k];
-      out[o] = px[i];
-      out[o + 1] = py[i];
-      out[o + 2] = pz[i];
+  for (let i = 0; i < count; i++) {
+    let x = t >= 1 ? px[i] : prevPx[i] * from + px[i] * t;
+    let y = t >= 1 ? py[i] : prevPy[i] * from + py[i] * t;
+    let z = t >= 1 ? pz[i] : prevPz[i] * from + pz[i] * t;
+    if (i < filtered) {
+      x = dx[i] * keep + x * smoothing;
+      y = dy[i] * keep + y * smoothing;
+      z = dz[i] * keep + z * smoothing;
     }
-    for (let i = 0; i < count; i++) {
-      const x = px[i], y = py[i], z = pz[i];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-  } else {
-    for (let k = 0, o = 0; k < corners; k++, o += 3) {
-      const i = faceIndices[k];
-      const x = prevPx[i] * from + px[i] * t;
-      const y = prevPy[i] * from + py[i] * t;
-      const z = prevPz[i] * from + pz[i] * t;
-      out[o] = x;
-      out[o + 1] = y;
-      out[o + 2] = z;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
+    dx[i] = x;
+    dy[i] = y;
+    dz[i] = z;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  display.count = count;
+
+  const position = mesh.geometry.getAttribute('position');
+  const out = position.array;
+  const corners = Math.min(faceIndices.length, out.length / 3);
+  for (let k = 0, o = 0; k < corners; k++, o += 3) {
+    const i = faceIndices[k];
+    out[o] = dx[i];
+    out[o + 1] = dy[i];
+    out[o + 2] = dz[i];
   }
   position.needsUpdate = true;
-  setBoundingSphere(geometry, minX, minY, minZ, maxX, maxY, maxZ);
+  setBoundingSphere(mesh.geometry, minX, minY, minZ, maxX, maxY, maxZ);
   if (!blooms?.visible) return;
   const points = blooms.geometry.getAttribute('position');
   const bloomOut = points.array;
@@ -63,9 +92,7 @@ export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1)
   let bMaxX = -Infinity, bMaxY = -Infinity, bMaxZ = -Infinity;
   for (let k = 0, o = 0; k < indices.length && o < bloomOut.length; k++, o += 3) {
     const i = indices[k];
-    const x = prevPx[i] * from + px[i] * t;
-    const y = prevPy[i] * from + py[i] * t + lift;
-    const z = prevPz[i] * from + pz[i] * t;
+    const x = dx[i], y = dy[i] + lift, z = dz[i];
     bloomOut[o] = x;
     bloomOut[o + 1] = y;
     bloomOut[o + 2] = z;

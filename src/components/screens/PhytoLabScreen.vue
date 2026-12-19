@@ -362,7 +362,7 @@
 import { createIdleCompute } from "../../flower/idleCompute.js";
 const compute = createIdleCompute();
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
+import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useStore } from '../../store/index.js';
@@ -479,6 +479,7 @@ let marker = null;
 let bloomPoints = null;
 let lastSignature = '';
 let unfolded = true;
+let easeFrames = 0;
 
 function rebuildPedestalScene() {
   if (!scene) return;
@@ -537,11 +538,17 @@ function syncStudioSpecimen(now, dt = 0) {
   const flw = store.labFlowerRef;
   if (!flw) return;
 
-  const lerp = growthProgress(flw, now);
+  // Auto-growth fires every 2.2 s: unfold over nearly that whole interval.
+  const lerp = growthProgress(flw, now, 2090);
   const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}:${flw._stateMutationRev}`;
   const moved = flw.physics.relax(dt, compute);
   if (sig === lastSignature && flowerMesh) {
-    if (moved || !unfolded) updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp);
+    // Keep easing a few frames after motion stops so the low-pass settles.
+    if (moved || !unfolded) easeFrames = 30;
+    if (easeFrames > 0) {
+      easeFrames--;
+      updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt));
+    }
     unfolded = lerp >= 1;
     return;
   }
@@ -549,6 +556,7 @@ function syncStudioSpecimen(now, dt = 0) {
   unfolded = lerp >= 1;
 
   const buffers = flw.toRenderBuffers(lerp);
+  flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
     const geo = new THREE.BufferGeometry();
@@ -625,6 +633,9 @@ function syncStudioSpecimen(now, dt = 0) {
   } else {
     bloomPoints.visible = false;
   }
+  // Draw through the per-vertex low-pass so divisions stay continuous.
+  updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt));
+  easeFrames = 30;
 }
 
 function updateStudioSize() {

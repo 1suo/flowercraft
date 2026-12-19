@@ -40,6 +40,13 @@ const compute = createIdleCompute();
 const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 1.6e-4 };
 const BACKGROUND_RELAX_INTERVAL = 3;
 let relaxFrame = 0;
+
+// Unfold each growth step over (almost) the whole automatic season interval
+// used by the frame loop, so consecutive steps blend into continuous motion.
+function growthIntervalMs() {
+  const sec = store.simSpeed >= 3 ? 1.0 : (store.caring || store.controllingShrine) ? 8 : 2.4;
+  return sec * 950;
+}
 const store = useStore();
 const uiStore = useUiStore();
 
@@ -50,7 +57,7 @@ const hoverPos = ref({ x: 0, y: 0 });
 
 import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
-import { growthProgress, updateTissuePositions } from './tissueMotion.js';
+import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from './tissueMotion.js';
 import { terraceMaterial } from './terraceMaterial.js';
 
 const seasonTime = { value: 0 };
@@ -394,8 +401,8 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     }
 
     const stateKey = `${store.lastCare?.index === tileIndex ? store.lastCare.time : 0}:${slot.flower.id}:${slot.flower.age}:${slot.flower.hypergraph.topologyRevision}`;
-    if (handle.stateKey !== stateKey) handle.fast = store.simSpeed >= 3;
-    const lerp = growthProgress(slot.flower, nowMs, handle.fast);
+    if (handle.stateKey !== stateKey) handle.growMs = growthIntervalMs();
+    const lerp = growthProgress(slot.flower, nowMs, handle.growMs);
     const focused = store.caring && store.selectedTileIndex === tileIndex;
     // Background beds are small on screen: relax them at a third of the rate
     // (one solver step every third frame, staggered by bed) and let them sleep
@@ -410,14 +417,18 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       handle.relaxDt = 0;
     }
     if (handle.stateKey === stateKey) {
-      if (moved || !handle.unfolded) {
-        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp);
+      // Keep easing a few frames after motion stops so the low-pass settles.
+      if (moved || !handle.unfolded) handle.easeFrames = 30;
+      if (handle.easeFrames > 0) {
+        handle.easeFrames--;
+        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
       }
       handle.unfolded = lerp >= 1;
       continue;
     }
 
     const buffers = slot.flower.toRenderBuffers(lerp);
+    slot.flower.physics.displayProgress = growthEase(lerp);
     const geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
     if (!posAttr || posAttr.array.length !== buffers.positions.length) {
@@ -465,6 +476,9 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       handle.bloomPoints.visible = false;
     }
 
+    // Draw through the per-vertex low-pass so divisions stay continuous.
+    updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
+    handle.easeFrames = 30;
     handle.stateKey = stateKey;
     handle.unfolded = lerp >= 1.0;
   }
