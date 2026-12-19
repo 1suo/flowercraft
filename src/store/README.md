@@ -3,11 +3,12 @@
 New gardens start in Cultivation. showCare selects a living specimen. tendPlant spends eight Flora and credits plantsTended only after uptake succeeds.
 
 ## Overview
-Provides the unified **Edenica** Pinia store (`index.js`), theme and CJM screen navigation state (`uiStore.js`), and the generated TON DNA Store v5 contract ABI (`DnaStore_DnaStore.ts`).
+Provides the unified **Edenica** Pinia store (`index.js`), durable `IndexedDB` + quota-safe `localStorage` session persistence (`localPersistence.js`), theme and CJM screen navigation state (`uiStore.js`), and the generated TON DNA Store v5 contract ABI (`DnaStore_DnaStore.ts`).
 
 ## Modules
+- `localPersistence.js`: Dual local storage layer backed by `IndexedDB` (`edenica-sanctuary-v2` object store `kv`, bypassing the 5 MB `localStorage` ceiling on mature gardens) paired with synchronous `localStorage` mirrors (`edenica:world:v2`, `edenica:lineages:v2`, `edenica:session:v2`) and automatic coordinate-stripped compact fallback on `QuotaExceededError`.
 - `index.js` (`useStore`):
-  - **Dual-Mode Session Bootstrap (`initializeSession`)**: Detects Telegram Mini App `initData` via `retrieveRawInitData()`. Inside Telegram, syncs `/api/sync` and hydrates cloud `edenica-modular-1` sanctuary + `hg01` lineage records from `/api/lineages`. In standalone browsers, hydrates immediately from `localStorage` (`edenica:world:v2`, `edenica:lineages:v2`) or populates founder groves on a fresh `7×7` seeded world.
+  - **Dual-Mode Session Bootstrap & Offline Catch-Up (`initializeSession`, `advanceOfflineSeasons`)**: Reads `IndexedDB` + `localStorage` first (guarded by `hydratingSession` so early lineage registration never overwrites saved worlds), reconciles local vs `/api/lineages` cloud snapshots inside Telegram Mini Apps by `savedAt`/`season`, restores full UI & Phyto-Lab session state (`theme`, `activeScreen`, `simSpeed`, `selectedTileIndex`, `selectedShrineIndex`, `gardenView`, `labSpecimen`, `labActiveNodeId`, `labSourceTileIndex`, `labMateNodeId`, `labMode`, `breeding`), and advances bounded offline seasons (`advanceOfflineSeasons`, up to `60` seasons per absence at `1.0s/season` Fast or `2.4s/season` Gentle when `simSpeed > 0`) for time elapsed while closed or backgrounded.
   - **Sanctuary Economy & CJM Milestones**: Tracks `resources` (`water`, `flora`, `stone`), `cjmProgress`, and reactive `cjmState` / `sanctuaryLevel`, automatically granting resource rewards as each of the 5 CJM chapters completes.
   - **Zero-Proxy Modular World & Phyto-Lab Hosting**: Wraps both `EdenicaModularEcosystem` (`ecosystemRef`) and the close-up `Phyto-Lab` specimen (`labFlowerRef`) in `shallowRef(markRaw(...))`, driving projections (`worldStats`, `tilesView`, `selectedTile`, `aqueductSummary`, `labTelemetry`) through `simRevision`.
   - **3-Tab CJM & Diegetic Shrine Chemistry Actions**:
@@ -35,7 +36,7 @@ Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves
 
 ## Garden modes
 
-`setGardenMode` pauses automatic seasons and persists the existing naturalSelectionEnabled flag. Succession enables the flag and Cultivation clears it. No season passes during a switch. The [ecosystem](../world/README.md) computes the mode, irrigatedPlants and nurserySlots in getStats. Live garden clocks call `stepAutoSeasonFrame` to spread multi-plant growth across frames, and continuous growth ticks defer `localStorage` writes to idle time with `pagehide`/`visibilitychange` flushes. The lab remains an isolated experiment in either mode.
+`setGardenMode` pauses automatic seasons and persists the existing naturalSelectionEnabled flag. Succession enables the flag and Cultivation clears it. No season passes during a switch. The [ecosystem](../world/README.md) computes the mode, irrigatedPlants and nurserySlots in getStats. Live garden clocks call `stepAutoSeasonFrame` across active tabs to spread multi-plant growth across frames, flushing deferred world/session saves (`450 ms` timer + synchronous UI watcher + `beforeunload`/`pagehide`/`visibilitychange`) and catching up elapsed seasons on tab/window resume (`advanceOfflineSeasons`). The lab remains an isolated experiment in either mode.
 
 ## Layout ownership
 

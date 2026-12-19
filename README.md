@@ -9,7 +9,7 @@ The [tissue engine](src/flower/README.md) derives turgor from mobile compounds. 
 3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
 4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh continues relaxing under light and tissue pressure between growth steps. The care camera adapts to overhanging tissue.
 
-Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`localStorage` + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
+Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`IndexedDB` + quota-safe `localStorage` persistence + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 
 ## Tech Stack
 - **Frontend:** Vue 3 (Composition API) + Vite + Pinia + Tailwind CSS (`Plus Jakarta Sans`, `Cinzel`, `JetBrains Mono`)
@@ -54,7 +54,7 @@ flowchart LR
 
 ### 1. Four-Screen Customer Journey Map (CJM)
 
-The guide starts with building, then leads through growth, selection, spring chemistry and expansion. Actions count in any order. Garden seasons advance automatically while the garden is visible. Lab growth runs on its own copy and pauses for cell inspection and breeding. Keeping a seedling preserves its genotype and chemistry, while planting tests that genotype under current garden conditions.
+The guide starts with building, then leads through growth, selection, spring chemistry and expansion. Actions count in any order. Automatic garden seasons continue across tabs and advance bounded offline catch-up seasons while the app is closed or backgrounded. Lab growth runs on its own copy and pauses for cell inspection and breeding. Keeping a seedling preserves its genotype and chemistry, while planting tests that genotype under current garden conditions.
 
 1. **Garden & Shrine Chemistry** — Place a grove on a highlighted terrace. Tap any Temple Spring Shrine in the 3D garden to zoom onto it, outline its connected downstream groves, infuse presets or procedural mixtures, adjust flow rate, or open its stoichiometric reaction crucible (blending automatically where channels from multiple Shrines meet). Choose Cultivation for manual planting and stone income or Succession for dispersal and turnover. Preview another seed in Layouts before replacing buildings and parcel unlocks.
 2. **Lab** — Create a random seed or grow an isolated copy, inspect cells on the mesh or breed and select offspring.

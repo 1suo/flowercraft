@@ -6,7 +6,7 @@ Environment-neutral executable contracts shared by the Vue client (`src/store/`)
 ## Modules
 - `SPEC.md`: Normative immutability, workspace ownership, and TON DNA Store v5 composition identity rules.
 - `cjm.js` credits accepted feeding, growth, breeding, spring use and expansion independently. The first unfinished chapter supplies the guide.
-- `sanctuaryState.js`: Normalizes the `49`-tile (`7×7`) `edenica-modular-1` sanctuary persistence record (`version`, `revision`, `seed`, `season`, `amberYield`, `naturalSelectionEnabled`, `resources: { water, flora, stone }`, `cjmProgress`, `aqueductContext`, per-shrine `shrines: [{ tileIndex, context }]`, `tiles[0..48]`, `specimens`).
+- `sanctuaryState.js`: Normalizes the `49`-tile (`7×7`) `edenica-modular-1` sanctuary persistence record (`version`, `revision`, `seed`, `season`, `simSpeed`, `savedAt`, `amberYield`, `naturalSelectionEnabled`, `resources: { water, flora, stone }`, `cjmProgress`, `aqueductContext`, per-shrine `shrines: [{ tileIndex, context }]`, `tiles[0..48]`, `specimens`).
 - `lineage.js`: Immutable workspace lineage and context constructors (`createLineageObject`, `createContextObject`), reversible UUID-v4 <-> unsigned 128-bit TON node encoding (`nodeIdToUint128`, `nodeIdFromUint128`), and the 16,000-byte genotype cap (`MAX_CHAIN_GENOTYPE_BYTES`).
 - `userState.js`: Normalizes and validates the revisioned `UserSnapshot` (`id`, `telegramId`, `name`, `username`, `photoUrl`, `walletAddress`, `stateRevision`, `amber`, `mintedLineages`, `updatedAt`).
 - `preview.js`: Shared 256×256 / 32 KiB WebP capture constants and content-addressed `minted-flower-previews/sha256/<digest>.webp` path builder.
