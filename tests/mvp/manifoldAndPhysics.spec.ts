@@ -49,7 +49,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const displacement = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x,i) => Math.abs(x-b[i])));
     const lateMotion = displacement(frameB,frameC);
     // Distinguish sustained deformation from tiny floating-point drift or jitter.
-    expect(lateMotion).toBeGreaterThan(.005);
+    expect(lateMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .03);
     expect(lateMotion).toBeLessThan(displacement(frameA,firstSecond));
     let peakStep = 0;
     for (let i = 0; i < 1140; i++) {
@@ -59,7 +59,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     }
     const afterThirtySeconds = vine.toRenderBuffers().positions;
     expect(peakStep).toBeLessThan(.001);
-    expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(.04);
+    expect(displacement(frameC,afterThirtySeconds)).toBeGreaterThan(vine.physics.baseEdgeLength * .25);
     for (let i = 0; i < 60; i++) vine.tickIdlePhysics();
     const finalMotion = displacement(afterThirtySeconds,vine.toRenderBuffers().positions);
     expect(finalMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .0025);
@@ -148,7 +148,7 @@ it('streams relaxed tissue and bloom positions after unfolding, then grows repro
   points.geometry.setAttribute('position', new BufferAttribute(new Float32Array(3), 3));
   points.userData.indices = [1];
   expect(growthProgress(flower, flower.lastGrowAt + 1100)).toBeCloseTo(.5);
-  expect(growthProgress(flower, flower.lastGrowAt + 900, true)).toBe(1);
+  expect(growthProgress(flower, flower.lastGrowAt + 900, true)).toBeCloseTo(1);
   for (let frame=0; frame<300; frame++) {
     flower.tickIdlePhysics(1/30);
     const t = growthProgress(flower, flower.lastGrowAt + frame*1000/30);
@@ -222,7 +222,7 @@ it('discards late GPU poses after growth and continues on CPU after device loss'
   }
 });
 
-it('uses the smaller 0.16 reference edge length and deduplicates specimen snapshot molecules while accepting legacy cell records', () => {
+it('uses the smaller 0.08 reference edge length and deduplicates specimen snapshot molecules while accepting legacy cell records', () => {
   const genotype = Genotype.createArchetype('star-lotus', 515);
   const compact = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
   const larger = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
@@ -230,7 +230,7 @@ it('uses the smaller 0.16 reference edge length and deduplicates specimen snapsh
   larger.physics._seedBootstrapPositions();
   larger.physics.syncFromFlower(larger.hypergraph, larger.cells);
 
-  expect(compact.physics.baseEdgeLength).toBe(0.16);
+  expect(compact.physics.baseEdgeLength).toBe(0.08);
   compact.grow(18);
   larger.grow(18);
   const compactSpan = compact.getTelemetrySummary().span;

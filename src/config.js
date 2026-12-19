@@ -51,7 +51,7 @@ export const config = {
     maxVertices: 30000,
     minVertexDegree: 3,
     maxVertexDegree: 9,
-    baseEdgeLength: 0.16,
+    baseEdgeLength: 0.08,
   },
   physics: {
     substeps: 3,
