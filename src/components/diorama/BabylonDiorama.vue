@@ -40,6 +40,8 @@ const compute = createIdleCompute();
 const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 6e-5 };
 const BACKGROUND_RELAX_INTERVAL = 2;
 let relaxFrame = 0;
+let shadowDirty = true;
+let lastHoverRayMs = 0;
 let renderScale = null;
 let beeMesh = null;
 const MAX_BEES = 32;
@@ -383,6 +385,7 @@ function rebuildModularArchitecture() {
   targetGroup = new THREE.Group();
   worldGroup.add(targetGroup);
   builtTargetSig = '';
+  shadowDirty = true;
 }
 
 function updateTargets(eco) {
@@ -585,6 +588,12 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (store.caring || store.controllingShrine || store.layoutPreview || event.pointerType === 'touch') return;
+  const now = performance.now();
+  if (now - lastHoverRayMs < 80) {
+    if (hoveredInfo.value) hoverPos.value = { x: event.clientX, y: event.clientY };
+    return;
+  }
+  lastHoverRayMs = now;
   const idx = raycastTile(event.clientX, event.clientY);
   if (idx === null) {
     hoveredInfo.value = null;
@@ -799,7 +808,8 @@ onMounted(() => {
   });
   renderer.setPixelRatio(renderScale.ratio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
   renderer.setClearColor(pal.bg, 1);
@@ -833,8 +843,9 @@ onMounted(() => {
   sunLight = new THREE.DirectionalLight(pal.sunColor, 2.45);
   sunLight.position.set(-5, 12, 9);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 1024;
-  sunLight.shadow.mapSize.height = 1024;
+  const shadowRes = globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 512 : 1024;
+  sunLight.shadow.mapSize.width = shadowRes;
+  sunLight.shadow.mapSize.height = shadowRes;
   sunLight.shadow.camera.near = 1;
   sunLight.shadow.camera.far = 38;
   const d = 8.5;
@@ -903,6 +914,10 @@ onMounted(() => {
       updateBees(now / 1000);
       updateFocus(dt);
       controls.update();
+      if (shadowDirty || relaxFrame % 6 === 0) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirty = false;
+      }
       renderer.render(scene, camera);
     }
   };

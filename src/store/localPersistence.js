@@ -96,9 +96,11 @@ let lsQuotaExceeded = false;
 
 export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
   let json = null;
-  try {
-    json = JSON.stringify(fullPayload);
-  } catch {}
+  if (!lsQuotaExceeded && typeof localStorage !== 'undefined') {
+    try {
+      json = JSON.stringify(fullPayload);
+    } catch {}
+  }
   writeIdbPlain(LOCAL_WORLD_KEY, fullPayload, json);
   if (typeof localStorage === 'undefined') return;
   if (!lsQuotaExceeded && json !== null) {
