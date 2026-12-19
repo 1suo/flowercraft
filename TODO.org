@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Performance review & fused signed dihedral bending optimization
+    Files changed: src/flower/physicsXPBD.js
+    Docs updated: TODO.org
+    Notes: WAITING for review. In-browser profile (headless Brave, Intel iGPU, dpr 2): Garden now runs ~47-51.5 fps (p50 16.7 ms, up from 30-35 fps before renderScale), Lab runs 58.6 fps (p50 16.7 ms, p90 16.7 ms). CPU profile of profile:chemistry found hingeAngle + _projectDihedral + _bendHinges were the #1 hotspot (304 ms) because each hinge recomputed edge/normals/angle up to 3x, and step() allocated 3 Float32Array slices per call. Fused _bendHinges into a single pass (computing e, N1, N2, el, theta once and skipping inside BEND_DEADBAND) and reused _anchorX/Y/Z scratch buffers in step(). Results: singleFlower30Steps 123.4 -> 63.4 ms (1.95x faster), artificialSelectionBatch4 296.3 -> 143.7 ms (2.06x faster), profile:relaxation median frame 0.55 -> 0.44 ms (p95 1.35 -> 1.01 ms). Verified tests/mvp/manifoldAndPhysics.spec.ts (15/15) and test:core. No build or dev server run.
+
     [2026-12-19] Fix breathing relaxation, disable plant frustum culling, and fix silent IndexedDB DataCloneError
     Files changed: src/flower/{physicsXPBD,idleWorker}.js, src/components/diorama/BabylonDiorama.vue, src/components/screens/PhytoLabScreen.vue, src/store/localPersistence.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: TODO.org
