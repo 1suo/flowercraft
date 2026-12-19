@@ -143,8 +143,9 @@ function assertSameStoichiometry(reactants, products, label) {
   eco.populateFounderGroves({ initialAge: 14 });
 
   const initialStats = eco.getStats();
+  assert.equal(initialStats.unlockedCount, 9, 'Starter sanctuary must open a compact 3x3 court');
   assert.ok(initialStats.flowingWaterTiles >= 3, 'WFC river trace must connect temple shrine through aqueducts/sluices');
-  assert.ok(initialStats.plantedCount >= 3, 'Founder groves must plant specimens on irrigated terrace groves');
+  assert.equal(initialStats.plantedCount, 1, 'Starter sanctuary must begin with 1 founder plant on an irrigated grove');
 
   for (let s = 0; s < 6; s++) {
     const res = eco.stepSeason();

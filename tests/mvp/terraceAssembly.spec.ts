@@ -12,7 +12,7 @@ describe('Channel constraints and parametric architecture', () => {
     const finishes = new Set<number>();
     const junctions = new Set<number>();
     for (const seed of [0,1,7,9,2026]) {
-      const world = generateModularWorld({ seed });
+      const world = generateModularWorld({ seed, initialUnlockedRadius: 2 });
       for (const t of world.tiles.filter(t => t.unlocked)) {
         const ports = t.waterConnections;
         junctions.add(ports.filter(Boolean).length);
@@ -104,7 +104,7 @@ it('seats a bridge only across a live straight channel with two level landings',
 });
 
 it('matches a generated bridge to both grove openings and preserves clearance under the upstream fall', () => {
-  const world = generateModularWorld({seed: 5});
+  const world = generateModularWorld({ seed: 5, initialUnlockedRadius: 2 });
   const tile = world.tiles[30];
   const material = new MeshStandardMaterial();
   const build = (t: typeof tile) => terraceMesh(world,t,palette,false,material).geometry;

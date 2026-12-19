@@ -20,13 +20,13 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
     const irrigatedGroves = worldA.tiles.filter((t) => t.unlocked && t.blockType === 'grove' && t.irrigation >= 0.45);
 
     expect(shrines.length).toBeGreaterThanOrEqual(1);
-    expect(flowing.length).toBeGreaterThanOrEqual(4);
+    expect(flowing.length).toBeGreaterThanOrEqual(3);
     expect(irrigatedGroves.length).toBeGreaterThanOrEqual(2);
   });
 
   it('runs deterministic bees that forage emergent surface pollen, cross-pollinate seeds, and persist hive state', async () => {
     const eco = new EdenicaModularEcosystem({ seed: 1337 });
-    eco.populateFounderGroves({ initialAge: 20 });
+    eco.populateFounderGroves({ initialAge: 20, count: 2, seedApiary: true });
     expect(eco.tiles.some((t) => t.unlocked && t.blockType === 'apiary')).toBe(true);
 
     let totalBeePollen = 0;
@@ -56,7 +56,7 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
       aqueductContext: BABYLON_AQUEDUCT_PRESETS[0],
       seed: 1024,
     });
-    eco.populateFounderGroves({ initialAge: 16 });
+    eco.populateFounderGroves({ initialAge: 16, count: 2 });
 
     const pinnedSlot = [...eco.specimensByTile.values()].find((s) => s.pinned && s.flower);
     expect(pinnedSlot).toBeDefined();
@@ -92,7 +92,7 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
 
   it('projects CJM chapters and screens 2-parent artificial selection batches into 4 diverse mature candidates', () => {
     const eco = new EdenicaModularEcosystem({ seed: 88 });
-    eco.populateFounderGroves({ initialAge: 16 });
+    eco.populateFounderGroves({ initialAge: 16, count: 2 });
     const occupied = [...eco.specimensByTile.values()].filter((s) => s.flower);
 
     const candidates = screenDiverseMutationBatch({
@@ -128,12 +128,12 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
   });
 });
 
-it('opens a playable core with a downhill spring, a canal and spare beds across seeds', () => {
+it('opens a playable 3x3 starter core with a downhill spring, a canal and spare grove beds across seeds', () => {
   for (let seed = 0; seed < 256; seed++) {
     const { tiles } = generateModularWorld({ seed });
     const core = tiles.filter(t => t.unlocked);
-    expect(core).toHaveLength(25);
-    expect(core.filter(t => t.blockType === 'grove').length).toBeGreaterThanOrEqual(6);
+    expect(core).toHaveLength(9);
+    expect(core.filter(t => t.blockType === 'grove').length).toBeGreaterThanOrEqual(2);
     expect(core.filter(t => t.blockType === 'grove' && t.irrigation >= 0.45).length).toBeGreaterThanOrEqual(2);
     expect(core.some(t => t.blockType === 'canal' && t.waterFlow > 0)).toBe(true);
     for (const tile of core.filter(t => t.waterfallDrop)) {
@@ -236,7 +236,7 @@ it('offers a spring compound to the selected plant and charges only for accepted
   setActivePinia(createPinia());
   const store = useStore();
   const garden = store.ecosystemRef;
-  garden.populateFounderGroves({initialAge: 16});
+  garden.populateFounderGroves({ initialAge: 16, count: 2 });
   const [first, second] = [...garden.specimensByTile.values()];
   store.showCare(first.tileIndex);
   const untouched = second.flower.toSnapshot();
@@ -307,11 +307,11 @@ it('keeps vertical channels connected from the summit to the basin', () => {
 it('steps auto-seasons one plant per frame with identical state to atomic season stepping and flushes cleanly on snapshot', () => {
   setActivePinia(createPinia());
   const storeA = useStore();
-  storeA.ecosystemRef.populateFounderGroves({ initialAge: 6 });
+  storeA.ecosystemRef.populateFounderGroves({ initialAge: 6, count: 2 });
 
   const baseline = new EdenicaModularEcosystem({ seed: storeA.ecosystemRef.seed });
   baseline.naturalSelectionEnabled = storeA.ecosystemRef.naturalSelectionEnabled;
-  baseline.populateFounderGroves({ initialAge: 6 });
+  baseline.populateFounderGroves({ initialAge: 6, count: 2 });
 
   let frames = 0;
   while (!storeA.stepAutoSeasonFrame()) {
@@ -377,7 +377,7 @@ it('collides growing garden specimens against adjacent architectural structures 
   // Succession mortality leaves a bed fallow on the death season instead of instantaneously re-growing
   const succ = new EdenicaModularEcosystem({ seed: 2026 });
   succ.naturalSelectionEnabled = true;
-  succ.populateFounderGroves({ initialAge: 16 });
+  succ.populateFounderGroves({ initialAge: 16, count: 2 });
   for (const tile of succ.tiles) {
     if (tile.unlocked && tile.blockType === 'grove' && !succ.getSpecimenSlot(tile.index)?.flower) {
       tile.blockType = 'plaza';
@@ -671,4 +671,43 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('starts with a 3x3 court and 1 plant, supports Save to Library / Remove in Care, and stops growth at the 100k vertex cap', async () => {
+  const { config } = await import('../../src/config.js');
+  expect(config.hypergraph.maxGardenVertices).toBe(100000);
+
+  setActivePinia(createPinia());
+  const store = useStore();
+  const eco = store.ecosystemRef;
+  eco.populateFounderGroves();
+  expect(eco.getStats().unlockedCount).toBe(9);
+  expect(eco.getStats().plantedCount).toBe(1);
+
+  const slot = [...eco.specimensByTile.values()].find((s) => s.flower)!;
+  store.showCare(slot.tileIndex);
+  expect(store.gardenView).toBe('care');
+
+  // Save to Library archives the genotype in store.lineages
+  const saved = store.saveTileToLibrary(slot.tileIndex);
+  expect(saved).toBeTruthy();
+  expect(store.lineages.some((l) => l.genotypeHex === slot.flower!.genotype.toHexString())).toBe(true);
+
+  // Vertex cap stops growth while still harvesting resources
+  const origCap = config.hypergraph.maxGardenVertices;
+  try {
+    config.hypergraph.maxGardenVertices = eco.getTotalVertices();
+    const ageBefore = slot.flower!.age;
+    const res = eco.stepSeason();
+    expect(res.vertexCapReached).toBe(true);
+    expect(slot.flower!.age).toBe(ageBefore);
+    expect(res.harvest.pollen).toBeGreaterThan(0);
+  } finally {
+    config.hypergraph.maxGardenVertices = origCap;
+  }
+
+  // Removing the focused plant clears the bed and exits Care view
+  store.uprootTileSpecimen(slot.tileIndex);
+  expect(eco.getSpecimenSlot(slot.tileIndex)?.flower).toBeNull();
+  expect(store.gardenView).toBe('garden');
 });

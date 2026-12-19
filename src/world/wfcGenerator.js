@@ -94,9 +94,17 @@ function collapseChannels(world, route, rng) {
 
 // Construct the catchment and circulation before allocating planting beds.
 // Distances here are in plots from the high corner of the unlocked court.
-export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = 2 } = {}) {
+// Default starter court is a 3x3 (radius 1 = 9 tiles) inside the 7x7 world so
+// players start intimate and expand outward sequentially; radius 2 (5x5) stays
+// supported for larger previews/tests.
+export const INITIAL_UNLOCKED_RADIUS = 1;
+export const INITIAL_UNLOCKED_COUNT = (INITIAL_UNLOCKED_RADIUS * 2 + 1) ** 2;
+
+export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS } = {}) {
   const rng = new DeterministicRng(seed);
-  if (size !== WORLD_GRID_SIZE || initialUnlockedRadius !== 2) throw new RangeError('The sanctuary requires a 5 by 5 court in a 7 by 7 world.');
+  if (size !== WORLD_GRID_SIZE || (initialUnlockedRadius !== 1 && initialUnlockedRadius !== 2)) {
+    throw new RangeError('The sanctuary requires a 3 by 3 or 5 by 5 court in a 7 by 7 world.');
+  }
   const center = Math.floor(size / 2);
   const start = center - initialUnlockedRadius;
   const end = center + initialUnlockedRadius;
@@ -117,6 +125,35 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     tile.blockType = block;
     tile.facing = mirror ? [3, 2, 1, 0][facing] : facing;
   };
+
+  // Compact 3x3 starter sanctuary: 1 summit shrine, 1 cascading sluice -> canal,
+  // 2 irrigated grove beds (1 planted at start, 1 open for first propagation),
+  // and open plazas for building.
+  if (initialUnlockedRadius === 1) {
+    const topEl = vertical ? MAX_ELEVATION : 2;
+    const midEl = vertical ? Math.floor(MAX_ELEVATION / 2) : 1;
+    for (let u = start; u <= end; u++) {
+      for (let v = start; v <= end; v++) {
+        const dist = (u - start) + (v - start);
+        at(u, v).elevation = dist === 0 ? topEl : dist <= 2 ? midEl : 0;
+      }
+    }
+    set(start, start, 'shrine', 1);
+    at(start, start).elevation = topEl;
+    set(start + 1, start, 'sluice', 2);
+    at(start + 1, start).elevation = midEl;
+    set(start + 1, start + 1, 'canal', 2);
+    at(start + 1, start + 1).elevation = 0;
+
+    // 2 grove beds adjacent to the watercourse (1 high, 1 low) + open plazas.
+    set(start, start + 1, 'grove', 2);
+    at(start, start + 1).elevation = midEl;
+    set(start + 2, start + 1, 'grove', 2);
+    at(start + 2, start + 1).elevation = 0;
+
+    recomputeWorldHydrology(world);
+    return world;
+  }
 
   // Set out a stair axis from a raised pavilion. Its length determines the
   // ascent. Grow each contour sideways with seeded setbacks and promontories.

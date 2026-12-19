@@ -1217,6 +1217,7 @@ export const useStore = defineStore('edenica', () => {
     return ecosystemRef.value.hasPendingSeason();
   }
 
+  let vertexCapNotified = false;
   function stepAutoSeasonFrame() {
     const step = ecosystemRef.value.stepSeasonIncremental({
       // Live gardens are already relaxed; 4 growth sub-steps (12 iterations)
@@ -1226,6 +1227,16 @@ export const useStore = defineStore('edenica', () => {
         registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       onComplete: (res) => {
         applySeasonHarvest(res);
+        if (res?.vertexCapReached && !vertexCapNotified) {
+          vertexCapNotified = true;
+          uiStore.addToast({
+            type: 'info',
+            title: 'Garden Vertex Cap Reached (100k)',
+            message: 'Growth paused for performance — save a plant to Library or remove one to keep growing.',
+          });
+        } else if (!res?.vertexCapReached) {
+          vertexCapNotified = false;
+        }
         bumpSim();
         scheduleSave({ deferLocal: true });
       },
@@ -1256,11 +1267,47 @@ export const useStore = defineStore('edenica', () => {
     });
   }
 
+  function saveTileToLibrary(tileIndex = selectedTileIndex.value) {
+    const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
+    if (!slot?.flower) return null;
+    const flw = slot.flower;
+    const genotypeHex = flw.genotype.toHexString();
+    const existing = lineages.value.find((l) => l.genotypeHex === genotypeHex);
+    const rec = registerLineage({
+      nodeId: existing?.nodeId || slot.nodeId || undefined,
+      name: flw.name,
+      genotypeHex,
+      context: ecosystemRef.value.getContextForTile(tileIndex),
+      generation: flw.generation,
+      parentIds: flw.parentIds || [],
+    });
+    if (rec?.nodeId) slot.nodeId = rec.nodeId;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: existing ? 'Already in Library' : 'Saved to Library',
+      message: `${flw.name} archived in your Lineage Library.`,
+    });
+    return rec;
+  }
+
   function uprootTileSpecimen(tileIndex = selectedTileIndex.value) {
+    const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
+    const name = slot?.flower?.name || 'Specimen';
     if (ecosystemRef.value.uprootSpecimen(tileIndex)) {
       resources.value.pollen += 12;
+      if (gardenView.value === 'care' && selectedTileIndex.value === tileIndex) {
+        gardenView.value = 'garden';
+      }
+      vertexCapNotified = false;
       bumpSim();
       scheduleSave();
+      uiStore.addToast({
+        type: 'info',
+        title: `Removed ${name}`,
+        message: 'Bed cleared and +12 Pollen composted.',
+      });
     }
   }
 
@@ -1851,6 +1898,7 @@ export const useStore = defineStore('edenica', () => {
     advanceOfflineSeasons,
     persistLocal,
     togglePinTile,
+    saveTileToLibrary,
     uprootTileSpecimen,
     sowFounderOnTile,
 
