@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Allocate fresh BufferGeometry on plant topology growth to prevent WebGL2 VAO disappearance
+    Files changed: src/components/diorama/{BabylonDiorama.vue,tissueMotion.js}, src/components/screens/PhytoLabScreen.vue
+    Docs updated: TODO.org
+    Notes: WAITING for review. Mutating an existing `THREE.BufferGeometry` in-place via `deleteAttribute('normal')` + `setAttribute('position'/'color', new BufferAttribute(...))` when a plant divides can cause mobile WebGL2 drivers (main + shadow VAOs) to skip or misbind the draw call until the next sync. Replaced with a fresh `THREE.BufferGeometry()` + `geo.dispose()` (and `shadowDirty = true`, plus `wire.geometry` update in Lab) whenever vertex count changes, and added a finite-coordinate guard in `updateTissuePositions()`. Verified manifoldAndPhysics + babylonSelectionEcology (36/36) and typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Add startup loading overlay with live hydration status messages
     Files changed: src/App.vue, src/store/index.js
     Docs updated: TODO.org
