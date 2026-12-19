@@ -36,7 +36,7 @@ Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves
 
 ## Garden modes
 
-`setGardenMode` pauses automatic seasons and persists the existing naturalSelectionEnabled flag. Succession enables the flag and Cultivation clears it. No season passes during a switch. The [ecosystem](../world/README.md) computes the mode, irrigatedPlants and nurserySlots in getStats. Live garden clocks call `stepAutoSeasonFrame` across active tabs to spread multi-plant growth across frames, flushing deferred world/session saves (`450 ms` timer + synchronous UI watcher + `beforeunload`/`pagehide`/`visibilitychange`) and catching up elapsed seasons on tab/window resume (`advanceOfflineSeasons`). The lab remains an isolated experiment in either mode.
+`setGardenMode` pauses automatic seasons and persists the existing naturalSelectionEnabled flag. Succession enables the flag and Cultivation clears it. No season passes during a switch. The [ecosystem](../world/README.md) computes the mode, irrigatedPlants and nurserySlots in getStats. Live garden clocks call `stepAutoSeasonFrame` across active tabs to spread multi-plant growth across frames, flushing deferred world/session saves (`8 s` idle callback + instant session timestamp + synchronous UI watcher + `beforeunload`/`pagehide`/`visibilitychange`) and catching up elapsed seasons on tab/window resume (`advanceOfflineSeasons`). The lab remains an isolated experiment in either mode.
 
 ## Layout ownership
 

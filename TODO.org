@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Eliminate per-step 450ms snapshot serialization freezes and redundant Lab mesh rebuilds
+    Files changed: src/store/{index,localPersistence}.js, src/components/screens/PhytoLabScreen.vue
+    Docs updated: src/store/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Eliminated per-step main-thread lag spikes caused by `scheduleSave({ deferLocal: true })` running full multi-hundred-KB `toSnapshot()` + `JSON.stringify()` + IndexedDB structured clone + `localStorage.setItem` 450ms after every growth tick: debounced deferred world saves to `8 s` (`requestIdleCallback` with fallback) and deferred remote cloud saves to `10 s` while keeping instant `<0.1 ms` session writes and synchronous `beforeunload`/`pagehide`/`visibilitychange` flushes. Cached `lsQuotaExceeded` in `localPersistence.js` to avoid double-serialization once localStorage quota is hit, lowered `growLabSpecimen` `physicsStepsPerGrow` to `5`, and scoped `PhytoLabScreen.vue` mesh signature strictly to the Lab specimen's own `topologyRevision`/`_stateMutationRev` so background garden ticks never rebuild the Lab mesh. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Mobile-first UI overhaul: full-viewport Garden, large 3D Lab with Run/Stop, and organized Lineage tabs
     Files changed: src/App.vue, src/store/index.js, src/components/hud/{GardenOverlay,ToastTicker}.vue, src/components/screens/{PhytoLabScreen,LineageScreen}.vue
     Docs updated: src/components/README.md (COMPONENT), TODO.org
