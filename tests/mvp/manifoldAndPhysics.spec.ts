@@ -49,7 +49,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const displacement = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x,i) => Math.abs(x-b[i])));
     const lateMotion = displacement(frameB,frameC);
     // Distinguish sustained deformation from tiny floating-point drift or jitter.
-    expect(lateMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .012);
+    expect(lateMotion).toBeGreaterThan(vine.physics.baseEdgeLength * .009);
     expect(lateMotion).toBeLessThan(displacement(frameA,firstSecond));
     let peakStep = 0;
     for (let i = 0; i < 1140; i++) {

@@ -481,7 +481,7 @@ export const useStore = defineStore('edenica', () => {
           } else {
             persistLocal(Date.now());
           }
-        }, 8000);
+        }, 15000);
       }
     } else {
       persistLocal(Date.now());
@@ -506,7 +506,7 @@ export const useStore = defineStore('edenica', () => {
           if (res?.user) profile.value = normalizeUserSnapshot(res.user);
         })
         .catch(() => {});
-    }, deferLocal ? 10000 : 1500);
+    }, deferLocal ? 25000 : 1500);
   }
 
   let lastOfflineAdvanceAt = 0;

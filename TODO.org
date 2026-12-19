@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Throttle shadow map updates, hover raycasts, growth bend passes, and background saves
+    Files changed: src/components/diorama/BabylonDiorama.vue, src/flower/physicsXPBD.js, src/store/{localPersistence,index}.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. Eliminated remaining mobile/mature-garden bottlenecks: (1) Disabled per-frame 60 Hz shadow map rendering (`autoUpdate = false`, update every 6th frame + architecture rebuild, `PCFShadowMap`, `512x512` on coarse-pointer mobile) cutting shadow GPU work ~83%; (2) Throttled `onPointerMove` raycasting to 80 ms; (3) Ran `_bendHinges` on alternate `step()` iterations and 2 edge passes early / 3 final, cutting `grow(1)` on 386-vert plants from 14.6 -> 9.0 ms (38% faster); (4) Skipped wasted `JSON.stringify(fullPayload)` in `writeLocalWorld()` once `lsQuotaExceeded` is hit and widened background auto-save / cloud-sync debounces to 15s / 25s. Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Raise non-adjacent separation radius to 1.32*L to eliminate twists and self-intersections
     Files changed: src/flower/{physicsXPBD,idleWorker}.js
     Docs updated: src/flower/README.md (COMPONENT), TODO.org

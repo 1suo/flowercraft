@@ -916,7 +916,9 @@ export class PhysicsXPBD {
           }
         }
       }
-      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 3);
+      const slowPass = iter % 2 === 0 || iter === totalIters - 1;
+      const edgePasses = iter >= totalIters - 2 ? 3 : 2;
+      this.projectConstraints(alpha, slowPass, 1, edgePasses, 1, slowPass);
     }
     this._poseRevision++;
   }
@@ -980,13 +982,13 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1) {
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true) {
     const n = this.count;
     const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
 
     // 2. Signed dihedral bending + deep-fold recovery FIRST (soft enough not to
     // fight target edge lengths on high-valence biological saddles/ruffles).
-    if (hingeCount) this._bendHinges(strength * 0.05, strength * FOLD_STIFFNESS);
+    if (bend && hingeCount) this._bendHinges(strength * 0.05, strength * FOLD_STIFFNESS);
 
     // 3. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
     if (separate && this._syncedRevision !== -1) {
