@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Rebalance upright stem buoyancy vs cantilever gravity and rebind hydrated flower handles in BabylonDiorama
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js, src/components/diorama/BabylonDiorama.vue
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Fixed crushed flat-pancake plant silhouettes caused by overly heavy baseline gravity (`0.34 + 0.26*(1-turg) + 0.28*r`) and early `seedNewVertex` downward sag (`cy > 0.42`) overpowering upright phototropic lift. Rebalanced to `grav = 0.18 + 0.19*(1-turg) + 0.21*r` against upright hydraulic lift `(0.52 + max(0, trop)*0.90)*(0.42 + 0.58*turg)` (mirrored 1:1 in `idleWorker.js`) and deferred `seedNewVertex` overhang sag to `rParent > 0.65`, restoring upright botanical heights (`maxY 0.92..1.58`, aspect `0.64..0.93`) while preserving 0 Three.js terrace raycast intersections. Updated `BabylonDiorama.vue` `syncFlowerGeometries` to re-bind `handle.flower` and invalidate `stateKey` whenever a hydrated specimen replaces an initial slot on the same tile. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Enforce full 3D terrace/curb/building growth collisions, natural cantilever gravity, durable IndexedDB/session persistence, and offline season ticking
     Files changed: src/world/{environmentColliders,modularEcosystem}.js, src/flower/{physicsXPBD,idleWorker,flower}.js, src/contracts/sanctuaryState.js, src/store/{localPersistence,index}.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/babylonSelectionEcology.spec.ts
     Docs updated: README.md (SYSTEM), src/{flower,world,store,contracts}/README.md, src/components/diorama/README.md, tests/mvp/README.md (COMPONENT), TODO.org
