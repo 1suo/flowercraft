@@ -872,9 +872,17 @@ export class PhysicsXPBD {
     const anchored = Math.min(anchorCount, n);
     let ax = null, ay = null, az = null;
     if (anchored > 1 && anchorStrength > 0) {
-      ax = this.px.slice(0, anchored);
-      ay = this.py.slice(0, anchored);
-      az = this.pz.slice(0, anchored);
+      if (!this._anchorX || this._anchorX.length < anchored) {
+        this._anchorX = new Float32Array(this.capacity);
+        this._anchorY = new Float32Array(this.capacity);
+        this._anchorZ = new Float32Array(this.capacity);
+      }
+      this._anchorX.set(this.px.subarray(0, anchored));
+      this._anchorY.set(this.py.subarray(0, anchored));
+      this._anchorZ.set(this.pz.subarray(0, anchored));
+      ax = this._anchorX;
+      ay = this._anchorY;
+      az = this._anchorZ;
     }
     const { px, py, pz } = this;
     const totalIters = Math.max(4, iterations * 3);
@@ -1150,60 +1158,75 @@ export class PhysicsXPBD {
     return Math.atan2((cx * ex + cy * ey + cz * ez) / el, n1x * n2x + n1y * n2y + n1z * n2z);
   }
 
-  // Signed bending: every hinge relaxes toward its rest dihedral (convex by
-  // default, concave where genes set negative curvature), and hinges creased
-  // inward past FOLD_LIMIT are additionally projected back to the limit.
+  // Fused signed dihedral bending (Bridson et al. 2003 gradients).
+  // Computes edge, face normals and dihedral angle ONCE per hinge, then skips
+  // hinges inside the dead-band (and above FOLD_LIMIT). Combines bending and
+  // fold recovery in a single projection when a hinge is creased inward.
   _bendHinges(stiffness, foldStiffness) {
-    const { hingeCount, hingeTheta } = this;
-    if (!this.hingeA || !hingeTheta) return;
+    const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD, hingeTheta, hingeCount } = this;
+    if (!hingeA || !hingeTheta || (stiffness <= 0 && foldStiffness <= 0)) return;
     for (let h = 0; h < hingeCount; h++) {
-      const theta = this.hingeAngle(h);
-      const err = theta - hingeTheta[h];
-      if (stiffness > 0 && (err > BEND_DEADBAND || err < -BEND_DEADBAND)) this._projectDihedral(h, theta, hingeTheta[h], stiffness);
-      if (foldStiffness > 0 && theta < FOLD_LIMIT) this._projectDihedral(h, this.hingeAngle(h), FOLD_LIMIT, foldStiffness);
-    }
-  }
-
-  // One signed dihedral projection (Bridson et al. 2003 gradients).
-  _projectDihedral(h, theta, target, stiffness) {
-    const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD } = this;
-    {
-      // Bridson: x1 = c, x2 = d (wings), x3 = a, x4 = b (edge)
       const x3 = hingeA[h], x4 = hingeB[h], x1 = hingeC[h], x2 = hingeD[h];
-      const ex = px[x4] - px[x3], ey = py[x4] - py[x3], ez = pz[x4] - pz[x3];
+      const w1 = invMass[x1], w2 = invMass[x2], w3 = invMass[x3], w4 = invMass[x4];
+      if ((w1 + w2 + w3 + w4) === 0) continue;
+
+      const x3x = px[x3], x3y = py[x3], x3z = pz[x3];
+      const ex = px[x4] - x3x, ey = py[x4] - x3y, ez = pz[x4] - x3z;
       const el2 = ex * ex + ey * ey + ez * ez;
-      if (el2 < 1e-12) return;
-      const el = Math.sqrt(el2);
-      // N1 = (x1-x3) x (x1-x4), N2 = (x2-x4) x (x2-x3)
-      const a1x = px[x1] - px[x3], a1y = py[x1] - py[x3], a1z = pz[x1] - pz[x3];
-      const b1x = px[x1] - px[x4], b1y = py[x1] - py[x4], b1z = pz[x1] - pz[x4];
-      const a2x = px[x2] - px[x4], a2y = py[x2] - py[x4], a2z = pz[x2] - pz[x4];
-      const b2x = px[x2] - px[x3], b2y = py[x2] - py[x3], b2z = pz[x2] - pz[x3];
-      const N1x = a1y * b1z - a1z * b1y, N1y = a1z * b1x - a1x * b1z, N1z = a1x * b1y - a1y * b1x;
-      const N2x = a2y * b2z - a2z * b2y, N2y = a2z * b2x - a2x * b2z, N2z = a2x * b2y - a2y * b2x;
+      if (el2 < 1e-12) continue;
+
+      const a1x = px[x1] - x3x, a1y = py[x1] - x3y, a1z = pz[x1] - x3z;
+      const b2x = px[x2] - x3x, b2y = py[x2] - x3y, b2z = pz[x2] - x3z;
+      // N1 = e x a1 (= (x1-x3) x (x1-x4)), N2 = b2 x e (= (x2-x4) x (x2-x3))
+      const N1x = ey * a1z - ez * a1y, N1y = ez * a1x - ex * a1z, N1z = ex * a1y - ey * a1x;
+      const N2x = b2y * ez - b2z * ey, N2y = b2z * ex - b2x * ez, N2z = b2x * ey - b2y * ex;
       const n1sq = N1x * N1x + N1y * N1y + N1z * N1z;
       const n2sq = N2x * N2x + N2y * N2y + N2z * N2z;
-      if (n1sq < 1e-14 || n2sq < 1e-14) return;
-      const s1 = el / n1sq, s2 = el / n2sq;
-      const t13 = (b1x * ex + b1y * ey + b1z * ez) / el; // (x1-x4).E/|E|
-      const t23 = (a2x * ex + a2y * ey + a2z * ez) / el; // (x2-x4).E/|E|
-      const t14 = (a1x * ex + a1y * ey + a1z * ez) / el; // (x1-x3).E/|E|
-      const t24 = (b2x * ex + b2y * ey + b2z * ez) / el; // (x2-x3).E/|E|
+      if (n1sq < 1e-14 || n2sq < 1e-14) continue;
+
+      const el = Math.sqrt(el2);
+      const cx = N1y * N2z - N1z * N2y, cy = N1z * N2x - N1x * N2z, cz = N1x * N2y - N1y * N2x;
+      const theta = Math.atan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
+
+      let drive = 0;
+      if (stiffness > 0) {
+        const err = theta - hingeTheta[h];
+        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= stiffness * err;
+      }
+      if (foldStiffness > 0 && theta < FOLD_LIMIT) {
+        drive -= foldStiffness * (theta - FOLD_LIMIT);
+      }
+      if (drive === 0) continue;
+
+      const i1 = 1 / n1sq, i2 = 1 / n2sq;
+      const s1 = el * i1, s2 = el * i2;
+      const b1x = a1x - ex, b1y = a1y - ey, b1z = a1z - ez;
+      const a2x = b2x - ex, a2y = b2y - ey, a2z = b2z - ez;
+      const invEl = 1 / el;
+      const t13 = (b1x * ex + b1y * ey + b1z * ez) * invEl;
+      const t23 = (a2x * ex + a2y * ey + a2z * ez) * invEl;
+      const t14 = (a1x * ex + a1y * ey + a1z * ez) * invEl;
+      const t24 = (b2x * ex + b2y * ey + b2z * ez) * invEl;
       const u1x = N1x * s1, u1y = N1y * s1, u1z = N1z * s1;
       const u2x = N2x * s2, u2y = N2y * s2, u2z = N2z * s2;
-      const i1 = 1 / n1sq, i2 = 1 / n2sq;
-      const u3x = t13 * N1x * i1 + t23 * N2x * i2, u3y = t13 * N1y * i1 + t23 * N2y * i2, u3z = t13 * N1z * i1 + t23 * N2z * i2;
-      const u4x = -t14 * N1x * i1 - t24 * N2x * i2, u4y = -t14 * N1y * i1 - t24 * N2y * i2, u4z = -t14 * N1z * i1 - t24 * N2z * i2;
-      const w1 = invMass[x1], w2 = invMass[x2], w3 = invMass[x3], w4 = invMass[x4];
-      const denom = w1 * (u1x * u1x + u1y * u1y + u1z * u1z) + w2 * (u2x * u2x + u2y * u2y + u2z * u2z)
-        + w3 * (u3x * u3x + u3y * u3y + u3z * u3z) + w4 * (u4x * u4x + u4y * u4y + u4z * u4z);
-      if (!(denom > 1e-12)) return;
-      // Gradient sign follows the Bridson convention; GRAD_SIGN maps it onto hingeAngle().
-      const lambda = -stiffness * (theta - target) / denom * DIHEDRAL_GRAD_SIGN;
-      px[x1] += lambda * w1 * u1x; py[x1] += lambda * w1 * u1y; pz[x1] += lambda * w1 * u1z;
-      px[x2] += lambda * w2 * u2x; py[x2] += lambda * w2 * u2y; pz[x2] += lambda * w2 * u2z;
-      px[x3] += lambda * w3 * u3x; py[x3] += lambda * w3 * u3y; pz[x3] += lambda * w3 * u3z;
-      px[x4] += lambda * w4 * u4x; py[x4] += lambda * w4 * u4y; pz[x4] += lambda * w4 * u4z;
+      const u3x = t13 * N1x * i1 + t23 * N2x * i2;
+      const u3y = t13 * N1y * i1 + t23 * N2y * i2;
+      const u3z = t13 * N1z * i1 + t23 * N2z * i2;
+      const u4x = -t14 * N1x * i1 - t24 * N2x * i2;
+      const u4y = -t14 * N1y * i1 - t24 * N2y * i2;
+      const u4z = -t14 * N1z * i1 - t24 * N2z * i2;
+      const denom = w1 * (u1x * u1x + u1y * u1y + u1z * u1z)
+        + w2 * (u2x * u2x + u2y * u2y + u2z * u2z)
+        + w3 * (u3x * u3x + u3y * u3y + u3z * u3z)
+        + w4 * (u4x * u4x + u4y * u4y + u4z * u4z);
+      if (!(denom > 1e-12)) continue;
+
+      const lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
+      const l1 = lambda * w1, l2 = lambda * w2, l3 = lambda * w3, l4 = lambda * w4;
+      px[x1] += l1 * u1x; py[x1] += l1 * u1y; pz[x1] += l1 * u1z;
+      px[x2] += l2 * u2x; py[x2] += l2 * u2y; pz[x2] += l2 * u2z;
+      px[x3] += l3 * u3x; py[x3] += l3 * u3y; pz[x3] += l3 * u3z;
+      px[x4] += l4 * u4x; py[x4] += l4 * u4y; pz[x4] += l4 * u4z;
     }
   }
 
