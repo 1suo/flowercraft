@@ -35,10 +35,10 @@ import { PLANT_WORLD_SCALE } from '../../world/environmentColliders.js';
 import { createIdleCompute } from '../../flower/idleCompute.js';
 let computeOwner;
 const compute = createIdleCompute();
-// Background relaxation: one solver step per call every third frame; sleeps
-// below 1e-3 edge lengths per step (about 0.5 px/s at overview zoom).
-const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 1.6e-4 };
-const BACKGROUND_RELAX_INTERVAL = 3;
+// Background relaxation: one solver step every second frame; sleeps below
+// 6e-5 sim units/step (scaled for 0.08 edge length) once settled.
+const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 6e-5 };
+const BACKGROUND_RELAX_INTERVAL = 2;
 let relaxFrame = 0;
 let renderScale = null;
 let beeMesh = null;

@@ -1198,9 +1198,9 @@ export const useStore = defineStore('edenica', () => {
 
   function stepAutoSeasonFrame() {
     const step = ecosystemRef.value.stepSeasonIncremental({
-      // Live gardens are already relaxed; 2 growth sub-steps keep frames crisp
-      // while idle relaxation continues refining between divisions.
-      physicsStepsPerGrow: 2,
+      // Live gardens are already relaxed; 4 growth sub-steps (12 iterations)
+      // settle new divisions cleanly while idle relaxation refines between ticks.
+      physicsStepsPerGrow: 4,
       onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
         registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       onComplete: (res) => {
@@ -1333,7 +1333,7 @@ export const useStore = defineStore('edenica', () => {
     labFlowerRef.value.grow(steps, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: 2,
+      physicsStepsPerGrow: 4,
     });
     cjmProgress.value.labGrows += 1;
     bumpSim();

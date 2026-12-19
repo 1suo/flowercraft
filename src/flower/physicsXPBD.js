@@ -7,8 +7,9 @@ export const RIM_BAND = 0.06;
 const BOX_CULL_MARGIN = 0.3;
 // Verlet contact-list skin as a fraction of the separation radius.
 const CONTACT_SKIN = 0.5;
-// Per-iteration pull of pre-existing vertices toward their previous growth pose.
-export const GROWTH_ANCHOR = 0.5;
+// Per-iteration pull of pre-existing vertices toward their previous growth pose
+// (decays with alpha to 0 by the final iteration so the settled pose stays relaxed).
+export const GROWTH_ANCHOR = 0.14;
 // Deepest inward (concave) dihedral a hinge may settle at before fold recovery
 // pushes it back; mild concavity at junctions and creases stays free.
 export const FOLD_LIMIT = -Math.PI / 3;
@@ -426,24 +427,22 @@ export class PhysicsXPBD {
         const v2 = vx * vx + vy * vy + vz * vz;
         if (v2 > speedSq) speedSq = v2;
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
-        // Strain stiffening keeps the live pose close to the growth pose so
-        // growth steps do not jump back and forth ("breathe").
+        // Strain stiffening keeps the live pose near the growth pose without freezing it.
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.65 + .95 * turgor[i] + 2.0 * strainSq) * hh;
-        px[i] = x + .18 * vx + spring * ox;
-        py[i] = y + .18 * vy + spring * oy;
-        pz[i] = z + .18 * vz + spring * oz;
+        const spring = (.32 + .55 * turgor[i] + 1.1 * strainSq) * hh;
+        px[i] = x + .24 * vx + spring * ox;
+        py[i] = y + .24 * vy + spring * oy;
+        pz[i] = z + .24 * vz + spring * oz;
         lastX[i] = x;
         lastY[i] = y;
         lastZ[i] = z;
       }
-      // Gentle ongoing tropism/gravity settle matching the growth solve scale
-      // so plants stay calm between growth steps instead of ballooning & snapping.
-      this.applyTropism(this.baseEdgeLength * hh * 8);
+      // Ongoing tropism/gravity settle balanced against the restoring spring.
+      this.applyTropism(this.baseEdgeLength * hh * 20);
       // Contacts change slowly at idle speeds: separate on alternate steps
       // with doubled strength to keep the same average push.
       const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
-      this.projectConstraints(.14, separate === 1, .085, 1, 2);
+      this.projectConstraints(.16, separate === 1, .14, 1, 2);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -900,13 +899,17 @@ export class PhysicsXPBD {
 
       this.applyTropism(alpha * this.baseEdgeLength / 30);
       if (ax) {
-        for (let i = 1; i < anchored; i++) {
-          px[i] += (ax[i] - px[i]) * anchorStrength;
-          py[i] += (ay[i] - py[i]) * anchorStrength;
-          pz[i] += (az[i] - pz[i]) * anchorStrength;
+        // Decay anchor to 0 on the final iterations so constraints finish cleanly.
+        const pull = anchorStrength * Math.max(0, 1 - progress * 1.25);
+        if (pull > 1e-4) {
+          for (let i = 1; i < anchored; i++) {
+            px[i] += (ax[i] - px[i]) * pull;
+            py[i] += (ay[i] - py[i]) * pull;
+            pz[i] += (az[i] - pz[i]) * pull;
+          }
         }
       }
-      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 1);
+      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 2);
     }
     this._poseRevision++;
   }
