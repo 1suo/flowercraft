@@ -7,7 +7,7 @@ The [tissue engine](src/flower/README.md) derives turgor from mobile compounds. 
 1. A seeded terrace generator sets out the stairway and main watercourse. Wave function collapse (WFC) solves connecting channels. The renderer assembles architecture around those connections.
 2. Generated binding sites form molecular graphs whose reactions and absorption affect growing tissue.
 3. **Cis-Regulated Genotype & Register GeneVM (`hg01`)** — compact bytecode with 8-channel cis-promoters/repressors, epigenetic memory, trait-locked mutation, and homologous 2-parent crossover.
-4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh continues relaxing under light and tissue pressure between growth steps. The care camera adapts to overhanging tissue.
+4. **Closed tissue mesh and XPBD physics** — triangular rewrites preserve spherical topology. Growth establishes the reference shape. The live mesh continues relaxing under light and tissue pressure between growth steps. Selecting a specimen zooms the garden camera to its living mesh. Build offers eight terrace levels and optional vertical [layouts](src/world/README.md).
 
 Visually styled in **04 // Solar Lithic (Light)** (warm alabaster `#F5EFE4`, Lapis-Lazuli `#264B82`, and Terracotta `#C46D52`, with an optional **Obsidian Luxe** dark toggle), Edenica guides players through a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab`, `Alchemy`, `Lineage`). It runs standalone in any browser (`IndexedDB` + quota-safe `localStorage` persistence + portable `EDENICA1:` seed codes) and inside Telegram Mini Apps backed by Supabase Postgres and TON DNA Store v5 on-chain inscription.
 
@@ -38,7 +38,7 @@ flowchart LR
 - [World and hydrology](src/world/README.md) generate connected courts and manage planted organisms.
 - **Biological Simulation Engine** ([`src/flower/README.md`](src/flower/README.md)): Local molecular binding, procedural graphs (`hg-chem-1`), `hg01` Genotype & GeneVM, closed 2-manifold hypergraph, continuous constrained motion, and viability and diversity screening for four offspring.
 - **Solar Lithic UI, Isometric 3D Diorama & CJM Screens** ([`src/components/README.md`](src/components/README.md)): `BabylonDiorama.vue`, `TopSanctuaryBar.vue`, `GardenOverlay.vue`, `BottomCjmNav.vue`, and dedicated screens (`PhytoLabScreen.vue`, `AlchemyScreen.vue`, `LineageScreen.vue`).
-- **State Management** ([`src/store/README.md`](src/store/README.md)): Resource economy (`water`, `flora`, `stone`), CJM milestone progression, dual local/Telegram persistence, `EDENICA1:` seed exchange, and TON DNA Store v5 minting.
+- **State Management** ([`src/store/README.md`](src/store/README.md)): Resource economy (`pollen`, `stone`), Telegram Stars Stone packs, CJM milestone progression, dual local/Telegram persistence, referral invites & `EDENICA1:` seed exchange, and TON DNA Store v5 minting.
 - **Shared Contracts** ([`src/contracts/README.md`](src/contracts/README.md)): 5-chapter CJM progression (`cjm.js`), `edenica-modular-1` 49-tile sanctuary records, UUID-v4 <-> `uint128` TON node identity, WebP preview rules, and TON RPC pacing.
 - **TonConnect Adapter** ([`src/tonconnect/README.md`](src/tonconnect/README.md)) & **Founder Seeds** ([`src/data/README.md`](src/data/README.md)).
 
