@@ -54,12 +54,12 @@ export const CJM_CHAPTERS = Object.freeze([
 
 export function computeSanctuaryLevel({
   completedChapters = 0,
-  unlockedCount = 25,
+  unlockedCount = 9,
   highestGeneration = 0,
   season = 0,
 } = {}) {
   const score = completedChapters * 2
-    + Math.max(0, unlockedCount - 25) * 0.6
+    + Math.max(0, unlockedCount - 9) * 0.45
     + highestGeneration * 1.2
     + Math.floor(season / 4) * 0.5;
   return Math.max(1, Math.min(12, 1 + Math.floor(score / 2)));
@@ -91,7 +91,7 @@ export function projectCjmState(progress = {}, worldStats = {}) {
   const completedCount = chapters.filter((c) => c.completed).length;
   const level = computeSanctuaryLevel({
     completedChapters: completedCount,
-    unlockedCount: worldStats.unlockedCount || 25,
+    unlockedCount: worldStats.unlockedCount || 9,
     highestGeneration: worldStats.highestGeneration || 0,
     season: worldStats.season || 0,
   });

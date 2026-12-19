@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Compact 3x3 starter court with 1 plant, 100k garden vertex cap, and Save to Library / Remove in Care
+    Files changed: src/config.js, src/contracts/cjm.js, src/world/{wfcGenerator,blocks,modularEcosystem}.js, src/store/index.js, src/components/hud/PlantCare.vue, scripts/core-invariants.mjs, tests/mvp/{terraceAssembly,babylonSelectionEcology}.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. (1) Starter layout: shrank default unlocked sanctuary court from 5x5 (25 tiles) to a compact 3x3 (9 tiles: 1 summit shrine, 1 sluice, 1 canal, 2 irrigated grove beds, open plazas; 5x5 still supported via `initialUnlockedRadius: 2`), scaled `parcelUnlockCost` and `computeSanctuaryLevel` from 9 tiles, and defaulted `populateFounderGroves()` to 1 pinned starter plant (age 12, no pre-built apiary) so players grow, earn resources/seeds, and expand sequentially. (2) Performance cap: added `config.hypergraph.maxGardenVertices = 100000`, `getTotalVertices()` / `vertexCapReached` in `modularEcosystem.js`, pausing biological growth once 100k total vertices are reached while continuing harvest/relaxation and notifying the player. (3) Care actions: added `saveTileToLibrary()` in `store/index.js`, wired `+ Lib` / `✓ Lib` and 2-tap `Remove` (`Confirm?`) buttons + vertex count display into `PlantCare.vue`, exiting Care cleanly on removal. Verified test:mvp (92/92), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Throttle shadow map updates, hover raycasts, growth bend passes, and background saves
     Files changed: src/components/diorama/BabylonDiorama.vue, src/flower/physicsXPBD.js, src/store/{localPersistence,index}.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: TODO.org

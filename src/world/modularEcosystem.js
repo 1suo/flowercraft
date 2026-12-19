@@ -263,8 +263,9 @@ export class EdenicaModularEcosystem {
 
   /**
    * Populates unlocked Grove beds in a freshly generated world with founder Edenica specimens.
+   * Defaults to 1 pinned starter plant so players grow, earn resources/seeds, and expand sequentially.
    */
-  populateFounderGroves({ initialAge = 16, onRegisterLineage = null } = {}) {
+  populateFounderGroves({ initialAge = 12, count: requestedCount = 1, seedApiary = false, onRegisterLineage = null } = {}) {
     this._pendingSeason = null;
     this.specimensByTile.clear();
     const founders = buildFounderLineages();
@@ -272,7 +273,7 @@ export class EdenicaModularEcosystem {
       .filter((t) => t.unlocked && t.blockType === 'grove')
       .sort((a, b) => (b.elevation * 2 + b.irrigation) - (a.elevation * 2 + a.irrigation));
 
-    const count = Math.min(5, unlockedGroves.length, founders.length);
+    const count = Math.min(Math.max(1, requestedCount), unlockedGroves.length, founders.length);
     for (let i = 0; i < count; i++) {
       const tile = unlockedGroves[i];
       const founder = founders[i];
@@ -310,8 +311,7 @@ export class EdenicaModularEcosystem {
       });
     }
 
-    // Seed one starter apiary on an open plaza tile near the center so new worlds begin with foraging bees.
-    if (!this.tiles.some((t) => t.unlocked && t.blockType === 'apiary')) {
+    if (seedApiary && !this.tiles.some((t) => t.unlocked && t.blockType === 'apiary')) {
       const plaza = this.tiles
         .filter((t) => t.unlocked && t.blockType === 'plaza')
         .sort((a, b) => (Math.abs(a.x - 3) + Math.abs(a.z - 3)) - (Math.abs(b.x - 3) + Math.abs(b.z - 3)))[0];
@@ -588,12 +588,17 @@ export class EdenicaModularEcosystem {
         const effectiveMoisture = clamp01(tile.irrigation + (slot.soilEnrichment || 0) * 0.2 + tile.prestigeBonus * 0.25);
         slot.soilEnrichment = (slot.soilEnrichment || 0) * 0.9;
 
-        slot.flower.grow(1, {
-          terraceLight: tile.sunlight,
-          terraceMoisture: effectiveMoisture,
-          upstreamCascade: cascade,
-          physicsStepsPerGrow: job.physicsStepsPerGrow ?? 8,
-        });
+        const maxGardenVertices = config.hypergraph.maxGardenVertices || 100000;
+        if (this.getTotalVertices() < maxGardenVertices) {
+          slot.flower.grow(1, {
+            terraceLight: tile.sunlight,
+            terraceMoisture: effectiveMoisture,
+            upstreamCascade: cascade,
+            physicsStepsPerGrow: job.physicsStepsPerGrow ?? 8,
+          });
+        } else {
+          job.vertexCapReached = true;
+        }
 
         if (slot.flower.exudateBuffer.size > 0 && tile.irrigation > 0.35) {
           job.exudateByTile.set(tile.index, new Map(slot.flower.exudateBuffer));
@@ -723,6 +728,7 @@ export class EdenicaModularEcosystem {
     this._recordHistory();
     const result = {
       season: this.season,
+      vertexCapReached: Boolean(job.vertexCapReached),
       harvest: {
         pollen: Math.round(job.pollenGain),
         stone: Math.round(job.stoneGain),
@@ -772,6 +778,14 @@ export class EdenicaModularEcosystem {
     if (this.history.length > 32) this.history.shift();
   }
 
+  getTotalVertices() {
+    let total = 0;
+    for (const s of this.specimensByTile.values()) {
+      if (s?.flower) total += s.flower.physics?.count || s.flower.hypergraph?.vertexSet?.size || 0;
+    }
+    return total;
+  }
+
   getStats() {
     const unlockedTiles = this.tiles.filter((t) => t.unlocked);
     const groves = unlockedTiles.filter((t) => t.blockType === 'grove');
@@ -800,6 +814,8 @@ export class EdenicaModularEcosystem {
       }
     }
 
+    const totalVertices = this.getTotalVertices();
+    const maxGardenVertices = config.hypergraph.maxGardenVertices || 100000;
     return {
       season: this.season,
       unlockedCount: unlockedTiles.length,
@@ -807,6 +823,9 @@ export class EdenicaModularEcosystem {
       groveCount: groves.length,
       irrigatedGroveCount: irrigatedGroves.length,
       plantedCount: livingSlots.length,
+      totalVertices,
+      maxGardenVertices,
+      vertexCapReached: totalVertices >= maxGardenVertices,
       flowingWaterTiles: waterTiles.length,
       meanFitness: livingSlots.length ? Number((fitSum / livingSlots.length).toFixed(3)) : 0,
       highestGeneration: maxGen,

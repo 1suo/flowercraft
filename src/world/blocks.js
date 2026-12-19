@@ -168,11 +168,12 @@ export function getBlockDef(typeId) {
 
 /**
  * Cost to unlock a locked outer expansion parcel at Manhattan distance `ringDist` from center.
+ * Scales smoothly from the 3x3 (9-tile) starter court.
  */
-export function parcelUnlockCost(ringDist = 3, unlockedCount = 25) {
-  const extra = Math.max(0, unlockedCount - 25);
+export function parcelUnlockCost(ringDist = 2, unlockedCount = 9) {
+  const extra = Math.max(0, unlockedCount - 9);
   return {
-    stone: 55 + extra * 12 + ringDist * 10,
-    pollen: Math.max(0, extra * 15),
+    stone: 40 + extra * 8 + ringDist * 6,
+    pollen: Math.max(0, extra * 10),
   };
 }
