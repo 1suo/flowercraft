@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Eliminate growth-step vertex jitter and restore rich 0.16-scaled continuous tissue relaxation
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Eliminated whole-plant vertex jitter on growth steps by replacing double-100% edge-span AABB pushout with exact barycentric `(1 - t, t)` endpoint splits, adding gradual age lignification (`ageMass`) to `invMass` so mature stems stay steady while young tips divide, and restoring `edgePasses = 1` in `step()`. Compensated for the 0.16 reference edge scale (which previously stiffened `2 * strainSq` by 2.25x) by softening the `relax()` restoring spring to `0.8 * strainSq` with `.30` velocity carry, increasing `relax()` tropism creep (`* 34`, mirrored in `idleWorker.js` `f = env.params.x / 106`), and lightening baseline gravity (`0.09 + 0.14*(1-turg) + 0.11*r`). First-second snap dropped from `0.1155` to `0.0466` while 30s sustained relaxation nearly doubled (`d30s.mean = 0.1667`). Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Restore apical branching silhouettes and lively continuous tissue relaxation
     Files changed: src/flower/{flower,physicsXPBD,idleWorker}.js
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
