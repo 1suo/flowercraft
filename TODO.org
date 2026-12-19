@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Re-develop idle relaxation and tissue streaming for ~5-15x lower per-frame cost
+    Files changed: src/flower/{physicsXPBD,idleCompute,idleWorker}.js, src/components/diorama/{BabylonDiorama.vue,tissueMotion.js}, scripts/profile-relaxation.mjs, package.json, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md, src/components/diorama/README.md (COMPONENT), scripts/README.md, TODO.org
+    Notes: WAITING for review. Same constraint model and equilibrium. Solver: environment boxes culled to tissue bounds (≈9 of 29-48), span collision skipped for spans touching no box, Verlet contact list for separation (6.5x cheaper), sqrt-free planter clamp, separation on alternate idle steps at double strength. relax() caps steps per frame (no backlog spiral) and sleeps after 45 steps below sleepSpeed until growth/sync/colliders change (GPU path reports motion too). Weeping rim load is now blended across ±0.06 (CPU + WGSL): the hard switch made rim vertices chatter forever, so plants never settled. Streaming writes arrays directly, derives bounding spheres from vertex bounds, and skips per-frame computeVertexNormals (all plant materials are flatShading). Garden background beds take one step every 3rd frame with a coarser sleep threshold; focused plant and Lab run full rate. Benchmarks vs HEAD (`npm run profile:relaxation`): garden median frame 1.68 → 0.24-0.34 ms at 60 FPS and 4.0 → 0.26-0.50 ms at 20 FPS; solver step 0.41 → ~0.2 ms (700 verts); growth physics 23 → 10 ms per grow (remaining ~8 ms is chemistry/GeneVM). Verified test:mvp (84/84), test:core, test:e2e, typecheck. No build or dev server run.
+
     [2026-12-19] Eliminate per-step 450ms snapshot serialization freezes and redundant Lab mesh rebuilds
     Files changed: src/store/{index,localPersistence}.js, src/components/screens/PhytoLabScreen.vue
     Docs updated: src/store/README.md (COMPONENT), TODO.org
