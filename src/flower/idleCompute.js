@@ -96,6 +96,8 @@ export function createIdleCompute() {
             solver.px[i]=x; solver.py[i]=y; solver.pz[i]=z;
             pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }
+          // The GPU kernel bends with distance hinges; recover inward creases on CPU.
+          solver._bendHinges?.(0,.085*.6);
           solver._trackMotion?.(speedSq,steps);
           solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };

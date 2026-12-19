@@ -266,9 +266,14 @@ export class Flower {
               this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
               continue;
             }
-            const anchor = res.anchorTriangles?.[k]
-              || res.anchorEdges?.[0]?.slice(0, 2)
-              || this.hypergraph.getNeighbors(newId);
+            const triangle = res.anchorTriangles?.[k];
+            if (!triangle && res.anchorEdges?.[0]) {
+              // Edge split: the daughter starts on the split edge.
+              const [a, b, c, d] = res.anchorEdges[0];
+              this.physics.seedEdgeVertex(newId, a, b, c, d, daughter.morphogenesis.tropism);
+              continue;
+            }
+            const anchor = triangle || this.hypergraph.getNeighbors(newId);
             const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }

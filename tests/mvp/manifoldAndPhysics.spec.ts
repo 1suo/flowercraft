@@ -453,3 +453,34 @@ it('renders high-DPI gardens without MSAA at <= 1.5x and steps resolution down o
   for (let f = 0; f < 120; f++) pinned.observe(0.05, f * 50);
   expect(pinned.ratio).toBe(1.5);
 });
+
+it('seeds edge-split daughters on their edge and keeps grown tissue from creasing into itself', () => {
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 5150),
+    context: BABYLON_AQUEDUCT_PRESETS[2],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(12, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 6 });
+  const p = plant.physics;
+  // Direct edge split placement: midpoint plus a small bulge, never far off the edge.
+  const [a, b] = [1, 2];
+  const id = 9000;
+  const ia = p._idToIdx[a], ib = p._idToIdx[b];
+  const faces = plant.hypergraph.faces;
+  const f1 = faces.find(f => (f[0] === a && f[1] === b) || (f[1] === a && f[2] === b) || (f[2] === a && f[0] === b));
+  const f2 = faces.find(f => (f[0] === b && f[1] === a) || (f[1] === b && f[2] === a) || (f[2] === b && f[0] === a));
+  const c = f1!.find(v => v !== a && v !== b)!, d = f2!.find(v => v !== a && v !== b)!;
+  p.seedEdgeVertex(id, a, b, c, d, 0.2);
+  const iw = p._idToIdx[id];
+  const mx = (p.px[ia] + p.px[ib]) / 2, my = (p.py[ia] + p.py[ib]) / 2, mz = (p.pz[ia] + p.pz[ib]) / 2;
+  expect(Math.hypot(p.px[iw] - mx, p.py[iw] - my, p.pz[iw] - mz)).toBeLessThanOrEqual(p.baseEdgeLength * 0.13);
+
+  // Grown and relaxed tissue: deep inward creases are recovered.
+  const grown = new Flower({ genotype: Genotype.createArchetype('hanging-vine', 3317), context: BABYLON_AQUEDUCT_PRESETS[0], ledgeRadius: 0.42 });
+  grown.grow(60, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
+  for (let f = 0; f < 300; f++) grown.tickIdlePhysics();
+  const q = grown.physics;
+  let deep = 0;
+  for (let h = 0; h < q.hingeCount; h++) if (q.hingeAngle(h) < -3 * Math.PI / 4) deep++;
+  expect(deep / q.hingeCount).toBeLessThan(0.01);
+});

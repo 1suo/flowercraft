@@ -9,6 +9,15 @@ const BOX_CULL_MARGIN = 0.3;
 const CONTACT_SKIN = 0.5;
 // Per-iteration pull of pre-existing vertices toward their previous growth pose.
 export const GROWTH_ANCHOR = 0.5;
+// Deepest inward (concave) dihedral a hinge may settle at before fold recovery
+// pushes it back; mild concavity at junctions and creases stays free.
+export const FOLD_LIMIT = -Math.PI / 3;
+const FOLD_STIFFNESS = 0.6;
+// Rest dihedral = base convex fold + gene curvature (-0.9..0.9) * gain.
+export const HINGE_BASE_ANGLE = 0.45;
+export const HINGE_CURVE_GAIN = 0.9;
+const BEND_DEADBAND = 0.01;
+const DIHEDRAL_GRAD_SIGN = -1;
 
 // Growth solves a reproducible reference pose. Idle Verlet integration continues
 // on the live coordinates with the same edge, hinge and planter constraints.
@@ -553,6 +562,77 @@ export class PhysicsXPBD {
     this.turgor[idx] = 0.75;
   }
 
+  // Edge split (a -> b shared by oriented faces (a, b, c) and (b, a, d)): the
+  // daughter starts ON the split edge, bulged slightly along the mean outward
+  // normal, instead of being thrown off in a world-origin direction.
+  seedEdgeVertex(newId, a, b, c, d, tropismBias = 0.2, bulge = 0.12) {
+    if (this.hasVertex(newId)) return;
+    const ia = this._idToIdx[a], ib = this._idToIdx[b];
+    if (!(ia >= 0 && ib >= 0)) return this.seedNewVertex(newId, [a, b, c, d].filter(v => this.hasVertex(v)), 0.2, tropismBias);
+    const ic = this.hasVertex(c) ? this._idToIdx[c] : -1;
+    const id = this.hasVertex(d) ? this._idToIdx[d] : -1;
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this._setIdIndex(newId, idx);
+    this.indexToId[idx] = newId;
+    const { px, py, pz } = this;
+    const mx = (px[ia] + px[ib]) * .5, my = (py[ia] + py[ib]) * .5, mz = (pz[ia] + pz[ib]) * .5;
+    const ex = px[ib] - px[ia], ey = py[ib] - py[ia], ez = pz[ib] - pz[ia];
+    let nx = 0, ny = 0, nz = 0;
+    if (ic >= 0) {
+      const vx = px[ic] - px[ia], vy = py[ic] - py[ia], vz = pz[ic] - pz[ia];
+      nx += ey * vz - ez * vy; ny += ez * vx - ex * vz; nz += ex * vy - ey * vx;
+    }
+    if (id >= 0) {
+      const vx = px[id] - px[ia], vy = py[id] - py[ia], vz = pz[id] - pz[ia];
+      nx += vy * ez - vz * ey; ny += vz * ex - vx * ez; nz += vx * ey - vy * ex;
+    }
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const step = nl > 1e-9 ? this.baseEdgeLength * bulge / nl : 0;
+    this.prevPx[idx] = mx; this.prevPy[idx] = my; this.prevPz[idx] = mz;
+    this._clampPointToEnvironment(mx + nx * step, my + ny * step, mz + nz * step, mx, my, mz);
+    px[idx] = this._clampedX; py[idx] = this._clampedY; pz[idx] = this._clampedZ;
+    this.invMass[idx] = 1;
+    this.tropism[idx] = tropismBias;
+    this.turgor[idx] = 0.75;
+  }
+
+  // Vertex without a position (e.g. topology arriving before seeding): place
+  // it above its one-ring centroid along the oriented ring normal.
+  _seedFromRing(v, hypergraph) {
+    const ring = [];
+    let cx = 0, cy = 0, cz = 0, k = 0;
+    for (const fi of hypergraph.getIncidentFaceIndices(v)) {
+      const f = hypergraph.faces[fi];
+      const at = f.indexOf(v);
+      const p = f[(at + 1) % 3], q = f[(at + 2) % 3];
+      if (!this.hasVertex(p) || !this.hasVertex(q)) continue;
+      ring.push([this._idToIdx[p], this._idToIdx[q]]);
+    }
+    const nbrs = hypergraph.getNeighbors(v).filter(n => this.hasVertex(n));
+    if (!ring.length) return this.seedNewVertex(v, nbrs, 0.35);
+    for (const n of nbrs) { const i = this._idToIdx[n]; cx += this.px[i]; cy += this.py[i]; cz += this.pz[i]; k++; }
+    cx /= k; cy /= k; cz /= k;
+    let nx = 0, ny = 0, nz = 0;
+    for (const [i, j] of ring) {
+      const ax = this.px[i] - cx, ay = this.py[i] - cy, az = this.pz[i] - cz;
+      const bx = this.px[j] - cx, by = this.py[j] - cy, bz = this.pz[j] - cz;
+      nx += ay * bz - az * by; ny += az * bx - ax * bz; nz += ax * by - ay * bx;
+    }
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this._setIdIndex(v, idx);
+    this.indexToId[idx] = v;
+    const step = nl > 1e-9 ? this.baseEdgeLength * 0.2 / nl : 0;
+    this.prevPx[idx] = cx; this.prevPy[idx] = cy; this.prevPz[idx] = cz;
+    this._clampPointToEnvironment(cx + nx * step, cy + ny * step, cz + nz * step, cx, cy, cz);
+    this.px[idx] = this._clampedX; this.py[idx] = this._clampedY; this.pz[idx] = this._clampedZ;
+    this.invMass[idx] = v === 0 ? 0 : 1;
+    this.tropism[idx] = 0.2;
+    this.turgor[idx] = 0.75;
+  }
+
   seedPatchVertex(id, face, corner, morph) {
     this.seedNewVertex(id, face, morph.edgeScale * morph.anisotropy, morph.tropism);
     const i = this._idToIdx[id];
@@ -578,10 +658,7 @@ export class PhysicsXPBD {
   syncFromFlower(hypergraph, cellsById) {
     this.solveVersion = (this.solveVersion ?? 0) + 1;
     for (const v of hypergraph.vertexSet) {
-      if (!this.hasVertex(v)) {
-        const nbrs = hypergraph.getNeighbors(v).filter((n) => this.hasVertex(n));
-        this.seedNewVertex(v, nbrs, 0.35);
-      }
+      if (!this.hasVertex(v)) this._seedFromRing(v, hypergraph);
     }
 
     const n = this.count;
@@ -751,6 +828,8 @@ export class PhysicsXPBD {
     const hingeC = this.hingeC;
     const hingeD = this.hingeD;
     const hingeRest = this.hingeRest;
+    if (!this.hingeTheta || this.hingeTheta.length !== this.hingeCount) this.hingeTheta = new Float32Array(this.hingeCount);
+    const hingeTheta = this.hingeTheta;
     for (let h = 0; h < this.hingeCount; h++) {
       const a = hingeA[h];
       const b = hingeB[h];
@@ -774,6 +853,8 @@ export class PhysicsXPBD {
       const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
       // Gentle dihedral fold angle without buckling edges
       hingeRest[h] = flatSpan * clamp(0.92 - Math.abs(curve) * 0.22, 0.68, 0.98);
+      // Signed rest dihedral for CPU bending (hingeRest stays for the GPU path).
+      hingeTheta[h] = HINGE_BASE_ANGLE + curve * HINGE_CURVE_GAIN;
     }
   }
 
@@ -905,32 +986,9 @@ export class PhysicsXPBD {
       }
     }
 
-    // 3. Soft frustration-free cross-hinge bending constraints
-    const hingeStiff = strength * 0.22;
-    for (let h = 0; h < hingeCount; h++) {
-      const c = hingeC[h];
-      const d = hingeD[h];
-      const wC = invMass[c];
-      const wD = invMass[d];
-      const wSum = wC + wD;
-      if (wSum === 0) continue;
-
-      const dx = px[d] - px[c];
-      const dy = py[d] - py[c];
-      const dz = pz[d] - pz[c];
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (dist < 1e-6) continue;
-
-      const corr = ((dist - hingeRest[h]) / dist) * (hingeStiff / wSum);
-      const cC = corr * wC;
-      const cD = corr * wD;
-      px[c] += dx * cC;
-      py[c] += dy * cC;
-      pz[c] += dz * cC;
-      px[d] -= dx * cD;
-      py[d] -= dy * cD;
-      pz[d] -= dz * cD;
-    }
+    // 3. Signed dihedral bending with fold recovery. Distance hinges could not
+    // tell an outward fold from an inward crease, so creases never recovered.
+    if (hingeCount) this._bendHinges(strength * 0.22, strength * FOLD_STIFFNESS);
 
     // 4. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
     if (separate && this._syncedRevision !== -1) {
@@ -1073,6 +1131,79 @@ export class PhysicsXPBD {
       kept++;
     }
     return kept;
+  }
+
+  // Signed dihedral of hinge h: positive = convex (outward fold), negative =
+  // inward crease. Faces are (a, b, c) and (b, a, d), both outward-oriented.
+  hingeAngle(h) {
+    const a = this.hingeA[h], b = this.hingeB[h], c = this.hingeC[h], d = this.hingeD[h];
+    const { px, py, pz } = this;
+    const ex = px[b] - px[a], ey = py[b] - py[a], ez = pz[b] - pz[a];
+    const acx = px[c] - px[a], acy = py[c] - py[a], acz = pz[c] - pz[a];
+    const adx = px[d] - px[a], ady = py[d] - py[a], adz = pz[d] - pz[a];
+    // n1 = e x ac, n2 = ad x e (outward for (a,b,c) and (b,a,d))
+    const n1x = ey * acz - ez * acy, n1y = ez * acx - ex * acz, n1z = ex * acy - ey * acx;
+    const n2x = ady * ez - adz * ey, n2y = adz * ex - adx * ez, n2z = adx * ey - ady * ex;
+    const cx = n1y * n2z - n1z * n2y, cy = n1z * n2x - n1x * n2z, cz = n1x * n2y - n1y * n2x;
+    const el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
+    return Math.atan2((cx * ex + cy * ey + cz * ez) / el, n1x * n2x + n1y * n2y + n1z * n2z);
+  }
+
+  // Signed bending: every hinge relaxes toward its rest dihedral (convex by
+  // default, concave where genes set negative curvature), and hinges creased
+  // inward past FOLD_LIMIT are additionally projected back to the limit.
+  _bendHinges(stiffness, foldStiffness) {
+    const { hingeCount, hingeTheta } = this;
+    if (!this.hingeA || !hingeTheta) return;
+    for (let h = 0; h < hingeCount; h++) {
+      const theta = this.hingeAngle(h);
+      const err = theta - hingeTheta[h];
+      if (stiffness > 0 && (err > BEND_DEADBAND || err < -BEND_DEADBAND)) this._projectDihedral(h, theta, hingeTheta[h], stiffness);
+      if (foldStiffness > 0 && theta < FOLD_LIMIT) this._projectDihedral(h, this.hingeAngle(h), FOLD_LIMIT, foldStiffness);
+    }
+  }
+
+  // One signed dihedral projection (Bridson et al. 2003 gradients).
+  _projectDihedral(h, theta, target, stiffness) {
+    const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD } = this;
+    {
+      // Bridson: x1 = c, x2 = d (wings), x3 = a, x4 = b (edge)
+      const x3 = hingeA[h], x4 = hingeB[h], x1 = hingeC[h], x2 = hingeD[h];
+      const ex = px[x4] - px[x3], ey = py[x4] - py[x3], ez = pz[x4] - pz[x3];
+      const el2 = ex * ex + ey * ey + ez * ez;
+      if (el2 < 1e-12) return;
+      const el = Math.sqrt(el2);
+      // N1 = (x1-x3) x (x1-x4), N2 = (x2-x4) x (x2-x3)
+      const a1x = px[x1] - px[x3], a1y = py[x1] - py[x3], a1z = pz[x1] - pz[x3];
+      const b1x = px[x1] - px[x4], b1y = py[x1] - py[x4], b1z = pz[x1] - pz[x4];
+      const a2x = px[x2] - px[x4], a2y = py[x2] - py[x4], a2z = pz[x2] - pz[x4];
+      const b2x = px[x2] - px[x3], b2y = py[x2] - py[x3], b2z = pz[x2] - pz[x3];
+      const N1x = a1y * b1z - a1z * b1y, N1y = a1z * b1x - a1x * b1z, N1z = a1x * b1y - a1y * b1x;
+      const N2x = a2y * b2z - a2z * b2y, N2y = a2z * b2x - a2x * b2z, N2z = a2x * b2y - a2y * b2x;
+      const n1sq = N1x * N1x + N1y * N1y + N1z * N1z;
+      const n2sq = N2x * N2x + N2y * N2y + N2z * N2z;
+      if (n1sq < 1e-14 || n2sq < 1e-14) return;
+      const s1 = el / n1sq, s2 = el / n2sq;
+      const t13 = (b1x * ex + b1y * ey + b1z * ez) / el; // (x1-x4).E/|E|
+      const t23 = (a2x * ex + a2y * ey + a2z * ez) / el; // (x2-x4).E/|E|
+      const t14 = (a1x * ex + a1y * ey + a1z * ez) / el; // (x1-x3).E/|E|
+      const t24 = (b2x * ex + b2y * ey + b2z * ez) / el; // (x2-x3).E/|E|
+      const u1x = N1x * s1, u1y = N1y * s1, u1z = N1z * s1;
+      const u2x = N2x * s2, u2y = N2y * s2, u2z = N2z * s2;
+      const i1 = 1 / n1sq, i2 = 1 / n2sq;
+      const u3x = t13 * N1x * i1 + t23 * N2x * i2, u3y = t13 * N1y * i1 + t23 * N2y * i2, u3z = t13 * N1z * i1 + t23 * N2z * i2;
+      const u4x = -t14 * N1x * i1 - t24 * N2x * i2, u4y = -t14 * N1y * i1 - t24 * N2y * i2, u4z = -t14 * N1z * i1 - t24 * N2z * i2;
+      const w1 = invMass[x1], w2 = invMass[x2], w3 = invMass[x3], w4 = invMass[x4];
+      const denom = w1 * (u1x * u1x + u1y * u1y + u1z * u1z) + w2 * (u2x * u2x + u2y * u2y + u2z * u2z)
+        + w3 * (u3x * u3x + u3y * u3y + u3z * u3z) + w4 * (u4x * u4x + u4y * u4y + u4z * u4z);
+      if (!(denom > 1e-12)) return;
+      // Gradient sign follows the Bridson convention; GRAD_SIGN maps it onto hingeAngle().
+      const lambda = -stiffness * (theta - target) / denom * DIHEDRAL_GRAD_SIGN;
+      px[x1] += lambda * w1 * u1x; py[x1] += lambda * w1 * u1y; pz[x1] += lambda * w1 * u1z;
+      px[x2] += lambda * w2 * u2x; py[x2] += lambda * w2 * u2y; pz[x2] += lambda * w2 * u2z;
+      px[x3] += lambda * w3 * u3x; py[x3] += lambda * w3 * u3y; pz[x3] += lambda * w3 * u3z;
+      px[x4] += lambda * w4 * u4x; py[x4] += lambda * w4 * u4y; pz[x4] += lambda * w4 * u4z;
+    }
   }
 
   // Non-adjacent separation. Small meshes scan pairs directly. Larger meshes
