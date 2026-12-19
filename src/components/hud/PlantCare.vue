@@ -4,7 +4,7 @@
       <button aria-label="Previous plant" :disabled="plants.length < 2" @click="cycle(-1)">‹</button>
       <div class="name">
         <strong>{{ tile.flowerName }}</strong>
-        <small>Age {{ stats.age }} · Energy {{ percent(stats.energy) }} · Bloom {{ percent(stats.fitness.reproductiveBloom) }}</small>
+        <small>Age {{ stats.age }} · Energy {{ percent(stats.energy) }} · Pollen {{ percent(stats.fitness.pollenExport || 0) }}</small>
       </div>
       <button aria-label="Next plant" :disabled="plants.length < 2" @click="cycle(1)">›</button>
       <button aria-label="Return to garden" @click="store.gardenView='garden'">×</button>

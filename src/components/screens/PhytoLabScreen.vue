@@ -441,7 +441,7 @@ const fitnessBars = computed(() => {
     { label: 'Light', value: f.solarCapture || 0, color: '#d49a3c' },
     { label: 'Hydration', value: f.hydraulicBalance || 0, color: '#355f9c' },
     { label: 'Structure', value: f.structuralIntegrity || 0, color: '#3a874c' },
-    { label: 'Bloom', value: f.reproductiveBloom || 0, color: '#c46d52' },
+    { label: 'Pollen', value: f.pollenExport || 0, color: '#c46d52' },
   ];
 });
 

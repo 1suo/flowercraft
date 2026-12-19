@@ -174,7 +174,7 @@ export class GeneVM {
     let rewriteScore = 0;
     let polarPump = 0;
     let permeabilityBias = 0.52;
-    let bloomDrive = 0;
+    let exportDrive = 0;
     let edgeScaleBias = 1.0;
     let anisotropyBias = 1.0;
     let executedPrimary = bestIdx1;
@@ -287,18 +287,18 @@ export class GeneVM {
             edgeScaleBias = clamp(edgeScaleBias + 0.08 * weight, 0.72, 1.38);
             break;
           }
-          case 14: { // GC: star-corolla vertex fan & petal curvature (5-petal blossoms!)
+          case 14: { // GC: star-corolla vertex fan, petal curvature & surface export
             const w = (0.28 + state8[4] * 0.45 + R[3] * 0.35) * weight;
             if (w >= rewriteScore) {
               rewriteCode = 3; // petal-fan
               rewriteScore = w;
             }
             R[7] = clamp(R[7] + 0.34 * weight, -0.9, 0.9);
-            bloomDrive = clamp01(bloomDrive + 0.25 * weight);
+            exportDrive = clamp01(exportDrive + 0.25 * weight);
             break;
           }
-          case 15: { // GG: reproductive bloom, pollen & seed condensation
-            bloomDrive = clamp01(bloomDrive + (0.35 + R[2] * 0.4 + state8[4] * 0.35) * weight);
+          case 15: { // GG: membrane export drive (surface pollen & exudate)
+            exportDrive = clamp01(exportDrive + (0.35 + R[2] * 0.4 + state8[4] * 0.35) * weight);
             break;
           }
         }
@@ -321,7 +321,7 @@ export class GeneVM {
     intent.anisotropy = anisotropyBias;
     intent.curvature = R[7];
     intent.tropism = R[6];
-    intent.bloomDrive = bloomDrive;
+    intent.exportDrive = exportDrive;
     intent.epigeneticDelta0 = epiDelta[0];
     intent.epigeneticDelta1 = epiDelta[1];
     intent.epigeneticDelta2 = epiDelta[2];
@@ -345,7 +345,7 @@ export function createEmptyIntent() {
     anisotropy: 1.0,
     curvature: 0,
     tropism: 0.2,
-    bloomDrive: 0,
+    exportDrive: 0,
     epigeneticDelta0: 0,
     epigeneticDelta1: 0,
     epigeneticDelta2: 0,

@@ -596,8 +596,8 @@ export class EdenicaModularEcosystem {
         if (!this.naturalSelectionEnabled && tile.irrigation >= 0.45) job.stoneGain += 2;
 
         const prestigeMult = 1 + tile.prestigeBonus;
-        const bloomMult = 0.6 + slot.flower.fitness.reproductiveBloom * 0.9;
-        job.floraGain += (8 + slot.flower.fitness.score * 14) * prestigeMult * bloomMult;
+        const pollenMult = 0.6 + (slot.flower.fitness.pollenExport || 0) * 0.9;
+        job.floraGain += (8 + slot.flower.fitness.score * 14) * prestigeMult * pollenMult;
       }
 
       if (job.cursor < job.activeGroves.length) {

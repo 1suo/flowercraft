@@ -61,7 +61,7 @@ export class Flower {
       solarCapture: 0.65,
       hydraulicBalance: 0.75,
       structuralIntegrity: 0.85,
-      reproductiveBloom: 0.0,
+      pollenExport: 0.0,
       vitality: 0.75,
       score: 0.55,
     };
@@ -355,10 +355,10 @@ export class Flower {
 
     let sumEnergy = 0;
     let sumTurgor = 0;
-    let sumBloom = 0;
+    let sumPollen = 0;
     let sumStiff = 0;
     let sumPhoto = 0;
-    let bloomCells = 0;
+    let pollenCells = 0;
 
     let maxR = 0.1;
     let maxY = 0.1;
@@ -371,10 +371,11 @@ export class Flower {
     for (const [v, cell] of this.cells.entries()) {
       sumEnergy += cell.energy;
       sumTurgor += cell.turgor;
-      sumBloom += cell.bloom;
+      const surfAmt = cell.surfacePollenAmount();
+      sumPollen += surfAmt;
       sumStiff += cell.structuralMass;
       sumPhoto += cell.state8[4] * cell.lightExposure;
-      if (cell.bloom > 0.3) bloomCells++;
+      if (surfAmt > 0.05) pollenCells++;
 
       const idx = idToIdx[v];
       const x = idx >= 0 ? px[idx] : 0;
@@ -398,14 +399,14 @@ export class Flower {
     const structuralIntegrity = clamp01(1 - Math.max(0, requiredStiff - avgStiff) * 1.3);
 
     const maturity = clamp01(n / 28);
-    const reproductiveBloom = clamp01((sumBloom / n) * 2.2 + (bloomCells / Math.max(4, n)) * 0.85);
+    const pollenExport = clamp01((sumPollen / n) * 2.8 + (pollenCells / Math.max(4, n)) * 0.65);
     const vitality = clamp01(avgEnergy * 0.48 + hydraulicBalance * 0.32 + structuralIntegrity * 0.20);
 
     const score = clamp01(
       vitality * 0.32
       + solarCapture * 0.24
       + structuralIntegrity * 0.16
-      + reproductiveBloom * 0.18
+      + pollenExport * 0.18
       + maturity * 0.10,
     );
 
@@ -413,7 +414,7 @@ export class Flower {
       solarCapture: Number(solarCapture.toFixed(3)),
       hydraulicBalance: Number(hydraulicBalance.toFixed(3)),
       structuralIntegrity: Number(structuralIntegrity.toFixed(3)),
-      reproductiveBloom: Number(reproductiveBloom.toFixed(3)),
+      pollenExport: Number(pollenExport.toFixed(3)),
       vitality: Number(vitality.toFixed(3)),
       score: Number(score.toFixed(3)),
     };
@@ -423,7 +424,7 @@ export class Flower {
   _tryCondenseSeed() {
     if (this.age < config.selection.matureAge) return;
     if (this.seeds.length >= 6) return;
-    if (this.fitness.reproductiveBloom < 0.24 || this.fitness.vitality < 0.35) return;
+    if ((this.fitness.pollenExport || 0) < 0.16 || this.fitness.vitality < 0.35) return;
     if (this.age % 6 !== 0) return;
 
     const rng = new DeterministicRng(`${this.identityKey}:seed:${this.age}:${this.seeds.length}`);
@@ -435,6 +436,80 @@ export class Flower {
       genotypeHex: childGenotype.toHexString(),
       fitnessAtBirth: this.fitness.score,
     });
+  }
+
+  // Condense a cross-pollinated seed using foreign genotype delivered by a bee.
+  condenseCrossSeed(donorGenotypeHex, donorNodeId = null) {
+    if (!donorGenotypeHex || this.seeds.length >= 8) return null;
+    try {
+      const donor = Genotype.fromHexString(donorGenotypeHex);
+      const rng = new DeterministicRng(`${this.identityKey}:xpoll:${this.age}:${this.seeds.length}:${donorGenotypeHex.slice(0, 12)}`);
+      const child = Genotype.crossover(this.genotype, donor, rng).mutate({ stride: 'explore', rng });
+      const seed = {
+        id: `xseed_${this.id}_${this.age}_${this.seeds.length}`,
+        parentNodeId: this.id,
+        donorNodeId,
+        createdAtAge: this.age,
+        genotypeHex: child.toHexString(),
+        fitnessAtBirth: this.fitness.score,
+        crossPollinated: true,
+      };
+      this.seeds.push(seed);
+      return seed;
+    } catch {
+      return null;
+    }
+  }
+
+  // Top vertices bearing emergent surface-pool molecules, ranked by optical attraction.
+  getPollenSites(maxSites = 6) {
+    const sites = [];
+    const hops = this.hypergraph.computeRootDistances();
+    for (const [v, cell] of this.cells.entries()) {
+      if (v === 0) continue;
+      const amount = cell.surfacePollenAmount();
+      if (amount <= 0.01) continue;
+      const hop = hops.get(v) || 0;
+      const attraction = cell.surfacePollenAttraction() * (1 + hop * 0.08);
+      sites.push({ vertexId: v, amount, attraction, appearance: cell.getAppearance() });
+    }
+    sites.sort((a, b) => b.attraction - a.attraction);
+    return sites.slice(0, maxSites);
+  }
+
+  // Withdraw mobile molecules from a vertex's surface pool (e.g. a visiting bee).
+  collectSurfacePollen(vertexId, maxAmount = 0.6) {
+    const cell = this.cells.get(vertexId);
+    if (!cell) return [];
+    const taken = cell.withdrawSurface(maxAmount);
+    if (taken.length) this._stateMutationRev++;
+    return taken;
+  }
+
+  // Offer arbitrary chemicals (e.g. bee pollen load) through normal competitive uptake.
+  offerChemicals(entries, { maxDose = 0.5 } = {}) {
+    if (!entries?.length) return 0;
+    const dose = entries.map(({ chemical, amount }) => ({ chemical, amount: Math.min(amount, maxDose) }));
+    const initial = dose.reduce((s, e) => s + e.amount, 0);
+    if (initial <= 1e-4) return 0;
+    const contracts = this.genotype.getCompiledContracts();
+    const hops = this.hypergraph.computeRootDistances();
+    let maxHop = 1;
+    for (const d of hops.values()) if (d > maxHop) maxHop = d;
+    const competitors = [...this.context.molecules, ...dose];
+    for (const cell of this.cells.values()) {
+      if (dose.every(e => e.amount <= 0.005)) break;
+      const apical = (hops.get(cell.id) || 0) / maxHop;
+      const access = 0.14 + apical * 0.22;
+      cell.absorbFromReservoir(dose, access, contracts[cell.lastGeneIndex], competitors);
+    }
+    const remaining = dose.reduce((s, e) => s + e.amount, 0);
+    const accepted = initial - remaining;
+    if (accepted > 0) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this._stateMutationRev++;
+    }
+    return accepted;
   }
 
   tickIdlePhysics(dt = 1 / 60) {
@@ -581,19 +656,6 @@ export class Flower {
         vCol[o] = Math.min(1, app.r * lift);
         vCol[o + 1] = Math.min(1, app.g * lift);
         vCol[o + 2] = Math.min(1, app.b * lift);
-
-        if (phys.indexToId[i] !== 0 && cell.bloom > 0.34) {
-          bloomAnchors.push({
-            index: i,
-            x,
-            y,
-            z,
-            r: app.r,
-            g: app.g,
-            b: app.b,
-            strength: cell.bloom,
-          });
-        }
       } else {
         vCol[o] = 0.52;
         vCol[o + 1] = 0.52;

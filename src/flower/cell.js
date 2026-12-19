@@ -21,7 +21,9 @@ export class Cell {
     this.structuralMass = structuralMass;
     this.permeability = 0.55;
     this.polarPump = 0.1;
-    this.bloom = 0;
+    // Per-cell pool of mobile reaction products leaked to the tissue surface.
+    // Bees forage and exchange chemicals directly from this emergent pool.
+    this.surfacePool = new Map();
     this.divisionCooldown = id === 0 ? 9999 : 2;
     this.lastGeneIndex = -1;
 
@@ -184,24 +186,52 @@ export class Cell {
 
     const pressureEfficiency = 0.32 + this.turgor * 0.68;
     const solarGain = this.lightExposure * Math.min(0.42, photoCapacity) * pressureEfficiency;
-    const upkeep = 0.032 + this.structuralMass * 0.025 + this.bloom * 0.018;
+    const upkeep = 0.032 + this.structuralMass * 0.025;
     this.energy = clamp01(this.energy + solarGain - upkeep);
     this.structuralMass = clamp(this.structuralMass + 0.024 * rigidLoad / (1 + rigidLoad), 0, 0.95);
 
-    // 3. Catalyzed molecular-graph reaction
+    // 3. Catalyzed molecular-graph reaction; exportDrive boosts membrane leak
+    const exportDrive = intent.exportDrive ?? intent.bloomDrive ?? 0;
     if (intent.reactionMode !== 'none' && intent.reactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink);
-    }
-
-    // 4. Reproductive bloom accumulation on chromophore-rich mature tissue
-    if (this.age >= 4 && intent.bloomDrive > 0.18 && this.energy > 0.3) {
-      this.bloom = clamp01(this.bloom * 0.86 + intent.bloomDrive * (0.35 + this.state8[4] * 0.65) * 0.32);
-    } else {
-      this.bloom = clamp01(this.bloom * 0.95);
+      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, exportDrive);
     }
   }
 
-  _runCatalyzedReaction(mode, rate, exudateSink) {
+  surfacePollenAmount() {
+    let total = 0;
+    for (const entry of this.surfacePool.values()) total += entry.amount;
+    return total;
+  }
+
+  // Optical attraction computed purely from the pooled molecules' own optics.
+  surfacePollenAttraction() {
+    let total = 0;
+    for (const { chemical, amount } of this.surfacePool.values()) {
+      const opt = chemical.optics;
+      total += amount * (0.2 + opt.chromophore * 0.9 + opt.luminescence * 1.1);
+    }
+    return total;
+  }
+
+  withdrawSurface(maxAmount = 0.5) {
+    if (maxAmount <= 0 || this.surfacePool.size === 0) return [];
+    const taken = [];
+    let left = maxAmount;
+    for (const [key, entry] of this.surfacePool.entries()) {
+      if (left <= 1e-4) break;
+      const take = Math.min(entry.amount, left);
+      if (take > 1e-4) {
+        entry.amount -= take;
+        left -= take;
+        taken.push({ chemical: entry.chemical, amount: take });
+      }
+      if (entry.amount <= 1e-4) this.surfacePool.delete(key);
+    }
+    if (taken.length) this._chemRevision++;
+    return taken;
+  }
+
+  _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0) {
     const entries = [];
     for (const e of this.chemicals.values()) {
       if (e.amount > 0.08) entries.push(e);
@@ -277,17 +307,26 @@ export class Cell {
     const output = exportNew ? [...transition.products].sort((a,b) =>
       Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())))
       : transition.products;
+    const exportPerm = clamp(this.permeability * (1 + exportDrive * 0.65), 0.08, 0.98);
     for (const prod of output) {
       let leak = 0;
+      const key = prod.getStructuralKey();
+      const rawLeak = extent * exportPerm * prod.traits.mobility;
       if (exudateSink) {
-        const key = prod.getStructuralKey();
         const current = exudateSink.get(key);
         if (current || exudateSink.size < 8) {
           leak = exportNew && !this.chemicals.has(key) ? extent
-            : Math.min(4 - (current?.amount || 0), extent * this.permeability * prod.traits.mobility);
+            : Math.min(4 - (current?.amount || 0), rawLeak);
           if (current) current.amount += leak;
           else if (leak > 0) exudateSink.set(key, { chemical: prod, amount: leak });
         }
+      }
+      // Retain leaked mobile products in this cell's emergent surface pool.
+      const surfAmt = leak > 0 ? leak : Math.min(rawLeak, 0.12);
+      if (surfAmt > 1e-4 && this.age >= 4) {
+        const curS = this.surfacePool.get(key);
+        if (curS) curS.amount = Math.min(2.0, curS.amount + surfAmt);
+        else if (this.surfacePool.size < 4) this.surfacePool.set(key, { chemical: prod, amount: Math.min(2.0, surfAmt) });
       }
       this.storeChemical(prod, extent - leak);
     }
@@ -342,7 +381,7 @@ export class Cell {
    */
   getAppearance() {
     if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision
-        && this._cachedBloom === this.bloom && this._cachedVitality === this.energy + this.turgor) {
+        && this._cachedVitality === this.energy + this.turgor) {
       return this._cachedAppearance;
     }
 
@@ -374,7 +413,7 @@ export class Cell {
       r = Math.exp((base-rAcc)*depth);
       g = Math.exp((base-gAcc)*depth);
       b = Math.exp((base-bAcc)*depth);
-      lum = clamp01((lumAcc / wAcc) * (0.55 + this.bloom * 0.75));
+      lum = clamp01((lumAcc / wAcc) * 0.72);
     }
 
     // Hydration/vitality dim when wilting
@@ -388,7 +427,6 @@ export class Cell {
 
     this._cachedAppearance = out;
     this._cachedAppearanceRev = this._chemRevision;
-    this._cachedBloom = this.bloom;
     this._cachedVitality = this.energy + this.turgor;
     return out;
   }
@@ -402,7 +440,6 @@ export class Cell {
       energy: Number(this.energy.toFixed(4)),
       structuralMass: Number(this.structuralMass.toFixed(4)),
       permeability: Number(this.permeability.toFixed(4)),
-      bloom: Number(this.bloom.toFixed(4)),
       divisionCooldown: this.divisionCooldown,
       epigenetic: Array.from(this.epigenetic, (v) => Number(v.toFixed(4))),
       morphogenesis: {
@@ -420,6 +457,11 @@ export class Cell {
           molecule: chemical.serialize(),
           amount: Number(amount.toFixed(4)),
         })),
+      surface: this.surfacePool.size
+        ? (indexMolecule
+          ? [...this.surfacePool.values()].map(({ chemical, amount }) => [indexMolecule(chemical), Number(amount.toFixed(4))])
+          : [...this.surfacePool.values()].map(({ chemical, amount }) => ({ molecule: chemical.serialize(), amount: Number(amount.toFixed(4)) })))
+        : undefined,
     };
   }
 
@@ -433,7 +475,6 @@ export class Cell {
     cell.lastGeneIndex = Number.isInteger(data?.lastGeneIndex) ? data.lastGeneIndex : -1;
     cell.age = Number(data?.age) || 0;
     cell.permeability = Number(data?.permeability) ?? 0.5;
-    cell.bloom = Number(data?.bloom) || 0;
     cell.divisionCooldown = Number(data?.divisionCooldown) || 0;
     if (data?.morphogenesis) {
       cell.morphogenesis = {
@@ -453,6 +494,21 @@ export class Cell {
           }
         } else if (item?.molecule && item?.amount > 0) {
           cell.storeChemical(Chemical.deserialize(item.molecule), Number(item.amount));
+        }
+      }
+    }
+    if (Array.isArray(data?.surface)) {
+      for (const item of data.surface) {
+        if (Array.isArray(item)) {
+          const chem = moleculeTable?.[item[0]];
+          const amt = Number(item[1]);
+          if (chem && amt > 0) {
+            const c = chem instanceof Chemical ? chem : Chemical.deserialize(chem);
+            cell.surfacePool.set(c.getStructuralKey(), { chemical: c, amount: Math.min(2.0, amt) });
+          }
+        } else if (item?.molecule && item?.amount > 0) {
+          const c = Chemical.deserialize(item.molecule);
+          cell.surfacePool.set(c.getStructuralKey(), { chemical: c, amount: Math.min(2.0, Number(item.amount)) });
         }
       }
     }
