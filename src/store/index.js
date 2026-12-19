@@ -120,6 +120,7 @@ export const useStore = defineStore('edenica', () => {
 
   // --- Auth & TON Wallet State ---
   const authStatus = ref('loading');
+  const loadingMessage = ref('Opening sanctuary…');
   const authenticated = ref(false);
   const usingDevelopmentSession = ref(true);
   const profile = ref({
@@ -551,11 +552,17 @@ export const useStore = defineStore('edenica', () => {
     }
   };
 
+  const yieldFrame = () => (typeof requestAnimationFrame === 'function'
+    ? new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    : Promise.resolve());
+
   // --- Bootstrap Session ---
   async function initializeSession() {
     authStatus.value = 'loading';
+    loadingMessage.value = 'Reading saved sanctuary…';
     hydratingSession = true;
     rawInitData = readTelegramInitDataSafe();
+    await yieldFrame();
 
     // 1. Read local snapshots (IndexedDB + localStorage) BEFORE any network or lineage writes
     const [idbWorld, idbLineages] = await Promise.all([
@@ -611,6 +618,7 @@ export const useStore = defineStore('edenica', () => {
 
     if (rawInitData) {
       try {
+        loadingMessage.value = 'Syncing with Telegram cloud…';
         const startParam = readReferralStartParam(rawInitData);
         const syncRes = await apiRequest('/api/sync', {
           body: startParam ? { startParam } : undefined,
@@ -791,6 +799,10 @@ export const useStore = defineStore('edenica', () => {
 
     // Advance elapsed offline seasons from the world snapshot's authoritative timestamp
     const lastSavedAt = Number(hydratedRecord?.savedAt ?? hydratedRecord?.updatedAt ?? localSession?.savedAt) || 0;
+    if (hydrated && lastSavedAt > 0 && simSpeed.value > 0) {
+      loadingMessage.value = 'Catching up offline seasons…';
+      await yieldFrame();
+    }
     const offlineAdvanced = hydrated && lastSavedAt > 0 && simSpeed.value > 0
       ? advanceOfflineSeasons(Date.now() - lastSavedAt, { notify: true })
       : 0;
@@ -1828,6 +1840,7 @@ export const useStore = defineStore('edenica', () => {
 
   return {
     authStatus,
+    loadingMessage,
     authenticated,
     usingDevelopmentSession,
     profile,
