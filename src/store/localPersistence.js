@@ -58,6 +58,17 @@ export async function writeIdbRecord(key, value) {
   });
 }
 
+function writeIdbPlain(key, value, jsonFallback = null) {
+  void writeIdbRecord(key, value).then((ok) => {
+    if (ok) return;
+    // Fallback if any nested field was a non-cloneable Vue Proxy.
+    try {
+      const plain = JSON.parse(jsonFallback ?? JSON.stringify(value));
+      void writeIdbRecord(key, plain);
+    } catch {}
+  });
+}
+
 export function readLocalJson(key, fallback = null) {
   if (typeof localStorage === 'undefined') return fallback;
   try {
@@ -84,16 +95,11 @@ export function writeLocalSession(sessionObj) {
 let lsQuotaExceeded = false;
 
 export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
-  // Strip any nested Vue reactive Proxies (e.g. cjmProgress.claimedIds) so
-  // IndexedDB structured clone never fails with DataCloneError, and reuse the
-  // serialized string for synchronous localStorage.
   let json = null;
-  let plain = fullPayload;
   try {
     json = JSON.stringify(fullPayload);
-    plain = JSON.parse(json);
   } catch {}
-  void writeIdbRecord(LOCAL_WORLD_KEY, plain);
+  writeIdbPlain(LOCAL_WORLD_KEY, fullPayload, json);
   if (typeof localStorage === 'undefined') return;
   if (!lsQuotaExceeded && json !== null) {
     try {
@@ -112,12 +118,10 @@ export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
 
 export function writeLocalLineages(list) {
   let json = null;
-  let plain = list;
   try {
     json = JSON.stringify(list);
-    plain = JSON.parse(json);
   } catch {}
-  void writeIdbRecord(LOCAL_LINEAGES_KEY, plain);
+  writeIdbPlain(LOCAL_LINEAGES_KEY, list, json);
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(LOCAL_LINEAGES_KEY, json ?? JSON.stringify(list));

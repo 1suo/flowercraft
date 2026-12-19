@@ -318,7 +318,7 @@ it('steps auto-seasons one plant per frame with identical state to atomic season
     frames++;
   }
   expect(frames).toBe(baseline.getStats().plantedCount - 1);
-  const atomicRes = baseline.stepSeason();
+  const atomicRes = baseline.stepSeason({ physicsStepsPerGrow: 2 });
   expect(storeA.ecosystemRef.toSnapshot()).toEqual(baseline.toSnapshot());
   expect(storeA.worldStats.season).toBe(atomicRes.season);
 
@@ -329,7 +329,7 @@ it('steps auto-seasons one plant per frame with identical state to atomic season
   const flushedSnap = storeA.ecosystemRef.toSnapshot();
   expect(storeA.hasPendingAutoSeason()).toBe(false);
   expect(storeA.resources.pollen).toBeGreaterThan(pollenBefore);
-  baseline.stepSeason();
+  baseline.stepSeason({ physicsStepsPerGrow: 2 });
   expect(flushedSnap).toEqual(baseline.toSnapshot());
 });
 

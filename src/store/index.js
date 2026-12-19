@@ -421,7 +421,7 @@ export const useStore = defineStore('edenica', () => {
         ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
         resources: { ...resources.value },
         purchasedStoneApplied,
-        cjmProgress: { ...cjmProgress.value },
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
         simSpeed: simSpeed.value,
         savedAt: now,
         labSpecimen: labSnap,
@@ -430,7 +430,7 @@ export const useStore = defineStore('edenica', () => {
         ...ecosystemRef.value.toSnapshot({ includeCoordinates: false }),
         resources: { ...resources.value },
         purchasedStoneApplied,
-        cjmProgress: { ...cjmProgress.value },
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
         simSpeed: simSpeed.value,
         savedAt: now,
       }));
@@ -495,7 +495,7 @@ export const useStore = defineStore('edenica', () => {
         amberYield: resources.value.pollen,
         resources: { ...resources.value },
         purchasedStoneApplied,
-        cjmProgress: { ...cjmProgress.value },
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
         simSpeed: simSpeed.value,
         savedAt: now,
       };
@@ -1198,6 +1198,9 @@ export const useStore = defineStore('edenica', () => {
 
   function stepAutoSeasonFrame() {
     const step = ecosystemRef.value.stepSeasonIncremental({
+      // Live gardens are already relaxed; 2 growth sub-steps keep frames crisp
+      // while idle relaxation continues refining between divisions.
+      physicsStepsPerGrow: 2,
       onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
         registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       onComplete: (res) => {
@@ -1330,7 +1333,7 @@ export const useStore = defineStore('edenica', () => {
     labFlowerRef.value.grow(steps, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: 5,
+      physicsStepsPerGrow: 2,
     });
     cjmProgress.value.labGrows += 1;
     bumpSim();
