@@ -11,6 +11,7 @@ export type UserRecord = {
   walletAddress: string | null;
   stateRevision: number;
   amber: number;
+  purchasedStone: number;
   mintedLineages: number;
   createdAt: number;
   updatedAt: number;
@@ -42,6 +43,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     walletAddress: null,
     stateRevision: 1,
     amber: 0,
+    purchasedStone: 0,
     mintedLineages: 0,
     createdAt: now,
     updatedAt: now,
@@ -67,6 +69,7 @@ export function rollUserRecord(source: Record<string, any> = {}, now = Date.now(
     walletAddress,
     stateRevision: Math.max(0, Math.floor(Number(source.stateRevision) || 0)),
     amber: Math.max(0, Math.floor(Number(source.amber ?? source.pollen) || 0)),
+    purchasedStone: Math.max(0, Math.floor(Number(source.purchasedStone) || 0)),
     mintedLineages: Math.max(0, Math.floor(Number(source.mintedLineages) || 0)),
     createdAt: Math.max(1, Math.floor(Number(source.createdAt) || now)),
     updatedAt: Math.max(1, Math.floor(Number(source.updatedAt) || now)),

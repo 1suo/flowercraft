@@ -148,7 +148,7 @@ function assertSameStoichiometry(reactants, products, label) {
 
   for (let s = 0; s < 6; s++) {
     const res = eco.stepSeason();
-    assert.ok(res.harvest.water > 0 && res.harvest.stone > 0, 'Seasons must harvest architectural & spring resources');
+    assert.ok(res.harvest.pollen > 0 && res.harvest.stone > 0, 'Seasons must harvest pollen & stone resources');
   }
 
   const cjm = projectCjmState(

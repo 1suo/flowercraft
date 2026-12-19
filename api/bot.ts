@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
+import { getStonePack } from '../src/contracts/stonePacks.js';
+import { db } from './_utils/database.js';
+import { bumpUserRevision, rollUserRecord } from './_utils/users.js';
 
 function constantTimeEqual(expectedBuf: Buffer, providedBuf: Buffer) {
   if (expectedBuf.length !== providedBuf.length) return false;
@@ -42,6 +45,62 @@ if (bot) {
   bot.command('support', (ctx) =>
     ctx.reply(process.env.SUPPORT_TEXT || 'Edenica support is available via the project channel.'),
   );
+
+  // Telegram Stars (XTR) pre-checkout validation for Stone packs.
+  bot.on('pre_checkout_query', async (ctx) => {
+    try {
+      const payload = JSON.parse(ctx.preCheckoutQuery.invoice_payload || '{}');
+      const pack = getStonePack(payload.packId);
+      const valid = Boolean(
+        pack
+        && ctx.preCheckoutQuery.currency === 'XTR'
+        && ctx.preCheckoutQuery.total_amount === pack.stars
+        && String(payload.userId) === String(ctx.from?.id),
+      );
+      await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'Invalid Stone pack order.');
+    } catch {
+      await ctx.answerPreCheckoutQuery(false, 'Unable to verify order.');
+    }
+  });
+
+  // Idempotent server-side crediting of purchased Stone onto users/{id}.purchasedStone.
+  bot.on('message:successful_payment', async (ctx) => {
+    const payment = ctx.message?.successful_payment;
+    if (!payment || payment.currency !== 'XTR') return;
+    let payload: any;
+    try {
+      payload = JSON.parse(payment.invoice_payload || '{}');
+    } catch {
+      return;
+    }
+    const pack = getStonePack(payload.packId);
+    const userId = String(ctx.from?.id || '');
+    if (!pack || !userId || String(payload.userId) !== userId || payment.total_amount !== pack.stars) return;
+
+    const now = Date.now();
+    const userRef = db.collection('users').doc(userId);
+    const payRef = userRef.collection('payments').doc(payment.telegram_payment_charge_id);
+
+    await db.runTransaction(async (tx) => {
+      const userDoc = await tx.get(userRef);
+      tx.create(payRef, {
+        packId: pack.id,
+        stone: pack.stone,
+        stars: pack.stars,
+        currency: payment.currency,
+        chargeId: payment.telegram_payment_charge_id,
+        createdAt: now,
+      });
+      if (userDoc.exists) {
+        const user = rollUserRecord(userDoc.data() || {}, now);
+        user.purchasedStone += pack.stone;
+        bumpUserRevision(user, now);
+        tx.set(userRef, user);
+      }
+    }).catch(() => {
+      // Duplicate chargeId fails tx.create cleanly (idempotent replay).
+    });
+  });
 }
 
 const webhook = bot ? webhookCallback(bot, 'next-js') : null;

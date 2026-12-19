@@ -2,7 +2,10 @@ export const MAX_ELEVATION = 7;
 
 /**
  * Modular architectural, hydrological, and botanical block definitions for Edenica.
- * Styled in Neo-Mesopotamian Luxe (carved obsidian masonry, brushed gold friezes, turquoise water).
+ * Economy uses two currencies:
+ *   - `pollen`: harvested emergently by bees foraging surface pollen molecules
+ *   - `stone`: earned steadily from masonry/cultivation or purchased with Telegram Stars
+ * Water is simulated in-scene via springs, channels, and tile irrigation rather than a currency.
  */
 export const BLOCK_TYPES = Object.freeze({
   plaza: {
@@ -11,13 +14,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'TERRACE',
     category: 'architecture',
     unlockLevel: 1,
-    cost: { stone: 15, water: 0, flora: 0 },
+    cost: { stone: 15, pollen: 0 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.0,
-    yieldPerSeason: { water: 0, flora: 0, stone: 4 },
-    description: 'An open building site that produces four stone each season.',
+    yieldPerSeason: { pollen: 0, stone: 2 },
+    description: 'An open building site that yields a small stone trickle each season.',
   },
   grove: {
     id: 'grove',
@@ -25,13 +28,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'GROVE',
     category: 'botanical',
     unlockLevel: 1,
-    cost: { stone: 25, water: 20, flora: 0 },
+    cost: { stone: 25, pollen: 0 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: true,
     prestigeAura: 0.05,
-    yieldPerSeason: { water: 0, flora: 14, stone: 0 },
-    description: 'Plant one seed here. Nearby channels supply irrigation.',
+    yieldPerSeason: { pollen: 0, stone: 0 },
+    description: 'Plant one seed here. Nearby channels supply irrigation and bees harvest pollen.',
   },
   pillar: {
     id: 'pillar',
@@ -39,12 +42,12 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'PILLAR',
     category: 'architecture',
     unlockLevel: 1,
-    cost: { stone: 40, water: 0, flora: 0 },
+    cost: { stone: 40, pollen: 0 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.18,
-    yieldPerSeason: { water: 0, flora: 3, stone: 6 },
+    yieldPerSeason: { pollen: 2, stone: 4 },
     description: 'Support nearby groves. Place pillars side by side at the same height to link them.',
   },
   aqueduct: {
@@ -53,13 +56,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'AQUEDUCT',
     category: 'hydrology',
     unlockLevel: 1,
-    cost: { stone: 35, water: 15, flora: 0 },
+    cost: { stone: 35, pollen: 0 },
     waterConductive: true,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.08,
-    yieldPerSeason: { water: 10, flora: 0, stone: 0 },
-    description: 'Connect neighboring water tiles at or below the spring. Straight spans can carry footbridges.',
+    yieldPerSeason: { pollen: 0, stone: 0 },
+    description: 'Route spring substrate through neighboring tiles at or below the spring.',
   },
   sluice: {
     id: 'sluice',
@@ -67,13 +70,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'SLUICE',
     category: 'hydrology',
     unlockLevel: 1,
-    cost: { stone: 50, water: 25, flora: 0 },
+    cost: { stone: 50, pollen: 0 },
     waterConductive: true,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.15,
-    yieldPerSeason: { water: 16, flora: 4, stone: 0 },
-    description: 'Boost irrigation near a spillway. Water carries compounds to connected lower beds.',
+    yieldPerSeason: { pollen: 3, stone: 0 },
+    description: 'Boost irrigation near a spillway and cascade compounds to lower beds.',
   },
   stair: {
     id: 'stair',
@@ -81,13 +84,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'STAIRWAY',
     category: 'architecture',
     unlockLevel: 1,
-    cost: { stone: 45, water: 0, flora: 0 },
+    cost: { stone: 45, pollen: 0 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.12,
-    yieldPerSeason: { water: 0, flora: 0, stone: 8 },
-    description: 'Join levels and bring an entrance to the adjoining pavilion.',
+    yieldPerSeason: { pollen: 0, stone: 6 },
+    description: 'Join levels, bring an entrance to the adjoining pavilion, and earn stone.',
   },
   canal: {
     id: 'canal',
@@ -95,13 +98,13 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'CANAL',
     category: 'hydrology',
     unlockLevel: 1,
-    cost: { stone: 30, water: 25, flora: 0 },
+    cost: { stone: 30, pollen: 0 },
     waterConductive: true,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.10,
-    yieldPerSeason: { water: 12, flora: 3, stone: 0 },
-    description: 'Collect flowing water and irrigate the surrounding beds.',
+    yieldPerSeason: { pollen: 2, stone: 0 },
+    description: 'Collect flowing substrate and irrigate the surrounding beds.',
   },
   apiary: {
     id: 'apiary',
@@ -109,12 +112,12 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'APIARY',
     category: 'ecology',
     unlockLevel: 1,
-    cost: { stone: 60, water: 0, flora: 0 },
+    cost: { stone: 60, pollen: 0 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.15,
-    yieldPerSeason: { water: 0, flora: 0, stone: 0 },
+    yieldPerSeason: { pollen: 0, stone: 0 },
     description: 'Bees forage surface pollen molecules, deliver pollen currency, and cross-pollinate nearby plants.',
   },
   pavilion: {
@@ -123,12 +126,12 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'PAVILION',
     category: 'architecture',
     unlockLevel: 2,
-    cost: { stone: 110, water: 0, flora: 55 },
+    cost: { stone: 110, pollen: 50 },
     waterConductive: false,
     waterSource: false,
     canHoldFlower: false,
     prestigeAura: 0.35,
-    yieldPerSeason: { water: 0, flora: 15, stone: 12 },
+    yieldPerSeason: { pollen: 10, stone: 8 },
     description: 'Shelter nearby beds. Level adjoining pavilions share a colonnade.',
   },
   shrine: {
@@ -137,12 +140,12 @@ export const BLOCK_TYPES = Object.freeze({
     shortLabel: 'SHRINE',
     category: 'hydrology',
     unlockLevel: 3,
-    cost: { stone: 170, water: 40, flora: 120 },
+    cost: { stone: 160, pollen: 100 },
     waterConductive: true,
     waterSource: true,
     canHoldFlower: false,
     prestigeAura: 0.40,
-    yieldPerSeason: { water: 36, flora: 12, stone: 10 },
+    yieldPerSeason: { pollen: 8, stone: 6 },
     description: 'Control spring chemistry here and route its compounds through level or lower channels.',
   },
 });
@@ -170,7 +173,6 @@ export function parcelUnlockCost(ringDist = 3, unlockedCount = 25) {
   const extra = Math.max(0, unlockedCount - 25);
   return {
     stone: 55 + extra * 12 + ringDist * 10,
-    water: 35 + extra * 8,
-    flora: Math.max(0, extra * 6),
+    pollen: Math.max(0, extra * 15),
   };
 }

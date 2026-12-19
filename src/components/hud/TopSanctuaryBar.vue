@@ -10,30 +10,49 @@
           <span aria-label="Level" class="font-mono-num"><span class="inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
         </div>
 
-        <!-- Water Resource Pill -->
-        <div class="ed-pill-water px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Spring & Aqueduct Water">
-          <span>◊</span>
-          <span class="font-mono-num">{{ formatResource(store.resources.water) }}</span>
-          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">WATER</span>
-        </div>
-
-        <!-- Flora Resource Pill -->
-        <div class="ed-pill-flora px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Botanical Flora & Pollen">
+        <!-- Pollen Resource Pill -->
+        <div class="ed-pill-flora px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Pollen harvested by foraging bees">
           <span>✿</span>
-          <span class="font-mono-num">{{ formatResource(store.resources.flora) }}</span>
-          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">FLORA</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.pollen) }}</span>
+          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">POLLEN</span>
         </div>
 
-        <!-- Stone Resource Pill -->
-        <div class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Quarried Alabaster & Stone">
+        <!-- Stone Resource Pill (clickable to buy Stone packs with Telegram Stars) -->
+        <button
+          type="button"
+          class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5"
+          title="Stone · Tap to get more with Stars"
+          @click="stoneMenuOpen = !stoneMenuOpen"
+        >
           <span style="color: var(--ed-gold)">◆</span>
           <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
           <span class="hidden md:inline text-[10px] tracking-wider opacity-75">STONE</span>
-        </div>
+          <span class="text-[10px] opacity-60">+</span>
+        </button>
       </div>
 
       <!-- Right: Advance Season + Sanctuary Options Menu -->
       <div class="relative flex items-center gap-1.5 shrink-0">
+        <!-- Stone Packs (Telegram Stars) Popover -->
+        <div
+          v-if="stoneMenuOpen"
+          class="absolute right-0 top-11 w-64 ed-card p-2.5 space-y-1.5 z-50"
+        >
+          <div class="flex items-center justify-between px-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">Stone Packs</span>
+            <button type="button" class="text-xs px-1 opacity-70" @click="stoneMenuOpen = false">×</button>
+          </div>
+          <button
+            v-for="pack in STONE_PACKS"
+            :key="pack.id"
+            type="button"
+            class="ed-btn w-full !justify-between text-xs"
+            @click="buyPack(pack.id)"
+          >
+            <span><span style="color: var(--ed-gold)">◆</span> {{ pack.stone }} Stone</span>
+            <span class="font-mono-num" style="color: var(--ed-lapis)">{{ pack.stars }} ★</span>
+          </button>
+        </div>
         <span class="text-xs font-bold whitespace-nowrap">Season {{ store.worldStats.season }}</span>
 
         <button
@@ -116,13 +135,20 @@
 </template>
 
 <script setup>
+import { ref } from 'vue';
 import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
+import { STONE_PACKS } from '../../contracts/stonePacks.js';
 
 const store = useStore();
 const uiStore = useUiStore();
+const stoneMenuOpen = ref(false);
 
+async function buyPack(packId) {
+  stoneMenuOpen.value = false;
+  await store.buyStonePack(packId);
+}
 </script>
 
 <style scoped>

@@ -9,6 +9,7 @@ const USER_KEYS = Object.freeze([
   'walletAddress',
   'stateRevision',
   'amber',
+  'purchasedStone',
   'mintedLineages',
   'updatedAt',
 ]);
@@ -52,6 +53,7 @@ export function normalizeUserSnapshot(raw) {
     walletAddress,
     stateRevision: nonNegativeInt(raw.stateRevision, 0),
     amber: nonNegativeInt(raw.amber ?? raw.pollen, 0),
+    purchasedStone: nonNegativeInt(raw.purchasedStone, 0),
     mintedLineages: nonNegativeInt(raw.mintedLineages, 0),
     updatedAt: nonNegativeInt(raw.updatedAt, Date.now()),
   };

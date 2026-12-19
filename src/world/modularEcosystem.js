@@ -532,18 +532,16 @@ export class EdenicaModularEcosystem {
       this.season++;
       recomputeWorldHydrology(this.world);
 
-      let waterGain = 8; // Base river dew
-      let floraGain = 0;
-      let stoneGain = 6; // Base quarry yield
+      let pollenGain = 0;
+      let stoneGain = 4; // Base quarry trickle (keeps browser/dev mode playable without Stars)
 
       for (const tile of this.tiles) {
         if (!tile.unlocked) continue;
         const def = getBlockDef(tile.blockType);
         const flowFactor = def.waterConductive ? Math.max(0.25, tile.waterFlow) : 1.0;
-        waterGain += def.yieldPerSeason.water * flowFactor;
-        stoneGain += def.yieldPerSeason.stone;
+        stoneGain += def.yieldPerSeason.stone || 0;
         if (tile.blockType !== 'grove') {
-          floraGain += def.yieldPerSeason.flora * flowFactor;
+          pollenGain += (def.yieldPerSeason.pollen || 0) * flowFactor;
         }
       }
 
@@ -559,8 +557,7 @@ export class EdenicaModularEcosystem {
       }
 
       this._pendingSeason = {
-        waterGain,
-        floraGain,
+        pollenGain,
         stoneGain,
         activeGroves,
         exudateByTile,
@@ -607,7 +604,8 @@ export class EdenicaModularEcosystem {
 
         const prestigeMult = 1 + tile.prestigeBonus;
         const pollenMult = 0.6 + (slot.flower.fitness.pollenExport || 0) * 0.9;
-        job.floraGain += (8 + slot.flower.fitness.score * 14) * prestigeMult * pollenMult;
+        // Small baseline yield from healthy beds; bees amplify & cross-pollinate via emergent pollen.
+        job.pollenGain += (2 + slot.flower.fitness.score * 4) * prestigeMult * pollenMult;
       }
 
       if (job.cursor < job.activeGroves.length) {
@@ -720,14 +718,13 @@ export class EdenicaModularEcosystem {
     }
 
     const poll = stepPollinators(this);
-    job.floraGain += poll.pollenGain;
+    job.pollenGain += poll.pollenGain;
 
     this._recordHistory();
     const result = {
       season: this.season,
       harvest: {
-        water: Math.round(job.waterGain),
-        flora: Math.round(job.floraGain),
+        pollen: Math.round(job.pollenGain),
         stone: Math.round(job.stoneGain),
       },
       pollinators: {

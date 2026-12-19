@@ -7,7 +7,7 @@ export const CJM_CHAPTERS = Object.freeze([
     subtitle: 'Offer a spring compound to a plant.',
     targetScreen: 'garden',
     ctaLabel: 'Tend plant',
-    reward: { water: 70, flora: 40, stone: 90 },
+    reward: { pollen: 40, stone: 90 },
     check: (ctx) => ctx.plantsTended >= 1,
   },
   {
@@ -17,7 +17,7 @@ export const CJM_CHAPTERS = Object.freeze([
     subtitle: 'Advance your specimen by one growth step.',
     targetScreen: 'lab',
     ctaLabel: 'Open Lab',
-    reward: { water: 50, flora: 100, stone: 80 },
+    reward: { pollen: 100, stone: 80 },
     check: (ctx) => ctx.labGrows >= 1,
   },
   {
@@ -27,7 +27,7 @@ export const CJM_CHAPTERS = Object.freeze([
     subtitle: 'Grow four seedlings and keep one.',
     targetScreen: 'lab',
     ctaLabel: 'Breed',
-    reward: { water: 80, flora: 120, stone: 130 },
+    reward: { pollen: 120, stone: 130 },
     check: (ctx) => ctx.bredGenerations >= 1,
   },
   {
@@ -37,7 +37,7 @@ export const CJM_CHAPTERS = Object.freeze([
     subtitle: 'Tap a Shrine to infuse a spring mixture or run a reaction.',
     targetScreen: 'garden',
     ctaLabel: 'Open Shrine',
-    reward: { water: 110, flora: 140, stone: 120 },
+    reward: { pollen: 140, stone: 120 },
     check: (ctx) => ctx.alchemyInfusions >= 1,
   },
   {
@@ -47,7 +47,7 @@ export const CJM_CHAPTERS = Object.freeze([
     subtitle: 'Choose Expand, unlock an outer plot and reach season 3.',
     targetScreen: 'garden',
     ctaLabel: 'Expand Sanctuary',
-    reward: { water: 160, flora: 220, stone: 240 },
+    reward: { pollen: 220, stone: 240 },
     check: (ctx) => ctx.parcelsUnlocked >= 1 && ctx.season >= 3,
   },
 ]);

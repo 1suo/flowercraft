@@ -13,12 +13,11 @@ export function normalizeSanctuaryRecord(raw = {}) {
 
   const res = source.resources && typeof source.resources === 'object' ? source.resources : {};
   const resources = {
-    water: Math.max(0, Math.floor(Number(res.water ?? 220) || 0)),
-    flora: Math.max(0, Math.floor(Number(res.flora ?? source.amberYield ?? 140) || 0)),
+    pollen: Math.max(0, Math.floor(Number(res.pollen ?? res.flora ?? source.amberYield ?? 140) || 0)),
     stone: Math.max(0, Math.floor(Number(res.stone ?? 280) || 0)),
   };
 
-  const amberYield = Number((Number(source.amberYield ?? resources.flora) || 0).toFixed(2));
+  const amberYield = Number((Number(source.amberYield ?? resources.pollen) || 0).toFixed(2));
 
   return {
     version: SANCTUARY_STATE_VERSION,
@@ -38,8 +37,10 @@ export function normalizeSanctuaryRecord(raw = {}) {
           .slice(0, SANCTUARY_TILE_COUNT)
           .map((s) => ({ tileIndex: Math.trunc(Number(s.tileIndex)), context: s.context }))
       : [],
+    hives: Array.isArray(source.hives) ? source.hives.slice(0, SANCTUARY_TILE_COUNT) : [],
     tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, SANCTUARY_TILE_COUNT) : [],
     specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, SANCTUARY_TILE_COUNT) : [],
+    purchasedStoneApplied: Math.max(0, Math.floor(Number(source.purchasedStoneApplied) || 0)),
     simSpeed: Number.isFinite(Number(source.simSpeed)) ? normalizeSimSpeed(source.simSpeed) : undefined,
     savedAt: Number.isFinite(Number(source.savedAt)) ? Math.max(0, Math.floor(Number(source.savedAt))) : undefined,
     updatedAt: Math.max(0, Math.floor(Number(source.updatedAt ?? source.savedAt) || Date.now())),

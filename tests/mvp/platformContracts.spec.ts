@@ -70,7 +70,10 @@ describe('Platform, TON DNA Store v5, and Persistence Contracts', () => {
     });
     expect(sanctuary.version).toBe(SANCTUARY_STATE_VERSION);
     expect(sanctuary.tiles.length).toBe(49);
-    expect(sanctuary.resources.water).toBe(310);
+    // Legacy `flora` migrates to `pollen` and obsolete `water` currency is dropped
+    expect(sanctuary.resources.pollen).toBe(185);
+    expect(sanctuary.resources.stone).toBe(420);
+    expect('water' in sanctuary.resources).toBe(false);
     expect(sanctuary.amberYield).toBe(42.6);
     expect(sanctuary.specimens[0].pinned).toBe(true);
     expect(sanctuary.shrines).toHaveLength(1);

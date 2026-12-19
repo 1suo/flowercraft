@@ -14,7 +14,7 @@
       <select v-model="choice" aria-label="Spring compound">
         <option v-for="m in menu" :key="m.id" :value="m.id">{{ m.name }} · {{ percent(m.traits.photosynthetic) }} light</option>
       </select>
-      <button class="ed-btn ed-btn-lapis" :disabled="!compound || !store.canAfford(store.feedCost)" @click="feed">Feed · {{ store.feedCost.flora }} ✿</button>
+      <button class="ed-btn ed-btn-lapis" :disabled="!compound || !store.canAfford(store.feedCost)" @click="feed">Feed · {{ store.feedCost.pollen }} ✿</button>
     </div>
     <div class="row actions">
       <button @click="store.openTileInLab(tile.index)">Study in Lab</button>

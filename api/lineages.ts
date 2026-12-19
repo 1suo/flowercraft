@@ -38,6 +38,7 @@ import { requireProvedWallet } from './_utils/tonProof.js';
 import { requireDnaStoreV5 } from './_utils/tonProtocol.js';
 import { createServerTonClient } from './_utils/tonRpc.js';
 import { bumpUserRevision, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { getStonePack } from '../src/contracts/stonePacks.js';
 import { normalizeSanctuaryRecord } from '../src/contracts/sanctuaryState.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 
@@ -138,6 +139,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         user: userSnapshot(result.user, now),
         sanctuary: result.sanctuary,
       });
+    }
+
+    // 1b. Create a Telegram Stars (XTR) invoice link for a Stone pack
+    if (action === 'createStoneInvoice') {
+      const packId = asString(body.packId, 'pack_id', 40);
+      const pack = getStonePack(packId);
+      if (!pack) throw new ApiError(400, 'invalid_pack', 'Unknown Stone pack');
+      const botToken = String(process.env.BOT_TOKEN || '').trim();
+      if (!botToken) throw new ApiError(503, 'payments_unconfigured', 'Telegram Stars payments are not configured');
+
+      const payload = JSON.stringify({
+        userId: String(userId),
+        packId: pack.id,
+        nonce: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+      });
+      const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/createInvoiceLink`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: pack.label,
+          description: `Adds +${pack.stone} Stone to your Edenica sanctuary.`,
+          payload,
+          provider_token: '',
+          currency: 'XTR',
+          prices: [{ label: `${pack.stone} Stone`, amount: pack.stars }],
+        }),
+      });
+      const tgJson: any = await tgRes.json().catch(() => ({}));
+      if (!tgRes.ok || !tgJson?.ok || !tgJson?.result) {
+        throw new ApiError(502, 'invoice_failed', tgJson?.description || 'Failed to create Stars invoice');
+      }
+      return res.status(200).json({ url: String(tgJson.result), pack });
     }
 
     // 2. Save immutable Royal Lineage node & Aqueduct Context into workspace

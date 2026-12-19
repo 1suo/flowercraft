@@ -72,12 +72,12 @@ describe('Edenica Modular terrace world, Hydrology, CJM & Hybrid Selection', () 
     expect(eco.setTileBlock(lockedTile.index, 'aqueduct').ok).toBe(true);
 
     // Advance 8 seasons and verify resource harvest + keeper immunity
-    let totalWater = 0;
+    let totalPollen = 0;
     for (let s = 0; s < 8; s++) {
       const res = eco.stepSeason();
-      totalWater += res.harvest.water;
+      totalPollen += res.harvest.pollen;
     }
-    expect(totalWater).toBeGreaterThan(50);
+    expect(totalPollen).toBeGreaterThan(50);
     expect(eco.getSpecimenSlot(pinnedSlot!.tileIndex)?.flower?.id).toBe(keeperId);
 
     // Snapshot round-trip preserves entire 7x7 modular world + planted organisms
@@ -255,13 +255,13 @@ it('offers a spring compound to the selected plant and charges only for accepted
   expect(store.lastCare.accepted).toBeLessThanOrEqual(initial);
   expect(dose.amount).toBe(initial);
   expect(store.cjmProgress.claimedIds).toContain('channel-waters');
-  const remaining = store.resources.flora;
+  const remaining = store.resources.pollen;
   for (const cell of plant.cells.values()) cell.permeability = 0;
   expect(store.tendPlant(dose.chemical.id)).toBe(false);
-  expect(store.resources.flora).toBe(remaining);
+  expect(store.resources.pollen).toBe(remaining);
   expect(second.flower.toSnapshot()).toEqual(untouched);
   expect(plant.age).toBe(16);
-  store.resources.flora = 0;
+  store.resources.pollen = 0;
   expect(store.tendPlant(dose.chemical.id)).toBe(false);
   expect(projectCjmState({blocksBuilt: 1}).activeChapter?.step).toBe(1);
   expect(projectCjmState({claimedIds:['channel-waters']}).activeChapter?.step).toBe(2);
@@ -323,12 +323,12 @@ it('steps auto-seasons one plant per frame with identical state to atomic season
   expect(storeA.worldStats.season).toBe(atomicRes.season);
 
   // Mid-season snapshot flushes remaining plants and credits resources
-  const waterBefore = storeA.resources.water;
+  const pollenBefore = storeA.resources.pollen;
   expect(storeA.stepAutoSeasonFrame()).toBe(false);
   expect(storeA.hasPendingAutoSeason()).toBe(true);
   const flushedSnap = storeA.ecosystemRef.toSnapshot();
   expect(storeA.hasPendingAutoSeason()).toBe(false);
-  expect(storeA.resources.water).toBeGreaterThan(waterBefore);
+  expect(storeA.resources.pollen).toBeGreaterThan(pollenBefore);
   baseline.stepSeason();
   expect(flushedSnap).toEqual(baseline.toSnapshot());
 });
@@ -625,7 +625,7 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
     store1.persistLocal();
 
     const seasonBeforeClose = store1.worldStats.season;
-    const waterBeforeClose = store1.resources.water;
+    const pollenBeforeClose = store1.resources.pollen;
 
     // Backdate savedAt by 10.5 seconds to simulate closing the app for 10.5s with 2x seasons enabled
     const tenSecAgo = Date.now() - 10500;
@@ -648,7 +648,7 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
     expect(store2.aqueductSummary.title).toBe(BABYLON_AQUEDUCT_PRESETS[3].title);
     expect(store2.labTelemetry!.age).toBe(labAgeBefore + 3);
     expect(store2.worldStats.season).toBeGreaterThanOrEqual(seasonBeforeClose + 8);
-    expect(store2.resources.water).toBeGreaterThan(waterBeforeClose);
+    expect(store2.resources.pollen).toBeGreaterThan(pollenBeforeClose);
 
     // Pausing on Manual (simSpeed = 0) and exercising QuotaExceededError compact fallback preserves exact season
     store2.simSpeed = 0;

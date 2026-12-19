@@ -94,7 +94,7 @@ describe('Edenica Modular Sanctuary & Lineage E2E API Journey', () => {
             version: 'edenica-modular-1',
             season: 8,
             amberYield: 19.4,
-            resources: { water: 340, flora: 210, stone: 390 },
+            resources: { pollen: 210, stone: 390 },
             cjmProgress: { blocksBuilt: 2, labGrows: 1 },
             naturalSelectionEnabled: true,
             aqueductContext: contextObj,

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { normalizeSimSpeed, secondsPerSeason } from '../contracts/simSpeed.js';
 import { computed, markRaw, ref, shallowRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
-import { retrieveRawInitData } from '@telegram-apps/sdk-vue';
+import { invoice, retrieveRawInitData } from '@telegram-apps/sdk-vue';
 import { beginCell, Dictionary, toNano } from '@ton/core';
 import { storeDeployDna } from './DnaStore_DnaStore';
 import { projectCjmState } from '../contracts/cjm.js';
@@ -120,10 +120,29 @@ export const useStore = defineStore('edenica', () => {
 
   // --- Sanctuary Economy & CJM Progression ---
   const resources = ref({
-    water: 260,
-    flora: 160,
+    pollen: 160,
     stone: 320,
   });
+  let purchasedStoneApplied = 0;
+
+  function migrateResources(raw) {
+    if (!raw || typeof raw !== 'object') return { ...resources.value };
+    return {
+      pollen: Math.max(0, Math.floor(Number(raw.pollen ?? raw.flora ?? resources.value.pollen) || 0)),
+      stone: Math.max(0, Math.floor(Number(raw.stone ?? resources.value.stone) || 0)),
+    };
+  }
+
+  function applyPurchasedStoneDelta(userObj) {
+    const total = Math.max(0, Math.floor(Number(userObj?.purchasedStone) || 0));
+    if (total > purchasedStoneApplied) {
+      const delta = total - purchasedStoneApplied;
+      resources.value.stone += delta;
+      purchasedStoneApplied = total;
+      return delta;
+    }
+    return 0;
+  }
 
   const cjmProgress = ref({
     plantsTended: 0,
@@ -144,7 +163,7 @@ export const useStore = defineStore('edenica', () => {
   watch(simSpeed, (v) => { if (v > 0) lastActiveSpeed = v; });
   const inspectorOpen = ref(false);
   const gardenView = ref('garden');
-  const feedCost = { flora: 8 };
+  const feedCost = { pollen: 8 };
   const lastCare = shallowRef(null);
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
   const selectedShrineIndex = ref(null);
@@ -368,6 +387,7 @@ export const useStore = defineStore('edenica', () => {
       const fullPayload = {
         ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
         resources: { ...resources.value },
+        purchasedStoneApplied,
         cjmProgress: { ...cjmProgress.value },
         simSpeed: simSpeed.value,
         savedAt: now,
@@ -376,6 +396,7 @@ export const useStore = defineStore('edenica', () => {
       writeLocalWorld(fullPayload, () => ({
         ...ecosystemRef.value.toSnapshot({ includeCoordinates: false }),
         resources: { ...resources.value },
+        purchasedStoneApplied,
         cjmProgress: { ...cjmProgress.value },
         simSpeed: simSpeed.value,
         savedAt: now,
@@ -438,8 +459,9 @@ export const useStore = defineStore('edenica', () => {
       const now = Date.now();
       const payload = {
         ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
-        amberYield: resources.value.flora,
+        amberYield: resources.value.pollen,
         resources: { ...resources.value },
+        purchasedStoneApplied,
         cjmProgress: { ...cjmProgress.value },
         simSpeed: simSpeed.value,
         savedAt: now,
@@ -460,8 +482,7 @@ export const useStore = defineStore('edenica', () => {
     const count = Math.min(MAX_OFFLINE_SEASONS, Math.floor(elapsedMs / intervalMs));
     if (count <= 0) return 0;
 
-    let waterAdded = 0;
-    let floraAdded = 0;
+    let pollenAdded = 0;
     let stoneAdded = 0;
     for (let i = 0; i < count; i++) {
       const res = ecosystemRef.value.stepSeason({
@@ -469,8 +490,7 @@ export const useStore = defineStore('edenica', () => {
         onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
           registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       });
-      waterAdded += res.harvest.water;
-      floraAdded += res.harvest.flora;
+      pollenAdded += res.harvest.pollen;
       stoneAdded += res.harvest.stone;
       applySeasonHarvest(res);
     }
@@ -481,7 +501,7 @@ export const useStore = defineStore('edenica', () => {
       uiStore.addToast({
         type: 'success',
         title: `+${count} Offline Season${count === 1 ? '' : 's'}`,
-        message: `Harvested +${waterAdded} Water · +${floraAdded} Flora · +${stoneAdded} Stone while away.`,
+        message: `Harvested +${pollenAdded} Pollen · +${stoneAdded} Stone while away.`,
       });
     }
     return count;
@@ -550,7 +570,11 @@ export const useStore = defineStore('edenica', () => {
           hydrated = ecosystemRef.value.hydrateFromSnapshot(chosen);
           if (hydrated) {
             hydratedRecord = chosen;
-            if (chosen.resources) resources.value = { ...resources.value, ...chosen.resources };
+            if (chosen.resources) resources.value = migrateResources(chosen.resources);
+            if (Number.isFinite(Number(chosen.purchasedStoneApplied))) {
+              purchasedStoneApplied = Math.max(0, Math.floor(Number(chosen.purchasedStoneApplied)));
+            }
+            applyPurchasedStoneDelta(profile.value);
             if (chosen.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...chosen.cjmProgress };
             if (chosen === bestLocalWorld && remoteWorld !== bestLocalWorld) {
               needsRemoteUpload = true;
@@ -588,7 +612,10 @@ export const useStore = defineStore('edenica', () => {
         hydrated = ecosystemRef.value.hydrateFromSnapshot(bestLocalWorld);
         if (hydrated) {
           hydratedRecord = bestLocalWorld;
-          if (bestLocalWorld.resources) resources.value = { ...resources.value, ...bestLocalWorld.resources };
+          if (bestLocalWorld.resources) resources.value = migrateResources(bestLocalWorld.resources);
+          if (Number.isFinite(Number(bestLocalWorld.purchasedStoneApplied))) {
+            purchasedStoneApplied = Math.max(0, Math.floor(Number(bestLocalWorld.purchasedStoneApplied)));
+          }
           if (bestLocalWorld.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...bestLocalWorld.cjmProgress };
         }
       } catch {
@@ -795,13 +822,12 @@ export const useStore = defineStore('edenica', () => {
     for (const ch of projected.chapters) {
       if (ch.claimable) {
         cjmProgress.value.claimedIds = [...cjmProgress.value.claimedIds, ch.id];
-        resources.value.water += ch.reward.water;
-        resources.value.flora += ch.reward.flora;
-        resources.value.stone += ch.reward.stone;
+        resources.value.pollen += ch.reward.pollen || 0;
+        resources.value.stone += ch.reward.stone || 0;
         uiStore.addToast({
           type: 'success',
           title: `Milestone Complete · ${ch.title}`,
-          message: `+${ch.reward.water} Water · +${ch.reward.flora} Flora · +${ch.reward.stone} Stone`,
+          message: `+${ch.reward.pollen || 0} Pollen · +${ch.reward.stone || 0} Stone`,
         });
       }
     }
@@ -809,14 +835,12 @@ export const useStore = defineStore('edenica', () => {
 
   function canAfford(cost = {}) {
     return resources.value.stone >= (cost.stone || 0)
-      && resources.value.water >= (cost.water || 0)
-      && resources.value.flora >= (cost.flora || 0);
+      && resources.value.pollen >= (cost.pollen || 0);
   }
 
   function spendCost(cost = {}) {
     resources.value.stone = Math.max(0, resources.value.stone - (cost.stone || 0));
-    resources.value.water = Math.max(0, resources.value.water - (cost.water || 0));
-    resources.value.flora = Math.max(0, resources.value.flora - (cost.flora || 0));
+    resources.value.pollen = Math.max(0, resources.value.pollen - (cost.pollen || 0));
   }
 
   // --- Garden World & Modular Building Actions ---
@@ -939,7 +963,7 @@ export const useStore = defineStore('edenica', () => {
       uiStore.addToast({
         type: 'error',
         title: 'Insufficient Resources',
-        message: `Needs ${def.cost.stone} Stone${def.cost.water ? `, ${def.cost.water} Water` : ''}${def.cost.flora ? `, ${def.cost.flora} Flora` : ''}. Advance Seasons to harvest more.`,
+        message: `Needs ${def.cost.stone} Stone${def.cost.pollen ? `, ${def.cost.pollen} Pollen` : ''}. Advance Seasons or buy Stone with Stars.`,
       });
       return false;
     }
@@ -973,7 +997,7 @@ export const useStore = defineStore('edenica', () => {
       uiStore.addToast({
         type: 'error',
         title: 'Insufficient Resources',
-        message: `Needs ${cost.stone} Stone, ${cost.water} Water${cost.flora ? `, ${cost.flora} Flora` : ''}.`,
+        message: `Needs ${cost.stone} Stone${cost.pollen ? `, ${cost.pollen} Pollen` : ''}.`,
       });
       return false;
     }
@@ -999,7 +1023,7 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function sculptSelectedElevation(delta) {
-    const stoneCost = { stone: 20, water: 0, flora: 0 };
+    const stoneCost = { stone: 20, pollen: 0 };
     if (!canAfford(stoneCost)) {
       uiStore.addToast({ type: 'error', title: 'Needs 20 Stone', message: 'Advance a season to quarry more stone.' });
       return;
@@ -1066,10 +1090,47 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function applySeasonHarvest(res) {
-    resources.value.water += res.harvest.water;
-    resources.value.flora += res.harvest.flora;
-    resources.value.stone += res.harvest.stone;
-    profile.value.amber = Math.max(profile.value.amber, resources.value.flora);
+    resources.value.pollen += res.harvest.pollen || 0;
+    resources.value.stone += res.harvest.stone || 0;
+    profile.value.amber = Math.max(profile.value.amber, resources.value.pollen);
+  }
+
+  async function buyStonePack(packId) {
+    if (!rawInitData) {
+      uiStore.addToast({
+        type: 'warning',
+        title: 'Telegram Required',
+        message: 'Open Edenica in Telegram to buy Stone packs with Stars.',
+      });
+      return { ok: false, reason: 'no_telegram' };
+    }
+    try {
+      const { url, pack } = await apiRequest('/api/lineages', {
+        body: { action: 'createStoneInvoice', packId },
+      });
+      if (!invoice?.open?.isAvailable?.()) {
+        uiStore.addToast({ type: 'warning', title: 'Unavailable', message: 'Stars invoices are not supported in this client.' });
+        return { ok: false, reason: 'unsupported' };
+      }
+      const status = await invoice.open(url, 'url');
+      if (status === 'paid') {
+        const syncRes = await apiRequest('/api/sync');
+        if (syncRes?.user) {
+          profile.value = normalizeUserSnapshot(syncRes.user);
+          const added = applyPurchasedStoneDelta(profile.value);
+          if (added > 0) {
+            uiStore.addToast({ type: 'success', title: `+${added} Stone`, message: `${pack?.label || 'Stone pack'} delivered.` });
+            persistLocal();
+            bumpSim();
+          }
+        }
+        return { ok: true, status };
+      }
+      return { ok: false, status };
+    } catch (err) {
+      uiStore.addToast({ type: 'error', title: 'Purchase Failed', message: String(err?.message || err) });
+      return { ok: false, reason: 'error' };
+    }
   }
 
   function hasPendingAutoSeason() {
@@ -1114,7 +1175,7 @@ export const useStore = defineStore('edenica', () => {
 
   function uprootTileSpecimen(tileIndex = selectedTileIndex.value) {
     if (ecosystemRef.value.uprootSpecimen(tileIndex)) {
-      resources.value.flora += 12;
+      resources.value.pollen += 12;
       bumpSim();
       scheduleSave();
     }
@@ -1594,6 +1655,7 @@ export const useStore = defineStore('edenica', () => {
     simSpeed,
     setSimSpeed,
     togglePause,
+    buyStonePack,
     inspectorOpen,
     gardenView, caring, controllingShrine, showCare, showShrine, tendPlant, feedCost, lastCare,
     selectedTileIndex,

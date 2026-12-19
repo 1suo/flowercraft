@@ -151,7 +151,7 @@
           class="ed-btn ed-btn-gold w-full !py-1.5 !text-xs"
           @click="store.unlockSelectedParcel(tile.index)"
         >
-          Unlock Parcel ({{ unlockCost.stone }} Stone · {{ unlockCost.water }} Water)
+          Unlock Parcel ({{ unlockCost.stone }} Stone{{ unlockCost.pollen ? ` · ${unlockCost.pollen} Pollen` : '' }})
         </button>
       </template>
     </div>
@@ -296,7 +296,7 @@ const buildCards = computed(() =>
 
 const unlockCost = computed(() => {
   const t = tile.value;
-  if (!t) return { stone: 60, water: 40, flora: 0 };
+  if (!t) return { stone: 60, pollen: 0 };
   const center = Math.floor(store.ecosystemRef.size / 2);
   const dist = Math.abs(t.x - center) + Math.abs(t.z - center);
   return parcelUnlockCost(dist, store.worldStats.unlockedCount);
@@ -309,8 +309,7 @@ function romanTier(elev) {
 function formatCost(cost) {
   const parts = [];
   if (cost.stone) parts.push(`${cost.stone}◆`);
-  if (cost.water) parts.push(`${cost.water}💧`);
-  if (cost.flora) parts.push(`${cost.flora}✿`);
+  if (cost.pollen) parts.push(`${cost.pollen}✿`);
   return parts.join(' ');
 }
 
