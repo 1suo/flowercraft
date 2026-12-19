@@ -733,29 +733,38 @@ export class Flower {
       ...options,
     });
 
-    flower.age = Number(snapshot?.age) || 0;
-    if (snapshot?.hypergraph) {
-      flower.hypergraph = Hypergraph.deserialize(snapshot.hypergraph);
-    }
-    const moleculeTable = Array.isArray(snapshot?.molecules)
-      ? snapshot.molecules.map((m) => Chemical.deserialize(m))
-      : null;
-    if (Array.isArray(snapshot?.cells) && snapshot.cells.length > 0) {
-      flower.cells.clear();
-      for (const cData of snapshot.cells) {
-        const cell = Cell.deserialize(cData, moleculeTable);
-        flower.cells.set(cell.id, cell);
-      }
-    }
-    if (Array.isArray(snapshot?.expressedGenes)) {
-      flower.expressedGenes = new Set(snapshot.expressedGenes.map((n) => Number(n)));
-    }
+    const targetAge = Number(snapshot?.age) || 0;
     if (snapshot?.coordinates) {
+      flower.age = targetAge;
+      if (snapshot?.hypergraph) {
+        flower.hypergraph = Hypergraph.deserialize(snapshot.hypergraph);
+      }
+      const moleculeTable = Array.isArray(snapshot?.molecules)
+        ? snapshot.molecules.map((m) => Chemical.deserialize(m))
+        : null;
+      if (Array.isArray(snapshot?.cells) && snapshot.cells.length > 0) {
+        flower.cells.clear();
+        for (const cData of snapshot.cells) {
+          const cell = Cell.deserialize(cData, moleculeTable);
+          flower.cells.set(cell.id, cell);
+        }
+      }
+      if (Array.isArray(snapshot?.expressedGenes)) {
+        flower.expressedGenes = new Set(snapshot.expressedGenes.map((n) => Number(n)));
+      }
       flower.physics.importCoordinatesById(snapshot.coordinates);
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
       // Resume the relaxed pose the player last saw (older saves lack it).
       if (snapshot.pose) flower.physics.restoreLivePose(snapshot.pose, snapshot.settled === true);
+    } else if (targetAge > 0) {
+      // Compact snapshot without coordinates: re-grow deterministically from
+      // the seed tetrahedron instead of collapsing saved topology onto the origin.
+      const replaySteps = Math.min(targetAge, 120);
+      flower.grow(replaySteps, { physicsStepsPerGrow: 3 });
+      flower.age = targetAge;
+      flower.physics.step(6);
     } else {
+      flower.age = 0;
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
       flower.physics.step(8);
     }

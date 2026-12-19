@@ -513,3 +513,27 @@ it('packTissue packs only active edges and hinges without trailing zero-capacity
     }
   }
 });
+
+it('re-grows cleanly from seed when restoring a compact snapshot without coordinates', () => {
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 5150),
+    context: BABYLON_AQUEDUCT_PRESETS[2],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(30, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
+  const compact = JSON.parse(JSON.stringify(plant.toSnapshot({ includeCoordinates: false })));
+  expect(compact.coordinates).toBeUndefined();
+
+  const restored = Flower.fromSnapshot(compact, { ledgeRadius: 0.42 });
+  const p = restored.physics;
+  expect(restored.age).toBe(plant.age);
+  expect(p.count).toBeGreaterThan(40);
+  // Edges must be well-formed (not collapsed into an origin meatball).
+  let errSum = 0;
+  for (let e = 0; e < p.edgeCount; e++) {
+    const a = p.edgeA[e], b = p.edgeB[e];
+    const d = Math.hypot(p.px[b] - p.px[a], p.py[b] - p.py[a], p.pz[b] - p.pz[a]);
+    errSum += Math.abs(d - p.edgeRest[e]) / p.edgeRest[e];
+  }
+  expect(errSum / p.edgeCount).toBeLessThan(0.25);
+});

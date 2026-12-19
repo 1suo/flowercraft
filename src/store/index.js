@@ -566,12 +566,28 @@ export const useStore = defineStore('edenica', () => {
     const lsLineages = readLocalJson(LOCAL_LINEAGES_KEY, []);
     const localSession = readLocalJson(LOCAL_SESSION_KEY, null);
 
+    const hasSpecimenCoords = (w) => {
+      if (!Array.isArray(w?.specimens) || w.specimens.length === 0) return true;
+      return w.specimens.every((s) => Boolean(s?.specimen?.coordinates));
+    };
+
     const pickFresherWorld = (a, b) => {
       const validA = a && a.version === 'edenica-modular-1' && Array.isArray(a.tiles);
       const validB = b && b.version === 'edenica-modular-1' && Array.isArray(b.tiles);
       if (validA && !validB) return a;
       if (validB && !validA) return b;
       if (!validA && !validB) return null;
+      const coordsA = hasSpecimenCoords(a);
+      const coordsB = hasSpecimenCoords(b);
+      // Prefer a coordinate-bearing snapshot (e.g. IndexedDB) over a compact
+      // localStorage fallback flushed during beforeunload when async IDB aborts.
+      if (coordsA !== coordsB && a.seed === b.seed) {
+        const full = coordsA ? a : b;
+        const compact = coordsA ? b : a;
+        const dt = (Number(compact.savedAt ?? compact.updatedAt) || 0) - (Number(full.savedAt ?? full.updatedAt) || 0);
+        const dSeason = (Number(compact.season) || 0) - (Number(full.season) || 0);
+        if (dt < 5 * 60 * 1000 && dSeason < 20) return full;
+      }
       const tA = Number(a.savedAt ?? a.updatedAt) || 0;
       const tB = Number(b.savedAt ?? b.updatedAt) || 0;
       if (tA !== tB) return tA >= tB ? a : b;
