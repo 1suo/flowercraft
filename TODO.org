@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Preserve vertex coordinates across reloads and prevent mesh meatball on compact fallback
+    Files changed: src/store/index.js, src/flower/flower.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. On reload, `beforeunload`/`pagehide` aborted the async IndexedDB write while the synchronous `localStorage` compact fallback (`includeCoordinates: false`, written once localStorage exceeded 5 MB) succeeded with a newer `savedAt`. On boot, `pickFresherWorld(idbWorld, lsWorld)` then picked the coordinate-stripped `lsWorld` over `idbWorld`, and `Flower.fromSnapshot()` loaded the saved topology with all vertices at (0,0,0) and ran `step(8)` into an irrecoverable meatball. Fixed both: (1) `pickFresherWorld` now prefers a coordinate-bearing snapshot (IndexedDB) over a compact coordinate-stripped fallback for the same seed (within 5 min / 20 seasons); (2) `Flower.fromSnapshot()` without `coordinates` now deterministically re-grows from the seed tetrahedron (`grow(min(age, 120), { physicsStepsPerGrow: 3 })` + `step(6)`) instead of dumping topology vertices at the origin. Added regression test in `manifoldAndPhysics.spec.ts`. Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Fix mesh balloon inflation and breathing oscillation during unwrapping
     Files changed: src/flower/{physicsXPBD,idleWorker,idleCompute}.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
