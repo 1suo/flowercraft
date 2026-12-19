@@ -551,6 +551,7 @@ function syncStudioSpecimen(now, dt = 0) {
   const geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
   if (!posAttr || posAttr.array.length !== buffers.positions.length) {
+    geo.deleteAttribute('normal');
     geo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
   } else {
