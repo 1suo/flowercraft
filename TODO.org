@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Fix disappearing plant meshes in WebGL2 caused by stale normal BufferAttribute count after growth
+    Files changed: src/components/diorama/BabylonDiorama.vue, src/components/screens/PhytoLabScreen.vue
+    Docs updated: TODO.org
+    Notes: WAITING for review. Fixed critical WebGL2 bug where reusing `THREE.BufferGeometry` across plant growth replaced `position` and `color` attributes with larger arrays without deleting `normal`, causing `geo.computeVertexNormals()` to keep the old smaller `normal` VBO and triggering `GL_INVALID_OPERATION: Vertex buffer is not big enough for the draw call` so growing plant meshes disappeared on render. Added `geo.deleteAttribute('normal')` before resizing `position`/`color` in both `BabylonDiorama.vue` and `PhytoLabScreen.vue` so `computeVertexNormals()` always allocates a matching `normal` buffer. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
     [2026-12-19] Eliminate growth-step vertex jitter and restore rich 0.16-scaled continuous tissue relaxation
     Files changed: src/flower/{physicsXPBD,idleWorker}.js
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
