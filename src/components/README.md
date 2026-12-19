@@ -8,7 +8,7 @@ GardenOverlay opens PlantCare for occupied beds. Switch specimens, inspect telem
 
 `diorama/BabylonDiorama.vue` renders the active ecosystem or the temporary layout preview. `terraceMesh.js` builds colored parcel geometry from adjacent heights, orientation, occupancy and seeded detail. Empty groves have ornamental palms. Ground tufts are scenery. Living specimens use the [simulation](../flower/README.md) surface.
 
-`hud/GardenOverlay.vue` offers the current action, building tools, expansion and layout controls. TopSanctuaryBar and BottomCjmNav provide resources and navigation.
+`hud/GardenOverlay.vue` offers the current action, `PlantCare.vue` when focusing a plant, `ShrineChemistry.vue` (with multi-shrine cycling, flow slider, presets, procedural brewing, and expandable stoichiometric reaction crucible + `MoleculeGraphCard` list) when focusing a Temple Spring Shrine, building tools, expansion and layout controls. `TopSanctuaryBar.vue` provides resources and sanctuary settings, and `BottomCjmNav.vue` provides 3-tab navigation (`Garden`, `Lab`, `Lineage`).
 
 ## Parcel assembly
 

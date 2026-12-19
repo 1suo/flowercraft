@@ -4,7 +4,7 @@
 
 `wfcGenerator.js` retains its import path. generateModularWorld constructs a seeded 5×5 court with a locked outer ring. Orientation, landing, elevation noise and water route vary by seed. The generator reserves stairs, descending channels and pools before allocating planting beds and open plots. recomputeWorldHydrology recalculates flow after edits.
 
-`blocks.js` describes available structures. `modularEcosystem.js` owns the tile array, spring context and specimensByTile map. regenerateWorld checks capacity before replacing terrain and assigns retained plants to the highest available groves first. Loading an existing snapshot preserves its layout. The [store](../store/README.md) owns preview and confirmation.
+`blocks.js` describes available structures. `modularEcosystem.js` owns the tile array, per-shrine `shrineContexts` map (`tileIndex -> normalizedContext`, keeping `aqueductContext` synced to the primary shrine for legacy compatibility), flow-weighted confluence blending (`blendShrineContexts` / `getContextForTile`), and `specimensByTile` map. `recomputeWorldHydrology` traces per-shrine hydraulic reach across descending/level water channels and records normalized `shrineSources` (`[{ tileIndex, weight }]`) on each tile so each Shrine feeds its connected downstream groves and blends proportionally where channels or splash zones meet. regenerateWorld checks capacity before replacing terrain, preserves ordered shrine chemistries, and assigns retained plants to the highest available groves first. Loading an existing snapshot preserves its layout and per-shrine `shrines` records (falling back to `aqueductContext` on older single-spring saves). The [store](../store/README.md) owns preview and confirmation.
 
 ## Water and seasonal ecology
 
