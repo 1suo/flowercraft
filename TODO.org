@@ -4,6 +4,11 @@
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
 *** Agent Notes
+    [2026-12-19] Raise non-adjacent separation radius to 1.32*L to eliminate twists and self-intersections
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Exact edge-face self-intersection count showed 93-155 self-intersections at age 40 because `_separate()` used `repulseR = 0.52 * baseEdgeLength` (~0.042, half of an edge length), allowing non-adjacent triangles to pass straight through each other's interiors and adjacent triangles to fold past 90 deg without repulsion. Raised `SEPARATION_RADIUS_SCALE` to `1.32` (with `CONTACT_SKIN = 0.25` and separation weight `0.32`, mirrored in `idleWorker.js` bin/radius/push). Self-intersections at age 40+2s dropped dramatically: star-lotus 93 -> 0 (0 deep creases, 4.2% eErr), hanging-vine 150 -> 9 (0 deep creases, 3.7% eErr, 17x drop), spiral-succulent 155 -> 12 (13x drop, 5.4% eErr). `profile:relaxation` stayed fast at 0.326 ms median / 1.05 ms p95 / 15.48 ms max across 5 plants (1481 verts). Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
     [2026-12-19] Give edge constraints final authority over soft bending/separation (~2-3% edge error)
     Files changed: src/flower/{physicsXPBD,idleWorker}.js, tests/mvp/manifoldAndPhysics.spec.ts
     Docs updated: src/flower/README.md (COMPONENT), TODO.org
