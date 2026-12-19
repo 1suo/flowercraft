@@ -93,6 +93,16 @@ export class PhysicsXPBD {
     this._seedBootstrapPositions();
   }
 
+  _getEdgeRest(u, v, fallback) {
+    const start = this.adjOffsets[u];
+    const end = this.adjOffsets[u + 1];
+    const targets = this.adjTargets;
+    for (let k = start; k < end; k++) {
+      if (targets[k] === v) return this.edgeRest[this.adjEdges[k]];
+    }
+    return fallback;
+  }
+
   isAdjacent(u, v) {
     const start = this.adjOffsets[u];
     const end = this.adjOffsets[u + 1];
@@ -684,12 +694,29 @@ export class PhysicsXPBD {
       const fCount = faces.length;
       const halfEdges = hypergraph.halfEdgeToFace;
       const maxEdges = fCount * 3;
-      const tmpEA = new Uint16Array(maxEdges);
-      const tmpEB = new Uint16Array(maxEdges);
-      const tmpHA = new Uint16Array(maxEdges);
-      const tmpHB = new Uint16Array(maxEdges);
-      const tmpHC = new Uint16Array(maxEdges);
-      const tmpHD = new Uint16Array(maxEdges);
+      if (this.edgeA.length < maxEdges) {
+        let cap = Math.max(64, this.edgeA.length || 64);
+        while (cap < maxEdges) cap *= 2;
+        this.edgeA = new Uint16Array(cap);
+        this.edgeB = new Uint16Array(cap);
+        this.edgeRest = new Float32Array(cap);
+      }
+      if (!this.hingeA || this.hingeA.length < maxEdges) {
+        let cap = Math.max(64, this.hingeA?.length || 64);
+        while (cap < maxEdges) cap *= 2;
+        this.hingeA = new Uint16Array(cap);
+        this.hingeB = new Uint16Array(cap);
+        this.hingeC = new Uint16Array(cap);
+        this.hingeD = new Uint16Array(cap);
+        this.hingeRest = new Float32Array(cap);
+        this.hingeTheta = new Float32Array(cap);
+      }
+      const tmpEA = this.edgeA;
+      const tmpEB = this.edgeB;
+      const tmpHA = this.hingeA;
+      const tmpHB = this.hingeB;
+      const tmpHC = this.hingeC;
+      const tmpHD = this.hingeD;
       let eCount = 0;
       let hCount = 0;
 
@@ -739,20 +766,7 @@ export class PhysicsXPBD {
       }
 
       this.edgeCount = eCount;
-      this.edgeA = tmpEA.slice(0, eCount);
-      this.edgeB = tmpEB.slice(0, eCount);
-      if (this.edgeRest.length !== eCount) {
-        this.edgeRest = new Float32Array(eCount);
-      }
-
       this.hingeCount = hCount;
-      this.hingeA = tmpHA.slice(0, hCount);
-      this.hingeB = tmpHB.slice(0, hCount);
-      this.hingeC = tmpHC.slice(0, hCount);
-      this.hingeD = tmpHD.slice(0, hCount);
-      if (this.hingeRest.length !== hCount) {
-        this.hingeRest = new Float32Array(hCount);
-      }
 
       // Build compact CSR vertex adjacency for O(degree) contact exclusion and edge length lookup
       this._adjacentEdgeCount = eCount;
@@ -770,10 +784,16 @@ export class PhysicsXPBD {
       }
       const totalLinks = eCount * 2;
       if (this.adjTargets.length < totalLinks) {
-        this.adjTargets = new Uint16Array(totalLinks);
-        this.adjEdges = new Uint32Array(totalLinks);
+        let cap = Math.max(128, this.adjTargets.length || 128);
+        while (cap < totalLinks) cap *= 2;
+        this.adjTargets = new Uint16Array(cap);
+        this.adjEdges = new Uint32Array(cap);
       }
-      const cursor = this.adjOffsets.slice(0, n);
+      if (!this._adjCursor || this._adjCursor.length < n) {
+        this._adjCursor = new Uint32Array(this.capacity);
+      }
+      const cursor = this._adjCursor;
+      cursor.set(this.adjOffsets.subarray(0, n));
       for (let e = 0; e < eCount; e++) {
         const ia = this.edgeA[e];
         const ib = this.edgeB[e];
@@ -811,36 +831,24 @@ export class PhysicsXPBD {
     }
 
     // 2. Compute frustration-free cross-hinge rest spans from actual triangle edge lengths!
-    const adjOffsets = this.adjOffsets;
-    const adjTargets = this.adjTargets;
-    const adjEdges = this.adjEdges;
-    const getRest = (u, v) => {
-      const start = adjOffsets[u];
-      const end = adjOffsets[u + 1];
-      for (let k = start; k < end; k++) {
-        if (adjTargets[k] === v) return edgeRest[adjEdges[k]];
-      }
-      return L;
-    };
-
     const minBase = L * 0.2;
     const hingeA = this.hingeA;
     const hingeB = this.hingeB;
     const hingeC = this.hingeC;
     const hingeD = this.hingeD;
     const hingeRest = this.hingeRest;
-    if (!this.hingeTheta || this.hingeTheta.length !== this.hingeCount) this.hingeTheta = new Float32Array(this.hingeCount);
+    if (!this.hingeTheta || this.hingeTheta.length < this.hingeCount) this.hingeTheta = new Float32Array(this.hingeCount);
     const hingeTheta = this.hingeTheta;
     for (let h = 0; h < this.hingeCount; h++) {
       const a = hingeA[h];
       const b = hingeB[h];
       const c = hingeC[h];
       const d = hingeD[h];
-      const base = Math.max(minBase, getRest(a, b));
-      const ac = getRest(a, c);
-      const bc = getRest(b, c);
-      const ad = getRest(a, d);
-      const bd = getRest(b, d);
+      const base = Math.max(minBase, this._getEdgeRest(a, b, L));
+      const ac = this._getEdgeRest(a, c, L);
+      const bc = this._getEdgeRest(b, c, L);
+      const ad = this._getEdgeRest(a, d, L);
+      const bd = this._getEdgeRest(b, d, L);
 
       const inv2Base = 0.5 / base;
       const alongC = (base * base + ac * ac - bc * bc) * inv2Base;

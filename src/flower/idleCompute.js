@@ -5,9 +5,9 @@ export function packTissue(p) {
   const traits = new Float32Array(n*8);
   const offsets = new Uint32Array(n+1);
   const links = new Float32Array(2*(p.edgeCount+p.hingeCount)*4);
-  const pairs = [[p.edgeA,p.edgeB,p.edgeRest,1], [p.hingeC,p.hingeD,p.hingeRest,0]];
-  for (const [a,b] of pairs) {
-    for (let k=0; k<a.length; k++) { offsets[a[k]+1]++; offsets[b[k]+1]++; }
+  const pairs = [[p.edgeA,p.edgeB,p.edgeRest,1,p.edgeCount], [p.hingeC,p.hingeD,p.hingeRest,0,p.hingeCount]];
+  for (const [a,b,,,len] of pairs) {
+    for (let k=0; k<len; k++) { offsets[a[k]+1]++; offsets[b[k]+1]++; }
   }
   for (let i=0; i<n; i++) {
     offsets[i+1]+=offsets[i];

@@ -180,7 +180,11 @@ export class GeneVM {
     let executedPrimary = bestIdx1;
     let executedSecondary = bestIdx2;
 
-    const runGene = (contract, weight) => {
+    // Run top-2 active genes without allocating a closure per cell.
+    const count = bestIdx2 >= 0 ? 2 : bestIdx1 >= 0 ? 1 : 0;
+    for (let pass = 0; pass < count; pass++) {
+      const contract = compiledContracts[pass === 0 ? bestIdx1 : bestIdx2];
+      const weight = pass === 0 ? bestAct1 : bestAct2 * 0.72;
       const ops = contract.opcodes;
       const phaseBase = (cellAge * 0.6180339887 + contract.index * 0.381966) * Math.PI * 2;
 
@@ -303,10 +307,7 @@ export class GeneVM {
           }
         }
       }
-    };
-
-    if (bestIdx1 >= 0) runGene(compiledContracts[bestIdx1], bestAct1);
-    if (bestIdx2 >= 0) runGene(compiledContracts[bestIdx2], bestAct2 * 0.72);
+    }
 
     intent.primaryGene = executedPrimary;
     intent.secondaryGene = executedSecondary;

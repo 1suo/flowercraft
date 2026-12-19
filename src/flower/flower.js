@@ -310,9 +310,11 @@ export class Flower {
       }
     }
     if (flux > 0.05 && mobile) {
-      const transfer = flux * 0.12;
-      mobile.amount -= sink.importChemical(mobile.chemical, transfer);
-      source._chemRevision++;
+      const accepted = sink.importChemical(mobile.chemical, flux * 0.12);
+      if (accepted > 0) {
+        mobile.amount -= accepted;
+        source._chemRevision++;
+      }
     }
   }
 
