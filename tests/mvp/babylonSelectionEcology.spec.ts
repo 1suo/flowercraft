@@ -590,7 +590,7 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
 
     ui1.theme = 'dark';
     ui1.setScreen('lab');
-    store1.simSpeed = 3; // 1.0s per season
+    store1.setSimSpeed(2); // 1.2s per season
     store1.selectSpringPreset(BABYLON_AQUEDUCT_PRESETS[3].key);
     const labAgeBefore = store1.labTelemetry!.age;
     store1.growLabSpecimen(3);
@@ -600,7 +600,7 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
     const seasonBeforeClose = store1.worldStats.season;
     const waterBeforeClose = store1.resources.water;
 
-    // Backdate savedAt by 10.5 seconds to simulate closing the app for 10.5s with Fast seasons enabled
+    // Backdate savedAt by 10.5 seconds to simulate closing the app for 10.5s with 2x seasons enabled
     const tenSecAgo = Date.now() - 10500;
     const savedWorld = JSON.parse(storage.get(LOCAL_WORLD_KEY)!);
     savedWorld.savedAt = tenSecAgo;
@@ -617,10 +617,10 @@ it('persists full world, UI, shrine, and Lab state across sessions (with quota f
 
     expect(ui2.theme).toBe('dark');
     expect(ui2.activeScreen).toBe('lab');
-    expect(store2.simSpeed).toBe(3);
+    expect(store2.simSpeed).toBe(2);
     expect(store2.aqueductSummary.title).toBe(BABYLON_AQUEDUCT_PRESETS[3].title);
     expect(store2.labTelemetry!.age).toBe(labAgeBefore + 3);
-    expect(store2.worldStats.season).toBeGreaterThanOrEqual(seasonBeforeClose + 10);
+    expect(store2.worldStats.season).toBeGreaterThanOrEqual(seasonBeforeClose + 8);
     expect(store2.resources.water).toBeGreaterThan(waterBeforeClose);
 
     // Pausing on Manual (simSpeed = 0) and exercising QuotaExceededError compact fallback preserves exact season

@@ -204,7 +204,7 @@
         <button class="ed-btn" @click="store.gardenView = 'garden'; store.inspectorOpen = false">Done</button>
         <button class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
         <button class="ed-btn" @click="store.selectBuildTool('expand')">Expand</button>
-        <button class="ed-btn ed-btn-lapis" @click="store.simSpeed = store.simSpeed ? 0 : 1">
+        <button class="ed-btn ed-btn-lapis" @click="store.togglePause()">
           {{ store.simSpeed ? 'Pause' : 'Resume' }}
         </button>
         <button v-if="!store.simSpeed" class="ed-btn" @click="store.stepSeason(1)">+1 season</button>

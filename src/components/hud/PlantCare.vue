@@ -19,7 +19,7 @@
     <div class="row actions">
       <button @click="store.openTileInLab(tile.index)">Study in Lab</button>
       <button @click="store.togglePinTile(tile.index)" :aria-pressed="tile.pinned">{{ tile.pinned ? '★ Kept' : '☆ Keep' }}</button>
-      <button @click="store.simSpeed=store.simSpeed ? 0 : 1">{{ store.simSpeed ? 'Pause' : 'Resume' }}</button>
+      <button @click="store.togglePause()">{{ store.simSpeed ? 'Pause' : 'Resume' }}</button>
     </div>
     <small v-if="response" class="result ed-card" role="status">{{ response }}</small>
   </section>

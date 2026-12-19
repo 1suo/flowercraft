@@ -54,16 +54,21 @@
             Settings
           </div>
 
-          <button
-            type="button"
-            class="ed-btn w-full !justify-between"
-            @click="cycleAutoSpeed"
-          >
-            <span>Garden seasons</span>
-            <span class="font-mono-num" style="color: var(--ed-lapis)">
-              {{ store.simSpeed === 0 ? 'Manual' : store.simSpeed === 1 ? 'Gentle' : 'Fast' }}
-            </span>
-          </button>
+          <div class="px-2 pt-1 text-[11px]" style="color: var(--ed-text-muted)">Growth speed</div>
+          <div class="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Growth speed">
+            <button
+              v-for="preset in SPEED_PRESETS"
+              :key="preset"
+              type="button"
+              role="radio"
+              :aria-checked="store.simSpeed === preset"
+              class="ed-btn !px-1 text-xs font-mono-num"
+              :class="store.simSpeed === preset ? 'ed-btn-lapis' : ''"
+              @click="store.setSimSpeed(preset)"
+            >
+              {{ speedLabel(preset) }}
+            </button>
+          </div>
 
           <button
             type="button"
@@ -113,13 +118,11 @@
 <script setup>
 import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
+import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
 
 const store = useStore();
 const uiStore = useUiStore();
 
-function cycleAutoSpeed() {
-  store.simSpeed = store.simSpeed === 0 ? 1 : store.simSpeed === 1 ? 3 : 0;
-}
 </script>
 
 <style scoped>

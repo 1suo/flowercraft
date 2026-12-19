@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { normalizeSimSpeed, secondsPerSeason } from '../contracts/simSpeed.js';
 import { computed, markRaw, ref, shallowRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { retrieveRawInitData } from '@telegram-apps/sdk-vue';
@@ -138,7 +139,9 @@ export const useStore = defineStore('edenica', () => {
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const layoutPreview = shallowRef(null);
   const simRevision = ref(0);
-  const simSpeed = ref(1); // Gentle seasons
+  const simSpeed = ref(1); // speed preset (see contracts/simSpeed.js)
+  let lastActiveSpeed = 1;
+  watch(simSpeed, (v) => { if (v > 0) lastActiveSpeed = v; });
   const inspectorOpen = ref(false);
   const gardenView = ref('garden');
   const feedCost = { flora: 8 };
@@ -453,7 +456,7 @@ export const useStore = defineStore('edenica', () => {
 
   function advanceOfflineSeasons(elapsedMs, { notify = true } = {}) {
     if (simSpeed.value <= 0 || !(elapsedMs > 0)) return 0;
-    const intervalMs = simSpeed.value >= 3 ? 1000 : 2400;
+    const intervalMs = secondsPerSeason(simSpeed.value) * 1000;
     const count = Math.min(MAX_OFFLINE_SEASONS, Math.floor(elapsedMs / intervalMs));
     if (count <= 0) return 0;
 
@@ -485,7 +488,7 @@ export const useStore = defineStore('edenica', () => {
   }
 
   activeVisibilityResume = (elapsedMs) => {
-    if (authStatus.value === 'ready' && !layoutPreview.value && simSpeed.value > 0 && elapsedMs >= 2400) {
+    if (authStatus.value === 'ready' && !layoutPreview.value && simSpeed.value > 0 && elapsedMs >= secondsPerSeason(simSpeed.value) * 1000) {
       advanceOfflineSeasons(elapsedMs, { notify: elapsedMs >= 10000 });
     }
   };
@@ -604,9 +607,7 @@ export const useStore = defineStore('edenica', () => {
 
     // Restore persisted UI & Lab session preferences
     const savedSpeed = localSession?.simSpeed ?? hydratedRecord?.simSpeed;
-    if (savedSpeed === 0 || savedSpeed === 1 || savedSpeed === 3) {
-      simSpeed.value = savedSpeed;
-    }
+    if (savedSpeed !== undefined && savedSpeed !== null) simSpeed.value = normalizeSimSpeed(savedSpeed);
     if (localSession?.theme === 'dark' || localSession?.theme === 'light') {
       uiStore.theme = localSession.theme;
     }
@@ -1044,6 +1045,15 @@ export const useStore = defineStore('edenica', () => {
       title: 'New terraces planted',
       message: 'Layout ' + seed + ' is now your garden.',
     });
+  }
+
+  function setSimSpeed(value) {
+    simSpeed.value = normalizeSimSpeed(value, simSpeed.value);
+  }
+
+  // Pause keeps the chosen speed so Resume restores it.
+  function togglePause() {
+    simSpeed.value = simSpeed.value > 0 ? 0 : lastActiveSpeed || 1;
   }
 
   function setGardenMode(mode) {
@@ -1582,6 +1592,8 @@ export const useStore = defineStore('edenica', () => {
     previewLayout,
     simRevision,
     simSpeed,
+    setSimSpeed,
+    togglePause,
     inspectorOpen,
     gardenView, caring, controllingShrine, showCare, showShrine, tendPlant, feedCost, lastCare,
     selectedTileIndex,

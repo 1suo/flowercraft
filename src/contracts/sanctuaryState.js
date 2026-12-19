@@ -1,4 +1,5 @@
 import { WORLD_GRID_SIZE } from '../world/wfcGenerator.js';
+import { normalizeSimSpeed } from './simSpeed.js';
 
 export const SANCTUARY_STATE_VERSION = 'edenica-modular-1';
 export const SANCTUARY_TILE_COUNT = WORLD_GRID_SIZE * WORLD_GRID_SIZE;
@@ -39,7 +40,7 @@ export function normalizeSanctuaryRecord(raw = {}) {
       : [],
     tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, SANCTUARY_TILE_COUNT) : [],
     specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, SANCTUARY_TILE_COUNT) : [],
-    simSpeed: Number.isFinite(Number(source.simSpeed)) ? Math.max(0, Math.min(3, Math.trunc(Number(source.simSpeed)))) : undefined,
+    simSpeed: Number.isFinite(Number(source.simSpeed)) ? normalizeSimSpeed(source.simSpeed) : undefined,
     savedAt: Number.isFinite(Number(source.savedAt)) ? Math.max(0, Math.floor(Number(source.savedAt))) : undefined,
     updatedAt: Math.max(0, Math.floor(Number(source.updatedAt ?? source.savedAt) || Date.now())),
   };

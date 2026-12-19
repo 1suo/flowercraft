@@ -45,8 +45,8 @@ let renderScale = null;
 // Unfold each growth step over (almost) the whole automatic season interval
 // used by the frame loop, so consecutive steps blend into continuous motion.
 function growthIntervalMs() {
-  const sec = store.simSpeed >= 3 ? 1.0 : (store.caring || store.controllingShrine) ? 8 : 2.4;
-  return sec * 950;
+  const sec = secondsPerSeason(store.simSpeed);
+  return (Number.isFinite(sec) ? sec : 2.4) * 950;
 }
 const store = useStore();
 const uiStore = useUiStore();
@@ -59,6 +59,7 @@ const hoverPos = ref({ x: 0, y: 0 });
 import { terraceMesh, TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } from './terraceMesh.js';
 
 import { createRenderScale } from './renderScale.js';
+import { secondsPerSeason } from '../../contracts/simSpeed.js';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from './tissueMotion.js';
 import { terraceMaterial } from './terraceMaterial.js';
 
@@ -802,7 +803,7 @@ onMounted(() => {
       } else if (store.hasPendingAutoSeason()) {
         store.stepAutoSeasonFrame();
       } else if (store.simSpeed > 0) {
-        const interval = store.simSpeed >= 3 ? 1.0 : (store.caring || store.controllingShrine) ? 8 : 2.4;
+        const interval = secondsPerSeason(store.simSpeed);
         simAccumulator += dt;
         if (simAccumulator >= interval) {
           simAccumulator = 0;
