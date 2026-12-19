@@ -9,7 +9,13 @@ import { projectCjmState } from '../contracts/cjm.js';
 import { nodeIdToUint128 } from '../contracts/lineage.js';
 import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
 import { tonMessageAddress } from '../contracts/tonAddress.js';
-import { normalizeUserSnapshot } from '../contracts/userState.js';
+import {
+  formatReferralCode,
+  normalizeUserSnapshot,
+  parseReferralCode,
+  REFERRAL_REWARD_INVITEE_STONE,
+  REFERRAL_REWARD_INVITER_STONE,
+} from '../contracts/userState.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
@@ -85,6 +91,23 @@ function readTelegramInitDataSafe() {
   }
 }
 
+function readReferralStartParam(initData) {
+  try {
+    if (initData) {
+      const fromInit = new URLSearchParams(initData).get('start_param');
+      if (parseReferralCode(fromInit)) return formatReferralCode(fromInit);
+    }
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('startapp') || params.get('tgWebAppStartParam') || params.get('start');
+      if (parseReferralCode(raw)) return formatReferralCode(raw);
+    }
+  } catch {
+    // ignore malformed launch params
+  }
+  return null;
+}
+
 export function formatResource(value) {
   const n = Math.max(0, Math.floor(Number(value) || 0));
   if (n >= 10000) return `${(n / 1000).toFixed(1)}K`;
@@ -108,8 +131,18 @@ export const useStore = defineStore('edenica', () => {
     walletAddress: null,
     stateRevision: 1,
     amber: 0,
+    purchasedStone: 0,
     mintedLineages: 0,
+    invitedBy: null,
+    invitedCount: 0,
     updatedAt: Date.now(),
+  });
+  const botUsername = ref('');
+  const inviteLink = computed(() => {
+    const code = formatReferralCode(profile.value?.telegramId);
+    const bot = botUsername.value || 'edenica_bot';
+    if (!code) return '';
+    return `https://t.me/${bot}?start=${code}`;
   });
 
   let rawInitData = '';
@@ -557,8 +590,24 @@ export const useStore = defineStore('edenica', () => {
 
     if (rawInitData) {
       try {
-        const syncRes = await apiRequest('/api/sync');
-        if (syncRes?.user) profile.value = normalizeUserSnapshot(syncRes.user);
+        const startParam = readReferralStartParam(rawInitData);
+        const syncRes = await apiRequest('/api/sync', {
+          body: startParam ? { startParam } : undefined,
+        });
+        if (syncRes?.botUsername) {
+          botUsername.value = String(syncRes.botUsername).replace(/^@/, '').trim();
+        }
+        if (syncRes?.user) {
+          const prevInvitedBy = profile.value?.invitedBy || null;
+          profile.value = normalizeUserSnapshot(syncRes.user);
+          if (!prevInvitedBy && profile.value.invitedBy && startParam) {
+            uiStore.addToast({
+              type: 'success',
+              title: `+${REFERRAL_REWARD_INVITEE_STONE} Stone Welcome Gift`,
+              message: 'Invitation accepted — bonus Stone added to your sanctuary.',
+            });
+          }
+        }
         authenticated.value = true;
         usingDevelopmentSession.value = false;
 
@@ -1114,17 +1163,27 @@ export const useStore = defineStore('edenica', () => {
       }
       const status = await invoice.open(url, 'url');
       if (status === 'paid') {
-        const syncRes = await apiRequest('/api/sync');
-        if (syncRes?.user) {
-          profile.value = normalizeUserSnapshot(syncRes.user);
-          const added = applyPurchasedStoneDelta(profile.value);
-          if (added > 0) {
-            uiStore.addToast({ type: 'success', title: `+${added} Stone`, message: `${pack?.label || 'Stone pack'} delivered.` });
-            persistLocal();
-            bumpSim();
+        const delays = [0, 1000, 2000, 3000];
+        let credited = 0;
+        for (const delay of delays) {
+          if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+          const syncRes = await apiRequest('/api/sync');
+          if (syncRes?.user) {
+            profile.value = normalizeUserSnapshot(syncRes.user);
+            const added = applyPurchasedStoneDelta(profile.value);
+            if (added > 0) {
+              credited += added;
+              uiStore.addToast({ type: 'success', title: `+${added} Stone`, message: `${pack?.label || 'Stone pack'} delivered.` });
+              persistLocal();
+              bumpSim();
+              break;
+            }
           }
         }
-        return { ok: true, status };
+        if (credited === 0) {
+          uiStore.addToast({ type: 'info', title: 'Payment Received', message: 'Your Stone will arrive shortly after confirmation.' });
+        }
+        return { ok: true, status, credited };
       }
       return { ok: false, status };
     } catch (err) {
@@ -1489,6 +1548,67 @@ export const useStore = defineStore('edenica', () => {
   }
 
   // --- Lineage & Seed Share Codes & TON DNA Store v5 (Screen 4) ---
+  function openTelegramShare(url, text) {
+    const shareHref = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(shareHref);
+      return true;
+    }
+    return false;
+  }
+
+  async function shareInviteLink() {
+    const url = inviteLink.value;
+    if (!url) return false;
+    const text = `Build sunlit Hanging Gardens and breed living flora in Edenica! Join with my invite for +${REFERRAL_REWARD_INVITEE_STONE} Stone.`;
+    if (openTelegramShare(url, text)) return true;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Edenica', text, url });
+        return true;
+      } catch {
+        // user cancelled or unsupported — fall through to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      uiStore.addToast({
+        type: 'success',
+        title: 'Invite Link Copied',
+        message: `Earn +${REFERRAL_REWARD_INVITER_STONE} Stone when a friend joins.`,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function shareSeedCode(nodeId = labActiveNodeId.value) {
+    const code = exportSeedCode(nodeId);
+    if (!code) return false;
+    const text = 'Cultivate my Edenica flora lineage! Paste this EDENICA1 seed code in Lineage.';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Edenica Seed', text: `${text}\n${code}` });
+        return true;
+      } catch {
+        // fall through to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      uiStore.addToast({
+        type: 'success',
+        title: 'EDENICA1 Seed Copied',
+        message: 'Share this seed code or paste it into any Edenica sanctuary.',
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function exportSeedCode(nodeId = labActiveNodeId.value) {
     const item = lineages.value.find((x) => x.nodeId === nodeId) || lineages.value[0];
     if (!item) return '';
@@ -1728,6 +1848,9 @@ export const useStore = defineStore('edenica', () => {
 
     exportSeedCode,
     importSeedCode,
+    inviteLink,
+    shareInviteLink,
+    shareSeedCode,
     deleteLineage,
     mintLineageToTon,
   };

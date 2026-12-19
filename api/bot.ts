@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
 import { getStonePack } from '../src/contracts/stonePacks.js';
+import { formatReferralCode, parseReferralCode } from '../src/contracts/userState.js';
 import { db } from './_utils/database.js';
 import { bumpUserRevision, rollUserRecord } from './_utils/users.js';
 
@@ -31,9 +32,16 @@ const bot = token ? new Bot(token) : null;
 
 if (bot) {
   bot.command('start', async (ctx) => {
-    const appUrl = process.env.APP_URL || 'https://edenica.vercel.app';
+    const baseUrl = String(process.env.APP_URL || 'https://edenica.vercel.app').replace(/\/$/, '');
+    const inviterId = parseReferralCode(ctx.match);
+    const senderId = String(ctx.from?.id || '');
+    const refCode = inviterId && inviterId !== senderId ? formatReferralCode(inviterId) : null;
+    const appUrl = refCode ? `${baseUrl}?startapp=${encodeURIComponent(refCode)}` : baseUrl;
+    const welcome = refCode
+      ? 'Welcome to Edenica! Your invitation is ready — enter to claim +25 Stone and begin your sunlit Hanging Garden.'
+      : 'Welcome to Edenica. Build sunlit Hanging Gardens with modular aqueducts and waterfall sluices, cultivate procedural molecular flora, breed evolved lineages, and preserve prized DNA on TON.';
     await ctx.reply(
-      'Welcome to Edenica. Build sunlit Hanging Gardens with modular aqueducts and waterfall sluices, cultivate procedural molecular flora, breed evolved lineages, and preserve prized DNA on TON.',
+      welcome,
       {
         reply_markup: {
           inline_keyboard: [[{ text: 'Enter Edenica', web_app: { url: appUrl } }]],

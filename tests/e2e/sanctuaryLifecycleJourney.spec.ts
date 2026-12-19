@@ -168,5 +168,30 @@ describe('Edenica Modular Sanctuary & Lineage E2E API Journey', () => {
     );
     expect(delRes.statusCode).toBe(200);
     expect(delRes.payload.deleted).toBe(true);
+
+    // 7. Referral binding: one-time inviter/invitee Stone credit, self-referral & replay blocked
+    const inviteeHeader = {
+      authorization: `Bearer ${signTelegramInitData({ id: 777002, first_name: 'Nabu', username: 'nabu_gardener' })}`,
+    };
+    const selfRef = mockRes();
+    await syncHandler({ method: 'POST', headers: authHeader, body: { startParam: 'ref_777001' } } as any, selfRef);
+    expect(selfRef.statusCode).toBe(200);
+    expect(selfRef.payload.user.invitedBy).toBeNull();
+
+    const refBind = mockRes();
+    await syncHandler({ method: 'POST', headers: inviteeHeader, body: { startParam: 'ref_777001' } } as any, refBind);
+    expect(refBind.statusCode).toBe(200);
+    expect(refBind.payload.user.invitedBy).toBe('777001');
+    expect(refBind.payload.user.purchasedStone).toBe(25);
+
+    const refReplay = mockRes();
+    await syncHandler({ method: 'POST', headers: inviteeHeader, body: { startParam: 'ref_777001' } } as any, refReplay);
+    expect(refReplay.statusCode).toBe(200);
+    expect(refReplay.payload.user.purchasedStone).toBe(25);
+
+    const inviterAfter = mockRes();
+    await syncHandler({ method: 'POST', headers: authHeader, body: {} } as any, inviterAfter);
+    expect(inviterAfter.payload.user.invitedCount).toBe(1);
+    expect(inviterAfter.payload.user.purchasedStone).toBe(50);
   });
 });

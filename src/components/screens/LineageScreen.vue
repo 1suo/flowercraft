@@ -96,6 +96,14 @@
                 </button>
                 <button
                   type="button"
+                  class="ed-btn !py-1 !px-2 !text-[11px]"
+                  title="Share seed"
+                  @click.stop="store.shareSeedCode(item.nodeId)"
+                >
+                  Share
+                </button>
+                <button
+                  type="button"
                   class="ed-btn ed-btn-gold !py-1 !px-2 !text-[11px]"
                   :disabled="store.mintBusyNodeId === item.nodeId"
                   @click.stop="requestMint(item.nodeId)"
@@ -240,6 +248,37 @@
               </div>
             </div>
 
+            <!-- Invite & Earn Referral Card -->
+            <div class="ed-card p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
+                  Invite Friends
+                </div>
+                <span class="ed-pill-stone px-2 py-0.5 text-[10.5px] font-mono-num">
+                  {{ store.profile?.invitedCount || 0 }} joined
+                </span>
+              </div>
+              <p class="text-[11.5px]" style="color: var(--ed-text-muted)">
+                Earn <strong style="color: var(--ed-gold)">+50 ◆ Stone</strong> for each friend who enters Edenica; they start with <strong>+25 ◆</strong>.
+              </p>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="ed-btn ed-btn-lapis !py-1.5 !px-3 !text-xs flex-1"
+                  @click="store.shareInviteLink()"
+                >
+                  Share Invite Link
+                </button>
+                <button
+                  type="button"
+                  class="ed-btn !py-1.5 !px-2.5 !text-xs"
+                  @click="copyInviteLink"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+
             <!-- TON Blockchain DNA Store v5 Wallet & Inscription -->
             <div class="ed-card p-3 space-y-2">
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-gold)">
@@ -350,6 +389,25 @@ const treeGraph = computed(() => {
 
   return { width, height, nodes, edges };
 });
+
+async function copyInviteLink() {
+  const url = store.inviteLink;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    uiStore.addToast({
+      type: 'success',
+      title: 'Invite Link Copied',
+      message: 'Share it to earn +50 Stone per friend.',
+    });
+  } catch {
+    uiStore.addToast({
+      type: 'info',
+      title: 'Invite Link',
+      message: url,
+    });
+  }
+}
 
 async function copyLineageSeed(nodeId) {
   const code = store.exportSeedCode(nodeId);

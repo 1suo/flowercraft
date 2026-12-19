@@ -14,7 +14,7 @@ import {
   SANCTUARY_TILE_COUNT,
 } from '../../src/contracts/sanctuaryState.js';
 import { paceTonClientGetters } from '../../src/contracts/tonRpc.js';
-import { normalizeUserSnapshot } from '../../src/contracts/userState.js';
+import { formatReferralCode, normalizeUserSnapshot, parseReferralCode } from '../../src/contracts/userState.js';
 import { BABYLON_AQUEDUCT_PRESETS, toCanonicalContextObject } from '../../src/flower/contextChemistry.js';
 import { Genotype } from '../../src/flower/genotype.js';
 
@@ -51,6 +51,12 @@ describe('Platform, TON DNA Store v5, and Persistence Contracts', () => {
     });
     expect(user.username).toBe('edenicaarchitect');
     expect(user.amber).toBe(128);
+    expect(user.invitedBy).toBeNull();
+    expect(user.invitedCount).toBe(0);
+    expect(parseReferralCode('ref_424242')).toBe('424242');
+    expect(parseReferralCode('424242')).toBe('424242');
+    expect(parseReferralCode('bad_code')).toBeNull();
+    expect(formatReferralCode(424242)).toBe('ref_424242');
 
     const sanctuary = normalizeSanctuaryRecord({
       season: 14,

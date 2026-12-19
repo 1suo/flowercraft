@@ -11,8 +11,24 @@ const USER_KEYS = Object.freeze([
   'amber',
   'purchasedStone',
   'mintedLineages',
+  'invitedBy',
+  'invitedCount',
   'updatedAt',
 ]);
+
+export const REFERRAL_REWARD_INVITER_STONE = 50;
+export const REFERRAL_REWARD_INVITEE_STONE = 25;
+
+export function parseReferralCode(raw) {
+  const value = String(raw || '').trim();
+  const match = value.match(/^(?:ref_)?([1-9]\d{0,15})$/i);
+  return match ? match[1] : null;
+}
+
+export function formatReferralCode(telegramId) {
+  const id = parseReferralCode(telegramId);
+  return id ? `ref_${id}` : null;
+}
 
 function nonNegativeInt(value, fallback = 0) {
   const num = Number(value);
@@ -55,6 +71,8 @@ export function normalizeUserSnapshot(raw) {
     amber: nonNegativeInt(raw.amber ?? raw.pollen, 0),
     purchasedStone: nonNegativeInt(raw.purchasedStone, 0),
     mintedLineages: nonNegativeInt(raw.mintedLineages, 0),
+    invitedBy: parseReferralCode(raw.invitedBy),
+    invitedCount: nonNegativeInt(raw.invitedCount, 0),
     updatedAt: nonNegativeInt(raw.updatedAt, Date.now()),
   };
 }
