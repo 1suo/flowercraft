@@ -1,67 +1,53 @@
-import { defineStore } from "pinia";
-import { ref } from "vue";
+import { defineStore } from 'pinia';
+import { ref } from 'vue';
 
-export const useUiStore = defineStore("ui", () => {
-  const selectedChemical = ref(null);
-  const isModalOpen = ref(false);
+export const useUiStore = defineStore('ui', () => {
+  // Four Customer Journey Map (CJM) screens:
+  // 'garden'  -> Isometric Modular Hanging Gardens (Build Architecture, Rivers & Natural Ecology)
+  // 'lab'     -> Phyto-Lab (Single-Specimen 3D Ontogenesis, GeneVM & Artificial Selection Breeding)
+  // 'alchemy' -> Molecular Spring Alchemy (Procedural Graphs, Reactions & Aqueduct Infusions)
+  // 'lineage' -> Lineage & Chain (Phylogenetic Tree, EDENICA1 Share Codes & TON DNA Store v5)
+  const activeScreen = ref('garden');
+
+  // Default to 'light' (04 // SOLAR LITHIC — Warm Alabaster & Lapis), optional 'dark' (02 // Obsidian & Gold)
+  const theme = ref('light');
+  const menuOpen = ref(false);
+
   const toasts = ref([]);
-  const simulationStatus = ref({
-    backend: "Init",
-    stopped: true,
-    tickCount: 0,
-    alpha: "0.000",
-  });
-  const simulationRestartToken = ref(0);
-  let toastId = 0;
+  let nextToastId = 1;
 
-  const openChemicalModal = (chemical) => {
-    selectedChemical.value = chemical;
-    isModalOpen.value = true;
-  };
+  function setScreen(screen) {
+    activeScreen.value = screen;
+    menuOpen.value = false;
+  }
 
-  const closeModal = () => {
-    isModalOpen.value = false;
-    setTimeout(() => {
-      selectedChemical.value = null;
-    }, 300);
-  };
+  function toggleTheme() {
+    theme.value = theme.value === 'light' ? 'dark' : 'light';
+  }
 
-  const dismissToast = (id) => {
-    toasts.value = toasts.value.filter((toast) => toast.id !== id);
-  };
-
-  const addToast = ({ type = "info", title = "", message = "", duration = null } = {}) => {
-    const id = ++toastId;
-    toasts.value.push({ id, type, title, message });
-    const visibleFor = duration === null ? (type === 'error' ? 9000 : 4200) : duration;
-    if (visibleFor > 0) {
-      window.setTimeout(() => dismissToast(id), visibleFor);
+  function addToast({ type = 'info', title = '', message = '', duration = 3600 } = {}) {
+    const id = nextToastId++;
+    toasts.value.unshift({ id, type, title, message });
+    if (toasts.value.length > 3) toasts.value.length = 3;
+    if (duration > 0) {
+      setTimeout(() => {
+        dismissToast(id);
+      }, duration);
     }
-    return id;
-  };
+  }
 
-  const updateSimulationStatus = (status = {}) => {
-    simulationStatus.value = {
-      ...simulationStatus.value,
-      ...status,
-    };
-  };
-
-  const requestSimulationRestart = () => {
-    simulationRestartToken.value += 1;
-  };
+  function dismissToast(id) {
+    toasts.value = toasts.value.filter((t) => t.id !== id);
+  }
 
   return {
-    selectedChemical,
-    isModalOpen,
+    activeScreen,
+    theme,
+    menuOpen,
     toasts,
-    simulationStatus,
-    simulationRestartToken,
-    openChemicalModal,
-    closeModal,
+    setScreen,
+    toggleTheme,
     addToast,
     dismissToast,
-    updateSimulationStatus,
-    requestSimulationRestart,
   };
 });

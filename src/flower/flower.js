@@ -1,788 +1,775 @@
-import { Hypergraph } from "./hypergraph.js";
-import { Cell } from "./cell.js";
-import { Chemical, ChemicalRegistry } from "./chemical.js";
-import { DeterministicRng, orderedMapEntries, stableHashString, stableHashUint, structuralKeyOf, topologyPlacement } from "./determinism.js";
-import { exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
+import { config } from '../config.js';
+import { Cell } from './cell.js';
+import { Chemical } from './chemical.js';
+import { normalizeContext, serializeCanonicalContext, toCanonicalContextObject } from './contextChemistry.js';
+import { clamp, clamp01, DeterministicRng, stableHashString } from './determinism.js';
+import { createEmptyIntent, GeneVM } from './genevm.js';
+import { Genotype } from './genotype.js';
+import { Hypergraph } from './hypergraph.js';
+import { PhysicsXPBD } from './physicsXPBD.js';
 
-export const CONTEXT_MODES = {
-  AUTOINJECT: "autoinject",
-  ENDLESS: "endless",
-  MANUAL: "manual",
-};
-
-const DEFAULT_CONTEXT_MODE = CONTEXT_MODES.AUTOINJECT;
-const DEFAULT_CONTEXT_FLUX_RATE = 0.08;
-export const DEFAULT_CONTEXT_AMOUNT = 2000;
-export const DEFAULT_CONTEXT_COUNT = 12;
-const MAX_POLLEN_PARTICLES = 260;
-const MAX_SEEDS = 64;
-const POLLEN_TTL = 34;
-const MAX_TRANSFER_EVENTS = 160;
-
-function clamp01(value) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
-}
-
-function descriptorByte(descriptor, index) {
-  return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
-}
-
-function normalizedDescriptorByte(descriptor, index) {
-  return descriptorByte(descriptor, index) / 255;
-}
-
-function traitVectorOf(chemical) {
-  if (chemical?.getTraitVector) return chemical.getTraitVector();
-  const descriptor = chemical?.getDescriptor?.() || 0n;
-  return new Float32Array([
-    normalizedDescriptorByte(descriptor, 0),
-    normalizedDescriptorByte(descriptor, 1),
-    normalizedDescriptorByte(descriptor, 2),
-    normalizedDescriptorByte(descriptor, 3),
-    normalizedDescriptorByte(descriptor, 4),
-    normalizedDescriptorByte(descriptor, 5),
-    normalizedDescriptorByte(descriptor, 6),
-    normalizedDescriptorByte(descriptor, 7),
-    normalizedDescriptorByte(descriptor, 5),
-    1 - normalizedDescriptorByte(descriptor, 7),
-    0,
-    0,
-    normalizedDescriptorByte(descriptor, 4),
-    1 - normalizedDescriptorByte(descriptor, 4),
-    normalizedDescriptorByte(descriptor, 5),
-    normalizedDescriptorByte(descriptor, 7),
-  ]);
-}
-
-function particleVector(seed, lift = 0.45) {
-  const angle = ((seed * 1103515245 + 12345) >>> 0) / 0xffffffff * Math.PI * 2;
-  const spin = (((seed * 1664525 + 1013904223) >>> 0) / 0xffffffff) * Math.PI * 2;
-  const radial = 0.16 + (((seed >>> 8) & 0xff) / 255) * 0.46;
-  return {
-    x: Math.cos(angle) * radial,
-    y: lift + (((seed >>> 16) & 0xff) / 255) * 0.36,
-    z: Math.sin(spin) * radial,
-  };
-}
-
-function particleColor(chemical, phase) {
-  const traits = traitVectorOf(chemical);
-  const motifs = chemical?.getMotifSpectrum?.(2, 4) || [];
-  const motifTint = motifs.reduce((sum, motif, index) => sum + (motif.hashUnit || 0) * (motif.weight || 0) / (index + 1), 0);
-  const motifNorm = clamp01(motifTint / Math.max(1, motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0)));
-  return [
-    clamp01(0.28 + traits[5] * 0.34 + traits[14] * 0.16 + phase.reproductivePotential * 0.14 + motifNorm * 0.08),
-    clamp01(0.30 + traits[4] * 0.34 + traits[12] * 0.14 + traits[7] * 0.12 + phase.bloomStrength * 0.10),
-    clamp01(0.24 + traits[2] * 0.28 + traits[6] * 0.22 + traits[10] * 0.12 + (1 - motifNorm) * 0.06),
-  ];
-}
-
-function normalizeContextMode(mode) {
-  return Object.values(CONTEXT_MODES).includes(mode) ? mode : DEFAULT_CONTEXT_MODE;
-}
-
-function normalizeFluxRate(rate) {
-  if (!Number.isFinite(rate)) return DEFAULT_CONTEXT_FLUX_RATE;
-  return Math.max(0, Math.min(1, rate));
-}
-
-function normalizeContextAmount(amount) {
-  if (!Number.isFinite(amount)) return DEFAULT_CONTEXT_AMOUNT;
-  return Math.max(100, Math.min(50000, amount));
-}
-
-function normalizeContextCount(count) {
-  if (!Number.isFinite(count)) return DEFAULT_CONTEXT_COUNT;
-  return Math.max(1, Math.min(64, Math.round(count)));
-}
-
-function contextItemsSignature(items = []) {
-  return Array.from(items || [])
-    .map((item) => {
-      const chemical = item.chemical || item;
-      return `${structuralKeyOf(chemical)}:${Math.round((Number(item.amount) || 0) * 1000000)}`;
-    })
-    .sort()
-    .join("|");
-}
-
+/**
+ * Complete emergent botanical organism uniting:
+ * 1. Procedural molecular-graph chemistry & Beer-Lambert chromophore optics
+ * 2. Cis-regulated `hg01` Genotype & zero-alloc register GeneVM
+ * 3. Closed 2-manifold triangular Mesh Hypergraph + SoA Float32Array XPBD physics
+ */
 export class Flower {
-  static currentId = 0;
+  constructor({
+    id = null,
+    name = '',
+    genotype = null,
+    context = null,
+    generation = 0,
+    parentIds = [],
+    maxVertices = config.hypergraph.maxVertices,
+    ledgeRadius = 0.52,
+  } = {}) {
+    this.genotype = genotype instanceof Genotype
+      ? genotype
+      : typeof genotype === 'string'
+        ? Genotype.fromHexString(genotype)
+        : new Genotype();
+    this.context = normalizeContext(context);
+    this.generation = generation;
+    this.parentIds = Array.isArray(parentIds) ? [...parentIds] : [];
 
-  constructor(genotype, options = {}) {
-    this.genotype = genotype;
-    this.graph = new Hypergraph();
-    this.cells = [];
-    this.cellsById = new Map();
+    const identityMaterial = `${this.genotype.toHexString()}::${serializeCanonicalContext(this.context)}`;
+    this.identityKey = stableHashString(identityMaterial);
+    this.id = id || `flw_${this.identityKey}`;
+    this.name = name || this._deriveBotanicalName();
+
     this.age = 0;
-    this.id = Flower.currentId++;
-    this.contextMode = normalizeContextMode(options.contextMode);
-    this.contextFluxRate = normalizeFluxRate(options.contextFluxRate);
-    this.defaultContextAmount = normalizeContextAmount(options.defaultContextAmount);
-    this.defaultContextCount = normalizeContextCount(options.defaultContextCount);
-    this.identityKey = "";
-    this.identitySeed = 0;
+    this.hypergraph = new Hypergraph({ maxVertices });
+    this.physics = new PhysicsXPBD({ ledgeRadius });
+    this.vm = new GeneVM();
+    this._intentScratch = createEmptyIntent();
 
-    // External chemical pool and its maintenance source are separate:
-    // the pool is what cells absorb from, source is the target field/reservoir.
-    this.externalChemicals = new Map();
-    this.contextSource = new Map();
-    this.usesGeneratedDefaultContext = false;
-    this.expressedGeneIndices = new Set();
-    this.topologyContextCache = new Map();
-    this.particles = [];
+    this.cells = new Map();
+    this.basinReservoir = new Map();
+    this.exudateBuffer = new Map(); // Leached secondary metabolites flowing downstream!
+    this.expressedGenes = new Set();
     this.seeds = [];
-    this.transferEvents = [];
-    this.nextParticleId = 0;
-    this.nextSeedId = 0;
-    this._initializeEnvironment(options.contextSource);
-    this._refreshIdentity();
+    this.lastGrowAt = 0;
+    this._telemetryCache = null;
+    this._telemetryCacheKey = '';
+    this._stateMutationRev = 0;
+    this._vPosScratch = new Float32Array(0);
+    this._vColScratch = new Float32Array(0);
 
-    this.initializeRootCell();
+    this.fitness = {
+      solarCapture: 0.65,
+      hydraulicBalance: 0.75,
+      structuralIntegrity: 0.85,
+      pollenExport: 0.0,
+      vitality: 0.75,
+      score: 0.55,
+    };
+
+    this._initBootstrapOrganism();
   }
 
-  exportSnapshot() {
-    return exportFlowerSnapshot(this);
+  _deriveBotanicalName() {
+    return 'Seed ' + stableHashString(this.genotype.toHexString()).slice(-5).toUpperCase();
   }
 
-  static fromSnapshot(snapshot) {
-    return hydrateFlowerSnapshot(snapshot);
-  }
-
-  _refreshIdentity() {
-    const sourceSignature = this.contextSource.size
-      ? contextItemsSignature(this.contextSource.values())
-      : `default:${this.defaultContextAmount}:${this.defaultContextCount}`;
-    this.identityKey = stableHashString(`${this.genotype?.toHexString?.() || ""}|${sourceSignature}`);
-    this.identitySeed = stableHashUint(this.identityKey);
-  }
-
-  _initializeEnvironment(contextSource) {
-    if (contextSource?.length) {
-      this.replaceExternalContext(contextSource, false);
-      return;
+  _initBootstrapOrganism() {
+    this._refillBasin(1.0);
+    for (let v = 0; v <= 3; v++) {
+      const cell = new Cell(v, {
+        generation: 0,
+        energy: v === 0 ? 0.75 : 0.68,
+        structuralMass: v === 0 ? 0.65 : 0.34,
+      });
+      cell.absorbFromReservoir(this.basinReservoir, 0.4, this.genotype.getCompiledContracts()[0]);
+      this.cells.set(v, cell);
     }
-
-    const defaultItems = [];
-    for (let i = 0; i < this.defaultContextCount; i++) {
-      defaultItems.push(this._createDefaultContextItem(i));
-    }
-    this.replaceExternalContext(defaultItems, true);
+    this.physics.syncFromFlower(this.hypergraph, this.cells);
+    this.physics.step(10);
+    this.physics.snapshotPreviousPositions();
+    this.evaluateFitness();
   }
 
-  _createDefaultContextItem(index) {
-    const chemical = Chemical.fromDeterministicContext({
-      action: "default-context",
-      descriptorBytes: [
-        index * 31,
-        this.defaultContextCount * 17,
-        this.defaultContextAmount / 250,
-        this.defaultContextAmount / 125,
-        index * 47,
-        192,
-        96 + index * 11,
-        128 + this.defaultContextCount * 3,
-      ],
-      topologyBytes: [index * 23, this.defaultContextCount * 19, 0, 0, 0, 128, 64, 0],
-      serial: index,
-    });
-    chemical.id = `env_${index}_${chemical.id}`;
-    return { chemical, amount: this.defaultContextAmount };
-  }
-
-  _setContextItem(map, chemical, amount) {
-    if (!chemical || !Number.isFinite(amount) || amount <= 0) return null;
-    const registered = ChemicalRegistry.register(chemical);
-    map.set(registered.id, {
-      chemical: registered,
-      amount,
-    });
-    return registered.id;
-  }
-
-  replaceExternalContext(items = [], usesGeneratedDefaultContext = false) {
-    this.externalChemicals.clear();
-    this.contextSource.clear();
-    this.usesGeneratedDefaultContext = usesGeneratedDefaultContext;
-
-    for (const item of items) {
-      const chemical = item.chemical || item;
-      const amount = Number.isFinite(item.amount) ? item.amount : 1;
-      const id = this._setContextItem(this.externalChemicals, chemical, amount);
-      if (id) {
-        this.contextSource.set(id, {
-          chemical: this.externalChemicals.get(id).chemical,
-          amount,
-        });
+  _refillBasin(infusionScale = 1.0, upstreamCascade = null) {
+    const rate = clamp(this.context.infusionRate * infusionScale, 0.02, 1.0);
+    for (const { chemical, amount } of this.context.molecules) {
+      const sk = chemical.getStructuralKey();
+      const cur = this.basinReservoir.get(sk);
+      const target = amount * 1.4;
+      if (cur) {
+        cur.amount = Math.min(target, cur.amount + amount * rate);
+      } else {
+        this.basinReservoir.set(sk, { chemical, amount: amount * rate });
       }
     }
-    this._refreshIdentity();
-  }
 
-  addExternalChemical(chemical, amount, updateSource = false) {
-    if (!chemical || !Number.isFinite(amount) || amount <= 0) return;
-    const registered = ChemicalRegistry.register(chemical);
-    const existing = this.externalChemicals.get(registered.id);
-    if (existing) existing.amount += amount;
-    else this.externalChemicals.set(registered.id, { chemical: registered, amount });
-
-    if (updateSource) {
-      const source = this.contextSource.get(registered.id);
-      if (source) source.amount += amount;
-      else this.contextSource.set(registered.id, { chemical: registered, amount });
-      this._refreshIdentity();
-    }
-  }
-
-  setContextSettings(settings = {}) {
-    const previousDefaultAmount = this.defaultContextAmount;
-    const previousDefaultCount = this.defaultContextCount;
-    this.contextMode = normalizeContextMode(settings.contextMode ?? this.contextMode);
-    this.contextFluxRate = normalizeFluxRate(settings.contextFluxRate ?? this.contextFluxRate);
-    this.defaultContextAmount = normalizeContextAmount(settings.defaultContextAmount ?? this.defaultContextAmount);
-    this.defaultContextCount = normalizeContextCount(settings.defaultContextCount ?? this.defaultContextCount);
-
-    if (!this.usesGeneratedDefaultContext) return;
-
-    if (this.defaultContextCount > previousDefaultCount) {
-      for (let i = previousDefaultCount; i < this.defaultContextCount; i++) {
-        const item = this._createDefaultContextItem(i);
-        const id = this._setContextItem(this.externalChemicals, item.chemical, item.amount);
-        if (id) {
-          this.contextSource.set(id, {
-            chemical: this.externalChemicals.get(id).chemical,
-            amount: item.amount,
-          });
+    // Receive leached secondary metabolites cascading down from upper Babylonian terraces!
+    if (upstreamCascade instanceof Map) {
+      for (const [sk, entry] of upstreamCascade.entries()) {
+        if (!(entry.amount > 0.005)) continue;
+        const cur = this.basinReservoir.get(sk);
+        if (cur) {
+          cur.amount = Math.min(8, cur.amount + entry.amount);
+        } else if (this.basinReservoir.size < 14) {
+          this.basinReservoir.set(sk, { chemical: entry.chemical, amount: entry.amount });
         }
       }
-    } else if (this.defaultContextCount < previousDefaultCount) {
-      for (const id of Array.from(this.contextSource.keys()).slice(this.defaultContextCount)) {
-        this.contextSource.delete(id);
-        this.externalChemicals.delete(id);
+    }
+  }
+
+  setContext(nextContext) {
+    this.context = normalizeContext(nextContext);
+    this._refillBasin(0.6);
+    this._stateMutationRev++;
+  }
+
+  /**
+   * Advances ontogenesis, procedural chemistry, GeneVM execution, hypergraph rewrites,
+   * and XPBD physical relaxation by `steps` biological ticks.
+   */
+  grow(steps = 1, {
+    terraceLight = 0.85,
+    terraceMoisture = 0.85,
+    upstreamCascade = null,
+    physicsStepsPerGrow = 8,
+    maxRewritesPerTick = 3,
+  } = {}) {
+    const compiled = this.genotype.getCompiledContracts();
+    this.exudateBuffer.clear();
+    this.physics.snapshotPreviousPositions();
+
+    for (let s = 0; s < steps; s++) {
+      // Vertices present before this step's divisions keep their growth pose
+      // anchored during the solve (see PhysicsXPBD.step anchorCount).
+      const settledCount = this.physics.count;
+      this.age++;
+      this.expressedGenes.clear();
+      this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
+
+      this.hypergraph.computeRootDistances();
+      const hopArr = this.hypergraph._cachedRootDistArray;
+      let maxHop = 1;
+      for (const v of this.hypergraph.vertexSet) {
+        const d = hopArr[v];
+        if (d > maxHop) maxHop = d;
       }
-    }
 
-    if (this.defaultContextAmount !== previousDefaultAmount || this.defaultContextCount !== previousDefaultCount) {
-      for (const [id, sourceItem] of this.contextSource.entries()) {
-        sourceItem.amount = this.defaultContextAmount;
-        const existing = this.externalChemicals.get(id);
-        if (existing && existing.amount < sourceItem.amount) {
-          existing.amount = sourceItem.amount;
-        }
+      // Compute current vertical height span for canopy light shading
+      const px = this.physics.px;
+      const py = this.physics.py;
+      const pz = this.physics.pz;
+      const idToIdx = this.physics._idToIdx;
+      let minY = 0;
+      let maxY = this.physics.baseEdgeLength;
+      for (const v of this.hypergraph.vertexSet) {
+        const idx = idToIdx[v];
+        const y = idx >= 0 ? py[idx] : 0.2;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
-      this._refreshIdentity();
-    }
-  }
+      const heightSpan = maxY - minY;
+      const invRadialSpan = 1 / (this.physics.baseEdgeLength * 2.6);
 
-  maintainExternalContext() {
-    if (this.contextMode !== CONTEXT_MODES.AUTOINJECT) return;
+      const rewriteRequests = [];
 
-    for (const [id, sourceItem] of this.contextSource.entries()) {
-      const existing = this.externalChemicals.get(id);
-      const currentAmount = existing?.amount || 0;
-      const targetAmount = sourceItem.amount;
-      const deficit = targetAmount - currentAmount;
-      if (deficit <= 0) continue;
+      // 1. Cellular uptake, sensing, GeneVM execution, and molecular reactions
+      for (const [v, cell] of this.cells.entries()) {
+        const hop = hopArr[v] > 0 ? hopArr[v] : 0;
+        const apexSignal = maxHop > 0 ? hop / maxHop : 0;
+        const idx = idToIdx[v];
+        const x = idx >= 0 ? px[idx] : 0;
+        const y = idx >= 0 ? py[idx] : 0.2;
+        const z = idx >= 0 ? pz[idx] : 0;
+        const canopyNorm = clamp01((y - minY) / heightSpan);
+        const radialOut = clamp01(Math.sqrt(x * x + z * z) * invRadialSpan);
 
-      const flux = Math.min(deficit, Math.max(1, targetAmount * this.contextFluxRate));
-      if (existing) existing.amount += flux;
-      else this.externalChemicals.set(id, { chemical: sourceItem.chemical, amount: flux });
-    }
-  }
+        // Canopy & outward leaves capture peak sunlight; inner shaded stems receive filtered light
+        cell.lightExposure = clamp01(terraceLight * (0.34 + canopyNorm * 0.44 + radialOut * 0.28));
 
-  recordExpressionGene(cell) {
-    const geneIndex = cell?.lastExpressionGeneIndex;
-    if (!Number.isInteger(geneIndex)) return;
-    this.expressedGeneIndices.add(geneIndex);
-  }
+        // Root-proximal cells drink heavily from the stone basin; distal cells rely on vascular transport
+        const rootProximity = 1 / (1 + hop * 0.65);
+        cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture, compiled[cell.lastGeneIndex] ?? null);
 
-  getExpressionProgress() {
-    const geneCount = this.genotype?.genes?.length || 0;
-    if (geneCount <= 0) return 0;
-    return Math.min(100, (this.expressedGeneIndices.size / geneCount) * 100);
-  }
+        const degree = this.hypergraph.degree(v);
+        const state8 = cell.updateStateVector(apexSignal, degree);
+        const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
-  recordTransferEvents(events = []) {
-    if (!Array.isArray(events) || events.length === 0) return;
-    this.transferEvents.push(...events);
-    if (this.transferEvents.length > MAX_TRANSFER_EVENTS * 4) {
-      this.transferEvents.sort((a, b) => (b.intensity || 0) - (a.intensity || 0));
-      this.transferEvents.length = MAX_TRANSFER_EVENTS * 2;
-    }
-  }
+        if (intent.primaryGene >= 0) this.expressedGenes.add(intent.primaryGene);
+        if (intent.secondaryGene >= 0) this.expressedGenes.add(intent.secondaryGene);
 
-  finalizeTransferEvents() {
-    if (this.transferEvents.length <= MAX_TRANSFER_EVENTS) return;
-    this.transferEvents.sort((a, b) => (b.intensity || 0) - (a.intensity || 0));
-    this.transferEvents.length = MAX_TRANSFER_EVENTS;
-  }
+        cell.metabolize(intent, this.exudateBuffer);
 
-  initializeRootCell() {
-    const root = new Cell(
-      0,
-      this.genotype,
-      { x: 0, y: 0 },
-      { light: 1.0, temperature: 25 },
-      this.modifyGraph.bind(this),
-      0,
-      0,
-      this.getTopologyContextBytes.bind(this),
-    );
-    root.metrics.size = 1.0;
-    root.metrics.age = 0;
-    root.metrics.organ = "root";
-    this.cells.push(root);
-    this.cellsById.set(root.id, root);
-  }
-
-  getGraphData() {
-    const data = this.graph.toGraphData();
-    data.nodes.forEach((node) => {
-      const cell = this.cellsById.get(node.id);
-      if (cell) {
-        const phys = cell.getPhysicalBody();
-        node.mass = phys.mass;
-        node.stiffness = phys.stiffness;
-        node.radius = phys.radius;
-      }
-    });
-    return data;
-  }
-
-  getTopologyContextBytes(cellId) {
-    if (this.topologyContextCache.has(cellId)) {
-      return this.topologyContextCache.get(cellId);
-    }
-
-    const info = this.graph.getVertexInfo(cellId);
-    const multiplicities = [...info.edgeTypes.values()];
-    const open = multiplicities.filter((count) => count === 1).length;
-    const closed = multiplicities.filter((count) => count === 2).length;
-    const overbound = multiplicities.filter((count) => count > 2).length;
-    const localPairs = multiplicities.length;
-    const boundaryImbalance = Math.max(0, open - closed);
-    const ratio = (value) => localPairs > 0 ? (value / localPairs) * 255 : 0;
-    const byte = (value) => Math.max(0, Math.min(255, Math.round(value)));
-
-    const bytes = [
-      byte(info.neighbors.size * 24),
-      byte(open * 32),
-      byte(closed * 32),
-      byte(overbound * 64),
-      byte(localPairs * 24),
-      byte(ratio(open)),
-      byte(ratio(closed)),
-      byte(boundaryImbalance * 64),
-    ];
-
-    this.topologyContextCache.set(cellId, bytes);
-    return bytes;
-  }
-
-  modifyGraph(data) {
-    // Hypergraph modification called by cells
-    if (data.type === "applyProceduralRule") {
-      const result = this.graph.applyProceduralRule(data.args);
-
-      // Handle added cells
-      if (result.added && result.added.length > 0) {
-        const parentCell = this.cellsById.get(data.args.id);
-        if (parentCell) {
-          result.growthPayment = parentCell.commitGrowthPayment(data.args.growthPayment);
-          // Total entities = parent + daughters
-          const totalEntities = result.added.length + 1;
-
-          const topologyBytes = this.getTopologyContextBytes(parentCell.id);
-          const neighborPositions = [...this.graph.getVertexInfo(parentCell.id).neighbors]
-            .map((id) => this.cellsById.get(id)?.position)
-            .filter(Boolean);
-
-          for (const [index, newId] of result.added.entries()) {
-            const daughter = parentCell.divide(newId, totalEntities);
-            daughter.position = topologyPlacement({
-              parentPosition: parentCell.position,
-              neighborPositions,
-              topologyBytes,
-              siblingIndex: index,
-              siblingCount: result.added.length,
-              tieKey: `${this.identityKey}:${parentCell.id}:${newId}:${data.args.action}`,
+        if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
+          const priority = intent.rewriteWeight * (0.18 + apexSignal ** 2)
+            * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
+          if (priority > 0.14) {
+            rewriteRequests.push({
+              vertexId: v,
+              family: intent.rewriteFamily,
+              priority,
+              selectorBias: clamp01(cell.epigenetic[1] * 0.5 + 0.5),
             });
-            this.cells.push(daughter);
-            this.cellsById.set(daughter.id, daughter);
           }
         }
       }
 
-      // Handle removed cells
-      if (result.removed && result.removed.length > 0) {
-        this.cells = this.cells.filter((c) => !result.removed.includes(c.id));
-        result.removed.forEach(id => this.cellsById.delete(id));
-      }
-      
-      // Invalidate neighbor caches after graph changes
-      if ((result.added && result.added.length > 0) || (result.removed && result.removed.length > 0)) {
-        this.cells.forEach(c => c.invalidateNeighborCache());
+      // 2. Vascular chemical & energy transport across hypergraph edges
+      this._transportAcrossTissue(hopArr);
+
+      // 3. Apply top meristematic closed-manifold hypergraph rewrites
+      if (rewriteRequests.length > 0 && this.hypergraph.vertexCount < this.hypergraph.maxVertices) {
+        // Compare peers at the same tick boundary. Earlier cells must not
+        // compete with neighbors that have yet to absorb or metabolize.
+        for (const request of rewriteRequests) {
+          const energy = this.cells.get(request.vertexId).energy;
+          let stronger = 0;
+          for (const id of this.hypergraph.getNeighbors(request.vertexId)) {
+            if (this.cells.get(id).energy > energy + 0.04) stronger++;
+          }
+          request.priority /= 1 + stronger * 0.65;
+        }
+        rewriteRequests.sort((a, b) => b.priority - a.priority);
+        const usedNeighborhood = new Set();
+        let appliedCount = 0;
+
+        for (const req of rewriteRequests) {
+          if (req.priority <= 0.14 || appliedCount >= maxRewritesPerTick) break;
+          if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) break;
+          if (usedNeighborhood.has(req.vertexId)) continue;
+
+          const parentCell = this.cells.get(req.vertexId);
+          if (!parentCell || !parentCell.canDivide(0.36)) continue;
+
+          // A contiguous patch can divide together only when all three cells
+          // can pay. Otherwise the initiating cell performs its own local edit.
+          const patch = req.family === 'tip-extrude' && this.hypergraph.extendPatch(req.vertexId, id => {
+            const cell = this.cells.get(id);
+            if (usedNeighborhood.has(id) || !cell.canDivide(0.36)) return -Infinity;
+            return (hopArr[id] > 0 ? hopArr[id] : 0) + cell.energy + cell.state8[4] + cell.polarPump;
+          });
+          const res = patch || this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
+          if (!res.applied) continue;
+
+          appliedCount++;
+          usedNeighborhood.add(req.vertexId);
+          for (const nb of this.hypergraph.getNeighbors(req.vertexId)) {
+            usedNeighborhood.add(nb);
+          }
+
+          if (patch) for (const id of patch.sources) usedNeighborhood.add(id);
+          for (let k = 0; k < res.newVertices.length; k++) {
+            const newId = res.newVertices[k];
+            const source = patch ? this.cells.get(patch.sources[k]) : parentCell;
+            const daughter = source.spawnDaughter(newId, patch ? 1 : res.newVertices.length - k, Boolean(patch) || k === 0);
+            this.cells.set(newId, daughter);
+            if (patch) {
+              this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
+              continue;
+            }
+            const triangle = res.anchorTriangles?.[k];
+            if (!triangle && res.anchorEdges?.[0]) {
+              // Edge split: the daughter starts on the split edge.
+              const [a, b, c, d] = res.anchorEdges[0];
+              this.physics.seedEdgeVertex(newId, a, b, c, d, daughter.morphogenesis.tropism);
+              continue;
+            }
+            const anchor = triangle || this.hypergraph.getNeighbors(newId);
+            const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
+            this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
+          }
+        }
       }
 
-      this.topologyContextCache.clear();
+      // 4. Relax 3D manifold coordinates with SoA XPBD
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight, anchorCount: settledCount });
 
-      return result;
+      // 5. Evaluate natural ecological fitness & seed condensation
+      this.evaluateFitness(terraceLight, terraceMoisture);
+      this._tryCondenseSeed();
     }
 
-    return {};
+    this._stateMutationRev++;
+    this.lastGrowAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return this;
   }
 
-  stepPollenParticles() {
-    if (this.particles.length === 0) return;
-    const kept = [];
-
-    for (const particle of this.particles) {
-      particle.age += 1;
-      particle.ttl -= 1;
-      particle.offset.x += particle.velocity.x;
-      particle.offset.y += particle.velocity.y;
-      particle.offset.z += particle.velocity.z;
-      particle.velocity.x *= 0.92;
-      particle.velocity.y *= 0.88;
-      particle.velocity.z *= 0.92;
-      particle.amount *= 0.992;
-
-      if (particle.ttl <= 0 || particle.amount < 0.05) {
-        this.depositPollenParticle(particle);
-        continue;
-      }
-
-      kept.push(particle);
-    }
-
-    this.particles = kept;
-  }
-
-  depositPollenParticle(particle) {
-    const sourceInfo = this.graph.getVertexInfo(particle.sourceCellId);
-    const candidateIds = sourceInfo ? [...sourceInfo.neighbors].sort((a, b) => a - b) : [];
-    let target = null;
-    let targetScore = 0;
-
-    for (const id of candidateIds) {
-      const cell = this.cellsById.get(id);
-      if (!cell) continue;
-      const score = cell.getPhaseProjection().receptivity;
-      if (score > targetScore || (score === targetScore && (!target || cell.id < target.id))) {
-        target = cell;
-        targetScore = score;
+  _transferDominantSolute(source, sink) {
+    let mobile = null;
+    let flux = 0;
+    const sinkChemicals = sink.chemicals;
+    for (const [key, entry] of source.chemicals) {
+      if (entry.amount <= 0.05) continue;
+      const sinkEntry = sinkChemicals.get(key);
+      const delta = entry.amount - (sinkEntry ? sinkEntry.amount : 0);
+      if (delta <= 0.05) continue;
+      const rate = delta * entry.chemical.traits.mobility;
+      if (rate > flux) {
+        mobile = entry;
+        flux = rate;
       }
     }
-
-    if (!target || targetScore < 0.08) return;
-    target.absorbChemical(particle.chemical, particle.amount, 1.0);
-    target.updateDescriptor();
+    if (flux > 0.05 && mobile) {
+      const accepted = sink.importChemical(mobile.chemical, flux * 0.12);
+      if (accepted > 0) {
+        mobile.amount -= accepted;
+        source._chemRevision++;
+      }
+    }
   }
 
-  resolveReproductiveFlux(cell) {
-    if (!cell || !this.cellsById.has(cell.id)) return;
-    const phase = cell.getPhaseProjection();
-    this.emitPollen(cell, phase);
-    this.condenseSeed(cell, phase);
+  _transportAcrossTissue(hopArr) {
+    // Deterministic acropetal water/nutrient transport + down-gradient metabolite sharing
+    for (const [v, cell] of this.cells.entries()) {
+      const nbrs = this.hypergraph.neighborsByVertex.get(v);
+      if (!nbrs || nbrs.size === 0) continue;
+      const hopV = hopArr[v] > 0 ? hopArr[v] : 0;
+
+      for (const nbId of nbrs) {
+        if (nbId <= v) continue; // Process each undirected edge once
+        const nb = this.cells.get(nbId);
+        if (!nb) continue;
+        const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
+
+        // Vascular energy equilibration (biased upward from root -> tips)
+        const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
+        const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
+        const eFlux = Math.max(-nb.energy, cell.energy-1,
+          Math.min(cell.energy, 1-nb.energy, (cell.energy - nb.energy) * 0.12 + pumpBias));
+        cell.energy = clamp01(cell.energy - eFlux);
+        nb.energy = clamp01(nb.energy + eFlux);
+
+        // Transport follows the chemical gradient in either direction. A cell
+        // number only determines which end visits an edge first.
+        this._transferDominantSolute(cell, nb);
+        this._transferDominantSolute(nb, cell);
+      }
+    }
   }
 
-  emitPollen(cell, phase) {
-    if (this.particles.length >= MAX_POLLEN_PARTICLES) return;
-    if (phase.emissionPotential <= 0) return;
+  /**
+   * Computes clean ecological fitness metrics emerging directly from the plant's physical form,
+   * solar interception, hydraulic turgor, structural support, and floral bloom!
+   */
+  evaluateFitness(terraceLight = 0.85, terraceMoisture = 0.85) {
+    const n = this.cells.size;
+    if (n === 0) return this.fitness;
 
-    const candidate = cell.getPollenCandidate();
-    if (!candidate || candidate.affinity <= 0) return;
+    let sumEnergy = 0;
+    let sumTurgor = 0;
+    let sumPollen = 0;
+    let sumStiff = 0;
+    let sumPhoto = 0;
+    let pollenCells = 0;
 
-    const reserve = clamp01(candidate.item.amount / 20);
-    const flux = phase.emissionPotential * candidate.affinity * reserve * 3.2;
-    if (flux < 0.006) return;
+    let maxR = 0.1;
+    let maxY = 0.1;
+    let minY = 0;
+    const px = this.physics.px;
+    const py = this.physics.py;
+    const pz = this.physics.pz;
+    const idToIdx = this.physics._idToIdx;
 
-    cell.pollenAccumulator = Math.min(3, (cell.pollenAccumulator || 0) + flux);
-    const emitCount = Math.min(
-      Math.floor(cell.pollenAccumulator),
-      MAX_POLLEN_PARTICLES - this.particles.length,
+    for (const [v, cell] of this.cells.entries()) {
+      sumEnergy += cell.energy;
+      sumTurgor += cell.turgor;
+      const surfAmt = cell.surfacePollenAmount();
+      sumPollen += surfAmt;
+      sumStiff += cell.structuralMass;
+      sumPhoto += cell.state8[4] * cell.lightExposure;
+      if (surfAmt > 0.05) pollenCells++;
+
+      const idx = idToIdx[v];
+      const x = idx >= 0 ? px[idx] : 0;
+      const y = idx >= 0 ? py[idx] : 0.2;
+      const z = idx >= 0 ? pz[idx] : 0;
+      const r = Math.sqrt(x * x + z * z);
+      if (r > maxR) maxR = r;
+      if (y > maxY) maxY = y;
+      if (y < minY) minY = y;
+    }
+
+    const avgEnergy = sumEnergy / n;
+    const avgTurgor = sumTurgor / n;
+    const avgStiff = sumStiff / n;
+    const solarCapture = clamp01((sumPhoto / n) * 1.45 + (maxR * 0.22) * terraceLight);
+    const hydraulicBalance = clamp01(avgTurgor * 0.75 + terraceMoisture * 0.25);
+
+    // Over-extended reach without commensurate structural stiffness lowers mechanical integrity
+    const span = (maxY - minY) + maxR;
+    const requiredStiff = clamp01(span * 0.18);
+    const structuralIntegrity = clamp01(1 - Math.max(0, requiredStiff - avgStiff) * 1.3);
+
+    const maturity = clamp01(n / 28);
+    const pollenExport = clamp01((sumPollen / n) * 2.8 + (pollenCells / Math.max(4, n)) * 0.65);
+    const vitality = clamp01(avgEnergy * 0.48 + hydraulicBalance * 0.32 + structuralIntegrity * 0.20);
+
+    const score = clamp01(
+      vitality * 0.32
+      + solarCapture * 0.24
+      + structuralIntegrity * 0.16
+      + pollenExport * 0.18
+      + maturity * 0.10,
     );
-    if (emitCount <= 0) return;
 
-    cell.pollenAccumulator -= emitCount;
-    for (let i = 0; i < emitCount; i++) {
-      const amount = Math.min(candidate.item.amount * 0.055, 0.55 + candidate.affinity * 1.65);
-      if (amount < 0.1) break;
-      candidate.item.amount -= amount;
-      if (candidate.item.amount < 0.01) {
-        cell.chemicalContext.delete(candidate.id);
-      }
-
-      const id = this.nextParticleId++;
-      const velocity = particleVector((this.identitySeed + 1) * 4099 + (cell.id + 1) * 131 + id, 0.32 + phase.bloomStrength * 0.42);
-      this.particles.push({
-        id,
-        sourceCellId: cell.id,
-        moleculeId: candidate.id,
-        chemical: candidate.item.chemical,
-        amount,
-        affinity: candidate.affinity,
-        age: 0,
-        ttl: Math.max(10, Math.round(POLLEN_TTL * (0.65 + candidate.affinity * 0.55))),
-        offset: { x: 0, y: 0, z: 0 },
-        velocity,
-        color: particleColor(candidate.item.chemical, phase),
-      });
-    }
-
-    cell.markChemistryChanged();
-    cell.updateDescriptor();
+    this.fitness = {
+      solarCapture: Number(solarCapture.toFixed(3)),
+      hydraulicBalance: Number(hydraulicBalance.toFixed(3)),
+      structuralIntegrity: Number(structuralIntegrity.toFixed(3)),
+      pollenExport: Number(pollenExport.toFixed(3)),
+      vitality: Number(vitality.toFixed(3)),
+      score: Number(score.toFixed(3)),
+    };
+    return this.fitness;
   }
 
-  condenseSeed(cell, phase) {
-    if (this.seeds.length >= MAX_SEEDS) return;
-    if ((cell.metrics.age || 0) - (cell.lastSeedAge || -Infinity) < 24) return;
+  _tryCondenseSeed() {
+    if (this.age < config.selection.matureAge) return;
+    if (this.seeds.length >= 6) return;
+    if ((this.fitness.pollenExport || 0) < 0.16 || this.fitness.vitality < 0.35) return;
+    if (this.age % 6 !== 0) return;
 
-    const actionDrive = cell.lastExecution?.externalActions > 0 ? 1 : 0;
-    const view = cell.getChemistryView();
-    const diversity = clamp01(0.34 * (cell.chemicalContext.size / 8) + 0.28 * view.chemicalDiversity + 0.22 * view.reproductionAffinity + 0.16 * view.motifEntropy);
-    const seedFlux = phase.reproductivePotential * actionDrive * (0.45 + diversity * 0.55);
-    if (seedFlux < 0.045) return;
-
-    cell.seedAccumulator = Math.min(2, (cell.seedAccumulator || 0) + seedFlux);
-    if (cell.seedAccumulator < 1) return;
-
-    const condensate = this.collectSeedCondensate(cell, phase);
-    if (condensate.length === 0) return;
-    cell.markChemistryChanged();
-
-    cell.seedAccumulator -= 1;
-    cell.lastSeedAge = cell.metrics.age || 0;
-    const seedGenotype = this.deriveSeedGenotype(cell, phase, condensate);
-    const offset = particleVector((this.identitySeed + 1) * 8191 + (cell.id + 1) * 97 + this.nextSeedId, 0.2);
-
+    const rng = new DeterministicRng(`${this.identityKey}:seed:${this.age}:${this.seeds.length}`);
+    const childGenotype = this.genotype.mutate({ stride: 'explore', rng });
     this.seeds.push({
-      id: `${this.identityKey}:${this.nextSeedId++}`,
-      parentFlowerId: this.id,
-      sourceCellId: cell.id,
-      ageCreated: this.age,
-      genotypeHex: seedGenotype.toHexString(),
-      descriptor: BigInt.asUintN(64, cell.descriptor).toString(16),
-      bloomStrength: phase.bloomStrength,
-      reproductivePotential: phase.reproductivePotential,
-      offset: {
-        x: offset.x * 0.55,
-        y: offset.y * 0.55,
-        z: offset.z * 0.55,
-      },
-      color: phase.color,
-      chemicalContext: condensate.map(({ id, chemical, amount }) => {
-        const molecule = chemical.serialize();
-        return {
-          id,
-          molecule,
-          notation: molecule.notation,
-          amount,
-          descriptor: BigInt.asUintN(64, chemical.getDescriptor()).toString(16),
-        };
-      }),
-    });
-
-    cell.updateDescriptor();
-  }
-
-  collectSeedCondensate(cell, phase) {
-    const cellView = cell.getChemistryView();
-    const sorted = orderedMapEntries(cell.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .filter(([, item]) => item.amount >= 1 && item.chemical)
-      .map(([id, item]) => {
-        const traits = traitVectorOf(item.chemical);
-        const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
-        const motifWeight = clamp01(motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0) / 16);
-        const energy = clamp01(0.58 * traits[3] + 0.24 * traits[8] + 0.18 * cellView.energyPool);
-        const signal = clamp01(0.44 * traits[4] + 0.24 * traits[12] + 0.18 * cellView.reproductionAffinity + 0.14 * motifWeight);
-        const stability = clamp01(0.52 * traits[7] + 0.24 * traits[15] + 0.14 * cellView.stabilityDistribution + 0.10 * traits[11]);
-        return {
-          id,
-          item,
-          score: item.amount * (0.30 + energy * 0.24 + signal * 0.22 + stability * 0.24),
-        };
-      })
-      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)))
-      .slice(0, 6);
-
-    const condensate = [];
-    for (const entry of sorted) {
-      const amount = Math.min(entry.item.amount * 0.14, 2.5 + phase.reproductivePotential * 4.5);
-      if (amount < 0.25) continue;
-      entry.item.amount -= amount;
-      if (entry.item.amount < 0.01) {
-        cell.chemicalContext.delete(entry.id);
-      }
-      condensate.push({
-        id: entry.id,
-        chemical: entry.item.chemical,
-        amount,
-      });
-    }
-
-    return condensate;
-  }
-
-  deriveSeedGenotype(cell, phase, condensate) {
-    const totalLength = this.genotype.getLinearLength();
-    const geneCount = this.genotype.genes.length;
-    if (totalLength <= 0 || geneCount <= 0) return this.genotype;
-
-    const chemicalBias = condensate.reduce((sum, item) => {
-      const traits = traitVectorOf(item.chemical);
-      const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
-      const motifWeight = clamp01(motifs.reduce((total, motif) => total + (motif.weight || 0), 0) / 16);
-      return sum
-        + traits[3] * 0.24
-        + traits[5] * 0.24
-        + traits[7] * 0.18
-        + traits[10] * 0.14
-        + traits[14] * 0.12
-        + motifWeight * 0.08;
-    }, 0) / Math.max(1, condensate.length);
-    const focusGene = Math.max(0, Math.min(
-      geneCount - 1,
-      cell.lastExpressionGeneIndex ?? (cell.activeGeneIndex % geneCount),
-    ));
-    const geneSpan = totalLength / geneCount;
-    const radius = 1 + Math.floor(phase.reproductivePotential * 2 + chemicalBias * 2);
-    const rangeStart = Math.max(0, Math.floor((focusGene - radius) * geneSpan));
-    const rangeEnd = Math.min(totalLength, Math.ceil((focusGene + radius + 1) * geneSpan));
-    const geneRate = clamp01(0.035 + phase.reproductivePotential * 0.13 + chemicalBias * 0.07);
-    const opcodeRate = clamp01(0.018 + phase.bloomStrength * 0.08 + chemicalBias * 0.12);
-
-    const mutationKey = [
-      this.identityKey,
-      cell.id,
-      cell.metrics.age,
-      cell.lastExpressionGeneIndex ?? cell.activeGeneIndex,
-      phase.bloomStrength.toFixed(6),
-      phase.reproductivePotential.toFixed(6),
-      condensate.map((item) => `${structuralKeyOf(item.chemical)}:${Math.round(item.amount * 1000)}`).join("|"),
-    ].join(":");
-
-    return this.genotype.mutate(geneRate, opcodeRate, {
-      rangeStart,
-      rangeEnd,
-      rng: new DeterministicRng(mutationKey),
+      id: `seed_${this.id}_${this.age}`,
+      parentNodeId: this.id,
+      createdAtAge: this.age,
+      genotypeHex: childGenotype.toHexString(),
+      fitnessAtBirth: this.fitness.score,
     });
   }
 
-  async grow(options = {}) {
-    const originalMaxVertices = this.graph.MAX_VERTICES;
-    this.graph.capacityBlockedRequired = 0;
-    const hasMaxNewCells = options?.maxNewCells !== null
-      && options?.maxNewCells !== undefined
-      && options?.maxNewCells !== '';
-    const requestedNewCells = hasMaxNewCells ? Number(options.maxNewCells) : NaN;
-    if (hasMaxNewCells && Number.isFinite(requestedNewCells)) {
-      this.graph.MAX_VERTICES = Math.min(
-        originalMaxVertices,
-        this.cells.length + Math.max(0, Math.floor(requestedNewCells)),
-      );
-    }
+  // Condense a cross-pollinated seed using foreign genotype delivered by a bee.
+  condenseCrossSeed(donorGenotypeHex, donorNodeId = null) {
+    if (!donorGenotypeHex || this.seeds.length >= 8) return null;
     try {
-    this.age++;
-    this.transferEvents = [];
-    this.stepPollenParticles();
-    this.maintainExternalContext();
-
-    // Phase 1: Absorption (all cells, cheap operation)
-    for (const cell of this.cells) {
-      const reservoir = this.contextSource.size ? this.contextSource : this.externalChemicals;
-      const context = this.contextMode === CONTEXT_MODES.ENDLESS
-        ? new Map(Array.from(reservoir.entries()).map(([id, item]) => [
-          id,
-          { chemical: item.chemical, amount: item.amount },
-        ]))
-        : this.externalChemicals;
-      cell.absorbChemicals(context, 0.1);
+      const donor = Genotype.fromHexString(donorGenotypeHex);
+      const rng = new DeterministicRng(`${this.identityKey}:xpoll:${this.age}:${this.seeds.length}:${donorGenotypeHex.slice(0, 12)}`);
+      const child = Genotype.crossover(this.genotype, donor, rng).mutate({ stride: 'explore', rng });
+      const seed = {
+        id: `xseed_${this.id}_${this.age}_${this.seeds.length}`,
+        parentNodeId: this.id,
+        donorNodeId,
+        createdAtAge: this.age,
+        genotypeHex: child.toHexString(),
+        fitnessAtBirth: this.fitness.score,
+        crossPollinated: true,
+      };
+      this.seeds.push(seed);
+      return seed;
+    } catch {
+      return null;
     }
-    this.maintainExternalContext();
-
-    // Phase 2 & 3: Full Update
-    const currentCells = [...this.cells];
-    // Transport is a synchronous phase: every flux decision reads the same
-    // post-absorption chemistry snapshot, independent of cell iteration order.
-    const transferChemistryViews = new Map(
-      currentCells.map((cell) => [cell.id, cell.getChemistryView()]),
-    );
-    const transferEventStride = Math.max(1, Math.ceil(currentCells.length / MAX_TRANSFER_EVENTS));
-    const transferEventPhase = this.age % transferEventStride;
-    const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 1 : 0;
-    
-    // If GPU available, batch reactions
-    if (this.chemistryGPU) {
-      // GPU path: batch all reactions
-      const reactions = await this.chemistryGPU.processReactions(currentCells);
-      
-      // Apply GPU results (simplified - just marks cells as reacted)
-      const reactedCells = new Set(reactions.map(r => r.cellId));
-      
-      for (const cell of currentCells) {
-        if (!this.cellsById.has(cell.id)) continue;
-        
-        // Neighbor chemical transfer
-        if (!cell._neighborCacheValid) {
-          const neighborIds = this._getNeighborIds(cell.id);
-          cell._neighborCache = neighborIds
-            .map(id => this.cellsById.get(id))
-            .filter(Boolean);
-          cell._neighborCacheValid = true;
-        }
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
-          cell._neighborCache,
-          transferChemistryViews,
-          transferEventLimit(cell),
-        ));
-        
-        // Update - skip reaction if GPU handled it
-        if (reactedCells.has(cell.id)) {
-          cell.tick(); // VM + descriptor update only
-        } else {
-          cell.update(); // Full update
-        }
-        this.recordExpressionGene(cell);
-        this.resolveReproductiveFlux(cell);
-      }
-    } else {
-      // CPU path: original behavior
-      for (const cell of currentCells) {
-        if (!this.cellsById.has(cell.id)) continue;
-
-        // Neighbor chemical transfer - use cached neighbors
-        if (!cell._neighborCacheValid) {
-          const neighborIds = this._getNeighborIds(cell.id);
-          cell._neighborCache = neighborIds
-            .map(id => this.cellsById.get(id))
-            .filter(Boolean);
-          cell._neighborCacheValid = true;
-        }
-        
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
-          cell._neighborCache,
-          transferChemistryViews,
-          transferEventLimit(cell),
-        ));
-
-        // Update (Logic + Reactions + Descriptor Sync)
-        cell.update();
-        this.recordExpressionGene(cell);
-        this.resolveReproductiveFlux(cell);
-      }
-    }
-    this.finalizeTransferEvents();
-    } finally {
-      this.graph.MAX_VERTICES = originalMaxVertices;
-    }
-    return { capacityBlockedRequired: this.graph.capacityBlockedRequired };
   }
 
-  // Helper: Get neighbor IDs from hypergraph
-  _getNeighborIds(cellId) {
-    const vertexInfo = this.graph.getVertexInfo(cellId);
-    return vertexInfo ? [...vertexInfo.neighbors] : [];
+  // Top vertices bearing emergent surface-pool molecules, ranked by optical attraction.
+  getPollenSites(maxSites = 6) {
+    const sites = [];
+    const hops = this.hypergraph.computeRootDistances();
+    for (const [v, cell] of this.cells.entries()) {
+      if (v === 0) continue;
+      const amount = cell.surfacePollenAmount();
+      if (amount <= 0.01) continue;
+      const hop = hops.get(v) || 0;
+      const attraction = cell.surfacePollenAttraction() * (1 + hop * 0.08);
+      sites.push({ vertexId: v, amount, attraction, appearance: cell.getAppearance() });
+    }
+    sites.sort((a, b) => b.attraction - a.attraction);
+    return sites.slice(0, maxSites);
+  }
+
+  // Withdraw mobile molecules from a vertex's surface pool (e.g. a visiting bee).
+  collectSurfacePollen(vertexId, maxAmount = 0.6) {
+    const cell = this.cells.get(vertexId);
+    if (!cell) return [];
+    const taken = cell.withdrawSurface(maxAmount);
+    if (taken.length) this._stateMutationRev++;
+    return taken;
+  }
+
+  // Offer arbitrary chemicals (e.g. bee pollen load) through normal competitive uptake.
+  offerChemicals(entries, { maxDose = 0.5 } = {}) {
+    if (!entries?.length) return 0;
+    const dose = entries.map(({ chemical, amount }) => ({ chemical, amount: Math.min(amount, maxDose) }));
+    const initial = dose.reduce((s, e) => s + e.amount, 0);
+    if (initial <= 1e-4) return 0;
+    const contracts = this.genotype.getCompiledContracts();
+    const hops = this.hypergraph.computeRootDistances();
+    let maxHop = 1;
+    for (const d of hops.values()) if (d > maxHop) maxHop = d;
+    const competitors = [...this.context.molecules, ...dose];
+    for (const cell of this.cells.values()) {
+      if (dose.every(e => e.amount <= 0.005)) break;
+      const apical = (hops.get(cell.id) || 0) / maxHop;
+      const access = 0.14 + apical * 0.22;
+      cell.absorbFromReservoir(dose, access, contracts[cell.lastGeneIndex], competitors);
+    }
+    const remaining = dose.reduce((s, e) => s + e.amount, 0);
+    const accepted = initial - remaining;
+    if (accepted > 0) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this._stateMutationRev++;
+    }
+    return accepted;
+  }
+
+  tickIdlePhysics(dt = 1 / 60) {
+    return this.physics.relax(dt);
+  }
+
+  // A finite dose of one spring species competes against the complete
+  // mixture for binding. Only accepted material enters cell inventories.
+  offerCompound(id) {
+    const source = this.context.molecules.find(entry => entry.chemical.id === id);
+    if (!source) return 0;
+    const dose = { ...source };
+    const contracts = this.genotype.getCompiledContracts();
+    const hops = this.hypergraph.computeRootDistances();
+    for (const cell of this.cells.values()) {
+      if (dose.amount <= .01) break;
+      const access = .24 / (1 + (hops.get(cell.id) || 0)*.65);
+      cell.absorbFromReservoir([dose], access, contracts[cell.lastGeneIndex], this.context.molecules);
+    }
+    const accepted = source.amount - dose.amount;
+    if (accepted > 0) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this._stateMutationRev++;
+    }
+    return accepted;
+  }
+
+  getTelemetrySummary() {
+    const cacheKey = `${this.age}:${this.hypergraph.topologyRevision}:${this.physics._poseRevision}:${this._stateMutationRev}`;
+    if (this._telemetryCache && this._telemetryCacheKey === cacheKey) {
+      return this._telemetryCache;
+    }
+
+    const speciesTotals = new Map();
+    let energy = 0;
+    let maxY = 0.2;
+    let minY = 0;
+    let maxR = 0.2;
+
+    const px = this.physics.px;
+    const py = this.physics.py;
+    const pz = this.physics.pz;
+    const idToIdx = this.physics._idToIdx;
+
+    for (const [v, cell] of this.cells.entries()) {
+      const idx = idToIdx[v];
+      const x = idx >= 0 ? px[idx] : 0;
+      const y = idx >= 0 ? py[idx] : 0.2;
+      const z = idx >= 0 ? pz[idx] : 0;
+      if (y > maxY) maxY = y;
+      if (y < minY) minY = y;
+      const r = Math.sqrt(x * x + z * z);
+      if (r > maxR) maxR = r;
+
+      energy += cell.energy;
+      for (const [sk, entry] of cell.chemicals.entries()) {
+        const existing = speciesTotals.get(sk);
+        if (existing) {
+          existing.amount += entry.amount;
+        } else {
+          speciesTotals.set(sk, {
+            id: entry.chemical.id,
+            name: entry.chemical.name,
+            formula: entry.chemical.formula,
+            rgb: entry.chemical.optics.rgb,
+            chromophore: entry.chemical.optics.chromophore,
+            luminescence: entry.chemical.optics.luminescence,
+            amount: entry.amount,
+          });
+        }
+      }
+    }
+
+    const n = Math.max(1, this.cells.size);
+
+    const spectrum = [...speciesTotals.values()]
+      .sort((a, b) => (b.amount * (0.25 + b.chromophore)) - (a.amount * (0.25 + a.chromophore)))
+      .slice(0, 6)
+      .map((item) => ({
+        ...item,
+        amount: Number((item.amount / n).toFixed(2)),
+      }));
+
+    const formLabel = `${this.hypergraph.faceCount} faces · ${(maxY - minY).toFixed(2)} high`;
+
+    const summary = {
+      id: this.id,
+      name: this.name,
+      age: this.age,
+      generation: this.generation,
+      cellCount: this.cells.size,
+      faceCount: this.hypergraph.faceCount,
+      energy: energy / n,
+      expressionRatio: Number((this.expressedGenes.size / Math.max(1, this.genotype.genes.length)).toFixed(2)),
+      seedCount: this.seeds.length,
+      formLabel,
+      span: {
+        height: Number((maxY - minY).toFixed(2)),
+        radius: Number(maxR.toFixed(2)),
+        cascade: Number(Math.max(0, -minY).toFixed(2)),
+      },
+      fitness: { ...this.fitness },
+      spectrum,
+    };
+    this._telemetryCacheKey = cacheKey;
+    this._telemetryCache = summary;
+    return summary;
+  }
+
+  toRenderBuffers(lerp = 1.0) {
+    // Linear blend, matching tissueMotion.growthEase (no per-step pulse).
+    const t = clamp01(lerp);
+    const invT = 1 - t;
+
+    if (this.physics._syncedRevision !== this.hypergraph.topologyRevision) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+    }
+
+    const phys = this.physics;
+    const vCount = phys.count;
+    if (this._vPosScratch.length < vCount * 3) {
+      this._vPosScratch = new Float32Array(vCount * 3);
+      this._vColScratch = new Float32Array(vCount * 3);
+    }
+    const vPos = this._vPosScratch;
+    const vCol = this._vColScratch;
+    const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
+    const cellsByIdx = phys._cellsByIndex;
+    const bloomAnchors = [];
+
+    for (let i = 0; i < vCount; i++) {
+      const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
+      const x = prevPx[i] * invT + px[i] * t;
+      const y = prevPy[i] * invT + py[i] * t;
+      const z = prevPz[i] * invT + pz[i] * t;
+      const o = i * 3;
+      vPos[o] = x;
+      vPos[o + 1] = y;
+      vPos[o + 2] = z;
+
+      if (cell) {
+        const app = cell.getAppearance();
+        const lift = 1 + app.luminescence * 0.35;
+        vCol[o] = Math.min(1, app.r * lift);
+        vCol[o + 1] = Math.min(1, app.g * lift);
+        vCol[o + 2] = Math.min(1, app.b * lift);
+      } else {
+        vCol[o] = 0.52;
+        vCol[o + 1] = 0.52;
+        vCol[o + 2] = 0.52;
+      }
+    }
+
+    const fCount = phys.faceCount;
+    const cornerCount = fCount * 3;
+    const positions = new Float32Array(cornerCount * 3);
+    const colors = new Float32Array(cornerCount * 3);
+
+    for (let k = 0; k < cornerCount; k++) {
+      const vBase = faceIndices[k] * 3;
+      const dst = k * 3;
+      positions[dst] = vPos[vBase];
+      positions[dst + 1] = vPos[vBase + 1];
+      positions[dst + 2] = vPos[vBase + 2];
+      colors[dst] = vCol[vBase];
+      colors[dst + 1] = vCol[vBase + 1];
+      colors[dst + 2] = vCol[vBase + 2];
+    }
+
+    return {
+      faceCount: fCount,
+      positions,
+      colors,
+      bloomAnchors,
+    };
+  }
+
+  toSnapshot({ includeCoordinates = true } = {}) {
+    const molecules = [];
+    const indexByChemical = new Map();
+    const indexMolecule = (chemical) => {
+      let idx = indexByChemical.get(chemical);
+      if (idx === undefined) {
+        idx = molecules.length;
+        indexByChemical.set(chemical, idx);
+        molecules.push(chemical.serialize());
+      }
+      return idx;
+    };
+    const cells = [...this.cells.values()].map((c) => c.serialize(indexMolecule));
+    return {
+      version: 'hg-specimen-1',
+      id: this.id,
+      name: this.name,
+      age: this.age,
+      generation: this.generation,
+      parentIds: [...this.parentIds],
+      genotypeHex: this.genotype.toHexString(),
+      context: toCanonicalContextObject(this.context),
+      molecules,
+      hypergraph: this.hypergraph.serialize(),
+      cells,
+      expressedGenes: [...this.expressedGenes],
+      fitness: { ...this.fitness },
+      coordinates: includeCoordinates ? this.physics.exportCoordinatesById() : undefined,
+      pose: includeCoordinates ? this.physics.exportLivePoseById() : undefined,
+      settled: includeCoordinates && this.physics.sleeping ? true : undefined,
+    };
+  }
+
+  static fromSnapshot(snapshot, options = {}) {
+    const flower = new Flower({
+      id: snapshot?.id,
+      name: snapshot?.name || '',
+      genotype: Genotype.fromHexString(snapshot.genotypeHex),
+      context: snapshot?.context,
+      generation: Number(snapshot?.generation) || 0,
+      parentIds: snapshot?.parentIds || [],
+      ...options,
+    });
+
+    const targetAge = Number(snapshot?.age) || 0;
+    if (snapshot?.coordinates) {
+      flower.age = targetAge;
+      if (snapshot?.hypergraph) {
+        flower.hypergraph = Hypergraph.deserialize(snapshot.hypergraph);
+      }
+      const moleculeTable = Array.isArray(snapshot?.molecules)
+        ? snapshot.molecules.map((m) => Chemical.deserialize(m))
+        : null;
+      if (Array.isArray(snapshot?.cells) && snapshot.cells.length > 0) {
+        flower.cells.clear();
+        for (const cData of snapshot.cells) {
+          const cell = Cell.deserialize(cData, moleculeTable);
+          flower.cells.set(cell.id, cell);
+        }
+      }
+      if (Array.isArray(snapshot?.expressedGenes)) {
+        flower.expressedGenes = new Set(snapshot.expressedGenes.map((n) => Number(n)));
+      }
+      flower.physics.importCoordinatesById(snapshot.coordinates);
+      flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
+      // Resume the relaxed pose the player last saw (older saves lack it).
+      if (snapshot.pose) flower.physics.restoreLivePose(snapshot.pose, snapshot.settled === true);
+    } else if (targetAge > 0) {
+      // Compact snapshot without coordinates: re-grow deterministically from
+      // the seed tetrahedron instead of collapsing saved topology onto the origin.
+      const replaySteps = Math.min(targetAge, 120);
+      flower.grow(replaySteps, { physicsStepsPerGrow: 3 });
+      flower.age = targetAge;
+      flower.physics.step(6);
+    } else {
+      flower.age = 0;
+      flower.physics.syncFromFlower(flower.hypergraph, flower.cells);
+      flower.physics.step(8);
+    }
+    flower._stateMutationRev++;
+    flower.evaluateFitness();
+    return flower;
   }
 }

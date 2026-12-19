@@ -1,311 +1,1881 @@
-import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
-import { createDevelopmentSession } from './devSession.js';
-import { apiErrorMessage } from './apiError.js';
-import { normalizeTelegramLaunch } from './telegramLaunch.js';
-import { placementRevision as normalizePlacementRevision } from '../contracts/gardenState.js';
-import { POLLEN_LEAGUES } from '../contracts/progression.js';
-import { ECONOMY } from '../contracts/economy.js';
-import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
+import { normalizeSimSpeed, secondsPerSeason } from '../contracts/simSpeed.js';
+import { computed, markRaw, ref, shallowRef, watch } from 'vue';
+import { v4 as uuidv4 } from 'uuid';
+import { invoice, retrieveRawInitData } from '@telegram-apps/sdk-vue';
+import { beginCell, Dictionary, toNano } from '@ton/core';
+import { storeDeployDna } from './DnaStore_DnaStore';
+import { projectCjmState } from '../contracts/cjm.js';
+import { nodeIdToUint128 } from '../contracts/lineage.js';
+import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
+import { tonMessageAddress } from '../contracts/tonAddress.js';
+import {
+  formatReferralCode,
+  normalizeUserSnapshot,
+  parseReferralCode,
+  REFERRAL_REWARD_INVITEE_STONE,
+  REFERRAL_REWARD_INVITER_STONE,
+} from '../contracts/userState.js';
+import { buildFounderLineages } from '../data/babylonSeeds.js';
+import {
+  BABYLON_AQUEDUCT_PRESETS,
+  generateAqueductContext,
+  reactSpring,
+  mutateContextChemistry,
+  normalizeContext,
+  summarizeContextSpectrum,
+  toCanonicalContextObject,
+} from '../flower/contextChemistry.js';
+import { Flower } from '../flower/flower.js';
+import { Genotype } from '../flower/genotype.js';
+import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
+import { getBlockDef, parcelUnlockCost } from '../world/blocks.js';
+import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
+import {
+  LOCAL_LINEAGES_KEY,
+  LOCAL_SESSION_KEY,
+  LOCAL_WORLD_KEY,
+  readIdbRecord,
+  readLocalJson,
+  writeLocalLineages,
+  writeLocalSession,
+  writeLocalWorld,
+} from './localPersistence.js';
+import { useUiStore } from './uiStore.js';
 
-const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+const WALLET_TOKEN_PREFIX = 'edenica:ton-session:';
+const MAX_OFFLINE_SEASONS = 60;
 
-export const useStore = defineStore('main', () => {
-  const snapshot = ref(/** @type {any} */ (null));
+let activeLocalSaveFlush = null;
+let activeVisibilityResume = null;
+let hiddenSinceMs = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => activeLocalSaveFlush?.());
+  window.addEventListener('pagehide', () => activeLocalSaveFlush?.());
+  window.addEventListener('visibilitychange', () => {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      hiddenSinceMs = Date.now();
+      activeLocalSaveFlush?.();
+    } else if (document.visibilityState === 'visible' && hiddenSinceMs > 0) {
+      const elapsed = Date.now() - hiddenSinceMs;
+      hiddenSinceMs = 0;
+      activeVisibilityResume?.(elapsed);
+    }
+  });
+}
+
+function encodeBase64Url(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64Url(encoded) {
+  const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  const mod = padded.length % 4;
+  const full = mod ? padded + '='.repeat(4 - mod) : padded;
+  const binary = atob(full);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function readTelegramInitDataSafe() {
+  try {
+    const raw = retrieveRawInitData();
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function readReferralStartParam(initData) {
+  try {
+    if (initData) {
+      const fromInit = new URLSearchParams(initData).get('start_param');
+      if (parseReferralCode(fromInit)) return formatReferralCode(fromInit);
+    }
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('startapp') || params.get('tgWebAppStartParam') || params.get('start');
+      if (parseReferralCode(raw)) return formatReferralCode(raw);
+    }
+  } catch {
+    // ignore malformed launch params
+  }
+  return null;
+}
+
+export function formatResource(value) {
+  const n = Math.max(0, Math.floor(Number(value) || 0));
+  if (n >= 10000) return `${(n / 1000).toFixed(1)}K`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return n.toLocaleString('en-US');
+}
+
+export const useStore = defineStore('edenica', () => {
+  const uiStore = useUiStore();
+
+  // --- Auth & TON Wallet State ---
   const authStatus = ref('loading');
-  const error = ref('');
-  const initDataRaw = ref('');
-  const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
-  const leaderboardLoading = ref(false);
-  const leaderboardError = ref('');
-  const notifications = ref(/** @type {any[]} */ ([]));
-  const notificationsLoading = ref(false);
-  const notificationsError = ref('');
-  const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
-  const referralLink = ref(/** @type {string|null} */ (null));
-  const gardenPlacementRevision = ref(0);
-  const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
-  const usingDevelopmentSession = ref(false);
-  let leaderboardReadRevision = 0;
-  let notificationReadRevision = 0;
-  let syncReadRevision = 0;
+  const authenticated = ref(false);
+  const usingDevelopmentSession = ref(true);
+  const profile = ref({
+    id: 'local-architect',
+    telegramId: 1,
+    name: 'Royal Architect',
+    username: 'edenica',
+    photoUrl: null,
+    walletAddress: null,
+    stateRevision: 1,
+    amber: 0,
+    purchasedStone: 0,
+    mintedLineages: 0,
+    invitedBy: null,
+    invitedCount: 0,
+    updatedAt: Date.now(),
+  });
+  const botUsername = ref('');
+  const inviteLink = computed(() => {
+    const code = formatReferralCode(profile.value?.telegramId);
+    const bot = botUsername.value || 'edenica_bot';
+    if (!code) return '';
+    return `https://t.me/${bot}?start=${code}`;
+  });
 
-  const clearSessionState = () => {
-    leaderboardReadRevision += 1;
-    notificationReadRevision += 1;
-    snapshot.value = null;
-    acquiredNodeIds.value = [];
-    referralLink.value = null;
-    gardenPlacementRevision.value = 0;
-    leaderboard.value = { league: null, top: [], items: [], page: 1, hasMore: false };
-    leaderboardLoading.value = false;
-    leaderboardError.value = '';
-    notifications.value = [];
-    notificationsLoading.value = false;
-    notificationsError.value = '';
-  };
+  let rawInitData = '';
+  let walletSessionToken = '';
+  let walletSessionEpoch = 0;
+  const tonProofStatus = ref('idle');
+  const tonProofError = ref('');
 
-  const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
-  const license = computed(() => snapshot.value?.license || { active: false, source: null });
-  const coins = computed(() => snapshot.value?.coins ?? 0);
-  const pollen = computed(() => snapshot.value?.pollen ?? 0);
-  const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
-  const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
-  const referral = computed(() => ({
-    ...(snapshot.value?.referral || { code: '', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, vip: false }),
-    link: referralLink.value,
-  }));
-  const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
-  const league = computed(() => snapshot.value?.league || POLLEN_LEAGUES[0]);
-  const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
-  const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
-  const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
-  const accountId = () => String(profile.value?.id || '');
-  const assertActionAccount = (expectedAccountId) => {
-    if (!expectedAccountId || expectedAccountId !== accountId()) {
-      throw new Error('The authenticated account changed while this action was being completed.');
+  // --- Sanctuary Economy & CJM Progression ---
+  const resources = ref({
+    pollen: 160,
+    stone: 320,
+  });
+  let purchasedStoneApplied = 0;
+
+  function migrateResources(raw) {
+    if (!raw || typeof raw !== 'object') return { ...resources.value };
+    return {
+      pollen: Math.max(0, Math.floor(Number(raw.pollen ?? raw.flora ?? resources.value.pollen) || 0)),
+      stone: Math.max(0, Math.floor(Number(raw.stone ?? resources.value.stone) || 0)),
+    };
+  }
+
+  function applyPurchasedStoneDelta(userObj) {
+    const total = Math.max(0, Math.floor(Number(userObj?.purchasedStone) || 0));
+    if (total > purchasedStoneApplied) {
+      const delta = total - purchasedStoneApplied;
+      resources.value.stone += delta;
+      purchasedStoneApplied = total;
+      return delta;
     }
-  };
-  const applySnapshot = (incoming) => {
-    const { user, metadata } = userSnapshotParts(incoming);
-    if (!isCompleteUserSnapshot(user)) throw new Error('Server returned incomplete user state.');
-    const accepted = acceptUserSnapshot(snapshot.value, user);
-    if (accepted === user) {
-      if (snapshot.value && String(snapshot.value.id) !== String(user.id)) clearSessionState();
-      if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
-      if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
-    }
-    snapshot.value = accepted;
-    return snapshot.value;
-  };
+    return 0;
+  }
 
-  const launchData = () => {
-    try {
-      return normalizeTelegramLaunch(retrieveRawInitData(), retrieveLaunchParams(true));
-    } catch {
-      return { initData: '', startParam: '', telegram: false };
-    }
-  };
+  const cjmProgress = ref({
+    plantsTended: 0,
+    blocksBuilt: 0,
+    labGrows: 0,
+    bredGenerations: 0,
+    alchemyInfusions: 0,
+    parcelsUnlocked: 0,
+    claimedIds: [],
+  });
 
-  const apiFetch = async (url, options = {}) => {
-    if (usingDevelopmentSession.value) return developmentSession.apiFetch(url, options);
-    if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        Accept: 'application/json',
-        Authorization: initDataRaw.value,
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(options.headers || {}),
+  // --- Modular World & Garden State ---
+  const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
+  const layoutPreview = shallowRef(null);
+  const simRevision = ref(0);
+  const simSpeed = ref(1); // speed preset (see contracts/simSpeed.js)
+  let lastActiveSpeed = 1;
+  watch(simSpeed, (v) => { if (v > 0) lastActiveSpeed = v; });
+  const inspectorOpen = ref(false);
+  const gardenView = ref('garden');
+  const feedCost = { pollen: 8 };
+  const lastCare = shallowRef(null);
+  const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
+  const selectedShrineIndex = ref(null);
+  const labSourceTileIndex = ref(null);
+  const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
+  const pendingPlantNodeId = ref(null); // When set, clicking an empty grove plants this lineage!
+  const founderCatalog = buildFounderLineages();
+
+  // --- Phyto-Lab Active Specimen & Artificial Selection State ---
+  const labFlowerRef = shallowRef(null);
+  const labActiveNodeId = ref(null);
+  const labMateNodeId = ref(null);
+  const labMode = ref('breed'); // 'breed' | 'ontogenesis'
+  const breeding = ref({
+    stride: 'explore', // 'refine' | 'explore' | 'wild'
+    lockShape: false,
+    lockColor: false,
+    mutateChemistry: false,
+  });
+  const breedingCandidates = shallowRef([]);
+  watch([labMateNodeId, breeding], () => {
+    breedingCandidates.value = [];
+  }, { deep: true, flush: 'sync' });
+
+  function followChapter(chapter) {
+    if (chapter.targetScreen === 'lab') {
+      labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
+      uiStore.setScreen('lab');
+      return;
+    }
+    if (chapter.id === 'alchemical-spring' || chapter.targetScreen === 'alchemy') {
+      showShrine();
+      return;
+    }
+    if (chapter.targetScreen === 'garden') {
+      if (chapter.step === 1) showCare();
+      else selectBuildTool('expand');
+    }
+    uiStore.setScreen(chapter.targetScreen);
+  }
+
+  // --- Lineage Registry & TON State ---
+  const lineages = ref([]); // Array of { nodeId, name, genotypeHex, context, generation, parentNodeIds, tonDnaId, createdAt }
+  const mintBusyNodeId = ref(null);
+
+  function bumpSim() {
+    simRevision.value++;
+  }
+
+  // --- API Request Wrapper ---
+  async function apiRequest(path, { method = 'POST', body = undefined, headers = {} } = {}) {
+    if (!rawInitData) throw new Error('Telegram Mini App session is required for cloud/TON sync.');
+    const reqHeaders = { Authorization: `Bearer ${rawInitData}`, ...headers };
+    if (walletSessionToken) reqHeaders['x-edenica-wallet-session'] = walletSessionToken;
+
+    let payload = body;
+    if (body !== undefined && !(body instanceof Blob) && !(body instanceof Uint8Array)) {
+      reqHeaders['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
+    }
+    const response = await fetch(path, { method, headers: reqHeaders, body: payload });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const msg = data?.message || data?.error?.message || data?.error || `HTTP ${response.status}`;
+      throw new Error(String(msg));
+    }
+    return data;
+  }
+
+  // --- TonConnect Provider Callbacks ---
+  function beginTonWalletSessionContext(_walletKey = '') {
+    walletSessionEpoch += 1;
+    return walletSessionEpoch;
+  }
+
+  function setTonWalletProofStatus(status, err = '') {
+    tonProofStatus.value = status;
+    tonProofError.value = err;
+  }
+
+  async function requestTonProofChallenge() {
+    return apiRequest('/api/tonconnect-proof', { body: { action: 'challenge' } });
+  }
+
+  async function verifyTonWalletProof(account, proof, epoch) {
+    const res = await apiRequest('/api/tonconnect-proof', {
+      body: {
+        action: 'verify',
+        address: account.address,
+        network: account.chain,
+        walletStateInit: account.walletStateInit,
+        proof,
       },
     });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
-    return data;
+    if (epoch !== walletSessionEpoch) return false;
+    walletSessionToken = String(res.sessionToken || '');
+    try {
+      localStorage.setItem(`${WALLET_TOKEN_PREFIX}${profile.value.id}`, walletSessionToken);
+    } catch {}
+    if (res.user) profile.value = normalizeUserSnapshot(res.user);
+    setTonWalletProofStatus('ready');
+    return true;
+  }
+
+  async function restoreTonWalletSession(_account, epoch) {
+    const saved = localStorage.getItem(`${WALLET_TOKEN_PREFIX}${profile.value.id}`) || '';
+    if (!saved) return false;
+    walletSessionToken = saved;
+    try {
+      await apiRequest('/api/tonconnect-proof', { body: { action: 'session' } });
+      if (epoch !== walletSessionEpoch) return false;
+      setTonWalletProofStatus('ready');
+      return true;
+    } catch {
+      walletSessionToken = '';
+      localStorage.removeItem(`${WALLET_TOKEN_PREFIX}${profile.value.id}`);
+      return false;
+    }
+  }
+
+  async function revokeTonWalletSession(epoch) {
+    const token = walletSessionToken;
+    walletSessionToken = '';
+    localStorage.removeItem(`${WALLET_TOKEN_PREFIX}${profile.value.id}`);
+    if (!token || !rawInitData) return;
+    const res = await apiRequest('/api/tonconnect-proof', {
+      body: { action: 'revoke' },
+      headers: { 'x-edenica-wallet-session': token },
+    });
+    if (epoch === walletSessionEpoch && res?.user) {
+      profile.value = normalizeUserSnapshot(res.user);
+    }
+  }
+
+  // --- Lineage Registration & Persistence ---
+  function registerLineage({
+    nodeId = null,
+    name,
+    genotypeHex,
+    context,
+    generation = 0,
+    parentIds = [],
+    tonDnaId = null,
+    persistRemote = false,
+  }) {
+    const id = nodeId && /^[0-9a-f-]{36}$/i.test(nodeId) ? nodeId.toLowerCase() : uuidv4();
+    const canonicalCtx = toCanonicalContextObject(context || ecosystemRef.value.aqueductContext);
+    const idx = lineages.value.findIndex((x) => x.nodeId === id);
+    const record = {
+      nodeId: id,
+      name: String(name || 'Edenica Specimen').slice(0, 64),
+      genotypeHex,
+      context: canonicalCtx,
+      generation: Number(generation) || 0,
+      parentNodeIds: Array.isArray(parentIds) ? parentIds.filter(Boolean).slice(0, 2) : [],
+      tonDnaId: tonDnaId ?? (idx >= 0 ? lineages.value[idx].tonDnaId : null),
+      createdAt: idx >= 0 ? lineages.value[idx].createdAt : Date.now(),
+    };
+
+    if (idx >= 0) lineages.value.splice(idx, 1, record);
+    else {
+      lineages.value.unshift(record);
+      if (lineages.value.length > 80) lineages.value.length = 80;
+    }
+
+    persistLocal();
+
+    if (persistRemote && !usingDevelopmentSession.value && rawInitData) {
+      void apiRequest('/api/lineages', {
+        body: {
+          action: 'saveLineage',
+          nodeId: record.nodeId,
+          name: record.name,
+          genotypeHex: record.genotypeHex,
+          context: record.context,
+          generation: record.generation,
+          parentNodeIds: record.parentNodeIds,
+        },
+      }).catch(() => {});
+    }
+
+    return { nodeId: id };
+  }
+
+  let localTimer = null;
+  let localDirty = false;
+  let hydratingSession = false;
+
+  function buildSessionRecord(now = Date.now()) {
+    return {
+      theme: uiStore.theme === 'dark' ? 'dark' : 'light',
+      activeScreen: ['garden', 'lab', 'lineage'].includes(uiStore.activeScreen) ? uiStore.activeScreen : 'garden',
+      simSpeed: simSpeed.value,
+      selectedTileIndex: selectedTileIndex.value,
+      selectedShrineIndex: selectedShrineIndex.value,
+      gardenView: gardenView.value,
+      labActiveNodeId: labActiveNodeId.value,
+      labSourceTileIndex: labSourceTileIndex.value,
+      labMateNodeId: labMateNodeId.value,
+      labMode: labMode.value,
+      breeding: { ...breeding.value },
+      savedAt: now,
+    };
+  }
+
+  function persistSessionOnly(now = Date.now()) {
+    if (hydratingSession) return;
+    writeLocalSession(buildSessionRecord(now));
+  }
+
+  function persistLocal(now = Date.now()) {
+    if (hydratingSession) return;
+    localDirty = false;
+    if (localTimer) {
+      clearTimeout(localTimer);
+      localTimer = null;
+    }
+    persistSessionOnly(now);
+    try {
+      const labSnap = labFlowerRef.value ? labFlowerRef.value.toSnapshot({ includeCoordinates: true }) : null;
+      const fullPayload = {
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
+        resources: { ...resources.value },
+        purchasedStoneApplied,
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
+        simSpeed: simSpeed.value,
+        savedAt: now,
+        labSpecimen: labSnap,
+      };
+      writeLocalWorld(fullPayload, () => ({
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: false }),
+        resources: { ...resources.value },
+        purchasedStoneApplied,
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
+        simSpeed: simSpeed.value,
+        savedAt: now,
+      }));
+      writeLocalLineages(lineages.value);
+    } catch {}
+  }
+
+  activeLocalSaveFlush = () => {
+    persistLocal(Date.now());
   };
 
-  const syncData = async () => {
-    const revision = ++syncReadRevision;
-    error.value = '';
-    authStatus.value = 'loading';
-    const launch = launchData();
-    initDataRaw.value = launch.initData;
-    const queryReferral = new URLSearchParams(window.location.search).get('ref') || '';
-    if (!initDataRaw.value) {
-      if (developmentSession) {
-        usingDevelopmentSession.value = true;
-        applySnapshot(developmentSession.userSnapshot());
-        authStatus.value = 'ready';
-        return snapshot.value;
+  watch(
+    [
+      () => uiStore.theme,
+      () => uiStore.activeScreen,
+      simSpeed,
+      selectedTileIndex,
+      selectedShrineIndex,
+      gardenView,
+      labActiveNodeId,
+      labSourceTileIndex,
+      labMateNodeId,
+      labMode,
+      breeding,
+    ],
+    () => {
+      if (authStatus.value === 'ready' && !hydratingSession) {
+        persistSessionOnly(Date.now());
       }
-      authStatus.value = launch.telegram ? 'error' : 'required';
-      error.value = launch.telegram
-        ? 'Telegram opened Edenica without signed user data. Close this view and use the bot’s Play Edenica button.'
-        : '';
-      clearSessionState();
-      return null;
+    },
+    { deep: true, flush: 'sync' },
+  );
+
+  let remoteTimer = null;
+  function scheduleSave({ deferLocal = false } = {}) {
+    autoClaimReadyCjmChapters();
+    if (deferLocal) {
+      localDirty = true;
+      persistSessionOnly(Date.now());
+      if (!localTimer && typeof localStorage !== 'undefined') {
+        localTimer = setTimeout(() => {
+          localTimer = null;
+          if (!localDirty) return;
+          if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => {
+              if (localDirty) persistLocal(Date.now());
+            }, { timeout: 2000 });
+          } else {
+            persistLocal(Date.now());
+          }
+        }, 8000);
+      }
+    } else {
+      persistLocal(Date.now());
     }
-    usingDevelopmentSession.value = false;
-    try {
-      const incoming = await apiFetch('/api/sync', {
-        method: 'POST',
-        body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
+    if (usingDevelopmentSession.value || !rawInitData) return;
+    if (remoteTimer) clearTimeout(remoteTimer);
+    remoteTimer = setTimeout(() => {
+      const now = Date.now();
+      const payload = {
+        ...ecosystemRef.value.toSnapshot({ includeCoordinates: true }),
+        amberYield: resources.value.pollen,
+        resources: { ...resources.value },
+        purchasedStoneApplied,
+        cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
+        simSpeed: simSpeed.value,
+        savedAt: now,
+      };
+      void apiRequest('/api/lineages', {
+        body: { action: 'saveSanctuary', sanctuary: payload },
+      })
+        .then((res) => {
+          if (res?.user) profile.value = normalizeUserSnapshot(res.user);
+        })
+        .catch(() => {});
+    }, deferLocal ? 10000 : 1500);
+  }
+
+  let lastOfflineAdvanceAt = 0;
+
+  function advanceOfflineSeasons(elapsedMs, { notify = true, dedupe = false } = {}) {
+    if (simSpeed.value <= 0 || !(elapsedMs > 0)) return 0;
+    const now = Date.now();
+    if (dedupe && now - lastOfflineAdvanceAt < 2500) return 0;
+    const intervalMs = secondsPerSeason(simSpeed.value) * 1000;
+    const count = Math.min(MAX_OFFLINE_SEASONS, Math.floor(elapsedMs / intervalMs));
+    if (count <= 0) return 0;
+    lastOfflineAdvanceAt = now;
+
+    let pollenAdded = 0;
+    let stoneAdded = 0;
+    for (let i = 0; i < count; i++) {
+      const res = ecosystemRef.value.stepSeason({
+        physicsStepsPerGrow: i === count - 1 ? 8 : 2,
+        onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       });
-      if (revision !== syncReadRevision) return null;
-      applySnapshot(incoming);
-      authStatus.value = 'ready';
-      return snapshot.value;
-    } catch (cause) {
-      if (revision !== syncReadRevision) return null;
-      error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
-      authStatus.value = 'error';
-      clearSessionState();
+      pollenAdded += res.harvest.pollen;
+      stoneAdded += res.harvest.stone;
+      applySeasonHarvest(res);
+    }
+
+    bumpSim();
+    scheduleSave();
+    if (notify) {
+      uiStore.addToast({
+        type: 'success',
+        title: `+${count} Offline Season${count === 1 ? '' : 's'}`,
+        message: `Harvested +${pollenAdded} Pollen · +${stoneAdded} Stone while away.`,
+      });
+    }
+    return count;
+  }
+
+  activeVisibilityResume = (elapsedMs) => {
+    if (authStatus.value === 'ready' && !layoutPreview.value && simSpeed.value > 0 && elapsedMs >= secondsPerSeason(simSpeed.value) * 1000) {
+      advanceOfflineSeasons(elapsedMs, { notify: elapsedMs >= 10000 });
+    }
+  };
+
+  // --- Bootstrap Session ---
+  async function initializeSession() {
+    authStatus.value = 'loading';
+    hydratingSession = true;
+    rawInitData = readTelegramInitDataSafe();
+
+    // 1. Read local snapshots (IndexedDB + localStorage) BEFORE any network or lineage writes
+    const [idbWorld, idbLineages] = await Promise.all([
+      readIdbRecord(LOCAL_WORLD_KEY),
+      readIdbRecord(LOCAL_LINEAGES_KEY),
+    ]);
+    const lsWorld = readLocalJson(LOCAL_WORLD_KEY, null);
+    const lsLineages = readLocalJson(LOCAL_LINEAGES_KEY, []);
+    const localSession = readLocalJson(LOCAL_SESSION_KEY, null);
+
+    const hasSpecimenCoords = (w) => {
+      if (!Array.isArray(w?.specimens) || w.specimens.length === 0) return true;
+      return w.specimens.every((s) => Boolean(s?.specimen?.coordinates));
+    };
+
+    const pickFresherWorld = (a, b) => {
+      const validA = a && a.version === 'edenica-modular-1' && Array.isArray(a.tiles);
+      const validB = b && b.version === 'edenica-modular-1' && Array.isArray(b.tiles);
+      if (validA && !validB) return a;
+      if (validB && !validA) return b;
+      if (!validA && !validB) return null;
+      const coordsA = hasSpecimenCoords(a);
+      const coordsB = hasSpecimenCoords(b);
+      // Prefer a coordinate-bearing snapshot (e.g. IndexedDB) over a compact
+      // localStorage fallback flushed during beforeunload when async IDB aborts.
+      if (coordsA !== coordsB && a.seed === b.seed) {
+        const full = coordsA ? a : b;
+        const compact = coordsA ? b : a;
+        const dt = (Number(compact.savedAt ?? compact.updatedAt) || 0) - (Number(full.savedAt ?? full.updatedAt) || 0);
+        const dSeason = (Number(compact.season) || 0) - (Number(full.season) || 0);
+        if (dt < 5 * 60 * 1000 && dSeason < 20) return full;
+      }
+      const tA = Number(a.savedAt ?? a.updatedAt) || 0;
+      const tB = Number(b.savedAt ?? b.updatedAt) || 0;
+      if (tA !== tB) return tA >= tB ? a : b;
+      return (Number(a.season) || 0) >= (Number(b.season) || 0) ? a : b;
+    };
+
+    const bestLocalWorld = pickFresherWorld(idbWorld, lsWorld);
+    const mergedLineages = new Map();
+    for (const src of [Array.isArray(idbLineages) ? idbLineages : [], Array.isArray(lsLineages) ? lsLineages : []]) {
+      for (const x of src) {
+        if (typeof x?.genotypeHex === 'string' && x.genotypeHex.startsWith('hg01') && x.nodeId && !mergedLineages.has(x.nodeId)) {
+          mergedLineages.set(x.nodeId, x);
+        }
+      }
+    }
+    lineages.value = [...mergedLineages.values()].slice(0, 80);
+
+    let hydrated = false;
+    let hydratedRecord = null;
+    let needsRemoteUpload = false;
+
+    if (rawInitData) {
+      try {
+        const startParam = readReferralStartParam(rawInitData);
+        const syncRes = await apiRequest('/api/sync', {
+          body: startParam ? { startParam } : undefined,
+        });
+        if (syncRes?.botUsername) {
+          botUsername.value = String(syncRes.botUsername).replace(/^@/, '').trim();
+        }
+        if (syncRes?.user) {
+          const prevInvitedBy = profile.value?.invitedBy || null;
+          profile.value = normalizeUserSnapshot(syncRes.user);
+          if (!prevInvitedBy && profile.value.invitedBy && startParam) {
+            uiStore.addToast({
+              type: 'success',
+              title: `+${REFERRAL_REWARD_INVITEE_STONE} Stone Welcome Gift`,
+              message: 'Invitation accepted — bonus Stone added to your sanctuary.',
+            });
+          }
+        }
+        authenticated.value = true;
+        usingDevelopmentSession.value = false;
+
+        const remoteWorld = syncRes?.sanctuary && syncRes.sanctuary.version === 'edenica-modular-1'
+          ? normalizeSanctuaryRecord(syncRes.sanctuary)
+          : null;
+        const chosen = pickFresherWorld(bestLocalWorld, remoteWorld);
+        if (chosen) {
+          hydrated = ecosystemRef.value.hydrateFromSnapshot(chosen);
+          if (hydrated) {
+            hydratedRecord = chosen;
+            if (chosen.resources) resources.value = migrateResources(chosen.resources);
+            if (Number.isFinite(Number(chosen.purchasedStoneApplied))) {
+              purchasedStoneApplied = Math.max(0, Math.floor(Number(chosen.purchasedStoneApplied)));
+            }
+            applyPurchasedStoneDelta(profile.value);
+            if (chosen.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...chosen.cjmProgress };
+            if (chosen === bestLocalWorld && remoteWorld !== bestLocalWorld) {
+              needsRemoteUpload = true;
+            }
+          }
+        }
+
+        const linRes = await apiRequest('/api/lineages', { method: 'GET' }).catch(() => ({ lineages: [] }));
+        if (Array.isArray(linRes?.lineages)) {
+          for (const n of linRes.lineages) {
+            if (n?.genotypeHex?.startsWith('hg01') && n?.contextSource) {
+              registerLineage({
+                nodeId: n.id,
+                name: n.name,
+                genotypeHex: n.genotypeHex,
+                context: n.contextSource,
+                generation: n.generation,
+                parentIds: n.parentNodeIds || [],
+                tonDnaId: n.tonDnaId ?? null,
+              });
+            }
+          }
+        }
+      } catch {
+        authenticated.value = true;
+        usingDevelopmentSession.value = true;
+      }
+    } else {
+      authenticated.value = true;
+      usingDevelopmentSession.value = true;
+    }
+
+    if (!hydrated && bestLocalWorld) {
+      try {
+        hydrated = ecosystemRef.value.hydrateFromSnapshot(bestLocalWorld);
+        if (hydrated) {
+          hydratedRecord = bestLocalWorld;
+          if (bestLocalWorld.resources) resources.value = migrateResources(bestLocalWorld.resources);
+          if (Number.isFinite(Number(bestLocalWorld.purchasedStoneApplied))) {
+            purchasedStoneApplied = Math.max(0, Math.floor(Number(bestLocalWorld.purchasedStoneApplied)));
+          }
+          if (bestLocalWorld.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...bestLocalWorld.cjmProgress };
+        }
+      } catch {
+        hydrated = false;
+      }
+    }
+
+    if (!hydrated) {
+      ecosystemRef.value.naturalSelectionEnabled = false;
+      ecosystemRef.value.populateFounderGroves({
+        initialAge: 16,
+        onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name, genotypeHex, context, generation, parentIds }),
+      });
+    }
+
+    // Restore persisted UI & Lab session preferences
+    const savedSpeed = localSession?.simSpeed ?? hydratedRecord?.simSpeed;
+    if (savedSpeed !== undefined && savedSpeed !== null) simSpeed.value = normalizeSimSpeed(savedSpeed);
+    if (localSession?.theme === 'dark' || localSession?.theme === 'light') {
+      uiStore.theme = localSession.theme;
+    }
+    if (['garden', 'lab', 'lineage'].includes(localSession?.activeScreen)) {
+      uiStore.activeScreen = localSession.activeScreen;
+    }
+    if (localSession?.labMode === 'breed' || localSession?.labMode === 'ontogenesis') {
+      labMode.value = localSession.labMode;
+    }
+    if (localSession?.breeding && typeof localSession.breeding === 'object') {
+      breeding.value = {
+        stride: ['refine', 'explore', 'wild'].includes(localSession.breeding.stride) ? localSession.breeding.stride : 'explore',
+        lockShape: Boolean(localSession.breeding.lockShape),
+        lockColor: Boolean(localSession.breeding.lockColor),
+        mutateChemistry: Boolean(localSession.breeding.mutateChemistry),
+      };
+    }
+
+    // Restore active tile, shrine & Lab specimen
+    const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
+    const savedTileIdx = Number.isInteger(localSession?.selectedTileIndex)
+      && localSession.selectedTileIndex >= 0
+      && localSession.selectedTileIndex < ecosystemRef.value.tiles.length
+      ? localSession.selectedTileIndex
+      : null;
+
+    if (savedTileIdx !== null) {
+      selectedTileIndex.value = savedTileIdx;
+    } else if (firstGrove) {
+      selectedTileIndex.value = firstGrove.tileIndex;
+    }
+
+    if (
+      Number.isInteger(localSession?.selectedShrineIndex)
+      && ecosystemRef.value.tiles[localSession.selectedShrineIndex]?.unlocked
+      && ecosystemRef.value.tiles[localSession.selectedShrineIndex]?.blockType === 'shrine'
+    ) {
+      selectedShrineIndex.value = localSession.selectedShrineIndex;
+    } else if (firstGrove) {
+      const feedingShrine = ecosystemRef.value.tiles[firstGrove.tileIndex]?.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feedingShrine)) selectedShrineIndex.value = feedingShrine;
+    }
+
+    const selTileObj = ecosystemRef.value.tiles[selectedTileIndex.value];
+    if (localSession?.gardenView === 'care' && ecosystemRef.value.getSpecimenSlot(selectedTileIndex.value)?.flower) {
+      gardenView.value = 'care';
+    } else if (localSession?.gardenView === 'shrine' && selTileObj?.unlocked && selTileObj?.blockType === 'shrine') {
+      gardenView.value = 'shrine';
+    } else if (localSession?.gardenView === 'build') {
+      gardenView.value = 'build';
+    } else {
+      gardenView.value = 'garden';
+    }
+
+    let restoredLab = false;
+    const savedLabSnap = bestLocalWorld?.labSpecimen || hydratedRecord?.labSpecimen;
+    if (savedLabSnap?.genotypeHex) {
+      try {
+        labFlowerRef.value = markRaw(Flower.fromSnapshot(savedLabSnap, { ledgeRadius: 0.5 }));
+        labActiveNodeId.value = localSession?.labActiveNodeId || savedLabSnap.id;
+        labSourceTileIndex.value = Number.isInteger(localSession?.labSourceTileIndex) ? localSession.labSourceTileIndex : null;
+        labMateNodeId.value = localSession?.labMateNodeId || null;
+        restoredLab = true;
+      } catch {
+        restoredLab = false;
+      }
+    }
+
+    if (!restoredLab) {
+      if (firstGrove) {
+        labSourceTileIndex.value = firstGrove.tileIndex;
+        loadFlowerIntoLab(firstGrove.flower, firstGrove.nodeId);
+      } else {
+        labSourceTileIndex.value = null;
+        const f0 = founderCatalog[0];
+        const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+        seedFlw.grow(16, { physicsStepsPerGrow: 10 });
+        const reg = registerLineage({ name: f0.name, genotypeHex: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
+        loadFlowerIntoLab(seedFlw, reg.nodeId);
+      }
+    }
+
+    hydratingSession = false;
+
+    // Advance elapsed offline seasons from the world snapshot's authoritative timestamp
+    const lastSavedAt = Number(hydratedRecord?.savedAt ?? hydratedRecord?.updatedAt ?? localSession?.savedAt) || 0;
+    const offlineAdvanced = hydrated && lastSavedAt > 0 && simSpeed.value > 0
+      ? advanceOfflineSeasons(Date.now() - lastSavedAt, { notify: true })
+      : 0;
+
+    if (!offlineAdvanced) {
+      if (needsRemoteUpload) scheduleSave();
+      else persistLocal(Date.now());
+    }
+
+    authStatus.value = 'ready';
+    bumpSim();
+  }
+
+  // --- Computed Projections ---
+  const worldStats = computed(() => {
+    void simRevision.value;
+    return ecosystemRef.value.getStats();
+  });
+
+  const cjmState = computed(() => {
+    void simRevision.value;
+    return projectCjmState(cjmProgress.value, worldStats.value);
+  });
+
+  const sanctuaryLevel = computed(() => cjmState.value.level);
+
+  const tilesView = computed(() => {
+    void simRevision.value;
+    const eco = ecosystemRef.value;
+    return eco.tiles.map((t) => {
+      const slot = eco.getSpecimenSlot(t.index);
+      return {
+        ...t,
+        def: getBlockDef(t.blockType),
+        hasFlower: Boolean(slot?.flower),
+        pinned: Boolean(slot?.pinned),
+        flowerName: slot?.flower?.name || '',
+        flowerGen: slot?.flower?.generation || 0,
+        flowerSummary: slot?.flower ? slot.flower.getTelemetrySummary() : null,
+        shrineTitle: t.unlocked && t.blockType === 'shrine' ? eco.getShrineContext(t.index).title : '',
+        effectiveSpringTitle: t.unlocked && t.blockType === 'grove' ? eco.getContextForTile(t.index).title : '',
+      };
+    });
+  });
+
+  const selectedTile = computed(() => tilesView.value[selectedTileIndex.value] || tilesView.value[0]);
+
+  const unlockedShrines = computed(() => {
+    void simRevision.value;
+    const ordered = ecosystemRef.value.getUnlockedShrines();
+    return ordered.map((t) => tilesView.value[t.index]).filter(Boolean);
+  });
+
+  const activeShrineIndex = computed(() => {
+    void simRevision.value;
+    if (selectedTile.value?.unlocked && selectedTile.value?.blockType === 'shrine') {
+      return selectedTile.value.index;
+    }
+    if (
+      selectedShrineIndex.value !== null
+      && tilesView.value[selectedShrineIndex.value]?.unlocked
+      && tilesView.value[selectedShrineIndex.value]?.blockType === 'shrine'
+    ) {
+      return selectedShrineIndex.value;
+    }
+    return unlockedShrines.value[0]?.index ?? null;
+  });
+
+  const activeShrineContext = computed(() => {
+    void simRevision.value;
+    const idx = activeShrineIndex.value;
+    return idx !== null ? ecosystemRef.value.getShrineContext(idx) : ecosystemRef.value.aqueductContext;
+  });
+
+  const activeShrineFedGroves = computed(() => {
+    void simRevision.value;
+    const idx = activeShrineIndex.value;
+    return idx !== null ? ecosystemRef.value.getShrineFedGroves(idx) : [];
+  });
+
+  const selectedSpecimenSlot = computed(() => {
+    void simRevision.value;
+    return ecosystemRef.value.getSpecimenSlot(selectedTileIndex.value);
+  });
+
+  const aqueductSummary = computed(() => {
+    void simRevision.value;
+    return summarizeContextSpectrum(activeShrineContext.value);
+  });
+
+  const labTelemetry = computed(() => {
+    void simRevision.value;
+    return labFlowerRef.value ? labFlowerRef.value.getTelemetrySummary() : null;
+  });
+
+  // --- CJM Auto-Reward Helper ---
+  function autoClaimReadyCjmChapters() {
+    const projected = projectCjmState(cjmProgress.value, ecosystemRef.value.getStats());
+    for (const ch of projected.chapters) {
+      if (ch.claimable) {
+        cjmProgress.value.claimedIds = [...cjmProgress.value.claimedIds, ch.id];
+        resources.value.pollen += ch.reward.pollen || 0;
+        resources.value.stone += ch.reward.stone || 0;
+        uiStore.addToast({
+          type: 'success',
+          title: `Milestone Complete · ${ch.title}`,
+          message: `+${ch.reward.pollen || 0} Pollen · +${ch.reward.stone || 0} Stone`,
+        });
+      }
+    }
+  }
+
+  function canAfford(cost = {}) {
+    return resources.value.stone >= (cost.stone || 0)
+      && resources.value.pollen >= (cost.pollen || 0);
+  }
+
+  function spendCost(cost = {}) {
+    resources.value.stone = Math.max(0, resources.value.stone - (cost.stone || 0));
+    resources.value.pollen = Math.max(0, resources.value.pollen - (cost.pollen || 0));
+  }
+
+  // --- Garden World & Modular Building Actions ---
+  const caring = computed(() => gardenView.value === 'care' && selectedTile.value.hasFlower
+    && !layoutPreview.value && !pendingPlantNodeId.value && !activeBuildTool.value);
+
+  const controllingShrine = computed(() => gardenView.value === 'shrine'
+    && selectedTile.value?.unlocked && selectedTile.value?.blockType === 'shrine'
+    && !layoutPreview.value && !pendingPlantNodeId.value && !activeBuildTool.value);
+
+  function showCare(index = selectedTileIndex.value) {
+    const plant = tilesView.value[index]?.hasFlower ? tilesView.value[index]
+      : tilesView.value.find(t => t.hasFlower);
+    selectBuildTool(null);
+    layoutPreview.value = null;
+    gardenView.value = plant ? 'care' : 'garden';
+    if (plant) {
+      selectedTileIndex.value = plant.index;
+      const feeding = plant.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feeding)) selectedShrineIndex.value = feeding;
+    }
+  }
+
+  function showShrine(index = activeShrineIndex.value) {
+    const shrine = index !== null && tilesView.value[index]?.unlocked && tilesView.value[index]?.blockType === 'shrine'
+      ? tilesView.value[index]
+      : unlockedShrines.value[0] || null;
+    selectBuildTool(null);
+    layoutPreview.value = null;
+    inspectorOpen.value = false;
+    uiStore.setScreen('garden');
+    gardenView.value = shrine ? 'shrine' : 'garden';
+    if (shrine) {
+      selectedTileIndex.value = shrine.index;
+      selectedShrineIndex.value = shrine.index;
+    }
+    return Boolean(shrine);
+  }
+
+  function tendPlant(compoundId) {
+    if (!caring.value || !canAfford(feedCost)) return false;
+    const flower = selectedSpecimenSlot.value?.flower;
+    const accepted = flower?.offerCompound(compoundId);
+    if (!accepted) return false;
+    spendCost(feedCost);
+    cjmProgress.value.plantsTended++;
+    lastCare.value = { compoundId, accepted, index: selectedTileIndex.value, time: performance.now() };
+    bumpSim();
+    scheduleSave();
+    return true;
+  }
+
+  function handleTileClick(tileIndex) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile) return;
+    selectedTileIndex.value = tileIndex;
+
+    inspectorOpen.value = !pendingPlantNodeId.value && (!activeBuildTool.value || !tile.unlocked);
+
+    // 1. Locked outer parcel -> prompt / unlock if affordable
+    if (!tile.unlocked) {
+      return;
+    }
+
+    // 2. Pending lineage planting mode (from Lab or Lineage screen)
+    if (pendingPlantNodeId.value) {
+      const nodeId = pendingPlantNodeId.value;
+      if (plantLineageOnTile(nodeId, tileIndex)) pendingPlantNodeId.value = null;
+      return;
+    }
+
+    if (!activeBuildTool.value && gardenView.value !== 'build' && selectedTile.value.hasFlower) {
+      showCare(tileIndex);
+      return;
+    }
+    if (!activeBuildTool.value && gardenView.value !== 'build' && tile.blockType === 'shrine') {
+      showShrine(tileIndex);
+      return;
+    }
+    if (activeBuildTool.value === 'expand') {
+      inspectorOpen.value = true;
+      return;
+    }
+    // 3. Active modular build tool selected in bottom Build Dock!
+    if (activeBuildTool.value) {
+      buildBlockOnTile(tileIndex, activeBuildTool.value);
+    }
+  }
+
+  function selectBuildTool(typeId) {
+    if (typeId) gardenView.value = 'build';
+    inspectorOpen.value = false;
+    activeBuildTool.value = activeBuildTool.value === typeId ? null : typeId;
+    pendingPlantNodeId.value = null;
+  }
+
+  function buildBlockOnTile(tileIndex, blockType) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) {
+      uiStore.addToast({ type: 'error', title: 'Locked Parcel', message: 'Unlock this outer terrace parcel first.' });
+      return false;
+    }
+    const def = getBlockDef(blockType);
+    if (def.unlockLevel > sanctuaryLevel.value) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Unlocks at LVL 0${def.unlockLevel}`,
+        message: 'Complete milestones and grow your sanctuary to unlock this wonder.',
+      });
+      return false;
+    }
+    // Rotating same block type is free!
+    if (tile.blockType === def.id) {
+      ecosystemRef.value.rotateTile(tileIndex);
+      bumpSim();
+      scheduleSave();
+      return true;
+    }
+    if (!canAfford(def.cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: 'Insufficient Resources',
+        message: `Needs ${def.cost.stone} Stone${def.cost.pollen ? `, ${def.cost.pollen} Pollen` : ''}. Advance Seasons or buy Stone with Stars.`,
+      });
+      return false;
+    }
+
+    const result = ecosystemRef.value.setTileBlock(tileIndex, def.id);
+    if (!result.ok) {
+      uiStore.addToast({ type: 'info', title: 'Choose another terrace', message: result.reason });
+      return false;
+    }
+    spendCost(def.cost);
+    if (def.id === 'shrine') selectedShrineIndex.value = tileIndex;
+    activeBuildTool.value = null;
+    cjmProgress.value.blocksBuilt += 1;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: `${def.name} Built`,
+      message: def.waterConductive ? 'Hydrology updated across connected aqueducts.' : def.description,
+    });
+    return true;
+  }
+
+  function unlockSelectedParcel(tileIndex = selectedTileIndex.value) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || tile.unlocked) return false;
+    const center = Math.floor(ecosystemRef.value.size / 2);
+    const ringDist = Math.abs(tile.x - center) + Math.abs(tile.z - center);
+    const cost = parcelUnlockCost(ringDist, worldStats.value.unlockedCount);
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: 'Insufficient Resources',
+        message: `Needs ${cost.stone} Stone${cost.pollen ? `, ${cost.pollen} Pollen` : ''}.`,
+      });
+      return false;
+    }
+    spendCost(cost);
+    ecosystemRef.value.unlockTileParcel(tileIndex);
+    activeBuildTool.value = null;
+    cjmProgress.value.parcelsUnlocked += 1;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: 'Terrace Parcel Unlocked',
+      message: 'Expanded Edenica buildable territory.',
+    });
+    return true;
+  }
+
+  function rotateSelectedBlock() {
+    if (ecosystemRef.value.rotateTile(selectedTileIndex.value)) {
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function sculptSelectedElevation(delta) {
+    const stoneCost = { stone: 20, pollen: 0 };
+    if (!canAfford(stoneCost)) {
+      uiStore.addToast({ type: 'error', title: 'Needs 20 Stone', message: 'Advance a season to quarry more stone.' });
+      return;
+    }
+    if (ecosystemRef.value.raiseOrLowerTileElevation(selectedTileIndex.value, delta)) {
+      spendCost(stoneCost);
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
+    const current = ecosystemRef.value;
+    const preview = new EdenicaModularEcosystem({ seed, vertical, aqueductContext: current.aqueductContext });
+    const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
+    preview.getUnlockedShrines().forEach((s, idx) => {
+      if (orderedContexts[idx]) preview.shrineContexts.set(s.index, orderedContexts[idx]);
+    });
+    const beds = preview.tiles.filter(t => t.unlocked && t.blockType === 'grove')
+      .sort((a,b) => b.elevation - a.elevation);
+    const living = [...current.specimensByTile.values()].filter(s => s.flower);
+    living.slice(0,beds.length).forEach((slot,i) => {
+      preview.specimensByTile.set(beds[i].index, { ...slot, tileIndex: beds[i].index });
+    });
+    selectBuildTool(null);
+    uiStore.setScreen('garden');
+    layoutPreview.value = markRaw(preview);
+  }
+
+  function generateNewProceduralWorld() {
+    const seed = layoutPreview.value?.seed ?? Date.now();
+    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, vertical: layoutPreview.value?.world.vertical })) {
+      uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
+      return;
+    }
+    layoutPreview.value = null;
+    const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
+    if (firstGrove) selectedTileIndex.value = firstGrove.tileIndex;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: 'New terraces planted',
+      message: 'Layout ' + seed + ' is now your garden.',
+    });
+  }
+
+  function setSimSpeed(value) {
+    simSpeed.value = normalizeSimSpeed(value, simSpeed.value);
+  }
+
+  // Pause keeps the chosen speed so Resume restores it.
+  function togglePause() {
+    simSpeed.value = simSpeed.value > 0 ? 0 : lastActiveSpeed || 1;
+  }
+
+  function setGardenMode(mode) {
+    if (mode !== 'Cultivation' && mode !== 'Succession') return;
+    ecosystemRef.value._flushPendingSeason();
+    simSpeed.value = 0;
+    ecosystemRef.value.naturalSelectionEnabled = mode === 'Succession';
+    bumpSim();
+    scheduleSave();
+  }
+
+  function applySeasonHarvest(res) {
+    resources.value.pollen += res.harvest.pollen || 0;
+    resources.value.stone += res.harvest.stone || 0;
+    profile.value.amber = Math.max(profile.value.amber, resources.value.pollen);
+  }
+
+  async function buyStonePack(packId) {
+    if (!rawInitData) {
+      uiStore.addToast({
+        type: 'warning',
+        title: 'Telegram Required',
+        message: 'Open Edenica in Telegram to buy Stone packs with Stars.',
+      });
+      return { ok: false, reason: 'no_telegram' };
+    }
+    try {
+      const { url, pack } = await apiRequest('/api/lineages', {
+        body: { action: 'createStoneInvoice', packId },
+      });
+      if (!invoice?.open?.isAvailable?.()) {
+        uiStore.addToast({ type: 'warning', title: 'Unavailable', message: 'Stars invoices are not supported in this client.' });
+        return { ok: false, reason: 'unsupported' };
+      }
+      const status = await invoice.open(url, 'url');
+      if (status === 'paid') {
+        const delays = [0, 1000, 2000, 3000];
+        let credited = 0;
+        for (const delay of delays) {
+          if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+          const syncRes = await apiRequest('/api/sync');
+          if (syncRes?.user) {
+            profile.value = normalizeUserSnapshot(syncRes.user);
+            const added = applyPurchasedStoneDelta(profile.value);
+            if (added > 0) {
+              credited += added;
+              uiStore.addToast({ type: 'success', title: `+${added} Stone`, message: `${pack?.label || 'Stone pack'} delivered.` });
+              persistLocal();
+              bumpSim();
+              break;
+            }
+          }
+        }
+        if (credited === 0) {
+          uiStore.addToast({ type: 'info', title: 'Payment Received', message: 'Your Stone will arrive shortly after confirmation.' });
+        }
+        return { ok: true, status, credited };
+      }
+      return { ok: false, status };
+    } catch (err) {
+      uiStore.addToast({ type: 'error', title: 'Purchase Failed', message: String(err?.message || err) });
+      return { ok: false, reason: 'error' };
+    }
+  }
+
+  function hasPendingAutoSeason() {
+    return ecosystemRef.value.hasPendingSeason();
+  }
+
+  function stepAutoSeasonFrame() {
+    const step = ecosystemRef.value.stepSeasonIncremental({
+      // Live gardens are already relaxed; 4 growth sub-steps (12 iterations)
+      // settle new divisions cleanly while idle relaxation refines between ticks.
+      physicsStepsPerGrow: 4,
+      onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+        registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
+      onComplete: (res) => {
+        applySeasonHarvest(res);
+        bumpSim();
+        scheduleSave({ deferLocal: true });
+      },
+    });
+    return step.done;
+  }
+
+  function stepSeason(count = 1) {
+    for (let i = 0; i < count; i++) {
+      const res = ecosystemRef.value.stepSeason({
+        onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
+          registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
+      });
+      applySeasonHarvest(res);
+    }
+    bumpSim();
+    scheduleSave({ deferLocal: true });
+  }
+
+  function togglePinTile(tileIndex = selectedTileIndex.value) {
+    const pinned = ecosystemRef.value.togglePin(tileIndex);
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'info',
+      title: pinned ? 'Protected Royal Flora' : 'Protection Removed',
+      message: pinned ? 'Immune to natural turnover and favored in pollination.' : 'Returned to natural terrace competition.',
+    });
+  }
+
+  function uprootTileSpecimen(tileIndex = selectedTileIndex.value) {
+    if (ecosystemRef.value.uprootSpecimen(tileIndex)) {
+      resources.value.pollen += 12;
+      bumpSim();
+      scheduleSave();
+    }
+  }
+
+  function sowFounderOnTile(seedKey, tileIndex = selectedTileIndex.value) {
+    const founder = founderCatalog.find((f) => f.seedKey === seedKey) || founderCatalog[0];
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!founder || !ecosystemRef.value.canPlant(tileIndex)) return;
+
+    const tileContext = ecosystemRef.value.getContextForTile(tileIndex);
+    const flw = new Flower({
+      name: founder.name,
+      genotype: founder.genotypeHex,
+      context: tileContext,
+      generation: 0,
+      ledgeRadius: GROVE_LEDGE_RADIUS,
+    });
+    ecosystemRef.value.syncFlowerEnvironment(tileIndex, flw);
+    flw.grow(16, {
+      terraceLight: tile.sunlight,
+      terraceMoisture: Math.max(0.55, tile.irrigation),
+      physicsStepsPerGrow: 10,
+    });
+    const reg = registerLineage({
+      name: founder.name,
+      genotypeHex: founder.genotypeHex,
+      context: tileContext,
+      generation: 0,
+      persistRemote: true,
+    });
+    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), { nodeId: reg.nodeId });
+    bumpSim();
+    scheduleSave();
+  }
+
+  // --- Phyto-Lab Actions (Screen 2) ---
+  function loadFlowerIntoLab(flower, nodeId = null) {
+    const cloned = Flower.fromSnapshot(flower.toSnapshot({ includeCoordinates: true }), { ledgeRadius: 0.5 });
+    labFlowerRef.value = markRaw(cloned);
+    breedingCandidates.value = [];
+    labMateNodeId.value = null;
+    labActiveNodeId.value = nodeId || flower.id;
+    bumpSim();
+  }
+
+  function openTileInLab(tileIndex = selectedTileIndex.value) {
+    const slot = ecosystemRef.value.getSpecimenSlot(tileIndex);
+    if (slot?.flower) {
+      labSourceTileIndex.value = tileIndex;
+      const feeding = ecosystemRef.value.tiles[tileIndex]?.shrineSources?.[0]?.tileIndex;
+      if (Number.isInteger(feeding)) selectedShrineIndex.value = feeding;
+      loadFlowerIntoLab(slot.flower, slot.nodeId);
+    }
+    labMode.value = 'ontogenesis';
+    uiStore.setScreen('lab');
+  }
+
+  function createRandomSeed() {
+    const genotypeHex = new Genotype().toHexString();
+    const { nodeId } = registerLineage({
+      name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
+      genotypeHex, context: activeShrineContext.value, persistRemote: true,
+    });
+    openLineageInLab(nodeId, 0);
+    scheduleSave();
+  }
+
+  function openLineageInLab(nodeId, initialAge = 18) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    if (!item) return;
+    labSourceTileIndex.value = null;
+    const flw = new Flower({
+      name: item.name,
+      genotype: item.genotypeHex,
+      context: item.context || activeShrineContext.value,
+      generation: item.generation,
+      parentIds: item.parentNodeIds,
+      ledgeRadius: 0.5,
+    });
+    if (initialAge) flw.grow(initialAge, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
+    labFlowerRef.value = markRaw(flw);
+    breedingCandidates.value = [];
+    labMateNodeId.value = null;
+    labActiveNodeId.value = item.nodeId;
+    labMode.value = 'ontogenesis';
+    uiStore.setScreen('lab');
+    bumpSim();
+  }
+
+  function growLabSpecimen(steps = 4) {
+    if (!labFlowerRef.value) return;
+    labFlowerRef.value.grow(steps, {
+      terraceLight: 0.9,
+      terraceMoisture: 0.9,
+      physicsStepsPerGrow: 4,
+    });
+    cjmProgress.value.labGrows += 1;
+    bumpSim();
+    scheduleSave({ deferLocal: true });
+  }
+
+  function regrowLabSpecimen() {
+    if (!labFlowerRef.value) return;
+    const fresh = new Flower({
+      name: labFlowerRef.value.name,
+      genotype: labFlowerRef.value.genotype.clone(),
+      context: labFlowerRef.value.context,
+      generation: labFlowerRef.value.generation,
+      parentIds: labFlowerRef.value.parentIds,
+      ledgeRadius: 0.5,
+    });
+    labFlowerRef.value = markRaw(fresh);
+    bumpSim();
+    scheduleSave({ deferLocal: true });
+  }
+
+  function generateLabBreedingBatch() {
+    if (!labFlowerRef.value) return;
+    const mateRecord = labMateNodeId.value
+      ? lineages.value.find((x) => x.nodeId === labMateNodeId.value)
+      : null;
+
+    const parentIds = [labActiveNodeId.value, mateRecord?.nodeId].filter(Boolean);
+    const parentGen = Math.max(labFlowerRef.value.generation, mateRecord?.generation || 0);
+
+    const batch = screenDiverseMutationBatch({
+      primaryParentGenotype: labFlowerRef.value.genotype,
+      secondaryParentGenotype: mateRecord ? mateRecord.genotypeHex : null,
+      context: labFlowerRef.value.context,
+      parentGeneration: parentGen,
+      parentNodeIds: parentIds,
+      stride: breeding.value.stride,
+      lockShape: breeding.value.lockShape,
+      lockColor: breeding.value.lockColor,
+      mutateChemistry: breeding.value.mutateChemistry,
+      previewAge: 20,
+      batchSize: 4,
+      seed: Date.now(),
+    });
+
+    breedingCandidates.value = batch.map((c) => ({
+      ...c,
+      flower: markRaw(c.flower),
+      parentIds,
+      generation: parentGen + 1,
+    }));
+    labMode.value = 'breed';
+    bumpSim();
+  }
+
+  function adoptBredCandidate(candidate, plantImmediately = false) {
+    const reg = registerLineage({
+      name: candidate.flower.name,
+      genotypeHex: candidate.genotypeHex,
+      context: candidate.context,
+      generation: candidate.generation,
+      parentIds: candidate.parentIds,
+      persistRemote: true,
+    });
+
+    loadFlowerIntoLab(candidate.flower, reg.nodeId);
+    cjmProgress.value.bredGenerations += 1;
+    labMode.value = 'ontogenesis';
+    scheduleSave();
+
+    if (plantImmediately) {
+      beginPlantingLineageInGarden(reg.nodeId);
+    } else {
+      uiStore.addToast({
+        type: 'success',
+        title: `${candidate.flower.name} (G${candidate.generation}) Kept`,
+        message: 'Saved to Lineage Tree and active in Phyto-Lab.',
+      });
+    }
+  }
+
+  function beginPlantingLineageInGarden(nodeId = labActiveNodeId.value) {
+    if (!nodeId) return;
+    activeBuildTool.value = null;
+    inspectorOpen.value = false;
+    gardenView.value = 'garden';
+    layoutPreview.value = null;
+    pendingPlantNodeId.value = nodeId;
+    uiStore.setScreen('garden');
+  }
+
+  function plantLineageOnTile(nodeId, tileIndex = selectedTileIndex.value) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!item || !ecosystemRef.value.canPlant(tileIndex)) {
+      uiStore.addToast({ type: 'info', title: 'Choose an empty grove', message: 'Cancel planting to build another grove.' });
+      return false;
+    }
+
+    const tileContext = ecosystemRef.value.getContextForTile(tileIndex);
+    const flw = new Flower({
+      name: item.name,
+      genotype: item.genotypeHex,
+      context: tileContext,
+      generation: item.generation,
+      parentIds: item.parentNodeIds,
+      ledgeRadius: GROVE_LEDGE_RADIUS,
+    });
+    ecosystemRef.value.syncFlowerEnvironment(tileIndex, flw);
+    flw.grow(18, {
+      terraceLight: tile.sunlight,
+      terraceMoisture: Math.max(0.55, tile.irrigation),
+      physicsStepsPerGrow: 10,
+    });
+    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), {
+      nodeId: item.nodeId,
+      pinned: true,
+    });
+    selectedTileIndex.value = tileIndex;
+    gardenView.value = 'care';
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      title: `${item.name} Planted`,
+      message: `Rooted in Grove (${tile.x + 1}, ${tile.z + 1}).`,
+    });
+    return true;
+  }
+
+  // --- Per-Shrine Spring Chemistry Actions ---
+  function applySpring(context, credit = true, shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    if (targetIdx !== null) selectedShrineIndex.value = targetIdx;
+    const applied = ecosystemRef.value.setShrineContext(targetIdx, context);
+    if (labFlowerRef.value) {
+      const srcIdx = labSourceTileIndex.value;
+      if (srcIdx !== null && ecosystemRef.value.getSpecimenSlot(srcIdx)?.flower) {
+        if (targetIdx === null || ecosystemRef.value.tileReceivesFromShrine(srcIdx, targetIdx)) {
+          labFlowerRef.value.setContext(ecosystemRef.value.getContextForTile(srcIdx));
+        }
+      } else {
+        labFlowerRef.value.setContext(applied);
+      }
+    }
+    breedingCandidates.value = [];
+    if (credit) cjmProgress.value.alchemyInfusions += 1;
+    bumpSim();
+    scheduleSave();
+    return applied;
+  }
+
+  function selectSpringPreset(presetKey, shrineTileIndex = activeShrineIndex.value) {
+    const preset = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
+    if (!preset) return;
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    applySpring(preset, true, targetIdx);
+    const fed = targetIdx !== null ? ecosystemRef.value.getShrineFedGroves(targetIdx).length : 0;
+    uiStore.addToast({
+      type: 'success',
+      title: `${preset.title} Infused`,
+      message: fed > 0 ? `Flowing to ${fed} downstream grove${fed === 1 ? '' : 's'}.` : 'Active on selected Shrine.',
+    });
+  }
+
+  function brewNewMolecularSpring(shrineTileIndex = activeShrineIndex.value) {
+    const brewed = generateAqueductContext(Date.now());
+    applySpring(brewed, true, shrineTileIndex);
+    uiStore.addToast({
+      type: 'success',
+      title: brewed.title,
+      message: `Synthesized ${brewed.molecules.length} procedural molecular graphs.`,
+    });
+  }
+
+  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense', shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    const result = reactSpring(baseCtx, molIndexA, molIndexB, mode);
+    if (!result) {
+      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The shrine spring is unchanged.' });
       return null;
     }
-  };
+    applySpring(result.context, true, targetIdx);
+    const mainProd = result.product;
+    uiStore.addToast({
+      type: 'success',
+      title: `Synthesized ${mainProd.formula}`,
+      message: 'Stoichiometric product infused into this Shrine spring.',
+    });
+    return mainProd;
+  }
 
-  const gameAction = async (action, payload = {}, id = requestId(action)) => {
-    const actionAccountId = accountId();
-    if (usingDevelopmentSession.value) {
-      const result = await developmentSession.gameAction(action, payload, id);
-      assertActionAccount(actionAccountId);
-      applySnapshot(developmentSession.userSnapshot());
-      return result;
+  function driftSpringChemistry(shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    const drifted = mutateContextChemistry(baseCtx, Date.now(), 0.25);
+    applySpring(drifted, true, targetIdx);
+  }
+
+  function setSpringFlowRate(rate, shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    const next = normalizeContext({
+      ...baseCtx,
+      infusionRate: rate,
+    });
+    applySpring(next, false, targetIdx);
+  }
+
+  // --- Lineage & Seed Share Codes & TON DNA Store v5 (Screen 4) ---
+  function openTelegramShare(url, text) {
+    const shareHref = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(shareHref);
+      return true;
     }
-    const data = await apiFetch('/api/game', {
-      method: 'POST',
-      body: JSON.stringify({ action, requestId: id, payload }),
-    });
-    assertActionAccount(actionAccountId);
-    if (data.user) applySnapshot(data.user);
-    return data.result;
-  };
+    return false;
+  }
 
-  const lineageAction = async (action, payload = {}) => {
-    const actionAccountId = accountId();
-    const data = usingDevelopmentSession.value
-      ? await developmentSession.lineageAction(action, payload)
-      : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
-    assertActionAccount(actionAccountId);
-    if (usingDevelopmentSession.value) applySnapshot(developmentSession.userSnapshot());
-    else if (data?.user) applySnapshot(data.user);
-    gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
-    if (data?.acquiredNodeId) {
-      acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+  async function shareInviteLink() {
+    const url = inviteLink.value;
+    if (!url) return false;
+    const text = `Build sunlit Hanging Gardens and breed living flora in Edenica! Join with my invite for +${REFERRAL_REWARD_INVITEE_STONE} Stone.`;
+    if (openTelegramShare(url, text)) return true;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Edenica', text, url });
+        return true;
+      } catch {
+        // user cancelled or unsupported — fall through to clipboard
+      }
     }
-    return data;
-  };
-
-  const marketAction = async (action, payload = {}) => {
-    const actionAccountId = accountId();
-    const data = await apiFetch('/api/market', {
-      method: 'POST',
-      body: JSON.stringify({ action, payload }),
-    });
-    assertActionAccount(actionAccountId);
-    if (data.user) applySnapshot(data.user);
-    return data;
-  };
-
-  const uploadPreview = async (nodeId, revision, blob) => {
-    const actionAccountId = accountId();
-    if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
-    if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
-    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', Authorization: initDataRaw.value, 'Content-Type': 'image/webp' },
-      body: blob,
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
-    assertActionAccount(actionAccountId);
-    return data;
-  };
-
-  const fetchLeaderboard = async (page = 1) => {
-    if (!authenticated.value) return leaderboard.value;
-    const revision = ++leaderboardReadRevision;
-    leaderboardLoading.value = true;
-    leaderboardError.value = '';
     try {
-      const result = await apiFetch(`/api/leaderboard?page=${page}`);
-      if (revision === leaderboardReadRevision) leaderboard.value = result;
-      return result;
-    } catch (cause) {
-      if (revision === leaderboardReadRevision) leaderboardError.value = cause instanceof Error ? cause.message : 'Leaderboard unavailable.';
-      throw cause;
-    } finally {
-      if (revision === leaderboardReadRevision) leaderboardLoading.value = false;
+      await navigator.clipboard.writeText(url);
+      uiStore.addToast({
+        type: 'success',
+        title: 'Invite Link Copied',
+        message: `Earn +${REFERRAL_REWARD_INVITER_STONE} Stone when a friend joins.`,
+      });
+      return true;
+    } catch {
+      return false;
     }
-  };
+  }
 
-  const fetchNotifications = async (page = 1) => {
-    if (!authenticated.value) return [];
-    const revision = ++notificationReadRevision;
-    notificationsLoading.value = true;
-    notificationsError.value = '';
+  async function shareSeedCode(nodeId = labActiveNodeId.value) {
+    const code = exportSeedCode(nodeId);
+    if (!code) return false;
+    const text = 'Cultivate my Edenica flora lineage! Paste this EDENICA1 seed code in Lineage.';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Edenica Seed', text: `${text}\n${code}` });
+        return true;
+      } catch {
+        // fall through to clipboard
+      }
+    }
     try {
-      const result = await apiFetch(`/api/notifications?page=${page}`);
-      if (revision !== notificationReadRevision) return result;
-      notifications.value = page === 1
-        ? result.items
-        : [...new Map([...notifications.value, ...result.items].map((item) => [item.id, item])).values()];
-      return result;
-    } catch (cause) {
-      if (revision === notificationReadRevision) notificationsError.value = cause instanceof Error ? cause.message : 'Inbox unavailable.';
-      throw cause;
-    } finally {
-      if (revision === notificationReadRevision) notificationsLoading.value = false;
+      await navigator.clipboard.writeText(code);
+      uiStore.addToast({
+        type: 'success',
+        title: 'EDENICA1 Seed Copied',
+        message: 'Share this seed code or paste it into any Edenica sanctuary.',
+      });
+      return true;
+    } catch {
+      return false;
     }
-  };
+  }
 
-  const markNotificationsRead = async (ids) => {
-    if (!ids?.length) return;
-    const actionAccountId = accountId();
-    notificationReadRevision += 1;
-    notificationsLoading.value = false;
-    const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
-    assertActionAccount(actionAccountId);
-    notificationReadRevision += 1;
-    notificationsLoading.value = false;
-    notificationsError.value = '';
-    notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
-    if (result.user) applySnapshot(result.user);
-  };
+  function exportSeedCode(nodeId = labActiveNodeId.value) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId) || lineages.value[0];
+    if (!item) return '';
+    const payload = {
+      v: 2,
+      n: item.name,
+      g: item.genotypeHex,
+      gen: item.generation || 0,
+      c: item.context || toCanonicalContextObject(activeShrineContext.value),
+    };
+    return `EDENICA1:${encodeBase64Url(JSON.stringify(payload))}`;
+  }
 
-  const purchaseProduct = async (productId) => {
-    if (!paymentsAvailable.value) throw new Error('Telegram invoices are unavailable in this client.');
-    const actionAccountId = accountId();
-    const order = await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ productId }) });
-    assertActionAccount(actionAccountId);
-    const status = await openInvoice(order.invoiceUrl, 'url');
-    assertActionAccount(actionAccountId);
-    if (status === 'paid') await syncData();
-    return status;
-  };
+  function importSeedCode(rawCode) {
+    const trimmed = String(rawCode || '').trim();
+    const prefix = trimmed.startsWith('EDENICA1:')
+      ? 'EDENICA1:'
+      : trimmed.startsWith('BABYLON1:')
+        ? 'BABYLON1:'
+        : '';
+    if (!prefix) throw new Error('Seed code must start with EDENICA1:');
 
-  const shareReferral = () => {
-    if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
-    if (!sharingAvailable.value) throw new Error('Telegram sharing is unavailable in this client.');
-    shareURL(referral.value.link, 'Grow a chemical flower with me in Edenica.');
-  };
+    const decoded = JSON.parse(decodeBase64Url(trimmed.slice(prefix.length)));
+    const genotype = Genotype.fromHexString(decoded.g);
+    const context = normalizeContext(decoded.c);
+    const name = String(decoded.n || 'Imported Edenica Flora').slice(0, 64);
+    const generation = Number(decoded.gen) || 0;
+
+    const reg = registerLineage({
+      name,
+      genotypeHex: genotype.toHexString(),
+      context,
+      generation,
+      persistRemote: true,
+    });
+    openLineageInLab(reg.nodeId);
+    uiStore.addToast({
+      type: 'success',
+      title: `${name} Imported`,
+      message: 'Opened in Phyto-Lab — ready to grow or plant on your terraces.',
+    });
+    return reg.nodeId;
+  }
+
+  function deleteLineage(nodeId) {
+    lineages.value = lineages.value.filter((x) => x.nodeId !== nodeId);
+    persistLocal();
+    if (!usingDevelopmentSession.value && rawInitData) {
+      void apiRequest('/api/lineages', {
+        body: { action: 'deleteLineage', nodeId },
+      }).catch(() => {});
+    }
+  }
+
+  async function mintLineageToTon(nodeId, tonConnectUI, captureWebpBlob) {
+    const item = lineages.value.find((x) => x.nodeId === nodeId);
+    if (!item) throw new Error('Select a saved lineage first.');
+    if (usingDevelopmentSession.value || !rawInitData) {
+      throw new Error('Open Edenica inside Telegram Mini App with a verified TON wallet to mint on-chain.');
+    }
+    if (!tonConnectUI?.connected || tonProofStatus.value !== 'ready') {
+      throw new Error('Connect and verify your TON wallet first.');
+    }
+    const contractAddr = String(import.meta.env.VITE_DNA_CONTRACT_ADDRESS || '').trim();
+    const network = String(import.meta.env.VITE_TON_NETWORK || 'testnet').toLowerCase();
+    if (!contractAddr) throw new Error('TON DNA Store v5 contract address is not configured.');
+
+    mintBusyNodeId.value = nodeId;
+    try {
+      const saved = await apiRequest('/api/lineages', {
+        body: {
+          action: 'saveLineage',
+          nodeId: item.nodeId,
+          name: item.name,
+          genotypeHex: item.genotypeHex,
+          context: item.context,
+          generation: item.generation,
+          parentNodeIds: item.parentNodeIds || [],
+        },
+      });
+      const contextId = saved.contextId;
+
+      const webpBlob = await captureWebpBlob(item);
+      await apiRequest(
+        `/api/previews?nodeId=${encodeURIComponent(item.nodeId)}&contextId=${encodeURIComponent(contextId)}&revision=${Date.now()}`,
+        {
+          method: 'POST',
+          body: webpBlob,
+          headers: { 'Content-Type': 'image/webp' },
+        },
+      );
+
+      const prepared = await apiRequest('/api/lineages', {
+        body: { action: 'prepareMint', nodeId: item.nodeId },
+      });
+
+      const deployMsg = {
+        $$type: 'DeployDna',
+        queryId: BigInt(Date.now()),
+        nodeId: nodeIdToUint128(item.nodeId),
+        dnaData: prepared.genotypeHex,
+        parentDnaIds: Dictionary.empty(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool()),
+        primaryParentDnaId: null,
+        contextOverrideHash: BigInt(`0x${prepared.contextId}`),
+        contextData: prepared.contextData,
+        thumbnailHash: BigInt(`0x${prepared.thumbnailDigest}`),
+      };
+      const payloadBase64 = beginCell().store(storeDeployDna(deployMsg)).endCell().toBoc().toString('base64');
+
+      await tonConnectUI.sendTransaction({
+        validUntil: prepared.validUntil,
+        messages: [
+          {
+            address: tonMessageAddress(contractAddr, network),
+            amount: toNano('0.08').toString(),
+            payload: payloadBase64,
+          },
+        ],
+      });
+
+      let attached = null;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        try {
+          attached = await apiRequest('/api/lineages', {
+            body: { action: 'attachTon', nodeId: item.nodeId, contextId: prepared.contextId },
+          });
+          if (attached?.attached) break;
+        } catch {}
+      }
+
+      if (attached?.tonDnaId !== undefined) {
+        item.tonDnaId = attached.tonDnaId;
+        if (attached.user) profile.value = normalizeUserSnapshot(attached.user);
+        persistLocal();
+        uiStore.addToast({
+          type: 'success',
+          title: `Minted TON DNA #${attached.tonDnaId}`,
+          message: `${item.name} is permanently inscribed on TON DNA Store v5.`,
+        });
+      }
+    } finally {
+      mintBusyNodeId.value = null;
+    }
+  }
 
   return {
-    snapshot,
     authStatus,
-    error,
     authenticated,
-    paymentsAvailable,
-    sharingAvailable,
+    usingDevelopmentSession,
     profile,
-    license,
-    coins,
-    pollen,
-    growth,
-    seeds,
-    referral,
-    acquiredNodeIds,
-    gardenPlacementRevision,
-    task,
-    league,
-    leaderboard,
-    leaderboardLoading,
-    leaderboardError,
-    notifications,
-    notificationsLoading,
-    notificationsError,
-    applySnapshot,
-    syncData,
-    apiFetch,
-    gameAction,
-    lineageAction,
-    marketAction,
-    uploadPreview,
-    fetchLeaderboard,
-    fetchNotifications,
-    markNotificationsRead,
-    purchaseProduct,
-    shareReferral,
+    tonProofStatus,
+    tonProofError,
+
+    resources,
+    cjmProgress,
+    cjmState,
+    sanctuaryLevel,
+
+    ecosystemRef,
+    layoutPreview,
+    previewLayout,
+    simRevision,
+    simSpeed,
+    setSimSpeed,
+    togglePause,
+    buyStonePack,
+    inspectorOpen,
+    gardenView, caring, controllingShrine, showCare, showShrine, tendPlant, feedCost, lastCare,
+    selectedTileIndex,
+    unlockedShrines,
+    activeShrineIndex,
+    activeShrineContext,
+    activeShrineFedGroves,
+    activeBuildTool,
+    pendingPlantNodeId,
+    founderCatalog,
+    worldStats,
+    tilesView,
+    selectedTile,
+    selectedSpecimenSlot,
+    aqueductSummary,
+
+    labFlowerRef,
+    labActiveNodeId,
+    labMateNodeId,
+    labMode,
+    labTelemetry,
+    breeding,
+    breedingCandidates,
+
+    lineages,
+    mintBusyNodeId,
+
+    initializeSession,
+    followChapter,
+    beginTonWalletSessionContext,
+    setTonWalletProofStatus,
+    requestTonProofChallenge,
+    verifyTonWalletProof,
+    restoreTonWalletSession,
+    revokeTonWalletSession,
+
+    canAfford,
+    handleTileClick,
+    selectBuildTool,
+    buildBlockOnTile,
+    unlockSelectedParcel,
+    rotateSelectedBlock,
+    sculptSelectedElevation,
+    generateNewProceduralWorld,
+    setGardenMode,
+    hasPendingAutoSeason,
+    stepAutoSeasonFrame,
+    stepSeason,
+    advanceOfflineSeasons,
+    persistLocal,
+    togglePinTile,
+    uprootTileSpecimen,
+    sowFounderOnTile,
+
+    openTileInLab,
+    createRandomSeed,
+    openLineageInLab,
+    growLabSpecimen,
+    regrowLabSpecimen,
+    generateLabBreedingBatch,
+    adoptBredCandidate,
+    beginPlantingLineageInGarden,
+    plantLineageOnTile,
+
+    selectSpringPreset,
+    brewNewMolecularSpring,
+    catalyzeCrucibleReaction,
+    driftSpringChemistry,
+    setSpringFlowRate,
+
+    exportSeedCode,
+    importSeedCode,
+    inviteLink,
+    shareInviteLink,
+    shareSeedCode,
+    deleteLineage,
+    mintLineageToTon,
   };
 });

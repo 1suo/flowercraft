@@ -1,1176 +1,1498 @@
-import { PHYSICS_CONFIG } from './physicsConfig.js';
-import { separateVertices } from './vertexSeparation.js';
-import { orientTriangleIndices } from './triangleOrientation.js';
+import { config } from '../config.js';
+import { clamp } from './determinism.js';
 
-function finiteOr(value, fallback = 0) {
-  return Number.isFinite(value) ? value : fallback;
-}
+// Half-width of the weeping rim blend band (simulation units).
+export const RIM_BAND = 0.06;
+// Margin around the live tissue bounds when culling environment boxes.
+const BOX_CULL_MARGIN = 0.3;
+// Verlet contact-list skin as a fraction of the separation radius.
+const CONTACT_SKIN = 0.25;
+// Non-adjacent vertex separation radius as a multiple of baseEdgeLength.
+// Above ~1.25*L, adjacent triangles cannot fold past ~90 deg and non-adjacent
+// petals/branches cannot slice through each other's interiors.
+const SEPARATION_RADIUS_SCALE = 1.32;
+// Per-iteration pull of pre-existing vertices toward their previous growth pose
+// (decays with alpha to 0 by the final iteration so the settled pose stays relaxed).
+export const GROWTH_ANCHOR = 0.14;
+// Deepest inward (concave) dihedral a hinge may settle at before fold recovery
+// pushes it back; allows natural degree-8/9 saddle ruffles up to -90 deg
+// without fighting target edge lengths, while still recovering deep self-folds.
+export const FOLD_LIMIT = -Math.PI / 2;
+const FOLD_STIFFNESS = 0.28;
+// Rest dihedral = gentle convex bias + gene curvature (-0.9..0.9) * gain.
+// Kept within physically realizable closed-manifold angles so petals unwrap
+// cleanly instead of inflating into a frustrated balloon.
+export const HINGE_BASE_ANGLE = 0.08;
+export const HINGE_CURVE_GAIN = 0.28;
+const BEND_DEADBAND = 0.01;
+const DIHEDRAL_GRAD_SIGN = -1;
 
-function vec(x = 0, y = 0, z = 0) {
-  return { x, y, z };
-}
-
-function add(a, b) {
-  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
-}
-
-function sub(a, b) {
-  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
-}
-
-function mul(a, s) {
-  return { x: a.x * s, y: a.y * s, z: a.z * s };
-}
-
-function dot(a, b) {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-function cross(a, b) {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
-
-function length(a) {
-  return Math.hypot(a.x, a.y, a.z);
-}
-
-function normalize(a) {
-  const len = length(a);
-  return len > 1e-9 ? mul(a, 1 / len) : vec(0, 1, 0);
-}
-
-function distance(a, b) {
-  return length(sub(a, b));
-}
-
-function deterministicDirection(a, b) {
-  const seed = ((a + 1) * 1103515245 + (b + 1) * 12345) >>> 0;
-  const x = ((seed & 255) / 255) - 0.5;
-  const y = (((seed >>> 8) & 255) / 255) - 0.5;
-  const z = (((seed >>> 16) & 255) / 255) - 0.5;
-  return normalize({ x, y, z });
-}
-
-function pairKey(a, b) {
-  return a < b ? `${a}-${b}` : `${b}-${a}`;
-}
-
-function pairCode(a, b, stride) {
-  return a < b ? a * stride + b : b * stride + a;
-}
-
-function nodeIsFixed(node, options = PHYSICS_CONFIG.xpbd) {
-  return node?.xpbdFreeze || (!options.ignoreFixedVertices && (node?.fx !== undefined || node?.fy !== undefined || node?.fz !== undefined));
-}
-
-function inverseMass(node, options = PHYSICS_CONFIG.xpbd) {
-  if (!node || nodeIsFixed(node, options)) return 0;
-  const mass = Math.max(1e-6, finiteOr(node.mass, 1));
-  const stiffness = Math.max(0, Math.min(1, finiteOr(node.stiffness, 0)));
-  return (1 - stiffness) / mass;
-}
-
-function signedVolume(nodes, triangles) {
-  let total = 0;
-  for (const tri of triangles) {
-    const a = nodes[tri.a];
-    const b = nodes[tri.b];
-    const c = nodes[tri.c];
-    if (!a || !b || !c) continue;
-    total += dot(a, cross(b, c)) / 6;
-  }
-  return total;
-}
-
-function triangleArea(a, b, c) {
-  return 0.5 * length(cross(sub(b, a), sub(c, a)));
-}
-
-function targetTriangleArea() {
-  return (Math.sqrt(3) / 4) * PHYSICS_CONFIG.linkDistance * PHYSICS_CONFIG.linkDistance;
-}
-
-function targetVolumeFromArea(area) {
-  if (!Number.isFinite(area) || area <= 0) return 0;
-  return Math.pow(area, 1.5) / (6 * Math.sqrt(Math.PI));
-}
-
-function fibonacciDirection(index, count) {
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const y = count <= 1 ? 0 : 1 - (2 * index) / (count - 1);
-  const radius = Math.sqrt(Math.max(0, 1 - y * y));
-  const theta = index * goldenAngle;
-  return {
-    x: Math.cos(theta) * radius,
-    y,
-    z: Math.sin(theta) * radius,
-  };
-}
-
-function segmentClosestParameters(p1, q1, p2, q2) {
-  const d1 = sub(q1, p1);
-  const d2 = sub(q2, p2);
-  const r = sub(p1, p2);
-  const a = dot(d1, d1);
-  const e = dot(d2, d2);
-  const f = dot(d2, r);
-  let s = 0;
-  let t = 0;
-
-  if (a <= 1e-12 && e <= 1e-12) return { s: 0, t: 0 };
-  if (a <= 1e-12) {
-    t = Math.max(0, Math.min(1, f / e));
-    return { s: 0, t };
-  }
-
-  const c = dot(d1, r);
-  if (e <= 1e-12) {
-    s = Math.max(0, Math.min(1, -c / a));
-    return { s, t: 0 };
-  }
-
-  const b = dot(d1, d2);
-  const denom = a * e - b * b;
-  if (denom !== 0) s = Math.max(0, Math.min(1, (b * f - c * e) / denom));
-  t = (b * s + f) / e;
-
-  if (t < 0) {
-    t = 0;
-    s = Math.max(0, Math.min(1, -c / a));
-  } else if (t > 1) {
-    t = 1;
-    s = Math.max(0, Math.min(1, (b - c) / a));
-  }
-  return { s, t };
-}
-
-function segmentTriangleIntersection(p0, p1, a, b, c) {
-  const epsilon = 1e-7;
-  const direction = sub(p1, p0);
-  const edge1 = sub(b, a);
-  const edge2 = sub(c, a);
-  const h = cross(direction, edge2);
-  const det = dot(edge1, h);
-  if (Math.abs(det) < epsilon) return null;
-  const invDet = 1 / det;
-  const s = sub(p0, a);
-  const u = invDet * dot(s, h);
-  if (u <= epsilon || u >= 1 - epsilon) return null;
-  const q = cross(s, edge1);
-  const v = invDet * dot(direction, q);
-  if (v <= epsilon || u + v >= 1 - epsilon) return null;
-  const t = invDet * dot(edge2, q);
-  if (t <= epsilon || t >= 1 - epsilon) return null;
-  return { t, normal: normalize(cross(edge1, edge2)) };
-}
-
-function closestPointOnTriangle(p, a, b, c) {
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const ap = sub(p, a);
-  const d1 = dot(ab, ap);
-  const d2 = dot(ac, ap);
-  if (d1 <= 0 && d2 <= 0) return a;
-
-  const bp = sub(p, b);
-  const d3 = dot(ab, bp);
-  const d4 = dot(ac, bp);
-  if (d3 >= 0 && d4 <= d3) return b;
-
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    return add(a, mul(ab, v));
-  }
-
-  const cp = sub(p, c);
-  const d5 = dot(ab, cp);
-  const d6 = dot(ac, cp);
-  if (d6 >= 0 && d5 <= d6) return c;
-
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    return add(a, mul(ac, w));
-  }
-
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return add(b, mul(sub(c, b), w));
-  }
-
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom;
-  const w = vc * denom;
-  return add(a, add(mul(ab, v), mul(ac, w)));
-}
-
-function applyConstraint(nodes, indices, gradients, constraint, compliance, dt, stiffness = 1, lambda = 0) {
-  const alpha = compliance / (dt * dt);
-  let denom = alpha;
-  for (let i = 0; i < indices.length; i++) {
-    denom += inverseMass(nodes[indices[i]]) * dot(gradients[i], gradients[i]);
-  }
-  if (denom <= 1e-12) return { adjusted: 0, lambda };
-
-  const deltaLambda = (-constraint - alpha * lambda) / denom;
-  const nextLambda = lambda + deltaLambda;
-  let adjusted = 0;
-  for (let i = 0; i < indices.length; i++) {
-    const node = nodes[indices[i]];
-    const w = inverseMass(node);
-    if (w <= 0) continue;
-    const correction = mul(gradients[i], deltaLambda * w * stiffness);
-    node.x += correction.x;
-    node.y += correction.y;
-    node.z += correction.z;
-    adjusted++;
-  }
-  return { adjusted, lambda: nextLambda };
-}
-
+// Growth solves a reproducible reference pose. Idle Verlet integration continues
+// on the live coordinates with the same edge, hinge and planter constraints.
 export class PhysicsXPBD {
-  constructor(options = {}) {
-    this.options = { ...PHYSICS_CONFIG.xpbd, ...options };
-    this.nodes = [];
-    this.links = [];
-    this.linkPairs = new Set();
-    this.graphDistances = [];
-    this.triangles = [];
-    this.hinges = [];
-    this.restVolume = 0;
-    this.anchorCenter = vec(0, 0, 0);
-    this.growthLockTicksRemaining = 0;
-    this.alpha = this.options.initialAlpha;
-    this.tickCount = 0;
+  constructor({
+    baseEdgeLength = config.hypergraph.baseEdgeLength,
+    ledgeRadius = 0.52,
+    maxCascadeDrop = 1.45,
+  } = {}) {
+    this.baseEdgeLength = baseEdgeLength;
+    this.ledgeRadius = ledgeRadius;
+    this.maxCascadeDrop = maxCascadeDrop;
+    this.groundFloorY = -maxCascadeDrop;
+    this.envBoxes = new Float32Array(0);
+    this.envBoxCount = 0;
+    this.envSafeRadiusSq = 0;
+
+    this.capacity = 0;
+    this.count = 0;
+    this.idToIndex = new Map();
+    this._idToIdx = new Int32Array(64).fill(-1);
+    this.indexToId = [];
+
+    this.px = new Float32Array(0);
+    this.py = new Float32Array(0);
+    this.pz = new Float32Array(0);
+
+    // Previous settled coordinates for smooth time-lapse growth interpolation
+    this.prevPx = new Float32Array(0);
+    this.prevPy = new Float32Array(0);
+    this.prevPz = new Float32Array(0);
+
+    // Botanical growth target directions (tropism & phyllotaxis)
+    this.invMass = new Float32Array(0);
+    this.tropism = new Float32Array(0);
+    this.turgor = new Float32Array(0);
+
+    this.edgeA = new Uint16Array(0);
+    this.edgeB = new Uint16Array(0);
+    this.edgeRest = new Float32Array(0);
+    this.edgeCount = 0;
+
+    this.hingeC = new Uint16Array(0);
+    this.hingeD = new Uint16Array(0);
+    this.hingeRest = new Float32Array(0);
+    this.hingeCount = 0;
+
+    this.faceIndices = new Uint16Array(0);
+    this.faceCount = 0;
+    this.adjOffsets = new Uint32Array(0);
+    this.adjTargets = new Uint16Array(0);
+    this.adjEdges = new Uint32Array(0);
+    this._adjacentEdgeCount = 0;
+    this._cellsByIndex = [];
+    this._poseRevision = 0;
+    const self = this;
+    this.adjacent = {
+      get size() {
+        return self._adjacentEdgeCount;
+      },
+      has(key) {
+        const n = self.count;
+        if (!(key >= 0) || n <= 0) return false;
+        const u = Math.trunc(key / n);
+        const v = key - u * n;
+        if (u < 0 || u >= n || v < 0 || v >= n) return false;
+        return self.isAdjacent(u, v);
+      },
+    };
+
+    this._syncedRevision = -1;
+    this._ensureCapacity(64);
+    this._seedBootstrapPositions();
   }
 
-  init(nodes, links = [], indices = []) {
-    const previousById = new Map(this.nodes.map((node) => [node.id ?? node.index, node]));
-    const hadPreviousState = previousById.size > 0;
-    this.nodes = (nodes || []).map((node, index) => ({
-      ...node,
-      index,
-      isNew: hadPreviousState && !previousById.has(node.id ?? index),
-      rootFrameAnchor: node.rootFrame
-        ? { x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z) }
-        : null,
-      ...this.preservedState(node, index, previousById),
-    }));
-    this.links = this.buildLinks(links);
-    this.linkPairs = new Set(this.links.map((link) => pairCode(link.a, link.b, this.nodes.length)));
-    this.graphDistances = this.buildGraphDistances();
-    this.triangles = this.buildTriangles(indices);
-    if (hadPreviousState) this.placeNewNodesFromSurface();
-    if (!hadPreviousState) this.reseedClosedSurface();
-    this.anchorCenter = hadPreviousState ? this.anchorCenter : this.currentCenter();
-    this.hinges = this.buildHinges();
-    this.updateRestVolume();
-    if (hadPreviousState) {
-      this.preRelaxGrowthPatch();
-      this.updateRestVolume();
+  _getEdgeRest(u, v, fallback) {
+    const start = this.adjOffsets[u];
+    const end = this.adjOffsets[u + 1];
+    const targets = this.adjTargets;
+    for (let k = start; k < end; k++) {
+      if (targets[k] === v) return this.edgeRest[this.adjEdges[k]];
     }
-    this.configureGrowthPatchLock();
-    this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
-    this.tickCount = 0;
+    return fallback;
   }
 
-  growthPatchMovableIndices(depth) {
-    const newIndices = this.nodes.filter((node) => node.isNew).map((node) => node.index);
-    const movable = new Set(newIndices);
-    if (newIndices.length === 0) return movable;
-
-    const adjacency = new Map(this.nodes.map((_, index) => [index, new Set()]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.add(link.b);
-      adjacency.get(link.b)?.add(link.a);
+  isAdjacent(u, v) {
+    const start = this.adjOffsets[u];
+    const end = this.adjOffsets[u + 1];
+    const targets = this.adjTargets;
+    for (let k = start; k < end; k++) {
+      if (targets[k] === v) return true;
     }
+    return false;
+  }
 
-    let frontier = new Set(newIndices);
-    for (let i = 0; i < Math.max(0, depth || 0); i++) {
-      const next = new Set();
-      for (const index of frontier) {
-        for (const neighbor of adjacency.get(index) || []) {
-          if (!movable.has(neighbor)) next.add(neighbor);
-          movable.add(neighbor);
+  _ensureCapacity(needed) {
+    if (needed <= this.capacity) return;
+    let nextCap = Math.max(64, this.capacity || 64);
+    while (nextCap < needed) nextCap *= 2;
+
+    const grow = (old) => {
+      const arr = new Float32Array(nextCap);
+      arr.set(old);
+      return arr;
+    };
+
+    this.px = grow(this.px);
+    this.py = grow(this.py);
+    this.pz = grow(this.pz);
+    this.prevPx = grow(this.prevPx);
+    this.prevPy = grow(this.prevPy);
+    this.prevPz = grow(this.prevPz);
+    this.invMass = grow(this.invMass);
+    this.tropism = grow(this.tropism);
+    this.turgor = grow(this.turgor);
+    this.capacity = nextCap;
+  }
+
+  _setIdIndex(id, idx) {
+    this.idToIndex.set(id, idx);
+    if (id >= this._idToIdx.length) {
+      let nextLen = Math.max(64, this._idToIdx.length);
+      while (nextLen <= id) nextLen *= 2;
+      const grown = new Int32Array(nextLen).fill(-1);
+      grown.set(this._idToIdx);
+      this._idToIdx = grown;
+    }
+    this._idToIdx[id] = idx;
+  }
+
+  _seedBootstrapPositions() {
+    const L = this.baseEdgeLength;
+    const r = L * 0.56;
+    const h = L * 0.72;
+    const init = [
+      [0, 0.02, 0],
+      [r, h, 0],
+      [-r * 0.5, h, r * 0.8660254],
+      [-r * 0.5, h, -r * 0.8660254],
+    ];
+    this.idToIndex.clear();
+    this._idToIdx.fill(-1);
+    this.indexToId = [0, 1, 2, 3];
+    this.count = 4;
+    for (let i = 0; i < 4; i++) {
+      this._setIdIndex(i, i);
+      this.px[i] = init[i][0];
+      this.py[i] = init[i][1];
+      this.pz[i] = init[i][2];
+      this.prevPx[i] = init[i][0];
+      this.prevPy[i] = init[i][1];
+      this.prevPz[i] = init[i][2];
+      this.invMass[i] = i === 0 ? 0 : 1;
+      this.tropism[i] = 0.25;
+      this.turgor[i] = 0.75;
+    }
+  }
+
+  snapshotPreviousPositions() {
+    // Animate from the currently displayed pose, but grow from the reference
+    // pose so elapsed wall time cannot affect development or seed replay.
+    // displayProgress is the eased interpolation weight the view last drew
+    // (prev -> live). Starting from that blend keeps the mesh continuous when
+    // a growth step lands before the previous unfolding finished.
+    const t = this.displayProgress ?? 1;
+    if (t >= 1) {
+      this.prevPx.set(this.px);
+      this.prevPy.set(this.py);
+      this.prevPz.set(this.pz);
+    } else {
+      const { px, py, pz, prevPx, prevPy, prevPz } = this;
+      const from = 1 - Math.max(0, t);
+      for (let i = 0; i < this.count; i++) {
+        prevPx[i] = prevPx[i] * from + px[i] * (1 - from);
+        prevPy[i] = prevPy[i] * from + py[i] * (1 - from);
+        prevPz[i] = prevPz[i] * from + pz[i] * (1 - from);
+      }
+    }
+    this.displayProgress = undefined;
+    this.previousReference = this.reference;
+    if (this.reference) {
+      this.px.set(this.reference.x);
+      this.py.set(this.reference.y);
+      this.pz.set(this.reference.z);
+      this.reference = null;
+      this._poseRevision++;
+    }
+  }
+
+  setEnvironmentColliders({
+    groundFloorY = -this.maxCascadeDrop,
+    boxes = null,
+    count = 0,
+    safeRadius = 0,
+  } = {}) {
+    this.groundFloorY = Number.isFinite(groundFloorY) ? groundFloorY : -this.maxCascadeDrop;
+    this.envBoxes = boxes instanceof Float32Array ? boxes : new Float32Array(0);
+    this.envBoxCount = Math.min(Math.max(0, count | 0), Math.floor(this.envBoxes.length / 7));
+    this.envSafeRadiusSq = safeRadius > 0 ? safeRadius * safeRadius : 0;
+    this.solveVersion = (this.solveVersion ?? 0) + 1;
+  }
+
+  needsEnvironmentSettle() {
+    const floorY = Math.min(-0.02, this.groundFloorY);
+    const { px, py, pz, count, envBoxes, envBoxCount, envSafeRadiusSq, edgeA, edgeB, edgeRest, edgeCount } = this;
+    for (let i = 1; i < count; i++) {
+      const x = px[i], y = py[i], z = pz[i];
+      if (y < floorY - 2e-3) return true;
+      if (envBoxCount > 0 && !(y >= 0.09 && x * x + z * z < envSafeRadiusSq)) {
+        for (let b = 0; b < envBoxCount; b++) {
+          const o = b * 7;
+          if (
+            x > envBoxes[o] + 2e-3 && x < envBoxes[o + 3] - 2e-3
+            && y > envBoxes[o + 1] + 2e-3 && y < envBoxes[o + 4] - 2e-3
+            && z > envBoxes[o + 2] + 2e-3 && z < envBoxes[o + 5] - 2e-3
+          ) {
+            return true;
+          }
         }
       }
-      frontier = next;
     }
-    return movable;
+    for (let e = 0; e < edgeCount; e++) {
+      const a = edgeA[e], b = edgeB[e];
+      const dist = Math.hypot(px[b] - px[a], py[b] - py[a], pz[b] - pz[a]);
+      if (dist > edgeRest[e] * 2.25) return true;
+    }
+    return false;
   }
 
-  updateRestVolume() {
-    const signedRestVolume = signedVolume(this.nodes, this.triangles);
-    const targetArea = this.triangles.reduce((sum, tri) => sum + tri.restArea, 0);
-    const minimumVolume = targetVolumeFromArea(targetArea);
-    const sign = signedRestVolume < 0 ? -1 : 1;
-    this.restVolume = sign * Math.max(Math.abs(signedRestVolume), minimumVolume);
+  _clampPointToEnvironment(x, y, z, ax = x, ay = y, az = z) {
+    this._clampPoint(x, y, z, ax, ay, az, this.envBoxes, this.envBoxCount);
   }
 
-  preRelaxGrowthPatch() {
-    const steps = Math.max(0, Math.round(this.options.growthPatchPreRelaxSteps || 0));
-    if (steps <= 0 || !this.nodes.some((node) => node.isNew)) return;
-    const movable = this.growthPatchMovableIndices(this.options.growthPatchPreRelaxNeighborDepth || 0);
-    if (movable.size === 0 || movable.size === this.nodes.length) return;
+  // Same planter, floor and AABB rules against an explicit (possibly culled) box list.
+  _clampPoint(x, y, z, ax, ay, az, boxes, boxCount) {
+    const ledgeR = this.ledgeRadius;
+    const wallR = ledgeR + 0.06;
+    const floorY = Math.min(-0.02, this.groundFloorY);
+    const r2 = x * x + z * z;
+    if (r2 < ledgeR * ledgeR) {
+      if (y < 0.03) y = 0.03;
+    } else {
+      if (y < floorY) y = floorY;
+      if (y < 0.02 && r2 < wallR * wallR) {
+        const scaleOut = wallR / Math.max(1e-4, Math.sqrt(r2));
+        x *= scaleOut;
+        z *= scaleOut;
+      }
+    }
 
-    for (const node of this.nodes) node.xpbdFreeze = !movable.has(node.index);
-    for (let step = 0; step < steps; step++) {
-      this.resetLambdas();
-      for (let pass = 0; pass < Math.max(1, this.options.iterations); pass++) {
-        this.solveEdges();
-        this.solveAreas();
-        this.solveHinges();
-        this.solveVolume();
-        if (pass <= 1) this.solveVertexSeparation();
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          this.solveEdges();
+    if (boxCount > 0 && !(y >= 0.09 && x * x + z * z < this.envSafeRadiusSq)) {
+      for (let b = 0; b < boxCount; b++) {
+        const o = b * 7;
+        const minX = boxes[o];
+        if (x <= minX) continue;
+        const maxX = boxes[o + 3];
+        if (x >= maxX) continue;
+        const minY = boxes[o + 1];
+        if (y <= minY) continue;
+        const maxY = boxes[o + 4];
+        if (y >= maxY) continue;
+        const minZ = boxes[o + 2];
+        if (z <= minZ) continue;
+        const maxZ = boxes[o + 5];
+        if (z >= maxZ) continue;
+
+        const allowBottom = boxes[o + 6] > 0.5;
+        // Prefer faces on which the anchor/previous point stood outside so thin walls cannot be tunneled
+        let anchorAxis = -1;
+        let anchorBest = Infinity;
+        if (ax <= minX + 1e-4 && x - minX < anchorBest) { anchorBest = x - minX; anchorAxis = 0; }
+        if (ax >= maxX - 1e-4 && maxX - x < anchorBest) { anchorBest = maxX - x; anchorAxis = 1; }
+        if (allowBottom && ay <= minY + 1e-4 && y - minY < anchorBest) { anchorBest = y - minY; anchorAxis = 2; }
+        if (ay >= maxY - 1e-4 && maxY - y < anchorBest) { anchorBest = maxY - y; anchorAxis = 3; }
+        if (az <= minZ + 1e-4 && z - minZ < anchorBest) { anchorBest = z - minZ; anchorAxis = 4; }
+        if (az >= maxZ - 1e-4 && maxZ - z < anchorBest) { anchorBest = maxZ - z; anchorAxis = 5; }
+
+        let axis = anchorAxis;
+        if (axis < 0) {
+          let best = x - minX;
+          axis = 0;
+          const dxHi = maxX - x;
+          if (dxHi < best) { best = dxHi; axis = 1; }
+          if (allowBottom) {
+            const dyLo = y - minY;
+            if (dyLo < best) { best = dyLo; axis = 2; }
+          }
+          const dyHi = maxY - y;
+          if (dyHi < best) { best = dyHi; axis = 3; }
+          const dzLo = z - minZ;
+          if (dzLo < best) { best = dzLo; axis = 4; }
+          const dzHi = maxZ - z;
+          if (dzHi < best) { axis = 5; }
         }
+
+        if (axis === 0) x = minX;
+        else if (axis === 1) x = maxX;
+        else if (axis === 2) y = minY;
+        else if (axis === 3) y = maxY;
+        else if (axis === 4) z = minZ;
+        else z = maxZ;
       }
     }
-    for (const node of this.nodes) {
-      node.xpbdFreeze = false;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      if (node.isNew || movable.has(node.index)) {
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
+    this._clampedX = x;
+    this._clampedY = y;
+    this._clampedZ = z;
+  }
+
+  // Options: maxSteps caps 60 Hz solver steps per call (no backlog catch-up);
+  // sleepSpeed is the per-step peak vertex speed below which tissue may sleep.
+  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5 } = {}) {
+    if (!Number.isFinite(dt) || dt <= 0) return false;
+    const h = 1 / 60;
+    let initializedPose = false;
+    if (!this.reference) {
+      const x = this.px.slice(), y = this.py.slice(), z = this.pz.slice();
+      const old = this.previousReference;
+      if (old) {
+        // Vertex slots are append-only. Preserve existing tissue displacement
+        // through a growth step and propagate local tip displacement to newly
+        // divided daughter vertices so budding never snaps back or tears.
+        const n = this.count;
+        const dx = new Float32Array(n);
+        const dy = new Float32Array(n);
+        const dz = new Float32Array(n);
+        const existing = Math.min(old.count, n);
+        for (let i = 1; i < existing; i++) {
+          const ox = this.prevPx[i] - old.x[i];
+          const oy = this.prevPy[i] - old.y[i];
+          const oz = this.prevPz[i] - old.z[i];
+          dx[i] = ox;
+          dy[i] = oy;
+          dz[i] = oz;
+          this.px[i] += ox;
+          this.py[i] += oy;
+          this.pz[i] += oz;
+        }
+        for (let i = existing; i < n; i++) {
+          const start = this.adjOffsets[i];
+          const end = this.adjOffsets[i + 1];
+          let sx = 0, sy = 0, sz = 0, cnt = 0;
+          for (let k = start; k < end; k++) {
+            const nb = this.adjTargets[k];
+            if (nb < i) {
+              sx += dx[nb];
+              sy += dy[nb];
+              sz += dz[nb];
+              cnt++;
+            }
+          }
+          if (cnt > 0) {
+            const inv = 1 / cnt;
+            const ox = sx * inv;
+            const oy = sy * inv;
+            const oz = sz * inv;
+            dx[i] = ox;
+            dy[i] = oy;
+            dz[i] = oz;
+            this.px[i] += ox;
+            this.py[i] += oy;
+            this.pz[i] += oz;
+            this.prevPx[i] += ox;
+            this.prevPy[i] += oy;
+            this.prevPz[i] += oz;
+          }
+        }
+        this.previousReference = null;
+        this._poseRevision++;
+        initializedPose = true;
       }
+      this.reference = {
+        x, y, z, count: this.count,
+        lastX: this.px.slice(), lastY: this.py.slice(), lastZ: this.pz.slice(),
+      };
+    }
+    this.accumulator = (this.accumulator ?? 0) + Math.min(dt, .08);
+    if (this.accumulator < h) return initializedPose;
+    const pose = this.reference;
+    // Settled tissue sleeps until growth, chemistry or architecture changes
+    // its reference, rest lengths or colliders.
+    this._sleepSpeedSq = sleepSpeed * sleepSpeed;
+    if (this.sleeping) {
+      if (this._sleepPose === pose && this._sleepVersion === this.solveVersion) {
+        this.accumulator = 0;
+        return initializedPose;
+      }
+      this.wake();
+    }
+    if (accelerator?.advance(this)) return true;
+    // Never catch up a backlog: slow frames would otherwise pay for more
+    // solver steps exactly when the main thread is already behind.
+    const budget = Math.max(1, maxSteps) * h;
+    if (this.accumulator > budget) this.accumulator = budget;
+    const { px, py, pz, turgor, count } = this;
+    const { x: rx, y: ry, z: rz, lastX, lastY, lastZ } = pose;
+    const invL2 = 1 / (this.baseEdgeLength * this.baseEdgeLength);
+    const hh = h * h;
+    while (this.accumulator >= h) {
+      this.accumulator -= h;
+      // Dissipate stored strain without injecting periodic forces. Turgid
+      // tissue resists displacement more strongly than dehydrated tissue.
+      let speedSq = 0;
+      for (let i = 1; i < count; i++) {
+        const x = px[i], y = py[i], z = pz[i];
+        const vx = x - lastX[i], vy = y - lastY[i], vz = z - lastZ[i];
+        const v2 = vx * vx + vy * vy + vz * vz;
+        if (v2 > speedSq) speedSq = v2;
+        const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
+        // Strain stiffening keeps the live pose near the growth pose without freezing it.
+        const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
+        const spring = (.18 + .35 * turgor[i] + .75 * strainSq) * hh;
+        px[i] = x + .16 * vx + spring * ox;
+        py[i] = y + .16 * vy + spring * oy;
+        pz[i] = z + .16 * vz + spring * oz;
+        lastX[i] = x;
+        lastY[i] = y;
+        lastZ[i] = z;
+      }
+      // Ongoing tropism/gravity settle balanced against the restoring spring.
+      this.applyTropism(this.baseEdgeLength * hh * 13);
+      // Contacts change slowly at idle speeds: separate on alternate steps
+      // with doubled strength to keep the same average push.
+      const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
+      this.projectConstraints(.16, separate === 1, .32, 2, 2);
+      this._trackMotion(speedSq, 1);
+      this._carryUnfoldStart(lastX, lastY, lastZ);
+    }
+    this._poseRevision++;
+    return true;
+  }
+
+  // Per-step peak vertex speed (squared). Sustained sub-threshold motion is
+  // invisible creep, so the solver stops until something changes.
+  _trackMotion(speedSq, steps) {
+    if (speedSq < (this._sleepSpeedSq ?? 0)) {
+      this._calmSteps = (this._calmSteps ?? 0) + steps;
+      if (this._calmSteps >= 45) {
+        this.sleeping = true;
+        this._sleepPose = this.reference;
+        this._sleepVersion = this.solveVersion;
+      }
+    } else {
+      this._calmSteps = 0;
     }
   }
 
-  configureGrowthPatchLock() {
-    for (const node of this.nodes) node.xpbdAnchor = null;
-    const newIndices = this.nodes.filter((node) => node.isNew).map((node) => node.index);
-    if (newIndices.length === 0 || this.options.growthPatchSettleTicks <= 0) {
-      this.growthLockTicksRemaining = 0;
-      return;
+  // The view draws prev + t * (live - prev). Shifting prev by each live
+  // relaxation step keeps (prev - live) equal to the growth offset, so live
+  // relaxation is shown at full speed and only the growth change itself is
+  // interpolated: no per-season ramp or pause in the visible motion.
+  _carryUnfoldStart(fromX, fromY, fromZ) {
+    const { px, py, pz, prevPx, prevPy, prevPz, count } = this;
+    for (let i = 1; i < count; i++) {
+      prevPx[i] += px[i] - fromX[i];
+      prevPy[i] += py[i] - fromY[i];
+      prevPz[i] += pz[i] - fromZ[i];
     }
-
-    const movable = this.growthPatchMovableIndices(this.options.growthPatchNeighborDepth || 0);
-
-    for (const node of this.nodes) {
-      node.xpbdAnchor = movable.has(node.index)
-        ? null
-        : { x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z) };
-    }
-    this.growthLockTicksRemaining = this.options.growthPatchSettleTicks;
   }
 
-  placeNewNodesFromSurface() {
-    const newNodes = this.nodes.filter((node) => node.isNew);
-    if (newNodes.length === 0) return;
-    const shellCenter = this.currentCenter();
-    const adjacency = new Map(this.nodes.map((_, index) => [index, new Set()]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.add(link.b);
-      adjacency.get(link.b)?.add(link.a);
-    }
-    const incidentTriangles = new Map(newNodes.map((node) => [node.index, []]));
-    for (const tri of this.triangles) {
-      if (incidentTriangles.has(tri.a)) incidentTriangles.get(tri.a).push(tri);
-      if (incidentTriangles.has(tri.b)) incidentTriangles.get(tri.b).push(tri);
-      if (incidentTriangles.has(tri.c)) incidentTriangles.get(tri.c).push(tri);
+  wake() {
+    this.sleeping = false;
+    this._calmSteps = 0;
+  }
+
+  hasVertex(id) {
+    return id >= 0 && id < this._idToIdx.length && this._idToIdx[id] >= 0;
+  }
+
+  getVertexPosition(id) {
+    const idx = id >= 0 && id < this._idToIdx.length ? this._idToIdx[id] : -1;
+    if (idx < 0) return { x: 0, y: 0.2, z: 0 };
+    return { x: this.px[idx], y: this.py[idx], z: this.pz[idx] };
+  }
+
+  // Seed the daughter from the actual parent centroid and surface normal.
+  seedNewVertex(newId, parents = [], extrudeOutward = 0.42, tropismBias = 0.2) {
+    if (this.hasVertex(newId)) return;
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this._setIdIndex(newId, idx);
+    this.indexToId[idx] = newId;
+
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    let validParents = 0;
+
+    const idToIdx = this._idToIdx;
+    for (const pid of parents) {
+      const pIdx = pid >= 0 && pid < idToIdx.length ? idToIdx[pid] : -1;
+      if (pIdx >= 0) {
+        cx += this.px[pIdx];
+        cy += this.py[pIdx];
+        cz += this.pz[pIdx];
+        validParents++;
+      }
     }
 
-    for (const node of newNodes) {
-      const incident = incidentTriangles.get(node.index) || [];
-      const fanNeighborIndices = new Set();
-      for (const tri of incident) {
-        if (tri.a !== node.index && !this.nodes[tri.a]?.isNew) fanNeighborIndices.add(tri.a);
-        if (tri.b !== node.index && !this.nodes[tri.b]?.isNew) fanNeighborIndices.add(tri.b);
-        if (tri.c !== node.index && !this.nodes[tri.c]?.isNew) fanNeighborIndices.add(tri.c);
-      }
-      const neighborIndices = fanNeighborIndices.size > 0
-        ? Array.from(fanNeighborIndices)
-        : Array.from(adjacency.get(node.index) || []);
-      const neighbors = neighborIndices
-        .map((index) => this.nodes[index])
-        .filter((candidate) => candidate && !candidate.isNew);
-      if (neighbors.length === 0) continue;
+    if (validParents > 0) {
+      cx /= validParents;
+      cy /= validParents;
+      cz /= validParents;
+    }
 
-      const centroid = mul(neighbors.reduce((acc, neighbor) => add(acc, neighbor), vec(0, 0, 0)), 1 / neighbors.length);
-      let normal = deterministicDirection(node.id ?? node.index, neighbors[0].id ?? neighbors[0].index);
-      const fanNormal = incident.reduce((acc, tri) => {
-        const vertices = [tri.a, tri.b, tri.c].filter((index) => index !== node.index && !this.nodes[index]?.isNew);
-        if (vertices.length !== 2) return acc;
-        return add(acc, cross(sub(this.nodes[vertices[0]], centroid), sub(this.nodes[vertices[1]], centroid)));
-      }, vec(0, 0, 0));
-      if (length(fanNormal) > 1e-6) {
-        normal = normalize(fanNormal);
+    // Start interpolation at the parent tissue centroid so budding looks smooth and organic
+    this.prevPx[idx] = cx;
+    this.prevPy[idx] = cy;
+    this.prevPz[idx] = cz;
+
+    // Outward triangle normal + golden-angle phyllotaxis spiral + tropism bias
+    let outX = cx;
+    let outY = 0.4 + tropismBias * 0.5;
+    let outZ = cz;
+    if (parents.length >= 3) {
+      const i0 = parents[0] >= 0 && parents[0] < idToIdx.length ? idToIdx[parents[0]] : -1;
+      const i1 = parents[1] >= 0 && parents[1] < idToIdx.length ? idToIdx[parents[1]] : -1;
+      const i2 = parents[2] >= 0 && parents[2] < idToIdx.length ? idToIdx[parents[2]] : -1;
+      if (i0 >= 0 && i1 >= 0 && i2 >= 0) {
+        const ax = this.px[i1] - this.px[i0];
+        const ay = this.py[i1] - this.py[i0];
+        const az = this.pz[i1] - this.pz[i0];
+        const bx = this.px[i2] - this.px[i0];
+        const by = this.py[i2] - this.py[i0];
+        const bz = this.pz[i2] - this.pz[i0];
+        outX = ay * bz - az * by;
+        outY = az * bx - ax * bz;
+        outZ = ax * by - ay * bx;
       }
-      if (neighbors.length >= 3) {
-        if (length(fanNormal) <= 1e-6) {
-          for (let i = 1; i + 1 < neighbors.length; i++) {
-            const candidate = cross(sub(neighbors[i], neighbors[0]), sub(neighbors[i + 1], neighbors[0]));
-            if (length(candidate) > 1e-6) {
-              normal = normalize(candidate);
-              break;
+    }
+
+    // Keep the oriented local face normal as the emergence direction so shoots
+    // branch naturally along their meristem axis instead of collapsing into a blob.
+    const normalLength = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
+    outY += tropismBias * normalLength * 0.65;
+
+    const norm = Math.sqrt(outX * outX + outY * outY + outZ * outZ) || 1;
+    const step = this.baseEdgeLength * extrudeOutward;
+    this._clampPointToEnvironment(
+      cx + (outX / norm) * step,
+      cy + (outY / norm) * step,
+      cz + (outZ / norm) * step,
+      cx,
+      cy,
+      cz,
+    );
+    this.px[idx] = this._clampedX;
+    this.py[idx] = this._clampedY;
+    this.pz[idx] = this._clampedZ;
+    this.invMass[idx] = newId === 0 ? 0 : 1;
+    this.tropism[idx] = tropismBias;
+    this.turgor[idx] = 0.75;
+  }
+
+  // Edge split (a -> b shared by oriented faces (a, b, c) and (b, a, d)): the
+  // daughter starts ON the split edge, bulged slightly along the mean outward
+  // normal, instead of being thrown off in a world-origin direction.
+  seedEdgeVertex(newId, a, b, c, d, tropismBias = 0.2, bulge = 0.12) {
+    if (this.hasVertex(newId)) return;
+    const ia = this._idToIdx[a], ib = this._idToIdx[b];
+    if (!(ia >= 0 && ib >= 0)) return this.seedNewVertex(newId, [a, b, c, d].filter(v => this.hasVertex(v)), 0.2, tropismBias);
+    const ic = this.hasVertex(c) ? this._idToIdx[c] : -1;
+    const id = this.hasVertex(d) ? this._idToIdx[d] : -1;
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this._setIdIndex(newId, idx);
+    this.indexToId[idx] = newId;
+    const { px, py, pz } = this;
+    const mx = (px[ia] + px[ib]) * .5, my = (py[ia] + py[ib]) * .5, mz = (pz[ia] + pz[ib]) * .5;
+    const ex = px[ib] - px[ia], ey = py[ib] - py[ia], ez = pz[ib] - pz[ia];
+    let nx = 0, ny = 0, nz = 0;
+    if (ic >= 0) {
+      const vx = px[ic] - px[ia], vy = py[ic] - py[ia], vz = pz[ic] - pz[ia];
+      nx += ey * vz - ez * vy; ny += ez * vx - ex * vz; nz += ex * vy - ey * vx;
+    }
+    if (id >= 0) {
+      const vx = px[id] - px[ia], vy = py[id] - py[ia], vz = pz[id] - pz[ia];
+      nx += vy * ez - vz * ey; ny += vz * ex - vx * ez; nz += vx * ey - vy * ex;
+    }
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const step = nl > 1e-9 ? this.baseEdgeLength * bulge / nl : 0;
+    this.prevPx[idx] = mx; this.prevPy[idx] = my; this.prevPz[idx] = mz;
+    this._clampPointToEnvironment(mx + nx * step, my + ny * step, mz + nz * step, mx, my, mz);
+    px[idx] = this._clampedX; py[idx] = this._clampedY; pz[idx] = this._clampedZ;
+    this.invMass[idx] = 1;
+    this.tropism[idx] = tropismBias;
+    this.turgor[idx] = 0.75;
+  }
+
+  // Vertex without a position (e.g. topology arriving before seeding): place
+  // it above its one-ring centroid along the oriented ring normal.
+  _seedFromRing(v, hypergraph) {
+    const ring = [];
+    let cx = 0, cy = 0, cz = 0, k = 0;
+    for (const fi of hypergraph.getIncidentFaceIndices(v)) {
+      const f = hypergraph.faces[fi];
+      const at = f.indexOf(v);
+      const p = f[(at + 1) % 3], q = f[(at + 2) % 3];
+      if (!this.hasVertex(p) || !this.hasVertex(q)) continue;
+      ring.push([this._idToIdx[p], this._idToIdx[q]]);
+    }
+    const nbrs = hypergraph.getNeighbors(v).filter(n => this.hasVertex(n));
+    if (!ring.length) return this.seedNewVertex(v, nbrs, 0.35);
+    for (const n of nbrs) { const i = this._idToIdx[n]; cx += this.px[i]; cy += this.py[i]; cz += this.pz[i]; k++; }
+    cx /= k; cy /= k; cz /= k;
+    let nx = 0, ny = 0, nz = 0;
+    for (const [i, j] of ring) {
+      const ax = this.px[i] - cx, ay = this.py[i] - cy, az = this.pz[i] - cz;
+      const bx = this.px[j] - cx, by = this.py[j] - cy, bz = this.pz[j] - cz;
+      nx += ay * bz - az * by; ny += az * bx - ax * bz; nz += ax * by - ay * bx;
+    }
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const idx = this.count++;
+    this._ensureCapacity(this.count);
+    this._setIdIndex(v, idx);
+    this.indexToId[idx] = v;
+    const step = nl > 1e-9 ? this.baseEdgeLength * 0.2 / nl : 0;
+    this.prevPx[idx] = cx; this.prevPy[idx] = cy; this.prevPz[idx] = cz;
+    this._clampPointToEnvironment(cx + nx * step, cy + ny * step, cz + nz * step, cx, cy, cz);
+    this.px[idx] = this._clampedX; this.py[idx] = this._clampedY; this.pz[idx] = this._clampedZ;
+    this.invMass[idx] = v === 0 ? 0 : 1;
+    this.tropism[idx] = 0.2;
+    this.turgor[idx] = 0.75;
+  }
+
+  seedPatchVertex(id, face, corner, morph) {
+    this.seedNewVertex(id, face, morph.edgeScale * morph.anisotropy, morph.tropism);
+    const i = this._idToIdx[id];
+    const parent = this._idToIdx[face[corner]];
+    const pxParent = this.px[parent];
+    const pyParent = this.py[parent];
+    const pzParent = this.pz[parent];
+    const nx = this.px[i] + (pxParent - this.prevPx[i]) / morph.anisotropy;
+    const ny = this.py[i] + (pyParent - this.prevPy[i]) / morph.anisotropy;
+    const nz = this.pz[i] + (pzParent - this.prevPz[i]) / morph.anisotropy;
+    this._clampPointToEnvironment(nx, ny, nz, pxParent, pyParent, pzParent);
+    this.px[i] = this._clampedX;
+    this.prevPx[i] = pxParent;
+    this.py[i] = this._clampedY;
+    this.prevPy[i] = pyParent;
+    this.pz[i] = this._clampedZ;
+    this.prevPz[i] = pzParent;
+  }
+
+  /**
+   * Synchronizes SoA constraint arrays with hypergraph topology & cell morphogenesis.
+   */
+  syncFromFlower(hypergraph, cellsById) {
+    this.solveVersion = (this.solveVersion ?? 0) + 1;
+    for (const v of hypergraph.vertexSet) {
+      if (!this.hasVertex(v)) this._seedFromRing(v, hypergraph);
+    }
+
+    const n = this.count;
+    this._cellsByIndex.length = n;
+    for (let i = 0; i < n; i++) {
+      const id = this.indexToId[i];
+      const cell = cellsById.get(id);
+      this._cellsByIndex[i] = cell;
+      // Anchor root vertex 0 firmly; give basal frame 1..3 and lignified mature cells
+      // steadier mass so existing stems don't jitter when new shoot tips divide.
+      const ageMass = cell ? Math.min(1.6, cell.age * 0.035) : 0;
+      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.7 + ageMass);
+      this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
+      this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
+    }
+
+    const L = this.baseEdgeLength;
+
+    const topologyChanged = this._syncedRevision !== hypergraph.topologyRevision;
+    if (topologyChanged) {
+      const faces = hypergraph.faces;
+      const fCount = faces.length;
+      const halfEdges = hypergraph.halfEdgeToFace;
+      const maxEdges = fCount * 3;
+      if (this.edgeA.length < maxEdges) {
+        let cap = Math.max(64, this.edgeA.length || 64);
+        while (cap < maxEdges) cap *= 2;
+        this.edgeA = new Uint16Array(cap);
+        this.edgeB = new Uint16Array(cap);
+        this.edgeRest = new Float32Array(cap);
+      }
+      if (!this.hingeA || this.hingeA.length < maxEdges) {
+        let cap = Math.max(64, this.hingeA?.length || 64);
+        while (cap < maxEdges) cap *= 2;
+        this.hingeA = new Uint16Array(cap);
+        this.hingeB = new Uint16Array(cap);
+        this.hingeC = new Uint16Array(cap);
+        this.hingeD = new Uint16Array(cap);
+        this.hingeRest = new Float32Array(cap);
+        this.hingeTheta = new Float32Array(cap);
+      }
+      const tmpEA = this.edgeA;
+      const tmpEB = this.edgeB;
+      const tmpHA = this.hingeA;
+      const tmpHB = this.hingeB;
+      const tmpHC = this.hingeC;
+      const tmpHD = this.hingeD;
+      let eCount = 0;
+      let hCount = 0;
+
+      this.faceCount = fCount;
+      if (this.faceIndices.length !== fCount * 3) {
+        this.faceIndices = new Uint16Array(fCount * 3);
+      }
+
+      const idToIdx = this._idToIdx;
+      const faceIndices = this.faceIndices;
+      for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+        const f1 = faces[f1Idx];
+        const v0 = f1[0];
+        const v1 = f1[1];
+        const v2 = f1[2];
+        const i0 = idToIdx[v0];
+        const i1 = idToIdx[v1];
+        const i2 = idToIdx[v2];
+        faceIndices[f1Idx * 3] = i0;
+        faceIndices[f1Idx * 3 + 1] = i1;
+        faceIndices[f1Idx * 3 + 2] = i2;
+
+        for (let k = 0; k < 3; k++) {
+          const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+          const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+          const oppIdx = halfEdges.get(b * 65536 + a);
+          if (a > b && oppIdx !== undefined) continue;
+          const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
+          const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
+          tmpEA[eCount] = ia;
+          tmpEB[eCount] = ib;
+          eCount++;
+          if (oppIdx !== undefined && oppIdx !== f1Idx) {
+            const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
+            const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+            const f2 = faces[oppIdx];
+            const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
+            if (c !== d) {
+              tmpHA[hCount] = ia;
+              tmpHB[hCount] = ib;
+              tmpHC[hCount] = ic;
+              tmpHD[hCount] = idToIdx[d];
+              hCount++;
             }
           }
         }
-      } else if (neighbors.length === 2) {
-        const edge = sub(neighbors[1], neighbors[0]);
-        const fallback = deterministicDirection(node.id ?? node.index, neighbors[0].id ?? neighbors[0].index);
-        const candidate = cross(edge, fallback);
-        if (length(candidate) > 1e-6) normal = normalize(candidate);
       }
-      const outward = sub(centroid, shellCenter);
-      if (dot(normal, outward) < 0) normal = mul(normal, -1);
-      if (length(outward) > 1e-6) normal = normalize(add(normal, mul(normalize(outward), 0.35)));
 
-      let offset = PHYSICS_CONFIG.linkDistance * (fanNeighborIndices.size >= 3 ? 0.6 : 0.9);
-      if (fanNeighborIndices.size >= 3) {
-        const radiusToNeighbors = neighbors.reduce((sum, neighbor) => sum + length(sub(neighbor, centroid)), 0) / neighbors.length;
-        const height = Math.sqrt(Math.max(0, PHYSICS_CONFIG.linkDistance ** 2 - radiusToNeighbors ** 2));
-        if (Number.isFinite(height) && height > offset) offset = height;
+      this.edgeCount = eCount;
+      this.hingeCount = hCount;
+
+      // Build compact CSR vertex adjacency for O(degree) contact exclusion and edge length lookup
+      this._adjacentEdgeCount = eCount;
+      if (this.adjOffsets.length < n + 1) {
+        this.adjOffsets = new Uint32Array(n + 1);
+      } else {
+        this.adjOffsets.fill(0, 0, n + 1);
       }
-      node.x = centroid.x + normal.x * offset;
-      node.y = centroid.y + normal.y * offset;
-      node.z = centroid.z + normal.z * offset;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      node.vx = 0;
-      node.vy = 0;
-      node.vz = 0;
-      node.ivx = 0;
-      node.ivy = 0;
-      node.ivz = 0;
-    }
-  }
-
-  currentCenter() {
-    if (this.nodes.length === 0) return vec(0, 0, 0);
-    const sum = this.nodes.reduce((acc, node) => ({
-      x: acc.x + finiteOr(node.x),
-      y: acc.y + finiteOr(node.y),
-      z: acc.z + finiteOr(node.z),
-    }), vec(0, 0, 0));
-    return mul(sum, 1 / this.nodes.length);
-  }
-
-  preservedState(node, index, previousById) {
-    const previous = previousById.get(node.id ?? index);
-    const source = previous || node;
-    const velocitySource = previous || node;
-    const x = finiteOr(source.x);
-    const y = finiteOr(source.y);
-    const z = finiteOr(source.z);
-    return {
-      x,
-      y,
-      z,
-      px: x,
-      py: y,
-      pz: z,
-      vx: finiteOr(velocitySource.vx) * this.options.topologyVelocityRetention,
-      vy: finiteOr(velocitySource.vy) * this.options.topologyVelocityRetention,
-      vz: finiteOr(velocitySource.vz) * this.options.topologyVelocityRetention,
-      ivx: finiteOr(velocitySource.ivx, finiteOr(velocitySource.vx)) * this.options.topologyVelocityRetention,
-      ivy: finiteOr(velocitySource.ivy, finiteOr(velocitySource.vy)) * this.options.topologyVelocityRetention,
-      ivz: finiteOr(velocitySource.ivz, finiteOr(velocitySource.vz)) * this.options.topologyVelocityRetention,
-    };
-  }
-
-  reseedClosedSurface() {
-    if (!this.options.reseedClosedSurfaceOnInit || this.triangles.length === 0 || this.nodes.length < 4) return;
-    const movable = this.nodes.filter((node) => inverseMass(node, this.options) > 0);
-    if (movable.length === 0) return;
-
-    const fixedRoot = this.nodes.find((node) => !this.options.ignoreFixedVertices && inverseMass(node, this.options) === 0) || this.nodes[0];
-    const center = vec(
-      finiteOr(fixedRoot?.x),
-      finiteOr(fixedRoot?.y),
-      finiteOr(fixedRoot?.z),
-    );
-    const radius = Math.max(
-      PHYSICS_CONFIG.linkDistance * 1.25,
-      PHYSICS_CONFIG.linkDistance * Math.sqrt(Math.max(1, this.nodes.length)) * 0.72,
-    );
-    const blend = Math.max(0, Math.min(1, this.options.reseedBlend ?? 1));
-    const ordered = movable.slice().sort((a, b) => (a.id ?? a.index) - (b.id ?? b.index));
-
-    for (let i = 0; i < ordered.length; i++) {
-      const node = ordered[i];
-      const direction = fibonacciDirection(i, ordered.length);
-      const target = {
-        x: center.x + direction.x * radius,
-        y: center.y + (direction.y + 0.35) * radius,
-        z: center.z + direction.z * radius,
-      };
-      node.x = finiteOr(node.x) * (1 - blend) + target.x * blend;
-      node.y = finiteOr(node.y) * (1 - blend) + target.y * blend;
-      node.z = finiteOr(node.z) * (1 - blend) + target.z * blend;
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      node.vx = 0;
-      node.vy = 0;
-      node.vz = 0;
-    }
-  }
-
-  buildLinks(links) {
-    const byId = new Map(this.nodes.map((node, index) => [node.id ?? index, index]));
-    const seen = new Set();
-    const result = [];
-    const endpointIndex = (endpoint) => {
-      const value = endpoint?.id ?? endpoint;
-      if (byId.has(value)) return byId.get(value);
-      return Number.isInteger(value) && value >= 0 && value < this.nodes.length ? value : -1;
-    };
-    for (const link of links || []) {
-      const a = endpointIndex(link.source);
-      const b = endpointIndex(link.target);
-      if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) continue;
-      const key = pairKey(a, b);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push({ a, b, restLength: PHYSICS_CONFIG.linkDistance, lambda: 0 });
-    }
-    return result;
-  }
-
-  buildGraphDistances(maxDepth = 2) {
-    const distances = Array.from({ length: this.nodes.length }, () => new Map());
-    const adjacency = new Map(this.nodes.map((_, index) => [index, []]));
-    for (const link of this.links) {
-      adjacency.get(link.a)?.push(link.b);
-      adjacency.get(link.b)?.push(link.a);
-    }
-    for (let start = 0; start < this.nodes.length; start++) {
-      distances[start].set(start, 0);
-      const queue = [{ index: start, distance: 0 }];
-      for (let cursor = 0; cursor < queue.length; cursor++) {
-        const item = queue[cursor];
-        if (item.distance >= maxDepth) continue;
-        for (const next of adjacency.get(item.index) || []) {
-          if (distances[start].has(next)) continue;
-          distances[start].set(next, item.distance + 1);
-          queue.push({ index: next, distance: item.distance + 1 });
-        }
+      for (let e = 0; e < eCount; e++) {
+        this.adjOffsets[this.edgeA[e] + 1]++;
+        this.adjOffsets[this.edgeB[e] + 1]++;
       }
-    }
-    return distances;
-  }
-
-  isLocalPair(a, b, maxDepth = 2) {
-    return (this.graphDistances[a]?.get(b) ?? Infinity) <= maxDepth;
-  }
-
-  isLocalEdgeTriangle(edgeA, edgeB, tri, maxDepth = 2) {
-    return this.isLocalPair(edgeA, tri.a, maxDepth)
-      || this.isLocalPair(edgeA, tri.b, maxDepth)
-      || this.isLocalPair(edgeA, tri.c, maxDepth)
-      || this.isLocalPair(edgeB, tri.a, maxDepth)
-      || this.isLocalPair(edgeB, tri.b, maxDepth)
-      || this.isLocalPair(edgeB, tri.c, maxDepth);
-  }
-
-  buildTriangles(indices) {
-    const orientedIndices = orientTriangleIndices(this.nodes, indices || []);
-    const triangles = [];
-    for (let i = 0; i + 2 < orientedIndices.length; i += 3) {
-      const a = orientedIndices[i];
-      const b = orientedIndices[i + 1];
-      const c = orientedIndices[i + 2];
-      if (!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(c)) continue;
-      if (a === b || b === c || a === c) continue;
-      if (!this.nodes[a] || !this.nodes[b] || !this.nodes[c]) continue;
-      triangles.push({
-        a,
-        b,
-        c,
-        restArea: targetTriangleArea(),
-        lambda: 0,
-      });
-    }
-    return triangles;
-  }
-
-  buildHinges() {
-    const edgeFaces = new Map();
-    this.triangles.forEach((tri, faceIndex) => {
-      for (const [a, b, opposite] of [[tri.a, tri.b, tri.c], [tri.b, tri.c, tri.a], [tri.c, tri.a, tri.b]]) {
-        const key = pairKey(a, b);
-        const bucket = edgeFaces.get(key) || [];
-        bucket.push({ faceIndex, opposite });
-        edgeFaces.set(key, bucket);
+      for (let i = 0; i < n; i++) {
+        this.adjOffsets[i + 1] += this.adjOffsets[i];
       }
-    });
-
-    const hinges = [];
-    for (const faces of edgeFaces.values()) {
-      if (faces.length !== 2) continue;
-      const a = faces[0].opposite;
-      const b = faces[1].opposite;
-      if (a === b) continue;
-      const linkedOpposites = this.linkPairs.has(pairCode(a, b, this.nodes.length));
-      const restLength = linkedOpposites
-        ? PHYSICS_CONFIG.linkDistance
-        : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      hinges.push({ a, b, restLength, lambda: 0 });
-    }
-    return hinges;
-  }
-
-  setAlpha(alpha) {
-    this.alpha = Math.max(this.alpha, Number(alpha) || 0);
-  }
-
-  restart(alpha = this.options.resetAlpha) {
-    this.setAlpha(alpha);
-  }
-
-  tick(steps = 1) {
-    const count = Math.max(1, Math.round(steps || 1));
-    let adjusted = 0;
-    for (let i = 0; i < count; i++) {
-      adjusted += this.step();
-    }
-    return {
-      positions: this.nodes.map((node) => ({ x: node.x, y: node.y, z: node.z })),
-      velocities: this.nodes.map((node) => ({ x: node.vx || 0, y: node.vy || 0, z: node.vz || 0 })),
-      adjusted,
-    };
-  }
-
-  step() {
-    const substeps = Math.max(1, Math.round(this.options.substeps || 1));
-    let adjusted = 0;
-    for (let substep = 0; substep < substeps; substep++) {
-      this.integrate();
-      this.resetLambdas();
-      for (let pass = 0; pass < Math.max(1, this.options.iterations); pass++) {
-        adjusted += this.solveEdges();
-        adjusted += this.solveAreas();
-        adjusted += this.solveHinges();
-        adjusted += this.solveVolume();
-        adjusted += this.solveCollisions(pass, Math.max(1, this.options.iterations));
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          adjusted += this.solveEdges();
-        }
+      const totalLinks = eCount * 2;
+      if (this.adjTargets.length < totalLinks) {
+        let cap = Math.max(128, this.adjTargets.length || 128);
+        while (cap < totalLinks) cap *= 2;
+        this.adjTargets = new Uint16Array(cap);
+        this.adjEdges = new Uint32Array(cap);
       }
-      this.applyCentroidAnchor();
-      this.applyGrowthPatchAnchors();
-      this.applyRootFrameAnchors();
-      const cleaned = this.cleanupIntersections(substep);
-      if (cleaned > 0) {
-        for (let edgePass = 0; edgePass < Math.max(1, this.options.finalEdgeIterations || 1); edgePass++) {
-          adjusted += this.solveEdges();
-        }
-        for (const node of this.nodes) {
-          node.px = node.x;
-          node.py = node.y;
-          node.pz = node.z;
-          node.ivx = 0;
-          node.ivy = 0;
-          node.ivz = 0;
-          node.vx = 0;
-          node.vy = 0;
-          node.vz = 0;
-        }
+      if (!this._adjCursor || this._adjCursor.length < n) {
+        this._adjCursor = new Uint32Array(this.capacity);
       }
-      this.updateVelocities();
-      this.dampAngularVelocityAroundRoot();
-    }
-    if (this.growthLockTicksRemaining > 0) {
-      this.growthLockTicksRemaining -= 1;
-      if (this.growthLockTicksRemaining === 0) {
-        for (const node of this.nodes) node.xpbdAnchor = null;
+      const cursor = this._adjCursor;
+      cursor.set(this.adjOffsets.subarray(0, n));
+      for (let e = 0; e < eCount; e++) {
+        const ia = this.edgeA[e];
+        const ib = this.edgeB[e];
+        const ca = cursor[ia]++;
+        this.adjTargets[ca] = ib;
+        this.adjEdges[ca] = e;
+        const cb = cursor[ib]++;
+        this.adjTargets[cb] = ia;
+        this.adjEdges[cb] = e;
       }
+
+      this._syncedRevision = hypergraph.topologyRevision;
     }
-    this.tickCount += 1;
-    this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
-    return adjusted;
-  }
 
-  applyCentroidAnchor() {
-    const strength = Math.max(0, Math.min(1, this.options.centroidAnchorStrength ?? 0));
-    if (strength <= 0 || this.nodes.length === 0) return;
-    const center = this.currentCenter();
-    const correction = mul(sub(this.anchorCenter, center), strength);
-    for (const node of this.nodes) {
-      if (inverseMass(node, this.options) <= 0) continue;
-      node.x += correction.x;
-      node.y += correction.y;
-      node.z += correction.z;
+    // Root-distance gradients define a local growth axis. Anisotropy
+    // lengthens longitudinal bonds at the expense of transverse bonds.
+    hypergraph.computeRootDistances();
+    const hopArr = hypergraph._cachedRootDistArray;
+    const cellsByIdx = this._cellsByIndex;
+    const turgor = this.turgor;
+    const edgeA = this.edgeA;
+    const edgeB = this.edgeB;
+    const edgeRest = this.edgeRest;
+    for (let e = 0; e < this.edgeCount; e++) {
+      const ia = edgeA[e];
+      const ib = edgeB[e];
+      const cA = cellsByIdx[ia];
+      const cB = cellsByIdx[ib];
+      const scaleA = cA ? cA.morphogenesis.edgeScale : 1.0;
+      const scaleB = cB ? cB.morphogenesis.edgeScale : 1.0;
+      const axial = hopArr[cA.id] !== hopArr[cB.id];
+      const ratio = (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) * 0.5;
+      const swelling = 0.65 + 0.175 * (turgor[ia] + turgor[ib]);
+      edgeRest[e] = L * swelling * (scaleA + scaleB) * 0.5 * (axial ? ratio : 1 / ratio);
+    }
+
+    // 2. Compute frustration-free cross-hinge rest spans from actual triangle edge lengths!
+    const minBase = L * 0.2;
+    const hingeA = this.hingeA;
+    const hingeB = this.hingeB;
+    const hingeC = this.hingeC;
+    const hingeD = this.hingeD;
+    const hingeRest = this.hingeRest;
+    if (!this.hingeTheta || this.hingeTheta.length < this.hingeCount) this.hingeTheta = new Float32Array(this.hingeCount);
+    const hingeTheta = this.hingeTheta;
+    for (let h = 0; h < this.hingeCount; h++) {
+      const a = hingeA[h];
+      const b = hingeB[h];
+      const c = hingeC[h];
+      const d = hingeD[h];
+      const base = Math.max(minBase, this._getEdgeRest(a, b, L));
+      const ac = this._getEdgeRest(a, c, L);
+      const bc = this._getEdgeRest(b, c, L);
+      const ad = this._getEdgeRest(a, d, L);
+      const bd = this._getEdgeRest(b, d, L);
+
+      const inv2Base = 0.5 / base;
+      const alongC = (base * base + ac * ac - bc * bc) * inv2Base;
+      const alongD = (base * base + ad * ad - bd * bd) * inv2Base;
+      const hSum = Math.sqrt(Math.max(0, ac * ac - alongC * alongC)) + Math.sqrt(Math.max(0, ad * ad - alongD * alongD));
+      const dAlong = alongC - alongD;
+      const flatSpan = Math.sqrt(hSum * hSum + dAlong * dAlong);
+
+      const cC = cellsByIdx[c];
+      const cD = cellsByIdx[d];
+      const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
+      // Gentle dihedral fold angle without buckling edges
+      hingeRest[h] = flatSpan * clamp(0.92 - Math.abs(curve) * 0.22, 0.68, 0.98);
+      // Signed rest dihedral for CPU bending (hingeRest stays for the GPU path).
+      hingeTheta[h] = HINGE_BASE_ANGLE + curve * HINGE_CURVE_GAIN;
     }
   }
 
-  applyGrowthPatchAnchors() {
-    if (this.growthLockTicksRemaining <= 0) return;
-    const strength = Math.max(0, Math.min(1, this.options.growthPatchAnchorStrength ?? 0));
-    if (strength <= 0) return;
-    for (const node of this.nodes) {
-      if (!node.xpbdAnchor || inverseMass(node, this.options) <= 0) continue;
-      node.x += (node.xpbdAnchor.x - node.x) * strength;
-      node.y += (node.xpbdAnchor.y - node.y) * strength;
-      node.z += (node.xpbdAnchor.z - node.z) * strength;
-    }
-  }
+  // Establish the next developmental pose before resuming idle integration.
+  // anchorCount: vertices that already existed before this growth step. They
+  // are pulled back toward their previous reference each iteration, so a
+  // division reshapes its neighbourhood while the rest of the tissue drifts
+  // gradually across steps instead of jumping every season.
+  step(iterations = 14, { lightDirectionY = 1.0, anchorCount = 0, anchorStrength = GROWTH_ANCHOR } = {}) {
+    const n = this.count;
+    if (n <= 1) return;
 
-  applyRootFrameAnchors() {
-    const strength = Math.max(0, Math.min(1, this.options.rootFrameAnchorStrength ?? 0));
-    if (strength <= 0) return;
-    for (const node of this.nodes) {
-      if (!node.rootFrameAnchor || inverseMass(node, this.options) <= 0) continue;
-      node.x += (node.rootFrameAnchor.x - node.x) * strength;
-      node.y += (node.rootFrameAnchor.y - node.y) * strength;
-      node.z += (node.rootFrameAnchor.z - node.z) * strength;
-    }
-  }
-
-  resetLambdas() {
-    for (const edge of this.links) edge.lambda = 0;
-    for (const tri of this.triangles) tri.lambda = 0;
-    for (const hinge of this.hinges) hinge.lambda = 0;
-    this.volumeLambda = 0;
-  }
-
-  integrate() {
-    const dt = this.options.dt;
-    const maxVelocity = this.options.maxVelocity;
-    for (const node of this.nodes) {
-      node.px = node.x;
-      node.py = node.y;
-      node.pz = node.z;
-      if (inverseMass(node, this.options) <= 0) {
-        node.x = finiteOr(node.fx, node.x);
-        node.y = finiteOr(node.fy, node.y);
-        node.z = finiteOr(node.fz, node.z);
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
-        continue;
+    this.lightDirectionY = lightDirectionY;
+    const anchored = Math.min(anchorCount, n);
+    let ax = null, ay = null, az = null;
+    if (anchored > 1 && anchorStrength > 0) {
+      if (!this._anchorX || this._anchorX.length < anchored) {
+        this._anchorX = new Float32Array(this.capacity);
+        this._anchorY = new Float32Array(this.capacity);
+        this._anchorZ = new Float32Array(this.capacity);
       }
-      const mass = finiteOr(node.mass, 1);
-      const gravityScale = Math.max(0, finiteOr(this.options.gravityStrength, 0))
-        / Math.max(1e-9, PHYSICS_CONFIG.xpbd.gravityStrength);
-      const gravity = (PHYSICS_CONFIG.gravityBase + mass * PHYSICS_CONFIG.gravityMassInfluence) * gravityScale * this.alpha;
-      node.ivx = finiteOr(node.ivx, finiteOr(node.vx));
-      node.ivy = finiteOr(node.ivy, finiteOr(node.vy));
-      node.ivz = finiteOr(node.ivz, finiteOr(node.vz));
-      node.ivy += (PHYSICS_CONFIG.gravityY - node.y) * gravity;
-      node.y += (PHYSICS_CONFIG.gravityY - node.y) * (this.options.gravityPositionBias || 0) * gravityScale * this.alpha;
-      const speed = Math.hypot(node.ivx, node.ivy, node.ivz);
-      if (speed > maxVelocity) {
-        const scale = maxVelocity / speed;
-        node.ivx *= scale;
-        node.ivy *= scale;
-        node.ivz *= scale;
-      }
-      node.x += node.ivx * dt * 60;
-      node.y += node.ivy * dt * 60;
-      node.z += node.ivz * dt * 60;
+      this._anchorX.set(this.px.subarray(0, anchored));
+      this._anchorY.set(this.py.subarray(0, anchored));
+      this._anchorZ.set(this.pz.subarray(0, anchored));
+      ax = this._anchorX;
+      ay = this._anchorY;
+      az = this._anchorZ;
     }
-  }
+    const { px, py, pz } = this;
+    const totalIters = Math.max(4, iterations * 3);
+    for (let iter = 0; iter < totalIters; iter++) {
+      const progress = iter / Math.max(1, totalIters - 1);
+      const alpha = 1.0 - progress * 0.88;
 
-  updateVelocities() {
-    const damping = this.options.velocityDamping;
-    const outputScale = this.alpha < 0.05 ? Math.max(0.05, this.alpha / 0.05) : 1;
-    const rootFrameVelocityDamping = Math.max(0, Math.min(1, this.options.rootFrameVelocityDamping ?? 0));
-    const invDt = 1 / this.options.dt / 60;
-    for (const node of this.nodes) {
-      if (inverseMass(node, this.options) <= 0) continue;
-      node.ivx = (node.x - node.px) * invDt * damping;
-      node.ivy = (node.y - node.py) * invDt * damping;
-      node.ivz = (node.z - node.pz) * invDt * damping;
-      if (node.rootFrame && rootFrameVelocityDamping > 0) {
-        node.ivx *= 1 - rootFrameVelocityDamping;
-        node.ivy *= 1 - rootFrameVelocityDamping;
-        node.ivz *= 1 - rootFrameVelocityDamping;
-      }
-      node.vx = node.ivx * outputScale;
-      node.vy = node.ivy * outputScale;
-      node.vz = node.ivz * outputScale;
-    }
-  }
-
-  dampAngularVelocityAroundRoot() {
-    const damping = Math.max(0, Math.min(1, this.options.angularDampingAroundRoot ?? 0));
-    if (damping <= 0) return;
-    const frameNodes = this.nodes.filter((node) => node.rootFrame);
-    const anchorNodes = frameNodes.length >= 3
-      ? frameNodes
-      : this.nodes.filter((node) => nodeIsFixed(node, this.options));
-    if (anchorNodes.length === 0) return;
-    const origin = mul(anchorNodes.reduce((acc, node) => add(acc, vec(
-      finiteOr(node.x),
-      finiteOr(node.y),
-      finiteOr(node.z),
-    )), vec(0, 0, 0)), 1 / anchorNodes.length);
-    const fixedSet = new Set(this.nodes.filter((node) => nodeIsFixed(node, this.options)));
-    for (const node of this.nodes) {
-      if (fixedSet.has(node) || inverseMass(node, this.options) <= 0) continue;
-      const radial = sub(node, origin);
-      const radius2 = dot(radial, radial);
-      if (radius2 < 1e-9) continue;
-      const velocity = vec(
-        finiteOr(node.ivx, finiteOr(node.vx)),
-        finiteOr(node.ivy, finiteOr(node.vy)),
-        finiteOr(node.ivz, finiteOr(node.vz)),
-      );
-      const radialVelocity = mul(radial, dot(velocity, radial) / radius2);
-      const tangentialVelocity = sub(velocity, radialVelocity);
-      node.ivx = radialVelocity.x + tangentialVelocity.x * (1 - damping);
-      node.ivy = radialVelocity.y + tangentialVelocity.y * (1 - damping);
-      node.ivz = radialVelocity.z + tangentialVelocity.z * (1 - damping);
-      const outputScale = this.alpha < 0.05 ? Math.max(0.05, this.alpha / 0.05) : 1;
-      node.vx = node.ivx * outputScale;
-      node.vy = node.ivy * outputScale;
-      node.vz = node.ivz * outputScale;
-    }
-  }
-
-  solveEdges() {
-    let adjusted = 0;
-    for (const edge of this.links) {
-      const a = this.nodes[edge.a];
-      const b = this.nodes[edge.b];
-      let delta = sub(b, a);
-      let len = length(delta);
-      if (len < 1e-9) {
-        delta = deterministicDirection(edge.a, edge.b);
-        len = 1;
-      }
-      const constraint = len - edge.restLength;
-      const result = applyConstraint(
-        this.nodes,
-        [edge.a, edge.b],
-        [mul(delta, -1 / len), mul(delta, 1 / len)],
-        constraint,
-        this.options.edgeCompliance,
-        this.options.dt,
-        1,
-        edge.lambda || 0,
-      );
-      edge.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveAreas() {
-    let adjusted = 0;
-    for (const tri of this.triangles) {
-      const a = this.nodes[tri.a];
-      const b = this.nodes[tri.b];
-      const c = this.nodes[tri.c];
-      const normal = cross(sub(b, a), sub(c, a));
-      const area = 0.5 * length(normal);
-      if (area < 1e-9) continue;
-      const unit = normalize(normal);
-      const ga = mul(cross(sub(b, c), unit), 0.5);
-      const gb = mul(cross(sub(c, a), unit), 0.5);
-      const gc = mul(cross(sub(a, b), unit), 0.5);
-      const result = applyConstraint(
-        this.nodes,
-        [tri.a, tri.b, tri.c],
-        [ga, gb, gc],
-        area - tri.restArea,
-        this.options.areaCompliance,
-        this.options.dt,
-        this.options.areaStiffness,
-        tri.lambda || 0,
-      );
-      tri.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveHinges() {
-    let adjusted = 0;
-    for (const hinge of this.hinges) {
-      const a = this.nodes[hinge.a];
-      const b = this.nodes[hinge.b];
-      const delta = sub(b, a);
-      const len = length(delta);
-      if (len < 1e-9) continue;
-      const result = applyConstraint(
-        this.nodes,
-        [hinge.a, hinge.b],
-        [mul(delta, -1 / len), mul(delta, 1 / len)],
-        len - hinge.restLength,
-        this.options.bendingCompliance,
-        this.options.dt,
-        this.options.bendingStiffness,
-        hinge.lambda || 0,
-      );
-      hinge.lambda = result.lambda;
-      adjusted += result.adjusted;
-    }
-    return adjusted;
-  }
-
-  solveVolume() {
-    if (this.triangles.length === 0 || Math.abs(this.restVolume) < 1e-9) return 0;
-    const gradients = this.nodes.map(() => vec(0, 0, 0));
-    for (const tri of this.triangles) {
-      const a = this.nodes[tri.a];
-      const b = this.nodes[tri.b];
-      const c = this.nodes[tri.c];
-      gradients[tri.a] = add(gradients[tri.a], mul(cross(b, c), 1 / 6));
-      gradients[tri.b] = add(gradients[tri.b], mul(cross(c, a), 1 / 6));
-      gradients[tri.c] = add(gradients[tri.c], mul(cross(a, b), 1 / 6));
-    }
-    const result = applyConstraint(
-      this.nodes,
-      this.nodes.map((_, index) => index),
-      gradients,
-      signedVolume(this.nodes, this.triangles) - this.restVolume,
-      this.options.volumeCompliance,
-      this.options.dt,
-      this.options.volumeStiffness,
-      this.volumeLambda || 0,
-    );
-    this.volumeLambda = result.lambda;
-    return result.adjusted;
-  }
-
-  solveCollisions(pass, totalPasses) {
-    let adjusted = 0;
-    if (pass <= 1) {
-      adjusted += this.solveVertexSeparation();
-      adjusted += this.solveVertexFaceCollisions();
-      adjusted += this.solveEdgeEdgeCollisions();
-    }
-    if (pass % 4 === 0 || pass >= totalPasses - 1) {
-      adjusted += this.solveIntersectionRepairs();
-    }
-    return adjusted;
-  }
-
-  solveVertexSeparation() {
-    const stride = this.nodes.length;
-    const ignoredPairs = new Set(this.links.map((link) => pairCode(link.a, link.b, stride)));
-    return separateVertices(this.nodes, {
-      minDistance: this.options.collisionThickness,
-      iterations: 1,
-      ignoredPairs,
-      ignoredPairStride: stride,
-    }).adjusted;
-  }
-
-  solveVertexFaceCollisions() {
-    const maxNodes = this.options.maxCollisionVertices;
-    if (this.nodes.length > maxNodes || this.triangles.length === 0) return 0;
-
-    const thickness = this.options.collisionThickness;
-    const thickness2 = thickness * thickness;
-    const maxTests = this.options.maxVertexFaceTests;
-    let tests = 0;
-    let adjusted = 0;
-
-    for (let i = 0; i < this.nodes.length; i++) {
-      const p = this.nodes[i];
-      if (inverseMass(p, this.options) <= 0) continue;
-      for (const tri of this.triangles) {
-        if (tests++ > maxTests) return adjusted;
-        if (i === tri.a || i === tri.b || i === tri.c) continue;
-        if (this.isLocalPair(i, tri.a) || this.isLocalPair(i, tri.b) || this.isLocalPair(i, tri.c)) continue;
-        const a = this.nodes[tri.a];
-        const b = this.nodes[tri.b];
-        const c = this.nodes[tri.c];
-        const closest = closestPointOnTriangle(p, a, b, c);
-        const delta = sub(p, closest);
-        const dist2 = dot(delta, delta);
-        if (dist2 >= thickness2) continue;
-
-        const normal = dist2 > 1e-12 ? normalize(delta) : normalize(cross(sub(b, a), sub(c, a)));
-        const constraint = Math.sqrt(Math.max(dist2, 1e-12)) - thickness;
-        const result = applyConstraint(
-          this.nodes,
-          [i],
-          [normal],
-          constraint,
-          this.options.collisionCompliance,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  solveEdgeEdgeCollisions() {
-    if (this.nodes.length > this.options.maxCollisionVertices || this.links.length < 2) return 0;
-    const thickness = this.options.collisionThickness;
-    const thickness2 = thickness * thickness;
-    const maxTests = this.options.maxEdgeEdgeTests;
-    let tests = 0;
-    let adjusted = 0;
-
-    for (let i = 0; i < this.links.length; i++) {
-      const e1 = this.links[i];
-      const a = this.nodes[e1.a];
-      const b = this.nodes[e1.b];
-      if (!a || !b) continue;
-
-      for (let j = i + 1; j < this.links.length; j++) {
-        if (tests++ > maxTests) return adjusted;
-        const e2 = this.links[j];
-        if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
-        const c = this.nodes[e2.a];
-        const d = this.nodes[e2.b];
-        if (!c || !d) continue;
-
-        const { s, t } = segmentClosestParameters(a, b, c, d);
-        const p = add(a, mul(sub(b, a), s));
-        const q = add(c, mul(sub(d, c), t));
-        const delta = sub(p, q);
-        const dist2 = dot(delta, delta);
-        if (dist2 >= thickness2) continue;
-
-        const normal = dist2 > 1e-12 ? normalize(delta) : deterministicDirection(e1.a + e1.b, e2.a + e2.b);
-        const constraint = Math.sqrt(Math.max(dist2, 1e-12)) - thickness;
-        const result = applyConstraint(
-          this.nodes,
-          [e1.a, e1.b, e2.a, e2.b],
-          [
-            mul(normal, 1 - s),
-            mul(normal, s),
-            mul(normal, -(1 - t)),
-            mul(normal, -t),
-          ],
-          constraint,
-          this.options.collisionCompliance,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  solveIntersectionRepairs() {
-    if (this.triangles.length === 0 || this.links.length === 0) return 0;
-    const maxTests = this.options.maxIntersectionRepairTests;
-    const strength = Math.max(0, Math.min(1, this.options.intersectionRepairStrength ?? 0));
-    if (strength <= 0) return 0;
-
-    let tests = 0;
-    let adjusted = 0;
-    const pushDistance = PHYSICS_CONFIG.linkDistance * 0.15 * strength;
-
-    for (const link of this.links) {
-      const p0 = this.nodes[link.a];
-      const p1 = this.nodes[link.b];
-      if (!p0 || !p1) continue;
-
-      for (const tri of this.triangles) {
-        if (tests++ > maxTests) return adjusted;
-        if (tri.a === link.a || tri.a === link.b || tri.b === link.a || tri.b === link.b || tri.c === link.a || tri.c === link.b) continue;
-        if (this.isLocalEdgeTriangle(link.a, link.b, tri)) continue;
-        const a = this.nodes[tri.a];
-        const b = this.nodes[tri.b];
-        const c = this.nodes[tri.c];
-        const hit = segmentTriangleIntersection(p0, p1, a, b, c);
-        if (!hit) continue;
-
-        let normal = hit.normal;
-        const midpoint = mul(add(p0, p1), 0.5);
-        const triCenter = mul(add(add(a, b), c), 1 / 3);
-        if (dot(sub(midpoint, triCenter), normal) < 0) normal = mul(normal, -1);
-
-        const edgeGrad = normal;
-        const triGrad = mul(normal, -1);
-        const result = applyConstraint(
-          this.nodes,
-          [link.a, link.b, tri.a, tri.b, tri.c],
-          [
-            mul(edgeGrad, 0.5),
-            mul(edgeGrad, 0.5),
-            mul(triGrad, 1 / 3),
-            mul(triGrad, 1 / 3),
-            mul(triGrad, 1 / 3),
-          ],
-          -pushDistance,
-          0,
-          this.options.dt,
-        );
-        adjusted += result.adjusted;
-      }
-    }
-    return adjusted;
-  }
-
-  cleanupIntersections(substep = 0) {
-    const passes = Math.max(0, Math.round(this.options.finalIntersectionCleanupPasses || 0));
-    if (passes <= 0 || this.triangles.length === 0 || this.links.length === 0) return 0;
-    const interval = Math.max(1, Math.round(this.options.finalIntersectionCleanupInterval || 1));
-    if (substep !== 0 || this.tickCount % interval !== 0) return 0;
-    const distance = PHYSICS_CONFIG.linkDistance * Math.max(0, this.options.finalIntersectionCleanupDistance || 0);
-    let totalRepaired = 0;
-
-    for (let pass = 0; pass < passes; pass++) {
-      let repaired = 0;
-      const repairedNodes = new Set();
-      for (const link of this.links) {
-        const p0 = this.nodes[link.a];
-        const p1 = this.nodes[link.b];
-        if (!p0 || !p1) continue;
-        for (const tri of this.triangles) {
-          if (tri.a === link.a || tri.a === link.b || tri.b === link.a || tri.b === link.b || tri.c === link.a || tri.c === link.b) continue;
-          if (this.isLocalEdgeTriangle(link.a, link.b, tri)) continue;
-          const a = this.nodes[tri.a];
-          const b = this.nodes[tri.b];
-          const c = this.nodes[tri.c];
-          const hit = segmentTriangleIntersection(p0, p1, a, b, c);
-          if (!hit) continue;
-          let normal = hit.normal;
-          const midpoint = mul(add(p0, p1), 0.5);
-          const triCenter = mul(add(add(a, b), c), 1 / 3);
-          if (dot(sub(midpoint, triCenter), normal) < 0) normal = mul(normal, -1);
-
-          const edgeMove = mul(normal, distance * 0.5);
-          const triMove = mul(normal, -distance / 3);
-          for (const node of [p0, p1]) {
-            if (inverseMass(node, this.options) <= 0) continue;
-            node.x += edgeMove.x;
-            node.y += edgeMove.y;
-            node.z += edgeMove.z;
-            repairedNodes.add(node);
+      this.applyTropism(alpha * this.baseEdgeLength / 30);
+      if (ax) {
+        // Decay anchor to 0 on the final iterations so constraints finish cleanly.
+        const pull = anchorStrength * Math.max(0, 1 - progress * 1.25);
+        if (pull > 1e-4) {
+          for (let i = 1; i < anchored; i++) {
+            px[i] += (ax[i] - px[i]) * pull;
+            py[i] += (ay[i] - py[i]) * pull;
+            pz[i] += (az[i] - pz[i]) * pull;
           }
-          for (const node of [a, b, c]) {
-            if (inverseMass(node, this.options) <= 0) continue;
-            node.x += triMove.x;
-            node.y += triMove.y;
-            node.z += triMove.z;
-            repairedNodes.add(node);
-          }
-          repaired++;
         }
       }
-      totalRepaired += repaired;
-      if (repaired === 0) return totalRepaired;
-      for (const node of repairedNodes) {
-        node.px = node.x;
-        node.py = node.y;
-        node.pz = node.z;
-        node.ivx = 0;
-        node.ivy = 0;
-        node.ivz = 0;
-        node.vx = 0;
-        node.vy = 0;
-        node.vz = 0;
+      this.projectConstraints(alpha, iter % 2 === 0 || iter === totalIters - 1, 1, 3);
+    }
+    this._poseRevision++;
+  }
+
+  applyTropism(forceScale) {
+    const lightDirectionY = this.lightDirectionY ?? 1;
+    const { px, py, pz, invMass, tropism, turgor, count } = this;
+    const rim = this.ledgeRadius + 0.08;
+    const coreR = this.baseEdgeLength * 1.4;
+    for (let i = 1; i < count; i++) {
+      const w = invMass[i];
+      if (w === 0) continue;
+      const trop = tropism[i];
+      const turg = turgor[i];
+      const x = px[i];
+      const y = py[i];
+      const z = pz[i];
+      const r = Math.sqrt(x * x + z * z);
+
+      // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift
+      const grav = 0.09 + 0.14 * (1 - turg) + 0.11 * r;
+      const head = 1 / (1 + Math.max(0, y) * 0.55);
+      const upLift = (0.42 + Math.max(0, trop) * 0.96) * lightDirectionY * (0.40 + 0.60 * turg) * Math.min(1.12, w) * head;
+      const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
+
+      if (weeping <= 0) {
+        py[i] = y + forceScale * (upLift - grav);
+        if (r > 1e-4) {
+          const spread = (forceScale * 0.12 / (1 + r * 1.1)) / r;
+          px[i] = x + x * spread;
+          pz[i] = z + z * spread;
+        }
+      } else {
+        // Blend the arching (inside) and trailing (outside) loads across a
+        // band around the rim. A hard switch makes rim vertices chatter forever.
+        const uprightVy = upLift - grav;
+        const edge = clamp((r - rim + RIM_BAND) / (2 * RIM_BAND), 0, 1);
+        const outer = edge * edge * (3 - 2 * edge);
+        let weepVx = 0;
+        let weepVz = 0;
+        let weepVy = 0;
+        if (outer < 1) {
+          const inner = 1 - outer;
+          const rx = r > 1e-4 ? x / r : Math.cos(i * 2.4);
+          const rz = r > 1e-4 ? z / r : Math.sin(i * 2.4);
+          const archFade = (0.45 + 0.55 * (1 - r / rim)) * inner;
+          weepVx = rx * 0.92 * archFade;
+          weepVz = rz * 0.92 * archFade;
+          weepVy = (0.14 * turg - grav * 0.42) * inner;
+        }
+        if (outer > 0) {
+          const s = (0.08 / (1 + (r - rim) * 2.5)) / r * outer;
+          weepVx += x * s;
+          weepVz += z * s;
+          weepVy += (trop * 1.05 - grav) * outer;
+        }
+        px[i] = x + forceScale * weeping * weepVx;
+        pz[i] = z + forceScale * weeping * weepVz;
+        py[i] = y + forceScale * ((1 - weeping) * uprightVy + weeping * weepVy);
       }
     }
-    return totalRepaired;
+  }
+
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1) {
+    const n = this.count;
+    const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
+
+    // 2. Signed dihedral bending + deep-fold recovery FIRST (soft enough not to
+    // fight target edge lengths on high-valence biological saddles/ruffles).
+    if (hingeCount) this._bendHinges(strength * 0.05, strength * FOLD_STIFFNESS);
+
+    // 3. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
+    if (separate && this._syncedRevision !== -1) {
+      this._separate(strength * .32 * (.35 + alpha * .65) * separationScale);
+    }
+
+    // 4. Structural edge distance constraints AFTER bending/separation so target
+    // edge length always has final authority over mesh geometry.
+    const edgeStiff = Math.min(0.95, strength * 0.92);
+    for (let pass = 0; pass < edgePasses; pass++) {
+      for (let e = 0; e < edgeCount; e++) {
+        const a = edgeA[e];
+        const b = edgeB[e];
+        const wA = invMass[a];
+        const wB = invMass[b];
+        const wSum = wA + wB;
+        if (wSum === 0) continue;
+
+        const dx = px[b] - px[a];
+        const dy = py[b] - py[a];
+        const dz = pz[b] - pz[a];
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist < 1e-6) continue;
+
+        const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
+        const cA = corr * wA;
+        const cB = corr * wB;
+        px[a] += dx * cA;
+        py[a] += dy * cA;
+        pz[a] += dz * cA;
+        px[b] -= dx * cB;
+        py[b] -= dy * cB;
+        pz[b] -= dz * cB;
+      }
+    }
+
+    // 5. Stone planter basin, masonry wall cascade boundary & surrounding architectural colliders
+    px[0] = 0;
+    py[0] = 0.02;
+    pz[0] = 0;
+    const boxCount = this._cullEnvironmentBoxes();
+    const boxes = this._localBoxes;
+    const anchorX = this.reference ? this.reference.lastX : this.prevPx;
+    const anchorY = this.reference ? this.reference.lastY : this.prevPy;
+    const anchorZ = this.reference ? this.reference.lastZ : this.prevPz;
+    for (let i = 1; i < n; i++) {
+      this._clampPoint(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i], boxes, boxCount);
+      px[i] = this._clampedX;
+      py[i] = this._clampedY;
+      pz[i] = this._clampedZ;
+    }
+
+    // 5b. Structural edge-span collision pushout so triangles drape over stone corners, curbs, and roofs
+    if (boxCount > 0) {
+      const safeR2 = this.envSafeRadiusSq;
+      const sampleCount = strength > 0.5 ? 3 : 1;
+      for (let e = 0; e < edgeCount; e++) {
+        const a = edgeA[e];
+        const b = edgeB[e];
+        if (a === 0 || b === 0) continue;
+        const wA = invMass[a];
+        const wB = invMass[b];
+        if (wA + wB === 0) continue;
+        // The safe crown cylinder is convex: spans with both ends inside it
+        // cannot sample a collider.
+        const ax = px[a], ay = py[a], az = pz[a];
+        const bx = px[b], by = py[b], bz = pz[b];
+        if (ay >= 0.09 && by >= 0.09 && ax * ax + az * az < safeR2 && bx * bx + bz * bz < safeR2) continue;
+        // Samples lie inside the span's bounds: skip spans touching no box.
+        const sMinX = ax < bx ? ax : bx, sMaxX = ax < bx ? bx : ax;
+        const sMinY = ay < by ? ay : by, sMaxY = ay < by ? by : ay;
+        const sMinZ = az < bz ? az : bz, sMaxZ = az < bz ? bz : az;
+        let touches = false;
+        for (let k = 0; k < boxCount; k++) {
+          const o = k * 7;
+          if (sMaxX > boxes[o] && sMinX < boxes[o + 3] && sMaxY > boxes[o + 1] && sMinY < boxes[o + 4]
+            && sMaxZ > boxes[o + 2] && sMinZ < boxes[o + 5]) { touches = true; break; }
+        }
+        if (!touches) continue;
+
+        for (let sIdx = 0; sIdx < sampleCount; sIdx++) {
+          const t = sampleCount === 1 ? 0.5 : (sIdx + 1) * 0.25;
+          const mx = px[a] + (px[b] - px[a]) * t;
+          const my = py[a] + (py[b] - py[a]) * t;
+          const mz = pz[a] + (pz[b] - pz[a]) * t;
+          if (my >= 0.09 && mx * mx + mz * mz < safeR2) continue;
+
+          for (let k = 0; k < boxCount; k++) {
+            const o = k * 7;
+            const minX = boxes[o];
+            if (mx <= minX) continue;
+            const maxX = boxes[o + 3];
+            if (mx >= maxX) continue;
+            const minY = boxes[o + 1];
+            if (my <= minY) continue;
+            const maxY = boxes[o + 4];
+            if (my >= maxY) continue;
+            const minZ = boxes[o + 2];
+            if (mz <= minZ) continue;
+            const maxZ = boxes[o + 5];
+            if (mz >= maxZ) continue;
+
+            let best = mx - minX;
+            let axis = 0;
+            const dxHi = maxX - mx;
+            if (dxHi < best) { best = dxHi; axis = 1; }
+            if (boxes[o + 6] > 0.5) {
+              const dyLo = my - minY;
+              if (dyLo < best) { best = dyLo; axis = 2; }
+            }
+            const dyHi = maxY - my;
+            if (dyHi < best) { best = dyHi; axis = 3; }
+            const dzLo = mz - minZ;
+            if (dzLo < best) { best = dzLo; axis = 4; }
+            const dzHi = maxZ - mz;
+            if (dzHi < best) { best = dzHi; axis = 5; }
+
+            let ox = 0, oy = 0, oz = 0;
+            if (axis === 0) ox = -best;
+            else if (axis === 1) ox = best;
+            else if (axis === 2) oy = -best;
+            else if (axis === 3) oy = best;
+            else if (axis === 4) oz = -best;
+            else oz = best;
+
+            const bA = 1 - t;
+            const bB = t;
+            if (wA > 0) { px[a] += ox * bA; py[a] += oy * bA; pz[a] += oz * bA; }
+            if (wB > 0) { px[b] += ox * bB; py[b] += oy * bB; pz[b] += oz * bB; }
+          }
+        }
+      }
+    }
+  }
+
+  // Keep only architectural boxes near the live tissue, preserving their order.
+  // Returns 0 when every vertex sits inside the safe crown cylinder, since
+  // neither vertices nor spans between them can then be tested against boxes.
+  _cullEnvironmentBoxes() {
+    const total = this.envBoxCount;
+    if (total === 0) return 0;
+    const { px, py, pz, count, envBoxes, envSafeRadiusSq } = this;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    let exposed = false;
+    for (let i = 1; i < count; i++) {
+      const x = px[i], y = py[i], z = pz[i];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+      if (!exposed && !(y >= 0.09 && x * x + z * z < envSafeRadiusSq)) exposed = true;
+    }
+    if (!exposed) return 0;
+    const m = BOX_CULL_MARGIN;
+    minX -= m; minY -= m; minZ -= m;
+    maxX += m; maxY += m; maxZ += m;
+    if (!this._localBoxes || this._localBoxes.length < total * 7) this._localBoxes = new Float32Array(total * 7);
+    const out = this._localBoxes;
+    let kept = 0;
+    for (let b = 0; b < total; b++) {
+      const o = b * 7;
+      if (envBoxes[o] >= maxX || envBoxes[o + 3] <= minX
+        || envBoxes[o + 1] >= maxY || envBoxes[o + 4] <= minY
+        || envBoxes[o + 2] >= maxZ || envBoxes[o + 5] <= minZ) continue;
+      const d = kept * 7;
+      for (let k = 0; k < 7; k++) out[d + k] = envBoxes[o + k];
+      kept++;
+    }
+    return kept;
+  }
+
+  // Signed dihedral of hinge h: positive = convex (outward fold), negative =
+  // inward crease. Faces are (a, b, c) and (b, a, d), both outward-oriented.
+  hingeAngle(h) {
+    const a = this.hingeA[h], b = this.hingeB[h], c = this.hingeC[h], d = this.hingeD[h];
+    const { px, py, pz } = this;
+    const ex = px[b] - px[a], ey = py[b] - py[a], ez = pz[b] - pz[a];
+    const acx = px[c] - px[a], acy = py[c] - py[a], acz = pz[c] - pz[a];
+    const adx = px[d] - px[a], ady = py[d] - py[a], adz = pz[d] - pz[a];
+    // n1 = e x ac, n2 = ad x e (outward for (a,b,c) and (b,a,d))
+    const n1x = ey * acz - ez * acy, n1y = ez * acx - ex * acz, n1z = ex * acy - ey * acx;
+    const n2x = ady * ez - adz * ey, n2y = adz * ex - adx * ez, n2z = adx * ey - ady * ex;
+    const cx = n1y * n2z - n1z * n2y, cy = n1z * n2x - n1x * n2z, cz = n1x * n2y - n1y * n2x;
+    const el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
+    return Math.atan2((cx * ex + cy * ey + cz * ez) / el, n1x * n2x + n1y * n2y + n1z * n2z);
+  }
+
+  // Fused signed dihedral bending (Bridson et al. 2003 gradients).
+  // Computes edge, face normals and dihedral angle ONCE per hinge, then skips
+  // hinges inside the dead-band (and above FOLD_LIMIT). Combines bending and
+  // fold recovery in a single projection when a hinge is creased inward.
+  _bendHinges(stiffness, foldStiffness) {
+    const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD, hingeTheta, hingeCount } = this;
+    if (!hingeA || !hingeTheta || (stiffness <= 0 && foldStiffness <= 0)) return;
+    for (let h = 0; h < hingeCount; h++) {
+      const x3 = hingeA[h], x4 = hingeB[h], x1 = hingeC[h], x2 = hingeD[h];
+      const w1 = invMass[x1], w2 = invMass[x2], w3 = invMass[x3], w4 = invMass[x4];
+      if ((w1 + w2 + w3 + w4) === 0) continue;
+
+      const x3x = px[x3], x3y = py[x3], x3z = pz[x3];
+      const ex = px[x4] - x3x, ey = py[x4] - x3y, ez = pz[x4] - x3z;
+      const el2 = ex * ex + ey * ey + ez * ez;
+      if (el2 < 1e-12) continue;
+
+      const a1x = px[x1] - x3x, a1y = py[x1] - x3y, a1z = pz[x1] - x3z;
+      const b2x = px[x2] - x3x, b2y = py[x2] - x3y, b2z = pz[x2] - x3z;
+      // N1 = e x a1 (= (x1-x3) x (x1-x4)), N2 = b2 x e (= (x2-x4) x (x2-x3))
+      const N1x = ey * a1z - ez * a1y, N1y = ez * a1x - ex * a1z, N1z = ex * a1y - ey * a1x;
+      const N2x = b2y * ez - b2z * ey, N2y = b2z * ex - b2x * ez, N2z = b2x * ey - b2y * ex;
+      const n1sq = N1x * N1x + N1y * N1y + N1z * N1z;
+      const n2sq = N2x * N2x + N2y * N2y + N2z * N2z;
+      if (n1sq < 1e-14 || n2sq < 1e-14) continue;
+
+      const el = Math.sqrt(el2);
+      const cx = N1y * N2z - N1z * N2y, cy = N1z * N2x - N1x * N2z, cz = N1x * N2y - N1y * N2x;
+      const theta = Math.atan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
+
+      let drive = 0;
+      if (stiffness > 0) {
+        const err = theta - hingeTheta[h];
+        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= stiffness * err;
+      }
+      if (foldStiffness > 0 && theta < FOLD_LIMIT) {
+        drive -= foldStiffness * (theta - FOLD_LIMIT);
+      }
+      if (drive === 0) continue;
+      if (drive > 0.35) drive = 0.35;
+      else if (drive < -0.35) drive = -0.35;
+
+      const i1 = 1 / n1sq, i2 = 1 / n2sq;
+      const s1 = el * i1, s2 = el * i2;
+      const b1x = a1x - ex, b1y = a1y - ey, b1z = a1z - ez;
+      const a2x = b2x - ex, a2y = b2y - ey, a2z = b2z - ez;
+      const invEl = 1 / el;
+      const t13 = (b1x * ex + b1y * ey + b1z * ez) * invEl;
+      const t23 = (a2x * ex + a2y * ey + a2z * ez) * invEl;
+      const t14 = (a1x * ex + a1y * ey + a1z * ez) * invEl;
+      const t24 = (b2x * ex + b2y * ey + b2z * ez) * invEl;
+      const u1x = N1x * s1, u1y = N1y * s1, u1z = N1z * s1;
+      const u2x = N2x * s2, u2y = N2y * s2, u2z = N2z * s2;
+      const u3x = t13 * N1x * i1 + t23 * N2x * i2;
+      const u3y = t13 * N1y * i1 + t23 * N2y * i2;
+      const u3z = t13 * N1z * i1 + t23 * N2z * i2;
+      const u4x = -t14 * N1x * i1 - t24 * N2x * i2;
+      const u4y = -t14 * N1y * i1 - t24 * N2y * i2;
+      const u4z = -t14 * N1z * i1 - t24 * N2z * i2;
+      const u1sq = u1x * u1x + u1y * u1y + u1z * u1z;
+      const u2sq = u2x * u2x + u2y * u2y + u2z * u2z;
+      const u3sq = u3x * u3x + u3y * u3y + u3z * u3z;
+      const u4sq = u4x * u4x + u4y * u4y + u4z * u4z;
+      const denom = w1 * u1sq + w2 * u2sq + w3 * u3sq + w4 * u4sq;
+      if (!(denom > 1e-12)) continue;
+
+      let lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
+      // Cap per-hinge vertex displacement so sliver triangles never kick/oscillate.
+      const maxGrad = Math.sqrt(Math.max(w1 * w1 * u1sq, w2 * w2 * u2sq, w3 * w3 * u3sq, w4 * w4 * u4sq));
+      const maxDisp = this.baseEdgeLength * 0.12;
+      if (maxGrad > 1e-12 && Math.abs(lambda) * maxGrad > maxDisp) {
+        lambda = Math.sign(lambda) * (maxDisp / maxGrad);
+      }
+      const l1 = lambda * w1, l2 = lambda * w2, l3 = lambda * w3, l4 = lambda * w4;
+      px[x1] += l1 * u1x; py[x1] += l1 * u1y; pz[x1] += l1 * u1z;
+      px[x2] += l2 * u2x; py[x2] += l2 * u2y; pz[x2] += l2 * u2z;
+      px[x3] += l3 * u3x; py[x3] += l3 * u3y; pz[x3] += l3 * u3z;
+      px[x4] += l4 * u4x; py[x4] += l4 * u4y; pz[x4] += l4 * u4z;
+    }
+  }
+
+  // Non-adjacent separation. Small meshes scan pairs directly. Larger meshes
+  // keep a Verlet contact list (non-adjacent pairs within R + skin) built with
+  // a spatial hash and reused until a vertex has moved half the skin, so idle
+  // steps touch only near-contact pairs instead of 27 hash cells per vertex.
+  _separate(pushScale) {
+    const n = this.count;
+    const { px, py, pz } = this;
+    const repulseR = this.baseEdgeLength * SEPARATION_RADIUS_SCALE;
+    const repulseR2 = repulseR * repulseR;
+    if (n <= 96) {
+      for (let i = 1; i < n; i++) {
+        for (let j = 0; j < i; j++) {
+          const dx = px[i] - px[j];
+          if (Math.abs(dx) >= repulseR) continue;
+          const dy = py[i] - py[j];
+          if (Math.abs(dy) >= repulseR) continue;
+          const dz = pz[i] - pz[j];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 >= repulseR2 || this.isAdjacent(i, j)) continue;
+          const d = Math.sqrt(d2);
+          const push = (repulseR - d) * pushScale;
+          const sx = d ? dx / d * push : push;
+          const sy = d ? dy / d * push : 0;
+          const sz = d ? dz / d * push : 0;
+          px[i] += sx; py[i] += sy; pz[i] += sz;
+          if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
+        }
+      }
+      return;
+    }
+    if (!this._contactsValid(n, repulseR * CONTACT_SKIN * 0.5)) this._buildContacts(n, repulseR * (1 + CONTACT_SKIN));
+    const pairI = this._pairI, pairJ = this._pairJ, pairCount = this._pairCount;
+    for (let k = 0; k < pairCount; k++) {
+      const i = pairI[k];
+      const j = pairJ[k];
+      const dx = px[i] - px[j];
+      if (dx >= repulseR || dx <= -repulseR) continue;
+      const dy = py[i] - py[j];
+      if (dy >= repulseR || dy <= -repulseR) continue;
+      const dz = pz[i] - pz[j];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= repulseR2) continue;
+      const d = Math.sqrt(d2);
+      const push = (repulseR - d) * pushScale;
+      const sx = d ? dx / d * push : push;
+      const sy = d ? dy / d * push : 0;
+      const sz = d ? dz / d * push : 0;
+      px[i] += sx; py[i] += sy; pz[i] += sz;
+      if (j) { px[j] -= sx; py[j] -= sy; pz[j] -= sz; }
+    }
+  }
+
+  _contactsValid(n, halfSkin) {
+    if (this._pairTopology !== this._syncedRevision || this._pairVertices !== n || !this._pairX) return false;
+    const { px, py, pz } = this;
+    const bx = this._pairX, by = this._pairY, bz = this._pairZ;
+    const limit = halfSkin * halfSkin;
+    for (let i = 0; i < n; i++) {
+      const dx = px[i] - bx[i], dy = py[i] - by[i], dz = pz[i] - bz[i];
+      if (dx * dx + dy * dy + dz * dz > limit) return false;
+    }
+    return true;
+  }
+
+  // Spatial hash with insertion after querying: pairs come out once, ordered
+  // by the later vertex, matching the Gauss-Seidel order of a direct scan.
+  _buildContacts(n, radius) {
+    const { px, py, pz } = this;
+    const radius2 = radius * radius;
+    const desiredHeads = 2 ** Math.ceil(Math.log2(Math.max(4, 4 * n)));
+    if (!this._heads || this._heads.length !== desiredHeads) this._heads = new Int32Array(desiredHeads);
+    if (!this._next || this._next.length < n) {
+      this._next = new Int32Array(this.capacity);
+      this._bins = new Int32Array(this.capacity * 3);
+    }
+    if (!this._pairX || this._pairX.length < n) {
+      this._pairX = new Float32Array(this.capacity);
+      this._pairY = new Float32Array(this.capacity);
+      this._pairZ = new Float32Array(this.capacity);
+    }
+    if (!this._pairI) {
+      this._pairI = new Uint16Array(1024);
+      this._pairJ = new Uint16Array(1024);
+    }
+    const heads = this._heads, next = this._next, bins = this._bins;
+    const inv = 1 / radius;
+    const mask = heads.length - 1;
+    heads.fill(-1);
+    let pairI = this._pairI, pairJ = this._pairJ, count = 0;
+    for (let i = 0; i < n; i++) {
+      const x = bins[3 * i] = Math.floor(px[i] * inv);
+      const y = bins[3 * i + 1] = Math.floor(py[i] * inv);
+      const z = bins[3 * i + 2] = Math.floor(pz[i] * inv);
+      for (let u = x - 1; u <= x + 1; u++) {
+        const hu = Math.imul(u, 73856093);
+        for (let v = y - 1; v <= y + 1; v++) {
+          const huv = hu ^ Math.imul(v, 19349663);
+          for (let w = z - 1; w <= z + 1; w++) {
+            for (let j = heads[(huv ^ Math.imul(w, 83492791)) & mask]; j >= 0; j = next[j]) {
+              if (bins[3 * j] !== u || bins[3 * j + 1] !== v || bins[3 * j + 2] !== w) continue;
+              const dx = px[i] - px[j];
+              const dy = py[i] - py[j];
+              const dz = pz[i] - pz[j];
+              if (dx * dx + dy * dy + dz * dz >= radius2 || this.isAdjacent(i, j)) continue;
+              if (count === pairI.length) {
+                const gi = new Uint16Array(count * 2); gi.set(pairI); pairI = gi;
+                const gj = new Uint16Array(count * 2); gj.set(pairJ); pairJ = gj;
+              }
+              pairI[count] = i;
+              pairJ[count] = j;
+              count++;
+            }
+          }
+        }
+      }
+      const key = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+      next[i] = heads[key];
+      heads[key] = i;
+    }
+    this._pairI = pairI;
+    this._pairJ = pairJ;
+    this._pairCount = count;
+    this._pairX.set(px.subarray(0, n));
+    this._pairY.set(py.subarray(0, n));
+    this._pairZ.set(pz.subarray(0, n));
+    this._pairTopology = this._syncedRevision;
+    this._pairVertices = n;
+  }
+
+  exportCoordinatesById() {
+    const out = {};
+    for (let i = 0; i < this.count; i++) {
+      out[this.indexToId[i]] = [
+        Math.round((this.reference?.x ?? this.px)[i] * 10000) / 10000,
+        Math.round((this.reference?.y ?? this.py)[i] * 10000) / 10000,
+        Math.round((this.reference?.z ?? this.pz)[i] * 10000) / 10000,
+      ];
+    }
+    return out;
+  }
+
+  // Relaxed live pose (what the player sees) when it differs from the growth
+  // reference. Saved next to the reference so a reload resumes the settled
+  // shape instead of relaxing again from the growth pose.
+  exportLivePoseById() {
+    if (!this.reference) return undefined;
+    const out = {};
+    for (let i = 0; i < this.count; i++) {
+      out[this.indexToId[i]] = [
+        Math.round(this.px[i] * 10000) / 10000,
+        Math.round(this.py[i] * 10000) / 10000,
+        Math.round(this.pz[i] * 10000) / 10000,
+      ];
+    }
+    return out;
+  }
+
+  // Call after importCoordinatesById + syncFromFlower. The imported positions
+  // become the growth reference; the live pose resumes at rest (zero velocity)
+  // and, if it was settled when saved, starts asleep.
+  restoreLivePose(coords, settled = false) {
+    if (!coords || typeof coords !== 'object') return false;
+    const n = this.count;
+    const ref = {
+      x: this.px.slice(), y: this.py.slice(), z: this.pz.slice(), count: n,
+      lastX: null, lastY: null, lastZ: null,
+    };
+    let restored = 0;
+    for (const [key, vec] of Object.entries(coords)) {
+      const id = Number(key);
+      const idx = Number.isInteger(id) && id >= 0 && id < this._idToIdx.length ? this._idToIdx[id] : -1;
+      if (idx < 1 || idx >= n || !Array.isArray(vec) || vec.length < 3) continue;
+      const x = Number(vec[0]), y = Number(vec[1]), z = Number(vec[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      this.px[idx] = x; this.py[idx] = y; this.pz[idx] = z;
+      restored++;
+    }
+    if (!restored) return false;
+    this.prevPx.set(this.px);
+    this.prevPy.set(this.py);
+    this.prevPz.set(this.pz);
+    ref.lastX = this.px.slice();
+    ref.lastY = this.py.slice();
+    ref.lastZ = this.pz.slice();
+    this.reference = ref;
+    this.previousReference = null;
+    this.accumulator = 0;
+    this.wake();
+    if (settled) {
+      this.sleeping = true;
+      this._sleepPose = ref;
+      this._sleepVersion = this.solveVersion;
+    }
+    this._poseRevision++;
+    return true;
+  }
+
+  // Return to the growth reference (e.g. before re-settling legacy saves).
+  discardLivePose() {
+    if (!this.reference) return;
+    this.px.set(this.reference.x);
+    this.py.set(this.reference.y);
+    this.pz.set(this.reference.z);
+    this.prevPx.set(this.px);
+    this.prevPy.set(this.py);
+    this.prevPz.set(this.pz);
+    this.reference = null;
+    this.previousReference = null;
+    this.wake();
+    this._poseRevision++;
+  }
+
+  importCoordinatesById(coords = {}) {
+    for (const [key, vec] of Object.entries(coords)) {
+      const id = Number(key);
+      if (!Number.isInteger(id) || !Array.isArray(vec) || vec.length < 3) continue;
+      let idx = id >= 0 && id < this._idToIdx.length ? this._idToIdx[id] : -1;
+      if (idx < 0) {
+        idx = this.count++;
+        this._ensureCapacity(this.count);
+        this._setIdIndex(id, idx);
+        this.indexToId[idx] = id;
+        this.invMass[idx] = id === 0 ? 0 : 1;
+      }
+      const x = Number(vec[0]) || 0;
+      const y = Number(vec[1]) || 0;
+      const z = Number(vec[2]) || 0;
+      this.px[idx] = x;
+      this.py[idx] = y;
+      this.pz[idx] = z;
+      this.prevPx[idx] = x;
+      this.prevPy[idx] = y;
+      this.prevPz[idx] = z;
+    }
+    this._poseRevision++;
+    this.wake();
   }
 }

@@ -1,116 +1,112 @@
+import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
+import { getStonePack } from '../src/contracts/stonePacks.js';
+import { formatReferralCode, parseReferralCode } from '../src/contracts/userState.js';
 import { db } from './_utils/database.js';
-import { ECONOMY, PRODUCTS } from './_utils/economy.js';
-import { bumpUserRevision, notificationWrite, rollUserRecord } from './_utils/users.js';
+import { bumpUserRevision, rollUserRecord } from './_utils/users.js';
+
+function constantTimeEqual(expectedBuf: Buffer, providedBuf: Buffer) {
+  if (expectedBuf.length !== providedBuf.length) return false;
+  if (typeof crypto.timingSafeEqual === 'function') {
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  }
+  let diff = 0;
+  for (let i = 0; i < expectedBuf.length; i++) {
+    diff |= expectedBuf[i] ^ providedBuf[i];
+  }
+  return diff === 0;
+}
+
+function verifyWebhookSecret(req: VercelRequest) {
+  const expected = String(process.env.BOT_WEBHOOK_SECRET || '').trim();
+  if (!expected && process.env.VERCEL_ENV !== 'production') return true;
+  if (!expected) return false;
+  const header = req.headers['x-telegram-bot-api-secret-token'];
+  const provided = Array.isArray(header) ? String(header[0] || '') : String(header || '');
+  return constantTimeEqual(Buffer.from(expected, 'utf8'), Buffer.from(provided, 'utf8'));
+}
 
 const token = process.env.BOT_TOKEN;
 const bot = token ? new Bot(token) : null;
 
 if (bot) {
   bot.command('start', async (ctx) => {
-    const referral = String(ctx.match || '').trim().slice(0, 32);
-    const appUrl = process.env.APP_URL || 'https://edenica.vercel.app';
-    const url = referral ? `${appUrl}?ref=${encodeURIComponent(referral)}` : appUrl;
-    await ctx.reply('Welcome to Edenica! Grow unique flowers, preserve chemical lineages, and trade DNA.', {
-      reply_markup: { inline_keyboard: [[{ text: 'Play Edenica', web_app: { url } }]] },
-    });
-  });
-
-  bot.command('terms', (ctx) => ctx.reply(process.env.PAYMENT_TERMS_TEXT || 'Edenica digital purchases are delivered in-app. Contact /paysupport for payment help.'));
-  bot.command('support', (ctx) => ctx.reply(process.env.SUPPORT_TEXT || 'For Edenica support, contact the project team through the support address shown in the Mini App.'));
-  bot.command('paysupport', (ctx) => ctx.reply(process.env.PAYMENT_SUPPORT_TEXT || 'For payment disputes or refunds, contact the Edenica operator and include the Telegram receipt charge id.'));
-
-  bot.on('pre_checkout_query', async (ctx) => {
-    const query = ctx.preCheckoutQuery;
-    const orderId = query.invoice_payload.startsWith('fc:') ? query.invoice_payload.slice(3) : '';
-    const [order, user] = await Promise.all([
-      orderId ? db.collection('paymentOrders').doc(orderId).get() : Promise.resolve(null),
-      db.collection('users').doc(String(query.from.id)).get(),
-    ]);
-    const data = order?.data();
-    const product = data?.productId ? PRODUCTS[data.productId as keyof typeof PRODUCTS] : null;
-    const licenseAlreadyActive = Boolean(product && 'license' in product && product.license && user.exists && rollUserRecord(user.data() || {}).license.active);
-    const valid = Boolean(
-      data
-      && product
-      && user.exists
-      && data.status === 'invoiced'
-      && data.userId === String(query.from.id)
-      && query.currency === 'XTR'
-      && Number(data.stars) === product.stars
-      && Number(data.stars) === query.total_amount
-      && !licenseAlreadyActive
+    const baseUrl = String(process.env.APP_URL || 'https://edenica.vercel.app').replace(/\/$/, '');
+    const inviterId = parseReferralCode(ctx.match);
+    const senderId = String(ctx.from?.id || '');
+    const refCode = inviterId && inviterId !== senderId ? formatReferralCode(inviterId) : null;
+    const appUrl = refCode ? `${baseUrl}?startapp=${encodeURIComponent(refCode)}` : baseUrl;
+    const welcome = refCode
+      ? 'Welcome to Edenica! Your invitation is ready — enter to claim +25 Stone and begin your sunlit Hanging Garden.'
+      : 'Welcome to Edenica. Build sunlit Hanging Gardens with modular aqueducts and waterfall sluices, cultivate procedural molecular flora, breed evolved lineages, and preserve prized DNA on TON.';
+    await ctx.reply(
+      welcome,
+      {
+        reply_markup: {
+          inline_keyboard: [[{ text: 'Enter Edenica', web_app: { url: appUrl } }]],
+        },
+      },
     );
-    await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This Edenica invoice is invalid or already used.');
   });
 
+  bot.command('support', (ctx) =>
+    ctx.reply(process.env.SUPPORT_TEXT || 'Edenica support is available via the project channel.'),
+  );
+
+  // Telegram Stars (XTR) pre-checkout validation for Stone packs.
+  bot.on('pre_checkout_query', async (ctx) => {
+    try {
+      const payload = JSON.parse(ctx.preCheckoutQuery.invoice_payload || '{}');
+      const pack = getStonePack(payload.packId);
+      const valid = Boolean(
+        pack
+        && ctx.preCheckoutQuery.currency === 'XTR'
+        && ctx.preCheckoutQuery.total_amount === pack.stars
+        && String(payload.userId) === String(ctx.from?.id),
+      );
+      await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'Invalid Stone pack order.');
+    } catch {
+      await ctx.answerPreCheckoutQuery(false, 'Unable to verify order.');
+    }
+  });
+
+  // Idempotent server-side crediting of purchased Stone onto users/{id}.purchasedStone.
   bot.on('message:successful_payment', async (ctx) => {
-    const payment = ctx.msg.successful_payment;
-    const orderId = payment.invoice_payload.startsWith('fc:') ? payment.invoice_payload.slice(3) : '';
-    if (!orderId || payment.currency !== 'XTR') return;
-    const orderRef = db.collection('paymentOrders').doc(orderId);
-    const initialOrder = await orderRef.get();
-    const initial = initialOrder.data();
-    if (!initial || initial.userId !== String(ctx.from.id)) return;
-    const userRef = db.collection('users').doc(String(ctx.from.id));
-    const initialUser = await userRef.get();
-    const referrerRef = initialUser.data()?.referredBy
-      ? db.collection('users').doc(String(initialUser.data()?.referredBy))
-      : null;
-    const chargeId = payment.telegram_payment_charge_id;
-    const paymentRef = db.collection('payments').doc(chargeId);
+    const payment = ctx.message?.successful_payment;
+    if (!payment || payment.currency !== 'XTR') return;
+    let payload: any;
+    try {
+      payload = JSON.parse(payment.invoice_payload || '{}');
+    } catch {
+      return;
+    }
+    const pack = getStonePack(payload.packId);
+    const userId = String(ctx.from?.id || '');
+    if (!pack || !userId || String(payload.userId) !== userId || payment.total_amount !== pack.stars) return;
+
     const now = Date.now();
+    const userRef = db.collection('users').doc(userId);
+    const payRef = userRef.collection('payments').doc(payment.telegram_payment_charge_id);
 
     await db.runTransaction(async (tx) => {
-      const [orderDoc, paidDoc, userDoc, referrerDoc] = await Promise.all([
-        tx.get(orderRef),
-        tx.get(paymentRef),
-        tx.get(userRef),
-        referrerRef ? tx.get(referrerRef) : Promise.resolve(null),
-      ]);
-      if (paidDoc.exists || orderDoc.data()?.status === 'paid') return;
-      if (!userDoc.exists) throw new Error('Payment user is unavailable');
-      const order: any = orderDoc.data() || {};
-      const product = PRODUCTS[order.productId as keyof typeof PRODUCTS];
-      if (!product || order.userId !== userRef.id || product.stars !== payment.total_amount) {
-        throw new Error('Successful payment does not match the server order');
-      }
-
-      const user = rollUserRecord(userDoc.data() || {}, now);
-      if ('license' in product && product.license) {
-        user.license = user.license?.active ? user.license : { active: true, source: 'telegram-stars', grantedAt: now };
-      }
-      if ('coins' in product && product.coins) user.coins += product.coins;
-      user.unreadNotifications += 1;
-      bumpUserRevision(user);
-      tx.set(userRef, user);
-      notificationWrite(tx, db, userRef.id, `payment-${chargeId}`, {
-        type: 'payment', title: 'Purchase delivered', message: `${product.title} is now active.`
-      }, now);
-
-      if (referrerDoc?.exists) {
-        const referrer = rollUserRecord(referrerDoc.data() || {}, now);
-        const referralCoins = Math.floor(product.stars * ECONOMY.referredPaymentCoinPercent / 100);
-        referrer.coins += referralCoins;
-        referrer.unreadNotifications += 1;
-        bumpUserRevision(referrer);
-        tx.set(referrerDoc.ref, referrer);
-        notificationWrite(tx, db, referrerDoc.id, `referral-payment-${chargeId}`, {
-          type: 'referral', title: 'Referral purchase', message: `A referral purchase awarded ${referralCoins} coins.`
-        }, now);
-      }
-
-      tx.create(paymentRef, {
-        chargeId,
-        providerChargeId: payment.provider_payment_charge_id,
-        orderId,
-        userId: userRef.id,
-        productId: product.id,
-        stars: product.stars,
+      const userDoc = await tx.get(userRef);
+      tx.create(payRef, {
+        packId: pack.id,
+        stone: pack.stone,
+        stars: pack.stars,
+        currency: payment.currency,
+        chargeId: payment.telegram_payment_charge_id,
         createdAt: now,
       });
-      tx.update(orderRef, { status: 'paid', paidAt: now, chargeId });
+      if (userDoc.exists) {
+        const user = rollUserRecord(userDoc.data() || {}, now);
+        user.purchasedStone += pack.stone;
+        bumpUserRevision(user, now);
+        tx.set(userRef, user);
+      }
+    }).catch(() => {
+      // Duplicate chargeId fails tx.create cleanly (idempotent replay).
     });
   });
 }
@@ -118,6 +114,7 @@ if (bot) {
 const webhook = bot ? webhookCallback(bot, 'next-js') : null;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (!verifyWebhookSecret(req)) return res.status(401).json({ error: 'unauthorized' });
   if (!webhook) return res.status(503).json({ error: 'bot_unconfigured' });
   return webhook(req, res);
 }

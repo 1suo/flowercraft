@@ -1,7 +1,7 @@
 {
   "name": "edenica",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
   "engines": {
     "node": "24.x"
@@ -9,23 +9,24 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "build:guide": "vite build --config vite.guide.config.js",
     "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.api.json",
     "test:core": "node scripts/core-invariants.mjs",
     "test:mvp": "vitest run tests/mvp",
-    "test:xpbd-realmesh": "node scripts/xpbd-realmesh-regression.mjs",
-    "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
-    "evaluate:topology": "node scripts/evaluate-topology.mjs",
+    "test:e2e": "vitest run tests/e2e",
+    "test:api-types": "tsc -p tsconfig.api.json",
+    "test:staging-readiness": "node --use-env-proxy scripts/staging-readiness.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",
-    "audit:projections": "node scripts/audit-projections.mjs"
+    "profile:relaxation": "node scripts/profile-relaxation.mjs"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",
     "@telegram-apps/sdk-vue": "^2.0.26",
     "@ton/core": "^0.61.0",
+    "@ton/crypto": "^3.3.0",
     "@ton/ton": "^15.3.0",
-    "@townsquarelabs/ui-vue": "2.0.7",
-    "d3-force-3d": "^3.0.5",
+    "@tonconnect/sdk": "^4.0.0",
+    "@tonconnect/ui": "^3.0.0",
     "grammy": "^1.26.0",
     "lucide-vue-next": "^1.0.0",
     "pinia": "^2.1.7",

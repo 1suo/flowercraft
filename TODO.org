@@ -1,6 +1,360 @@
 * Edenica Project TODO
 
-** Refactor data model and app local state [WAITING]
+** WAITING Full Hanging Gardens of Babylon project rework: lean chemistry/GeneVM/manifold engine, hybrid terrace selection, pixel-dither 3D diorama, and diegetic HUD [WAITING]
+   Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
+
+*** Agent Notes
+    [2026-12-19] Raise non-adjacent separation radius to 1.32*L to eliminate twists and self-intersections
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Exact edge-face self-intersection count showed 93-155 self-intersections at age 40 because `_separate()` used `repulseR = 0.52 * baseEdgeLength` (~0.042, half of an edge length), allowing non-adjacent triangles to pass straight through each other's interiors and adjacent triangles to fold past 90 deg without repulsion. Raised `SEPARATION_RADIUS_SCALE` to `1.32` (with `CONTACT_SKIN = 0.25` and separation weight `0.32`, mirrored in `idleWorker.js` bin/radius/push). Self-intersections at age 40+2s dropped dramatically: star-lotus 93 -> 0 (0 deep creases, 4.2% eErr), hanging-vine 150 -> 9 (0 deep creases, 3.7% eErr, 17x drop), spiral-succulent 155 -> 12 (13x drop, 5.4% eErr). `profile:relaxation` stayed fast at 0.326 ms median / 1.05 ms p95 / 15.48 ms max across 5 plants (1481 verts). Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Give edge constraints final authority over soft bending/separation (~2-3% edge error)
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Ablation showed pure edge projection hits 1.96% mean edge error, while running `_bendHinges(0.22, 0.60)` AFTER edge projection exploded edge error 5x to 10-14% (min 0.49, max 1.54) because degree-8/9 saddle vertices cannot flatten without crushing/stretching edges. Reordered `projectConstraints()` to run soft bending (`0.05`) + deep-fold recovery (`0.28` below `-90 deg`) + separation FIRST, then edge projection (`min(0.95, strength*0.92)`, 3 passes in `step()`, 2 passes at `strength=0.32` in `relax()`) LAST before environment clamping, and gave edges dominant weight in `idleWorker.js` (`mix(.06, .92, link.z)`). Softened `relax()` restoring spring to `.18/.35/.75` so vines drape smoothly without stretching edges. Mean edge error dropped from 10-14% -> 2.0-3.8% across star-lotus, hanging-vine, and spiral-succulent with <1% deep creases. Added explicit mean edge error <6% assertion in `manifoldAndPhysics.spec.ts`. Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Preserve vertex coordinates across reloads and prevent mesh meatball on compact fallback
+    Files changed: src/store/index.js, src/flower/flower.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. On reload, `beforeunload`/`pagehide` aborted the async IndexedDB write while the synchronous `localStorage` compact fallback (`includeCoordinates: false`, written once localStorage exceeded 5 MB) succeeded with a newer `savedAt`. On boot, `pickFresherWorld(idbWorld, lsWorld)` then picked the coordinate-stripped `lsWorld` over `idbWorld`, and `Flower.fromSnapshot()` loaded the saved topology with all vertices at (0,0,0) and ran `step(8)` into an irrecoverable meatball. Fixed both: (1) `pickFresherWorld` now prefers a coordinate-bearing snapshot (IndexedDB) over a compact coordinate-stripped fallback for the same seed (within 5 min / 20 seasons); (2) `Flower.fromSnapshot()` without `coordinates` now deterministically re-grows from the seed tetrahedron (`grow(min(age, 120), { physicsStepsPerGrow: 3 })` + `step(6)`) instead of dumping topology vertices at the origin. Added regression test in `manifoldAndPhysics.spec.ts`. Verified test:mvp (91/91), test:core, typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Fix mesh balloon inflation and breathing oscillation during unwrapping
+    Files changed: src/flower/{physicsXPBD,idleWorker,idleCompute}.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Diagnosed why meshes inflated/breathed instead of unwrapping: (1) HINGE_BASE_ANGLE=0.45 + HINGE_CURVE_GAIN=0.9 set dihedral targets up to +1.22 rad (+70 deg) per edge, which is geometrically impossible on a closed 2-manifold (icosahedron is 41.8 deg; 150-vertex surface averages ~12 deg), causing internal frustration, ballooning (+79% volume on star-lotus), and 16.6% concave creases; lowered to 0.08 + curve*0.28. (2) Unclamped _bendHinges gradients on sliver triangles kicked vertices up to 0.018-0.023/frame (~25% of baseEdgeLength); clamped angular drive to +/-0.35 and per-hinge vertex displacement to 0.12*L. (3) Overdamped relax() (velocity carry 0.16, spring .46/.72/1.45, tropism 13 / WGSL /277, WebGPU Jacobi gain 0.085) to stop ringing. Metrics on star-lotus: volume inflation +79% -> ~0%, sharp creases (>120 deg) 0% across all 3 archetypes, per-frame direction flips down 6x (0.059 -> 0.010). Verified test:mvp (90/90), test:core, typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Dedupe offline season catch-up on tab resume and preserve tissueDisplay across rebuilds
+    Files changed: src/store/index.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. Returning to the tab after >=3s ran `advanceOfflineSeasons()` twice (once from `visibilitychange`, then immediately again from `BabylonDiorama.vue`'s `rawSec` check), causing sudden multi-season burst-growth (and unexpected Succession turnover). Added a `dedupe` 2.5s cooldown guard in `advanceOfflineSeasons`, raised `BabylonDiorama.vue`'s rAF sleep-catchup threshold to `5.0s` with `{ dedupe: true }`, and preserved `reused.mesh.userData.tissueDisplay` across architecture rebuilds (`userData.tileIndex = tile.index`). Verified babylonSelectionEcology + manifoldAndPhysics (34/34) and typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Restore responsive relaxation and fix WebGPU packTissue mesh collapse on focus
+    Files changed: src/flower/{physicsXPBD,idleWorker,idleCompute}.js, src/store/index.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology}.spec.ts
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. (1) Relaxation responsiveness: lowered GROWTH_ANCHOR 0.5 -> 0.14 decaying to 0 by the final iterations of step(), raised step() edgePasses 1 -> 2 and live physicsStepsPerGrow 2 -> 4, raised relax() projection strength 0.085 -> 0.14 and applyTropism 8 -> 20 (WGSL / 180) with .32/.55/1.1 restoring spring and .24 damping, and set BACKGROUND_RELAX_INTERVAL = 2 / sleepSpeed = 6e-5. (2) Plant shrinking on selection: packTissue() in idleCompute.js iterated `a.length` instead of `len` (edgeCount/hingeCount) on the second pass over capacity-doubled typed arrays, writing trailing (0,0,0) entries past vertex 0's offset into vertices 1..M and pulling the mesh toward the origin on WebGPU whenever a plant >= 512 vertices was focused. Fixed loop bound to `len`, synced GPU-path crease recovery strength to `.14*.6`, and added a packTissue regression test. Verified test:mvp (90/90), test:core, typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Eliminate remaining syncFromFlower, GeneVM, and solute transfer allocations
+    Files changed: src/flower/{physicsXPBD,idleCompute,flower,genevm}.js
+    Docs updated: TODO.org
+    Notes: WAITING for review. Reused edge/hinge/adjTargets/adjEdges/cursor typed arrays with capacity doubling in PhysicsXPBD.syncFromFlower (updated idleCompute.packTissue to read edgeCount/hingeCount instead of .length), hoisted getRest closure to _getEdgeRest(), replaced per-cell runGene closure in GeneVM.execute with a 2-pass loop, and skipped source._chemRevision++ when sink.importChemical returns 0. Results: edenicaModularWorld7x7 avgSeasonStepMs 27.0 -> 20.0 ms, avg60FpsRenderFrameMs 1.41 -> 0.725 ms; profile:relaxation avg 0.87 -> 0.615 ms, median 0.44 -> 0.316 ms, p95 1.01 -> 0.699 ms, max 21.1 -> 15.4 ms (under 16.67 ms 60 FPS budget). Verified test:mvp (89/89), test:core, test:e2e (1/1), typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Performance review & fused signed dihedral bending optimization
+    Files changed: src/flower/physicsXPBD.js
+    Docs updated: TODO.org
+    Notes: WAITING for review. In-browser profile (headless Brave, Intel iGPU, dpr 2): Garden now runs ~47-51.5 fps (p50 16.7 ms, up from 30-35 fps before renderScale), Lab runs 58.6 fps (p50 16.7 ms, p90 16.7 ms). CPU profile of profile:chemistry found hingeAngle + _projectDihedral + _bendHinges were the #1 hotspot (304 ms) because each hinge recomputed edge/normals/angle up to 3x, and step() allocated 3 Float32Array slices per call. Fused _bendHinges into a single pass (computing e, N1, N2, el, theta once and skipping inside BEND_DEADBAND) and reused _anchorX/Y/Z scratch buffers in step(). Results: singleFlower30Steps 123.4 -> 63.4 ms (1.95x faster), artificialSelectionBatch4 296.3 -> 143.7 ms (2.06x faster), profile:relaxation median frame 0.55 -> 0.44 ms (p95 1.35 -> 1.01 ms). Verified tests/mvp/manifoldAndPhysics.spec.ts (15/15) and test:core. No build or dev server run.
+
+    [2026-12-19] Fix breathing relaxation, disable plant frustum culling, and fix silent IndexedDB DataCloneError
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js, src/components/diorama/BabylonDiorama.vue, src/components/screens/PhytoLabScreen.vue, src/store/localPersistence.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. (1) Relaxation breathing: relax() applied applyTropism(L*h^2*34) every frame (~3x stronger than the growth solve), ballooning meanR +52% between grows before grow() anchored vertices back; rebalanced to 8 (WGSL /450) with stiffer restoring spring (.65/.95/2.0) and .18 damping, cutting drift to +7.8% with monotonic meanY growth. (2) Disappearing models: disabled frustumCulled on plant meshes in Garden & Lab to prevent culling on stale bounding spheres. (3) Grown plants not preserved: writeIdbRecord() failed silently with DataCloneError because cjmProgress.claimedIds and lineages.value are Vue reactive Proxy arrays; IndexedDB was always null, so localStorage quota fallback dropped coordinates/pose. Serializing via JSON.stringify/JSON.parse once before IDB put (reusing the string for localStorage) fixes it; verified in headless Brave that idb matches ls before/after reload with hasCoords=true, hasPose=true, hives=1. Verified test:mvp (18/18 ecology, 15/15 manifold), test:core. No build or dev server run.
+
+    [2026-12-19] Relaxation dihedral fix, speed presets, emergent pollen & bees, pollen/stone economy & Telegram Stars
+    Files changed: src/flower/{physicsXPBD,flower,cell,genevm,phenotypeSelection,idleCompute}.js, src/config.js, src/contracts/{simSpeed,stonePacks,sanctuaryState,cjm,userState}.js, src/world/{pollinators,blocks,modularEcosystem,environmentColliders}.js, src/store/index.js, src/components/diorama/{BabylonDiorama.vue,terraceMesh.js}, src/components/hud/{TopSanctuaryBar,GardenOverlay,PlantCare,BlockIsoIcon}.vue, src/components/screens/PhytoLabScreen.vue, api/{bot,lineages}.ts, api/_utils/users.ts, scripts/core-invariants.mjs, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology,platformContracts}.spec.ts, tests/e2e/sanctuaryLifecycleJourney.spec.ts
+    Docs updated: TODO.org
+    Notes: WAITING for review. (1) Relaxation: replaced unsigned distance hinges with signed dihedral bending (Bridson gradients, sign verified by finite difference) + one-sided fold recovery below -60 deg; edge-split daughters seed on the split edge (seedEdgeVertex) and fallback uses oriented ring normal (_seedFromRing). (2) Speed presets: Pause/0.5x/1x/2x/4x in shared simSpeed.js driving live loop, unfolding, offline catch-up, and Care; Pause restores previous speed; legacy 3 maps to 2x. (3) Emergent pollen: removed cell.bloom and static bloom dots; GeneVM GC/GG drive membrane export into per-cell surfacePool maps; optical attraction comes from the molecules' own optics; fitness uses pollenExport. (4) Apiary & bees: new apiary block (starter seeded on fresh worlds) with deterministic foraging, competitive chemical exchange (offerChemicals), cross-pollinated seed condensation (condenseCrossSeed) consumed by Succession dispersal, learned spectral preference, and scene-level InstancedMesh bees tinted by carried molecule RGB. (5) Economy & Stars: flora->pollen (with save migration), water removed as currency (stays as in-scene flow), stone trickle earned in-game + Telegram Stars packs (100/500/1500) via createStoneInvoice in api/lineages.ts and idempotent pre_checkout_query/successful_payment handlers in api/bot.ts crediting users/{id}.purchasedStone. Verified test:mvp (89/89), test:core, test:e2e (1/1), typecheck (TC=0). No build or dev server run.
+
+    [2026-12-19] Fix real-app garden lag: MSAA/composite-bound rendering at high DPI
+    Files changed: src/components/diorama/{BabylonDiorama.vue,renderScale.js (new)}, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/components/diorama/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Physics work did not change real-app lag because it was never the browser bottleneck. Headless Brave + CDP against the running dev server (Intel iGPU, dpr 2): garden 30-35 fps with JS physics/growth/snapshots ~2.5% of time and no long tasks; WebGL GPU time 2-4.5 ms/frame; trace showed GPU process main thread 93% busy, ~650 ms/s in SwapBuffers/Graphics.Pipeline (MSAA resolve + composite of 2880x1596 canvas). Lab (2.5x fewer pixels) ran 60 fps. New renderScale policy: no MSAA and <=1.5x on dpr >= 1.5, adaptive 0.25 steps down to 1x under sustained >22 ms frames, cool-down probe back up; ?aa/?dpr/?adaptive overrides; dev-only __edenicaGarden handle. Interleaved A/B in one session: old 18-19 fps vs new 32-49 fps (absolute numbers depressed by the user's own tab sharing the iGPU). Verified test:mvp (87/87), typecheck. No build or dev server started (profiled the user's running server).
+
+    [2026-12-19] Smooth continuous growth and keep relaxed pose across reloads
+    Files changed: src/flower/{physicsXPBD,idleCompute,flower}.js, src/components/diorama/{tissueMotion.js,BabylonDiorama.vue}, src/components/screens/PhytoLabScreen.vue, src/world/modularEcosystem.js, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md, src/components/diorama/README.md, src/world/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Each growth step moved all pre-existing vertices (mean 0.011, max ~0.1 sim units), interpolated with smoothstep over 2.2 s, and the view hid live relaxation behind the same ramp, so the whole mesh pulsed once per season. Now: growth solve anchors pre-existing vertices (mean shift halved, max 2-3x lower); linear unfolding over 95% of the season interval; next unfolding starts from the drawn pose (displayProgress); idle steps carry live motion into prevPx so relaxation is never ramped; per-vertex 0.12 s display low-pass survives divisions. Old-vertex motion across a season went from an 8x pulse (3e-5 → 2.7e-4 per frame) to nearly flat (1.3-1.9e-4). Reloads previously restored only the growth reference, so plants relaxed again; snapshots now also store the live pose (`pose`) and `settled`, restored asleep when settled. Verified test:mvp (86/86), test:core, test:e2e, typecheck; garden median frame unchanged (0.27 ms). No build or dev server run.
+
+    [2026-12-19] Re-develop idle relaxation and tissue streaming for ~5-15x lower per-frame cost
+    Files changed: src/flower/{physicsXPBD,idleCompute,idleWorker}.js, src/components/diorama/{BabylonDiorama.vue,tissueMotion.js}, scripts/profile-relaxation.mjs, package.json, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: src/flower/README.md, src/components/diorama/README.md (COMPONENT), scripts/README.md, TODO.org
+    Notes: WAITING for review. Same constraint model and equilibrium. Solver: environment boxes culled to tissue bounds (≈9 of 29-48), span collision skipped for spans touching no box, Verlet contact list for separation (6.5x cheaper), sqrt-free planter clamp, separation on alternate idle steps at double strength. relax() caps steps per frame (no backlog spiral) and sleeps after 45 steps below sleepSpeed until growth/sync/colliders change (GPU path reports motion too). Weeping rim load is now blended across ±0.06 (CPU + WGSL): the hard switch made rim vertices chatter forever, so plants never settled. Streaming writes arrays directly, derives bounding spheres from vertex bounds, and skips per-frame computeVertexNormals (all plant materials are flatShading). Garden background beds take one step every 3rd frame with a coarser sleep threshold; focused plant and Lab run full rate. Benchmarks vs HEAD (`npm run profile:relaxation`): garden median frame 1.68 → 0.24-0.34 ms at 60 FPS and 4.0 → 0.26-0.50 ms at 20 FPS; solver step 0.41 → ~0.2 ms (700 verts); growth physics 23 → 10 ms per grow (remaining ~8 ms is chemistry/GeneVM). Verified test:mvp (84/84), test:core, test:e2e, typecheck. No build or dev server run.
+
+    [2026-12-19] Eliminate per-step 450ms snapshot serialization freezes and redundant Lab mesh rebuilds
+    Files changed: src/store/{index,localPersistence}.js, src/components/screens/PhytoLabScreen.vue
+    Docs updated: src/store/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Eliminated per-step main-thread lag spikes caused by `scheduleSave({ deferLocal: true })` running full multi-hundred-KB `toSnapshot()` + `JSON.stringify()` + IndexedDB structured clone + `localStorage.setItem` 450ms after every growth tick: debounced deferred world saves to `8 s` (`requestIdleCallback` with fallback) and deferred remote cloud saves to `10 s` while keeping instant `<0.1 ms` session writes and synchronous `beforeunload`/`pagehide`/`visibilitychange` flushes. Cached `lsQuotaExceeded` in `localPersistence.js` to avoid double-serialization once localStorage quota is hit, lowered `growLabSpecimen` `physicsStepsPerGrow` to `5`, and scoped `PhytoLabScreen.vue` mesh signature strictly to the Lab specimen's own `topologyRevision`/`_stateMutationRev` so background garden ticks never rebuild the Lab mesh. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Mobile-first UI overhaul: full-viewport Garden, large 3D Lab with Run/Stop, and organized Lineage tabs
+    Files changed: src/App.vue, src/store/index.js, src/components/hud/{GardenOverlay,ToastTicker}.vue, src/components/screens/{PhytoLabScreen,LineageScreen}.vue
+    Docs updated: src/components/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Removed the `pb-[216px]` dead band covering the lower Garden screen in `App.vue` (`pt-[48px] pb-[54px]`), compacted the CJM guide pill and bottom action row in `GardenOverlay.vue`, and anchored `ToastTicker.vue` at top-center (`top-[54px]`) so toasts never cover bottom actions. Redesigned `PhytoLabScreen.vue` around a large `52dvh` (`lg:col-span-7`) 3D specimen canvas with floating minimal controls, replaced `+1 Step` with a clear `Run / Stop` primary toggle alongside `Restart`, `Shrine`, and `Plant`, defaulted the workbench below to `Breed` interactions (`store.labMode = 'breed'`), and moved passive fitness/pigments/genes into `Stats & Genes`. Organized `LineageScreen.vue` with mobile-first `Specimens` / `Tree` / `Goals & TON` tabs putting 1-tap `Lab`/`Plant`/`Seed`/`Mint` actions and quick seed import up front. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Fix disappearing plant meshes in WebGL2 caused by stale normal BufferAttribute count after growth
+    Files changed: src/components/diorama/BabylonDiorama.vue, src/components/screens/PhytoLabScreen.vue
+    Docs updated: TODO.org
+    Notes: WAITING for review. Fixed critical WebGL2 bug where reusing `THREE.BufferGeometry` across plant growth replaced `position` and `color` attributes with larger arrays without deleting `normal`, causing `geo.computeVertexNormals()` to keep the old smaller `normal` VBO and triggering `GL_INVALID_OPERATION: Vertex buffer is not big enough for the draw call` so growing plant meshes disappeared on render. Added `geo.deleteAttribute('normal')` before resizing `position`/`color` in both `BabylonDiorama.vue` and `PhytoLabScreen.vue` so `computeVertexNormals()` always allocates a matching `normal` buffer. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Eliminate growth-step vertex jitter and restore rich 0.16-scaled continuous tissue relaxation
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Eliminated whole-plant vertex jitter on growth steps by replacing double-100% edge-span AABB pushout with exact barycentric `(1 - t, t)` endpoint splits, adding gradual age lignification (`ageMass`) to `invMass` so mature stems stay steady while young tips divide, and restoring `edgePasses = 1` in `step()`. Compensated for the 0.16 reference edge scale (which previously stiffened `2 * strainSq` by 2.25x) by softening the `relax()` restoring spring to `0.8 * strainSq` with `.30` velocity carry, increasing `relax()` tropism creep (`* 34`, mirrored in `idleWorker.js` `f = env.params.x / 106`), and lightening baseline gravity (`0.09 + 0.14*(1-turg) + 0.11*r`). First-second snap dropped from `0.1155` to `0.0466` while 30s sustained relaxation nearly doubled (`d30s.mean = 0.1667`). Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Restore apical branching silhouettes and lively continuous tissue relaxation
+    Files changed: src/flower/{flower,physicsXPBD,idleWorker}.js
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Fixed blobby plant silhouettes and muted idle relaxation by: (1) restoring quadratic apical dominance (`0.18 + apexSignal ** 2`) in `Flower.grow()` so shoot tips extrude distinct branches/stems instead of inflating flanks uniformly, (2) restoring oriented local face-normal emergence (`outY += tropismBias * normalLength * 0.65`) in `seedNewVertex` (still clamped to architectural colliders), (3) restoring `iter % 2` self-separation with `edgePasses = 2` in `step()` so branches stay separated without over-freezing stored strain before `relax()`, and (4) restoring lively continuous `relax()` tropism creep (`* 28`, stiffness `.085`, mirrored in `idleWorker.js` `f = env.params.x / 128`) with balanced gravity (`0.12 + 0.14*(1-turg) + 0.12*r`) and subtle radial crown spreading. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Rebalance upright stem buoyancy vs cantilever gravity and rebind hydrated flower handles in BabylonDiorama
+    Files changed: src/flower/{physicsXPBD,idleWorker}.js, src/components/diorama/BabylonDiorama.vue
+    Docs updated: src/flower/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Fixed crushed flat-pancake plant silhouettes caused by overly heavy baseline gravity (`0.34 + 0.26*(1-turg) + 0.28*r`) and early `seedNewVertex` downward sag (`cy > 0.42`) overpowering upright phototropic lift. Rebalanced to `grav = 0.18 + 0.19*(1-turg) + 0.21*r` against upright hydraulic lift `(0.52 + max(0, trop)*0.90)*(0.42 + 0.58*turg)` (mirrored 1:1 in `idleWorker.js`) and deferred `seedNewVertex` overhang sag to `rParent > 0.65`, restoring upright botanical heights (`maxY 0.92..1.58`, aspect `0.64..0.93`) while preserving 0 Three.js terrace raycast intersections. Updated `BabylonDiorama.vue` `syncFlowerGeometries` to re-bind `handle.flower` and invalidate `stateKey` whenever a hydrated specimen replaces an initial slot on the same tile. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Enforce full 3D terrace/curb/building growth collisions, natural cantilever gravity, durable IndexedDB/session persistence, and offline season ticking
+    Files changed: src/world/{environmentColliders,modularEcosystem}.js, src/flower/{physicsXPBD,idleWorker,flower}.js, src/contracts/sanctuaryState.js, src/store/{localPersistence,index}.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: README.md (SYSTEM), src/{flower,world,store,contracts}/README.md, src/components/diorama/README.md, tests/mvp/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Eliminated plant/architecture mesh intersections (Three.js `Raycaster` hits against `buildCourtGeometry` dropped from 552–1073 to 0 across horizontal and vertical layouts) by fixing `GROVE_LEDGE_RADIUS` (`0.44 -> 0.86` sim units to match the actual `0.48` world stone planter curb), adding the grove's own `1.32x1.32` stone foundation block, planter curbs, outer parapets, neighbor channel bank curbs/bollards, and solid Shrine/Pavilion envelopes in `environmentColliders.js`, adding anchor-aware anti-tunneling (`_clampPointToEnvironment`) plus structural edge-span AABB collision pushout in `physicsXPBD.js` (mirrored in `idleWorker.js`), and re-settling penetrating/overstretched legacy snapshots on hydration (`needsEnvironmentSettle()`). Replaced the discontinuous `trop = 0` lateral force cliff and `apexSignal^2` spear-tip runaway with continuous downward gravity + cantilever overhang load (`grav = 0.34 + 0.26 * (1 - turg) + 0.28 * r`), plumb-line basal stem righting, and center-of-mass-balanced multi-branch meristem priority. Built `src/store/localPersistence.js` (`IndexedDB` `edenica-sanctuary-v2` + synchronous `localStorage` mirrors with coordinate-stripped `QuotaExceededError` compact fallback and `edenica:session:v2` UI/Lab session state), guarded `initializeSession()` against bootstrap overwrites while reconciling local vs cloud timestamps, and added `advanceOfflineSeasons()` so automatic seasons (`simSpeed > 0`) continue across screens and catch up elapsed seasons when closed or backgrounded. Verified `test:core`, `test:mvp` (83/83), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-19] Make Temple Spring Shrines per-shrine diegetic chemistry controllers with channel confluence blending
+    Files changed: api/lineages.ts, src/contracts/{cjm,sanctuaryState}.js, src/world/{blocks,wfcGenerator,modularEcosystem}.js, src/store/index.js, src/components/diorama/BabylonDiorama.vue, src/components/hud/{BottomCjmNav,GardenOverlay,ShrineChemistry}.vue, src/components/screens/PhytoLabScreen.vue, tests/mvp/{babylonSelectionEcology,platformContracts}.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/{world,store,components,contracts}/README.md, src/components/diorama/README.md, tests/mvp/README.md (COMPONENT), TODO.org
+    Notes: WAITING for review. Extended `recomputeWorldHydrology` and `EdenicaModularEcosystem` so each unlocked Temple Spring Shrine owns an independent `hg-chem-1` spring context (`shrineContexts`), routes hydraulic reach (`shrineSources`) along its connected downhill/level water channels into irrigated groves, blends molecules and infusion rates proportionally (`blendShrineContexts`) at multi-shrine channel confluences, and persists validated `shrines: [{ tileIndex, context }]` entries across local and `/api/lineages` `saveSanctuary` snapshots (with backward-compatible `aqueductContext` fallback). Added 3D camera zoom and downstream grove outline highlights in `BabylonDiorama.vue` when clicking a Shrine (`store.showShrine` / `store.controllingShrine`), built the in-garden `ShrineChemistry.vue` dock (multi-shrine cycling, Beer-Lambert chromophore bar, infusion rate slider, presets, procedural brewing, mineral drift, and expandable stoichiometric reaction crucible + `MoleculeGraphCard` view), routed CJM chapter 4 (`alchemical-spring`) and Lab spring links directly to the active Shrine, and streamlined `BottomCjmNav.vue` to the 3 core tabs (`Garden`, `Lab`, `Lineage`). Verified `test:core`, `test:mvp` (81/81), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-18] Balance gravity/mass canopy biomechanics, prevent sudden garden re-growths, and collide growing flora with surrounding architecture
+    Files changed: src/config.js, src/world/{environmentColliders,modularEcosystem}.js, src/store/index.js, src/flower/{physicsXPBD,idleCompute,idleWorker}.js, src/components/diorama/BabylonDiorama.vue, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology}.spec.ts
+    Docs updated: src/{flower,world}/README.md, src/components/diorama/README.md, tests/mvp/README.md (COMPONENT level), TODO.org
+    Notes: WAITING for review. Fixed 45-degree skyward stem hyper-stretching by balancing turgor-dependent downward gravity against `invMass`-scaled, height-attenuated hydraulic phototropic lift (removing the global `(x/r, z/r)` outward thruster on upright cells) and running 3-pass edge projection during `PhysicsXPBD.step()`, mirrored 1:1 in WebGPU `idleWorker.js`. Eliminated sudden garden re-growths and mesh snapbacks by: (1) initializing `PhysicsXPBD.reference` before sub-60 Hz accumulator early returns and propagating parent live displacement to newly divided daughter vertices, (2) detaching and reusing surviving `flowerMeshByTile` Three.js handles across `rebuildModularArchitecture()`, and (3) raising `maxNaturalAge` from 88 to 220, resting newly uprooted beds for a fallow season in Succession mode, and germinating dispersed seedlings at age 2. Added `buildGroveEnvironmentColliders` (`src/world/environmentColliders.js`) deriving up to 48 deterministic simulation-space AABBs and ground floors from seeded grove screens, 5x5 retaining cliffs/decks, temple shrines, colonnade pavilions, pillars, stairways, and bridges, enforced in both CPU `PhysicsXPBD` and WebGPU `idleCompute`/`idleWorker`. Verified `test:core`, `test:mvp` (80/80), `test:e2e` (1/1), and `typecheck`. No build or dev server run.
+
+    [2026-12-18] Eliminate periodic growth viewport freezes and lower reference edge length to 0.16
+    Files changed: src/config.js, src/flower/{hypergraph,physicsXPBD,chemical,cell,flower,idleCompute}.js, src/world/modularEcosystem.js, src/store/index.js, src/components/{diorama/BabylonDiorama,screens/PhytoLabScreen}.vue, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology}.spec.ts
+    Docs updated: src/{flower,world,store,components}/README.md, src/components/diorama/README.md, tests/mvp/README.md (COMPONENT level), TODO.org
+    Notes: WAITING for review. Lowered `config.hypergraph.baseEdgeLength` from 0.24 to 0.16 and scaled the hinge base floor with `baseEdgeLength` so specimens stay compact across garden groves and the lab pedestal. Eliminated periodic multi-hundred-ms growth stalls by: (1) staggering live auto-seasons across frames (`stepSeasonIncremental` / `stepAutoSeasonFrame`, one plant per frame, auto-flushing before edits or snapshots), (2) deduplicating cell chemicals into a per-specimen molecule table (~6x smaller JSON, backward-compatible with inline cell molecules) and deferring continuous growth `localStorage` writes to idle callbacks with `pagehide`/`visibilitychange` flushes, (3) replacing full `O(F)` hypergraph index rebuilds and string half-edge keys with incremental integer half-edge updates, CSR vertex adjacency, flat index/hop arrays, cached telemetry summaries, and single-pass per-vertex render buffer extraction, and (4) reusing Three.js VBO attributes and persistent bloom `PointsMaterial` in `PhytoLabScreen` and `BabylonDiorama`. Verified `test:core`, `test:mvp` (78/78), `test:e2e` (1/1), `typecheck`, and per-frame growth benchmarks (seasons 1–160 peak frame dropped from 43–493 ms down to 4–26 ms). No build or dev server run.
+
+    [2026-12-18] Scale live relaxation and derive cell pressure from native chemistry
+    Files changed: src/config.js, src/flower/{idleCompute,idleWorker,physicsXPBD,cell,flower}.js, src/components/{diorama/carePortrait.js,screens/PhytoLabScreen.vue}, scripts/idle-gpu.html, tests/mvp/{manifoldAndPhysics,proceduralChemistryAndVm}.spec.ts
+    Docs updated: system, flower, components, diorama, scripts and MVP READMEs
+    Notes: WAITING for review. 74 MVP tests, core, API journey and types. Vine 3317 grew to 536 cells at age 160. Checked mobile framing and software WebGPU through 29,994 synthetic vertices. Hardware speed unverified.
+
+    [2026-12-18] Center the garden on individual plants and receptor-mediated feeding
+    Files changed: src/components/{hud/{PlantCare,GardenOverlay}.vue,diorama/{carePortrait.js,BabylonDiorama.vue}}, src/flower/{cell,flower}.js, src/store/index.js, src/contracts/cjm.js, scripts/core-invariants.mjs, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: system, components, diorama, flower, store, contracts, scripts and MVP READMEs
+    Notes: WAITING for review. Verified isolated mobile portrait, 72 MVP cases, core, types and API journey. CPU simulation still caps plants at 160 vertices. Commit 3d3e6e5 removed GPU physics and workers.
+
+    [2026-12-18] Sustain tissue relaxation between growth steps without periodic forcing
+    Files changed: src/flower/physicsXPBD.js, src/components/diorama/{BabylonDiorama.vue,tissueMotion.js}, src/components/screens/PhytoLabScreen.vue, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: system, flower, components, diorama and MVP READMEs
+    Notes: WAITING for review. Verified 71 MVP tests, core and types. Compared offline fixed-camera renders of an 88-face specimen at 0, 10 and 30 seconds with growth paused and checked 12 genotypes across growth boundaries.
+
+    [2026-12-18] Preserve physical scale, damp idle relaxation and align water and bridge modules
+    Files changed: src/components/diorama/{BabylonDiorama.vue,terraceMesh.js,terraceMaterial.js}, src/components/hud/SpecimenMiniPreview.vue, src/components/screens/PhytoLabScreen.vue, src/flower/physicsXPBD.js, src/store/index.js, tests/mvp/{manifoldAndPhysics,babylonSelectionEcology,terraceAssembly}.spec.ts
+    Docs updated: system, components, diorama, flower, world, store and MVP READMEs
+    Notes: WAITING for review. Checked 71 MVP tests, core and types. Offline Chromium renders covered water, a grove crossing and three ages at fixed zoom. No build or dev server.
+
+    [2026-12-18] Keep tissue relaxing between growth steps, restore local regulation and fit terrace details
+    Files changed: src/config.js, src/flower/{cell,chemical,flower,genevm,physicsXPBD}.js, src/world/modularEcosystem.js, src/store/index.js, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js,tissueMotion.js}, src/components/hud/{GardenOverlay,TopSanctuaryBar}.vue, src/components/screens/PhytoLabScreen.vue, scripts/core-invariants.mjs, tests/mvp/{babylonSelectionEcology,manifoldAndPhysics,proceduralChemistryAndVm,terraceAssembly}.spec.ts
+    Docs updated: system, components, diorama, flower, world, store, scripts and MVP READMEs
+    Notes: WAITING for visual review. Garden and Lab advance independently. Live constrained motion preserves the growth reference pose. Verified 70 MVP tests, core invariants and types. Checked bounds across 32 seeds and triangle counts across 16. No build or dev server.
+
+    [2026-12-18] Unify water and cascade shading, eliminate parcel collisions, normalize sub-element scales, batch static court draws, restore emergent chemistry/ontogenesis, and clean up UI
+    Files changed: src/App.vue, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js}, src/components/hud/{GardenOverlay,MoleculeGraphCard,SpecimenMiniPreview,ToastTicker,TopSanctuaryBar}.vue, src/components/screens/{AlchemyScreen,LineageScreen,PhytoLabScreen}.vue, src/flower/{cell,chemical,contextChemistry,flower,genevm,phenotypeSelection,physicsXPBD}.js, src/store/index.js, src/world/modularEcosystem.js, tests/mvp/{proceduralChemistryAndVm,terraceAssembly}.spec.ts
+    Docs updated: README.md (SYSTEM), src/{flower,world,components}/README.md, src/components/diorama/README.md, tests/mvp/README.md, TODO.org
+    Notes: WAITING for review. Unified horizontal water (1) and cascade sheets (2) under one continuous rotated world-space PBR water shader with outward waterfall normals, stone weir sills, and dark basin beds. Contained all non-cascade parcel geometry strictly within [-TILE_SIZE/2, +TILE_SIZE/2] (verified across 128 seeds), fixed shrine sanctum/colonnade clearance and opposite-port indexing, relocated channel copings to trench rims with stone bridge abutments and outward-wound cambered cedar/bronze bridges, and replaced floating inverted plaza shards with a 4-fold (8/12-petal) flush Ishtar lotus-rosette inlay. Normalized column, roof, pillar, palm, and ground-tuft scales and merged static court geometry into a single WebGL draw call with O(1) triangle->tile picking (~16.9k tris/court). Restored emergent chemistry & ontogenesis: intrinsic graph potential energy E(G) with exact state-function reaction ΔE, frontier-orbital Hamiltonian + Kubelka-Munk / CIE D65 reflectance, saturated sigma-bond metathesis exchange, bounded-loop register/receptor GeneVM without cellAge/id oscillators, local acropetal morphogen + lateral-inhibition sensing without global maxHop, and 3D polarity-coupled XPBD with parcel cliff/wall boundaries. Cleaned all four UI screens for human clarity (full-viewport Garden canvas, click-outside settings, visual genome barcode strip replacing the 28-box gene wall, pathway-first Spring reactions without unary jargon, human lineage provenance replacing raw DNA hex dumps). Verified test:core, test:mvp (66/66), test:e2e (1/1), typecheck, and profile:chemistry (0.24 ms/frame). No build or dev server run.
+    Status: WAITING
+
+    [2026-12-18] Solve channel junctions, assemble parametric buildings, couple cell binding to growth and separate garden modes
+    Files changed: src/world/{blocks,modularEcosystem,wfcGenerator}.js, src/flower/{cell,flower,genevm}.js, src/store/index.js, src/components/diorama/{BabylonDiorama.vue,architecturalParts.js,terraceMaterial.js,terraceMesh.js}, src/components/hud/{GardenOverlay,TopSanctuaryBar}.vue, tests/mvp/{terraceAssembly,babylonSelectionEcology,proceduralChemistryAndVm}.spec.ts
+    Docs updated: system, world, flower, store, components, diorama and MVP READMEs
+    Notes: WAITING for visual review. Checked 1024 layouts, 24 growth runs, offline mobile light and dark views, core invariants, 64 MVP tests, API lifecycle and types. WFC solves branches around a guaranteed course. The starter spring produces similar pigment across several founders.
+
+    [2026-12-18] Rework procedural terraces, spring chemistry, tissue growth and mobile inspection
+    Files changed: src/App.vue, components/{hud,screens,diorama}, contracts/cjm.js, data/babylonSeeds.js, flower/{cell,chemical,contextChemistry,flower,genotype,hypergraph,physicsXPBD}.js, store/index.js, world/{blocks,modularEcosystem,wfcGenerator}.js, tests/mvp/{babylonSelectionEcology,manifoldAndPhysics,proceduralChemistryAndVm}.spec.ts
+    Docs updated: system README and components, contracts, data, flower, store, world and MVP READMEs
+    Notes: WAITING for visual review. Checked offline mobile renders, 1024 layouts, core invariants, 59 MVP tests, API lifecycle and type checking. Living mesh geometry comes directly from simulated cells. Existing saves retain their spring and terrain.
+
+    [2026-12-18] Reconcile the garden journey, waterway generation, plant protection, spring reactions and lab expression.
+    Files changed: src/App.vue, src/components/{diorama,hud,screens}/*.vue, src/contracts/cjm.js, src/store/index.js, src/world/{noise,wfcGenerator,modularEcosystem}.js, src/flower/{contextChemistry,flower,genotype}.js, tests/mvp/{babylonSelectionEcology,proceduralChemistryAndVm}.spec.ts
+    Docs updated: README.md (SYSTEM), src/{components,contracts,store,world,flower}/README.md and tests/mvp/README.md (COMPONENT)
+    Notes: WAITING for visual review. Empty groves receive new plants. Saved seedlings retain their screening chemistry. Verified typecheck, core invariants, 55 MVP tests including 256 world seeds, and the API lifecycle test. No build or dev server run.
+
+    [2026-12-18] Rebrand to Edenica, implement Solar Lithic (Light) isometric modular WFC world + river/sluice hydrology + unlockable/purchasable units, and build 4-screen CJM (Garden, Phyto-Lab, Alchemy, Lineage).
+    Files changed: index.html, package.json, public/tonconnect-manifest.json, api/{bot,lineages,tonconnect-manifest}.ts, api/_utils/tonProof.ts, src/App.vue, src/designTokens.js, src/assets/base.css, src/contracts/{cjm,sanctuaryState}.js, src/world/{noise,blocks,wfcGenerator,modularEcosystem}.js, src/store/{index,uiStore}.js, src/components/diorama/BabylonDiorama.vue, src/components/hud/{BlockIsoIcon,BottomCjmNav,GardenOverlay,MoleculeGraphCard,SpecimenMiniPreview,ToastTicker,TopSanctuaryBar}.vue, src/components/screens/{PhytoLabScreen,AlchemyScreen,LineageScreen}.vue, scripts/{core-invariants,profile-chemistry}.mjs, tests/mvp/{babylonSelectionEcology,platformContracts,tonProof}.spec.ts, tests/e2e/sanctuaryLifecycleJourney.spec.ts (removed pixelPostShader.js, TelemetryHud.vue, terraceEcology.js)
+    Docs updated: README.md (SYSTEM), src/world/README.md (COMPONENT), src/components/README.md (COMPONENT), src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), tests/mvp/README.md (COMPONENT), tests/e2e/README.md (COMPONENT), TODO.org
+    Notes: Unified project naming to Edenica (`EDENICA · LVL 0X`, `EDENICA1:` portable seed codes, `x-edenica-wallet-session`). Built `src/world/` procedural modular Hanging Gardens generator combining 2D multi-octave Noise stepped elevation (`0..3` over a `7x7` grid; inner `5x5` unlocked, outer 24 parcels purchasable) with Wave Function Collapse (WFC) modular Mesopotamian architecture (`Pillar`, `Aqueduct`, `Palm Grove`, `Sluice`, `Stairway`, `Canal`, `Colonnade Pavilion` [LVL 02], `Temple Spring Shrine` [LVL 03]) and live downhill BFS river hydrology (`shrine -> aqueduct -> waterfall sluice -> canal`, grove irrigation, architectural prestige aura, and upstream metabolite cascades). Rebuilt `BabylonDiorama.vue` around a sunlit high-DPI `THREE.OrthographicCamera` isometric block renderer in **04 // Solar Lithic (Light)** warm alabaster (`#F5EFE4`), Lapis-Lazuli (`#264B82`), and Terracotta (`#C46D52`) styling (with optional Obsidian Luxe dark theme toggle). Implemented a clear 4-screen Customer Journey Map (`Garden`, `Phyto-Lab` 3D specimen studio + GeneVM operon telemetry + 4-seedling artificial selection breeding, `Alchemy` stoichiometric reaction crucible + molecular graphs, and `Lineage` SVG phylogenetic DAG + `EDENICA1:` seed exchange + TON DNA Store v5 minting) guided by 5 rewarded CJM chapters (`src/contracts/cjm.js`). Verified: `test:core`, `test:mvp` (10/10, 50/50), `test:e2e` (1/1), `typecheck` (`vue-tsc` + `tsc -p tsconfig.api.json`), and `profile:chemistry` (`0.332 ms/frame` at 60 FPS, `5.89 ms/season`, zero idle XPBD jitter).
+    Status: WAITING
+
+    [2026-12-18] Authentic Ancient Babylon Ziggurat aesthetic, 4 clear plain-English screens, HMR-safe TonConnect singleton, and zero-jitter annealed equilibrium XPBD physics.
+    Files changed: index.html, tailwind.config.js, src/App.vue, src/designTokens.js, src/assets/base.css, src/flower/{physicsXPBD,flower,terraceEcology,phenotypeSelection}.js, src/store/{index,uiStore}.js, src/tonconnect/index.ts, src/components/diorama/BabylonDiorama.vue, src/components/hud/{TopSanctuaryBar,TelemetryHud,SpecimenMiniPreview,MoleculeGraphCard,ToastTicker}.vue, tests/mvp/manifoldAndPhysics.spec.ts
+    Docs updated: README.md (SYSTEM), src/components/README.md (COMPONENT), src/flower/README.md (COMPONENT), src/store/README.md (COMPONENT), src/tonconnect/README.md (COMPONENT), TODO.org
+    Notes: Replaced all sci-fi pod/hologram/cyberpunk HUD styling with an authentic Ancient Hanging Gardens of Babylon stepped Ziggurat (sun-baked mudbrick vaulted arcades, glazed Ishtar lapis-lazuli friezes, crenellated merlons, ceremonial stairs, flickering bronze fire braziers, stone aqueduct cascades) and four spacious, plain-English screens (`1. Terraces`, `2. Royal Nursery`, `3. Aqueduct Spring`, `4. Herbarium & Chain`) with full-word actions and 1-click founder seed sowing on empty basins. Fixed Vite HMR duplicate-instance crashes by caching `TonConnectUI` on `globalThis.__babylonTonConnectUI` with dev `/tonconnect-manifest.json` fallback. Eliminated physics jitter completely by removing per-frame idle force injection, deriving frustration-free triangle hinge rest spans from actual edge rest lengths, annealing XPBD to static equilibrium during `grow()`, smoothly interpolating `prev -> target` growth unfolding over `420 ms`, and defaulting `simSpeed` to calm manual control on load. Verified zero idle vertex drift in `manifoldAndPhysics.spec.ts`, `test:core`, `test:mvp` (50/50), `test:e2e`, and `typecheck`.
+    Status: WAITING
+
+    [2026-12-18] Ground-up Hanging Gardens of Babylon rework across simulation engine, hybrid selection model, Three.js pixel-dither diorama, diegetic HUD, unified store, and lean serverless API.
+    Files changed: index.html, package.json, tailwind.config.js, vite.config.js, src/App.vue, src/config.js, src/designTokens.js, src/assets/base.css, src/data/babylonSeeds.js, src/flower/{determinism,chemical,contextChemistry,genevm,genotype,hypergraph,physicsXPBD,cell,flower,phenotypeSelection,terraceEcology}.js, src/components/diorama/{pixelPostShader.js,BabylonDiorama.vue}, src/components/hud/{TopSanctuaryBar,TelemetryHud,SpecimenMiniPreview,MoleculeGraphCard,ToastTicker}.vue, src/contracts/{userState,sanctuaryState}.js, src/store/{index,uiStore}.js, api/{bot,sync,lineages,market}.ts, api/_utils/{auth,users,lineage,tonCatalog}.ts, scripts/{core-invariants,profile-chemistry}.mjs, tests/mvp/{proceduralChemistryAndVm,manifoldAndPhysics,babylonSelectionEcology,platformContracts}.spec.ts, tests/e2e/sanctuaryLifecycleJourney.spec.ts (removed legacy worker/octree/GPU-XPBD/commerce/auction/coachmark modules)
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), api/_utils/README.md (CODE), src/flower/README.md (COMPONENT), src/components/README.md (COMPONENT), src/store/README.md (COMPONENT), src/contracts/README.md (COMPONENT), src/data/README.md (COMPONENT), src/tonconnect/README.md (COMPONENT), scripts/README.md (COMPONENT), tests/mvp/README.md (COMPONENT), tests/e2e/README.md (COMPONENT), TODO.org
+    Notes: Rebuilt the 3 core pillars into a ~4.5k-line zero-bloat simulation engine: (1) Weisfeiler-Lehman canonical molecular graphs with atom/charge-conserving O(1)-memoized reactions and Beer-Lambert graph-orbital chromophores (`hg-chem-1`), (2) cis-regulated `hg01` Genotype + zero-alloc register `GeneVM` with homologous 2-parent crossover, and (3) genus-0 closed 2-manifold triangular `Hypergraph` (`tip-extrude`, `ridge-split`, `petal-fan`, `edge-flip`, V-E+F=2) paired with a single `Float32Array` SoA `PhysicsXPBD` solver supporting overhanging hanging-vine terrace cascades (`2.10 ms/frame` for 13 simultaneous 3D manifold plants at 60 FPS; `5.1 ms/step` single growth). Implemented the 14-basin 3-tier Hanging Gardens Ziggurat ecology (`Crown Aqueduct -> Hanging Arcade -> Sanctuary Canal` top-down metabolite cascade, Royal Keeper protection, autonomous fitness-weighted cross-pollination) + 4-offspring k-medoids Royal Breeding bench, Three.js quantized pixel-art + 4x4 Bayer dither shader + summit hologram projector, floating diegetic Telemetry HUD, portable `BABYLON1:` seed codes, and streamlined 7-function Telegram/Supabase/TON DNA Store v5 backend. Verified: `test:core`, `test:mvp` (10/10, 50/50), `test:e2e` (1/1), and `typecheck` (`vue-tsc` + `tsc -p tsconfig.api.json`) all passed.
+    Status: WAITING
+
+** WAITING Overhaul emergent morphogenesis, selection, security boundaries, and market scaling [WAITING]
+   Unify local-only ontogenesis, morphogenetic XPBD coupling, human-taste diversity breeding, non-WebGPU CPU fallback, webhook/gameplay anti-cheat, auction copy scarcity, and DB/worker scalability.
+
+*** Agent Notes
+    [2026-12-02] Zero-alloc in-place 60 FPS rendering in FlowerRenderer and memoized reaction transition cache in Chemical/Cell.
+    Files changed: src/components/FlowerRenderer.vue, src/flower/chemical.js, src/flower/cell.js, src/flower/physicsXPBD_gpu.js
+    Docs updated: src/components/README.md (COMPONENT level), src/flower/README.md (CODE level), TODO.org
+    Notes: Optimized FlowerRenderer.vue ticked() to reuse cachedRenderState (skipping 60 Hz BFS updateMeshTopologyStats and collectNodeRenderData), update single-segment edge VBOs in-place via updateEdgePositionsInPlace() without reallocating/disposing THREE.BufferGeometry, skip CPU computeVertexNormals() on flat-shaded meshes, skip empty reproductive point rebuilds, and throttle bounds/root-indicator updates to every 4th tick. Added bounded 4,096-entry _ENUMERATE_TRANSITION_CACHE and _MATERIALIZE_TRANSITION_CACHE in chemical.js keyed by getStructuralKey() + quantized reaction env, reusing pre-split registered products directly in Cell.requestReaction(). Also restored the core-invariant activeRelaxation volume-dispatch loop placement in physicsXPBD_gpu.js. Verified: profile:chemistry 5,000-cell synthetic baselineGrowMsPerStep dropped from 1,258 ms -> 370.8 ms (3.4x faster; cell.requestReaction 943.7 ms -> 110.4 ms / 8.6x, evaluateCandidate 24.4x, enumerateCandidates 21.9x, formalFields 190.3 ms -> 0.02 ms); organic-default-age-60 baselineGrowMsPerStep=32.84 ms/step; test:core, test:mvp (50/50, 333/333), test:e2e (3/3), vue-tsc, and test:xpbd-gpu-browser all passed.
+    Status: WAITING
+
+    [2026-12-02] Overhauled WebGPU XPBD relaxation for ~29x speedup with fused WGSL constraints, ping-pong buffers, GPU spatial hash grid, and 60 FPS pacing.
+    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/flower/physicsConfig.js
+    Docs updated: src/flower/README.md (CODE level), TODO.org
+    Notes: Fused solveEdges + solveAreas + solveHinges into one WGSL solveConstraints kernel and replaced per-constraint commitPipeline copies with ping-pong position bind groups (bindGroupA/bindGroupB) + one finalizeVelocity pass per step. Added a 4096-bucket / 8-slot GPU spatial hash grid (clearHash, buildHash, solveSpatialRepulsion) in a separate 7-storage-buffer bind group layout (staying within WebGPU's universal 8-storage-buffer per-stage limit) so meshes > 128 nodes skip all 5 legacy CPU spatial-hash readback repairs and O(N) graph-distance precomputation. Batched all multi-step compute passes + position-only copyBufferToBuffer into a single queue.submit(), removed redundant onSubmittedWorkDone() and velocityBuffer readback, replaced object-allocating signed volume with zero-alloc signedVolumeFromFlat, and switched xpbdGpuWorker.js from fixed 24 ms post-tick sleep to 16 ms deadline pacing (gpuWorkerIterations=3, gpuWorkerFinalEdgeIterations=1, gpuWorkerStepsPerReadback=2). Verified on real WebGPU in headless Brave: test:xpbd-gpu-browser passed (liveAfterEdgeError=1.393), benchmark on 529 vertices jumped from 262.05 ms/frame (3.8 FPS) -> 9.01 ms/frame (110.9 FPS, 29.1x faster), 1,521 vertices runs at 13.54 ms/frame (73.9 FPS), and 5,041 vertices / 10,082 faces runs at 40.9 ms/frame (24.5 FPS); test:mvp 50/50 and vue-tsc passed.
+    Status: WAITING
+
+    [2026-12-02] Option A: Hypergraph 5x rewrite optimization, localized meristematic budding with 1/2-hop lateral inhibition, and mutation-grid worker cleanup.
+    Files changed: src/flower/hypergraph.js, src/flower/flower.js, src/flower/cell.js, src/flower/mutationPreviewScheduler.js, src/components/FlowerRenderer.vue
+    Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), src/components/README.md (COMPONENT level), TODO.org
+    Notes: Optimized Hypergraph.executeRewriteSpec with lazy LHS family binding (early-exit when requested family has legal candidates), incident-only binding for face/vertex/pair without full multi-ring BFS, read-only candidate prevalidation & scoring via _analyzeRewriteCandidate() (zero rollback transactions during candidate ranking; only the single winning candidate commits in tryRewriteCandidate), zero-allocation validateLocalTopology, and inline 3-vertex normalizeEdge. Added Flower.updateMeristemField() computing local 1-hop and genotype-modulated 2-hop lateral inhibition from epigenetic[0..2], canopy exposure, morphogenesis, and recent neighbor division; active meristem peaks divide at cooldown=3 / gate=0.48 while inhibited flanks pause up to cooldown=14 / gate=0.74, producing distinct multi-armed stars, branching tips, and dense corals (rSpread 0.358..0.505, maxR/meanR up to 2.37, 4..20 tips across 6 seeded genotypes) while staying closed 2-manifold. Terminated idle bioWorker threads on settled snapshot-hydrated mutation tiles and lowered mutationPreviewScheduler concurrency cap to 3. Verified: profile:chemistry organic-default-age-60 dropped from 12,242 ms -> 1,886 ms (6.5x faster; hypergraph.executeAction 6,693 ms / 1,815 us -> 379 ms / 327 us), test:core passed, test:xpbd-realmesh passed (nonlocalIntersections=0, maxSpeed=0.000010, averageY=15.01), test:mvp 50/50 (333/333), test:e2e 3/3 (6/6), vue-tsc passed.
+    Status: WAITING
+
+    [2026-12-02] Removed non-equilibrium XPBD hinge drift and restored triangle-safe morphogenetic bounds and growth pacing.
+    Files changed: src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/flower/topologyHandoff.js, src/flower/cell.js
+    Docs updated: README.md (SYSTEM level), src/flower/README.md (CODE level), TODO.org
+    Notes: Removed the unconditional per-iteration normal kick in CPU/GPU solveHinges (which injected perpetual drift and violated Newton's 3rd law in WGSL by pushing only opposite vertices a/b without balancing hinge vertices e0/e1). Tightened topologyHandoff restScale to [0.75, 1.35], anisotropy to [0.80, 1.25], areaScale to [0.56, 1.82], hinge modulation to [0.84, 1.02], and volumeRelief cap to 0.25 so rest targets always obey the triangle inequality and settle cleanly. Restored growthCooldown=4 (age >= 2) and standard quoteGrowthPayment formula in cell.js to prevent runaway cell blowups. Verified with test:core, test:xpbd-realmesh, test:mvp, and profile:chemistry.
+    Status: WAITING
+
+    [2026-12-02] Follow-up UX, morphogenesis expressiveness, off-thread screening, and IndexedDB cache invalidation fixes.
+    Files changed: src/contracts/gardenState.js, src/flower/{cell,chemical,flower,genevm,hypergraph,phenotypeSelection,phenotypeSelectionWorker,physicsXPBD,physicsXPBD_gpu,specimenSnapshot,topologyHandoff}.js, src/components/{FlowerRenderer.vue,lab/{LabPanel,PhytoLab,PlantEvolution}.vue}, src/store/{flowerStore,lineageStore}.js, tests/mvp/{applicationContracts,v2SecurityAndMorphogenesis}.spec.ts
+    Docs updated: README.md, src/contracts/README.md, src/flower/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, TODO.org
+    Notes: Added MORPHOGENESIS_ENGINE_VERSION=2 and bumped GARDEN_RELAXATION_VERSION/GARDEN_RENDERER_VERSION to xpbd-morph-v2/baked-mesh-v2 to auto-invalidate stale V1 IndexedDB caches; widened GeneVM/Cell morphogenetic tensors (restScale 0.50..1.90, curvature -0.90..+0.90) with canopy light chromophore synthesis (Ex0 rSpread=0.5753), valence steering, amplified XPBD hinge bending + heterogeneous volume relief, and streamUpdates batching in FlowerRenderer. Moved mutation screening off-thread into phenotypeSelectionWorker.js at mutationAutoGrowAge=24 with a 2-stage maturation funnel (8/8 mature candidates >= 12 cells), instantaneous skeleton screening state, pre-grown snapshot tile hydration, always-visible Breeding Director bar, live Lab morphology badge, and per-tile trait badges + novelty %. Verified all 8 suites (test:core, 50/50 test:mvp / 333 tests, 3/3 test:e2e, test:api-types, vue-tsc, test:xpbd-realmesh, test:evolution-primitives, profile:chemistry).
+    Status: WAITING
+
+    [2026-12-02] Implemented full V2 architectural, security, simulation, performance, and UX overhaul across backend, engine, physics, and UI.
+    Files changed: api/{bot,game,lineages,market,payments,sync}.ts, api/_utils/{database,readiness,tonCatalog,users}.ts, supabase/migrations/202612020001_query_indexes_and_market_perf.sql, scripts/xpbd-realmesh-regression.mjs, src/config.js, src/contracts/{lineage,progression,userState}.js, src/flower/{bioWorker,cell,chemical,chemicalEcology,flower,gardenGrowthWorker,genevm,genotype,hypergraph,phenotypeSelection,physicsXPBD,physicsXPBD_gpu,specimenSnapshot,topologyHandoff}.js, src/components/{FlowerRenderer,GardenTab}.vue, src/components/lab/{LabPanel,PhytoLab,PlantEvolution}.vue, src/components/layout/BottomNavigation.vue, src/components/social/{DailyTasks,SocialHub}.vue, src/guide/content.js, src/store/{devSession,flowerStore,gardenStore,index,lineageStore}.js, tests/mvp/{chemistryHotPath,v2SecurityAndMorphogenesis}.spec.ts
+    Docs updated: README.md (SYSTEM level), api/README.md, api/_utils/README.md, supabase/README.md, src/contracts/README.md, src/flower/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, src/components/layout/README.md, src/components/social/README.md, src/guide/README.md, tests/mvp/README.md, TODO.org
+    Notes: Removed cell.id/age hash-mixing from GeneVM and Cell expression; added topological root/canopy exposure gradients, 2-tier 16-slot chemical protection, mass-action + homodimer kinetics, local polarity + membrane gates, cooperative promoter/inhibitor cis-contracts + inherited 8-slot epigenetic memory, calibrated getGrowthPotential()*0.60 gate, per-cell morphogenesis tensors into CPU/GPU XPBD rest geometry, and automatic CPU XPBD fallback on WebGPU unavailability. Sped up projection overhead (~641ms/step -> ~15.15ms/step on 1k cells/16 chems) via cached Chemical ecology summaries, O(1) Cell color contrast, fastIdCompare, cached orientedSurfaceFaces, pre-validation, and streamUpdates:false batching. Added k-medoids screenDiverseMutationBatch, 2-parent homologous tail-preserving crossover, Refine/Explore/Wild stride, Lock Shape/Color, 64-atom-valid context mutations, wired 1,000-Star LicenseGate, Vault Pause + 250-cap bankedPollen, UTC DAILY_QUESTS, and V2 Field Guide tab. Hardened /api/bot webhook secret verification, commitGrowth/saveGarden/checkpointGardenGrowth bounds, AUCTION_COPY non-resale scarcity, targeted db.getAll + per-db singleflight tonCatalog coalescing, paginated market hydration, opportunistic expired-auction settlement, and PG expression indexes. Verified all 8 suites (test:core, 50/50 test:mvp / 332 tests, 3/3 test:e2e, test:api-types, vue-tsc, test:xpbd-realmesh, test:evolution-primitives, profile:chemistry).
+    Status: WAITING
+
+** WAITING Close beta launch regressions and staging gates [WAITING]
+   Keep graph execution context current, make physics/browser gates representative, and verify deployed infrastructure before admitting beta users.
+
+*** Agent Notes
+    [2026-07-23] Fixed topology context invalidation and added beta deployment regressions.
+    Files changed: api/_utils/{database,lineageWorkspace,readiness,tonCatalog,tonProtocol}.ts, api/{lineages,market,readiness,tonconnect-manifest}.ts, package.json, scripts/{browser-smoke-runner,core-invariants,run-gpu-xpbd-browser-smoke,run-mutation-webgl-browser-smoke,staging-readiness,xpbd-realmesh-regression}.mjs, scripts/mutation-webgl-browser-smoke.html, src/contracts/{lineage,tonProtocol,tonRpc}.js, src/flower/{flower,hypergraph}.js, src/store/flowerStore.js, tests/mvp/{readiness,tonCatalogContracts}.spec.ts, vercel.json
+    Docs updated: README.md (SYSTEM level), api/README.md (CONTAINER level), api/_utils/README.md (CODE level), scripts/README.md (COMPONENT level), src/contracts/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), tests/mvp/README.md (COMPONENT level), TODO.org
+    Notes: Hypergraph mutations now advance a monotonic revision that invalidates Flower topology-context bytes before genotype execution and daughter placement. The real-mesh CPU XPBD oracle grows to an explicit 80-node/120-face maturity target and gates its lower edge tail while retaining strict recent-growth, crossing, jiggle, and spin checks. DNA Store v5 validation is shared by browser/server paths; `/api/readiness` verifies non-secret app, Telegram, Postgres/schema/preview bucket, Storage, client/server TON, and live protocol state. Added a deployed staging smoke and a production-module 390x844 mutation WebGL smoke covering nine tile pixels/captures, forced restoration, remount, and a one-live-context peak. Vercel-compatible strict API typing is now a local test gate. Readiness reuses the public manifest lambda, and an invariant keeps top-level functions within the 12-function Hobby limit. Verification: core invariants, 324 MVP tests, 3 E2E journeys, Vue/API typechecks, primitive evolution, real-mesh XPBD, worker WebGPU XPBD, and mutation WebGL pass locally; the deployed staging readiness, manifest, app shell, and logo gate also passes.
+    Status: WAITING
+
+** WAITING Show mutation choices as an auto-growing grid [WAITING]
+   Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
+
+*** Agent Notes
+    [2026-07-23] Replaced mutation renderer fan-out and shipped the first-session core-loop state machine.
+    Files changed: api/_utils/users.ts, api/events.ts, api/game.ts, api/lineages.ts, src/App.vue, src/components/FlowerRenderer.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/layout/BottomNavigation.vue, src/components/layout/OnboardingCoachMark.vue, src/components/social/DailyTasks.vue, src/contracts/onboarding.js, src/contracts/progression.js, src/contracts/userState.js, src/flower/mutationPreviewScheduler.js, src/flower/sharedMutationRenderSurface.js, src/store/devSession.js, src/store/index.js, src/store/lineageStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/devSession.spec.ts, tests/mvp/economy.spec.ts, tests/mvp/gameReplayState.spec.ts, tests/mvp/onboarding.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts, tests/mvp/users.spec.ts
+    Docs updated: README.md (SYSTEM level), api/README.md (CONTAINER level), api/_utils/README.md (CODE level), src/components/lab/README.md (COMPONENT level), src/components/layout/README.md (COMPONENT level), src/components/social/README.md (COMPONENT level), src/contracts/README.md (COMPONENT level), src/flower/README.md (CODE level), src/store/README.md (COMPONENT level), TODO.org
+    Notes: Mutation mode now grows a fresh parent and eight children from age zero through one shared WebGL canvas with nine scissored scenes/cameras and one direct camera model. Preview pipelines are concurrency-bounded with the center parent prioritized into the first cohort, settled GPU-XPBD workers/devices are released, repeated renderer construction after a failed surface is blocked, context creation/render failure is contained, and one automatic context remount precedes static fallback plus manual retry. Candidate choice is one idempotent server transaction covering child/context persistence, seed use, rewards/referrals, task/onboarding state, and replay identity; the returned child explicitly seeds the next batch. Launch tasks use versioned stable ids, server onboarding guides Grow through three choices to Garden with soft advanced-control reveal, and skip/dismiss/replay plus bounded first-party funnel events are persisted. Verification: Vue typecheck, 316 MVP tests, and 3 E2E journey tests pass. The unrelated core topology invariant still fails at scripts/core-invariants.mjs:448 on the concurrently changed local-neighbor-count assertion.
+    Status: WAITING
+
+    [2026-07-20] Removed mobile parent fallback and staged mutation grid after Lab renderer teardown.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Removed the coarse-pointer parent-marker fallback because mutation mode must keep a grown parent tile. PlantEvolution no longer renders the normal Lab FlowerRenderer while labMode is mutation and candidates are still empty. PhytoLab now enters mutation mode with an empty grid, waits for Vue plus one animation frame so the normal Lab WebGL context can unmount/release, then mounts the full nine-tile grid. The proper long-term fix remains a shared mutation grid renderer with one WebGL context and per-tile scenes/cameras.
+    Status: WAITING
+
+    [2026-07-20] Kept mobile mutation grid under WebGL context limits.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mobile/coarse-pointer mutation mode now keeps the 3x3 grid but does not mount a WebGL FlowerRenderer for the non-selectable center parent tile, keeping the screen to eight live child WebGL contexts. Desktop still renders the parent tile live. The parent fallback carries the parent generation, while accepted children still become the explicit parent for the next batch.
+    Status: WAITING
+
+    [2026-07-20] Made mutation continuation use the accepted child explicitly.
+    Files changed: src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation acceptance no longer relies on activeNode/parentFlower computed state settling before the next batch is generated. Mutation batch helpers now accept an explicit parent node and source flower, and the selection handler passes the persisted accepted child plus its selected flower into createMutationBatch, guaranteeing the next center parent and eight children continue from the chosen generation.
+    Status: WAITING
+
+    [2026-07-20] Reduced compact mutation tile GPU allocations.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Compact mutation renderers now skip the live EffectComposer/UnrealBloomPass pipeline, avoiding per-tile postprocessing render targets across the nine WebGL canvases. Thumbnail capture still creates its temporary composer on demand for the selected tile, so mutation selection previews continue to use the existing capture path.
+    Status: WAITING
+
+    [2026-07-20] Restored mutation settings panel above the grid.
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation grid tiles still disable their embedded FlowerRenderer panels, but PlantEvolution now mounts one shared LabPanel overlay above the grid so Settings has an owner in mutation mode. LabPanel accepts showStats=false for this overlay, preventing synthetic zero stats from appearing over the grid while preserving the mutation settings popup and close/regrow event path.
+    Status: WAITING
+
+    [2026-07-20] Hardened mutation tile WebGL lifecycle.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Compact mutation renderers now use lower-cost WebGL settings and cap pixel ratio to reduce per-tile GPU pressure. FlowerRenderer listens for WebGL context loss/restoration, stops rendering while lost, and explicitly disposes plus force-releases/removes its canvas context on unmount so old mutation batches cannot keep browser WebGL context slots alive while the next nine-tile batch mounts.
+    Status: WAITING
+
+    [2026-07-20] Added optional chemistry mutation for mutation children.
+    Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), src/store/README.md (COMPONENT level), TODO.org
+    Notes: Mutation settings now expose a Mutate chemistry toggle. When enabled, each child candidate gets a deterministic mutated copy of the parent's selected chemical context for preview rendering; the parent tile keeps the original context. Selecting a child passes that candidate context into the existing explicit createChild context override path, so only the chosen context is persisted and unselected candidates remain local.
+    Status: WAITING
+
+    [2026-07-20] Kept compact mutation cameras synchronized during growth.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Applying shared camera state now marks follower renderers as user-controlled so later growth updates do not auto-frame over synchronized zoom/rotation. Compact renderers continue to recenter on their own growing flower while preserving camera offset, and their compact fit distance still refreshes during growth so relative zoom stays current.
+    Status: WAITING
+
+    [2026-07-20] Stabilized synchronized mutation tile zoom.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation camera sync now treats the tile under pointer control as the only broadcaster and skips applying its own shared state back onto that renderer. Shared zoom is stored as a relative factor from each tile's compact auto-frame distance, with absolute distance kept only as fallback, so flowers with different bounds no longer compete over one zoom level.
+    Status: WAITING
+
+    [2026-07-20] Added compact synchronized mutation tile cameras.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation tile renderers now opt into compact auto-framing while untouched, using a tighter fit around the root component so flowers fill most of each tile. OrbitControls changes emit a shared camera orientation/distance state from the active tile and the grid applies it to all other mutation tile renderers, keeping rotate/zoom gestures synchronized as one-for-all controls. The shared camera state resets between mutation batches.
+    Status: WAITING
+
+    [2026-07-20] Tightened mutation grid lifecycle and action-state behavior.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation grid center now uses a normal new Flower built from the current parent's genotype, so it enters FlowerRenderer through the same age-zero path as child candidates and grows to the configured preview age with them. FlowerRenderer clears stale topology/snapshot handoff state when its flower prop changes. Grid selection consumes the projected Lab keep action state, disables unavailable selections, and shows a selected-tile loading spinner while persistence runs. The grid is inset above bottom action buttons.
+    Status: WAITING
+
+    [2026-07-20] Added the mutation grid selection flow.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation mode now renders a 3x3 grid with a freshly regrown parent preview in the center and eight auto-growing child candidates around it. All nine tiles start from age 0 and grow to the configured preview age together. Tapping a child consumes one mutation seed through the existing acceptMutation action, persists that child and its selected tile specimen/preview when available, keeps the Lab in mutation mode, and generates the next batch until seeds run out. The old parent-eye comparison and Keep button are hidden only for mutation mode because the grid makes them redundant.
+    Status: WAITING
+
+** WAITING Implement chain-authoritative chemistry and composition thumbnails [WAITING]
+   Store each canonical chemical context once in DNA Store v5, mint globally unique exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
+
+*** Agent Notes
+    [2026-07-18] Normalized staging TON protocol failures.
+    Files changed: api/lineages.ts, api/_utils/tonCatalog.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md, api/_utils/README.md, TODO.org
+    Notes: Live staging logs showed `getGetProtocolConfig()` failing with TON tuple EOF in `/api/lineages` and `/api/market`, which matches a configured contract that does not expose the DNA Store v5 getter. Mint/catalog paths now wrap that getter and return `ton_protocol_unavailable` instead of a raw 500. Local deployment records still show only the v3 testnet contract, so successful staging minting still requires deploying/configuring DNA Store v5. Focused TON catalog contract tests pass.
+    Status: WAITING
+
+    [2026-07-18] Restored staging lineage bootstrap and workspace visibility
+    Files changed: src/store/flowerStore.js, src/components/lab/PhytoLab.vue, scripts/core-invariants.mjs, tests/mvp/contextChemistry.spec.ts, supabase/migrations/202607180003_backfill_workspace_objects.sql
+    Docs updated: src/store/README.md, src/components/lab/README.md, supabase/README.md, TODO.org
+    Notes: Fresh Lab root creation now adopts the evaluator champion genotype without adopting legacy high-amount evaluator chemistry, keeping the generated `fc-context-3` source persistable by `/api/lineages`. Added an idempotent Supabase backfill migration for legacy canonical nodes with explicit owner/context attribution; staging was also backfilled through REST because the direct pooler connection failed DNS from this environment.
+    Status: WAITING
+
+    [2026-07-18] Closed mint retry, catalog continuation, exact chemistry replay, and genotype-size gaps
+    Files changed: api/_utils/ipfs.ts, api/_utils/lineage.ts, api/_utils/mintPending.ts, api/_utils/tonCatalog.ts, api/lineages.ts, api/market.ts, scripts/profile-chemistry.mjs, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/market/DnaItem.vue, src/components/market/DnaMarketSection.vue, src/contracts/actionState.js, src/contracts/lineage.js, src/flower/bioWorker.js, src/flower/cell.js, src/flower/chemical.js, src/flower/chemicalEcology.js, src/flower/chemicalMotifFingerprint.js, src/flower/contextChemistry.js, src/flower/flower.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/marketStore.js, tests/mvp/chemistryHotPath.spec.ts, tests/mvp/chemicalMotifFingerprint.spec.ts, tests/mvp/contextChemistry.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/lineageContextEncoding.spec.ts, tests/mvp/marketCatalogRecovery.spec.ts, tests/mvp/marketStateContracts.spec.ts, tests/mvp/mintPending.spec.ts, tests/mvp/phenotypeChemistry.spec.ts, tests/mvp/tonCatalogContracts.spec.ts, tests/mvp/tonMintPayload.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), api/_utils/README.md (CODE), scripts/README.md, src/components/lab/README.md, src/components/market/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/flower/README.md, src/flower/TODO.org, src/store/README.md, src/tonconnect/README.md, TODO.org
+    Notes: Mint markers now carry a unique id and the exact server-issued TonConnect deadline; uncertain submissions remain recoverable, and only an exact expired marker with no chain composition may be cleared after the finality margin. Legacy ancestry-free markers validate any found composition from actual chain data or expire unchanged instead of blocking descendants forever. Canonical fc01 payloads have a 16,000-byte application cap enforced from UI through API/catalog. Cold TON catalogs expose progress and continue in bounded batches while advancing, and cached IPFS CIDs must match the on-chain digest. Generated fc-context-3 chemistry now conserves and exactly replays a bounded integer atom-matter ledger, including structurally merged duplicates, while the chemistry hot path keeps exact results through bounded caches. Status: WAITING.
+
+    [2026-07-18] Hardened the TON catalog application payload boundary
+    Files changed: api/_utils/lineage.ts, api/_utils/tonCatalog.ts, api/lineages.ts, src/flower/chemical.js, tests/mvp/lineage.spec.ts, tests/mvp/lineageContextEncoding.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md (CONTAINER level), src/flower/README.md (COMPONENT level), TODO.org
+    Notes: Chain DNA must now use the exact bounded canonical fc01 genotype encoding. Canonical context JSON is also schema-validated without coercion: source entries, replay metadata, molecule fields, graph sizes, atom/bond domains, quantities, and coordinates are bounded before projection or hydration. Duplicate ids within one context are rejected, while registry id collisions between different graphs no longer substitute an earlier molecule during replay. The catalog validation epoch was advanced so cached records are revalidated; deterministic payload and immutable node/context/composition projection conflicts are quarantined without overwriting local immutable data or stopping unrelated recovery. Review status remains WAITING.
+
+    [2026-07-18] Bounded cold TON catalog recovery to the Vercel request budget
+    Files changed: api/_utils/tonCatalog.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md (CONTAINER level), TODO.org
+    Notes: Missing chain projections now advance in parent-first batches of eight inside a 24-entry total refresh cap. Projection work uses eight bounded workers while preserving input order; retryable gaps remain eligible on the next request while successful ids make room for later independent records. Review status remains WAITING.
+
+    [2026-07-18] Completed the DNA Store v5 composition, recovery, catalog, and wallet-proof boundary
+    Files changed: api/_utils/ipfs.ts, api/_utils/tonCatalog.ts, api/_utils/tonProof.ts, api/lineages.ts, api/market.ts, api/tonconnect-proof.ts, package.json, package-lock.json, src/components/lab/PhytoLab.vue, src/components/market/DnaMarketSection.vue, src/contracts/lineage.js, src/store/DnaStore_DnaStore.ts, src/store/devSession.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/marketStore.js, src/tonconnect/index.ts, supabase/migrations/202607180002_unique_chain_composition_ton.sql, tests/mvp/applicationContracts.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/lineage.spec.ts, tests/mvp/lineageUserState.spec.ts, tests/mvp/marketStateContracts.spec.ts, tests/mvp/syncRevision.spec.ts, tests/mvp/tonCatalogContracts.spec.ts, tests/mvp/tonMintPayload.spec.ts, tests/mvp/tonProof.spec.ts, tests/mvp/tonProofWiring.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/lab/README.md, src/components/market/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/store/README.md, src/tonconnect/README.md, supabase/README.md (COMPONENT), TODO.org
+    Notes: TON now registers stable UUID-derived node identity and exact ancestry once, enforces one DNA per `(nodeId, contextHash)`, stores canonical chemistry under its SHA-256, and stores the exact 128x128 WebP digest. Recovery uses the direct contract composition index rather than a historical scan. Catalog projection validates the retrieved IPFS bytes, quarantines only deterministic invalid entries, and keeps transient failures retryable. Every wallet-sensitive API operation now requires a one-time TonConnect proof challenge and a Telegram-scoped proved-wallet session; caller-supplied addresses have no authority. Supabase remains private pre-mint storage plus replaceable projection/cache. Status: WAITING.
+
+** TODO Investigate poor chemistry states in cells.
+   I see convergence in all the flower's cells with aging. THere seem no cases where cell's chemical permeability becomes blocking absorption, no things like chemical signaling and affecting other cells behavior, almost no difference in color (except new cells and some rare cases)
+
+** WAITING Refactor data model and app local state [WAITING]
    Rename project documentation files to README.md everywhere, including links and mentions.
    Need to develop data models, mostly lineage format and ownership, user data and local app state as contracts that will serve as foundation for top layers. Cover with tests. Reflect it in README files so that further development can rely on it.
    1. Lineages and genotypes are mostly stored correctly now. Issue is ownership model, it's fucked up completely, owner checks fail everywhere, I'm the only user and I can't mint or place my own genotypes in garden. Minted ones should not be deleted, local ones can be in lab tree view.
@@ -9,6 +363,82 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-24] Hardened referral, Garden target, and task progression workflows
+     Files changed: api/_utils/users.ts, api/game.ts, api/lineages.ts, api/sync.ts, src/components/lab/PhytoLab.vue, src/components/social/DailyTasks.vue, src/components/social/ReferralProgram.vue, src/contracts/actionState.js, src/contracts/gardenState.js, src/contracts/userState.js, src/store/gardenStore.js, src/store/index.js, supabase/migrations/202607240001_referral_invites_index.sql, tests/e2e/lineageGardenJourney.spec.ts, tests/e2e/progressionReliabilityJourney.spec.ts, tests/mvp/applicationContracts.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), api/_utils/README.md (CODE), src/components/lab/README.md (COMPONENT), src/components/social/README.md (COMPONENT), src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), supabase/README.md (COMPONENT), tests/e2e/README.md (COMPONENT), tests/mvp/README.md (COMPONENT), TODO.org
+     Notes: Sync now returns a bounded direct-invite roster, repairs referral counters from invitee records, and persists stable qualification markers before license projection. Late-bound invitees qualify at or above the threshold exactly once. Paid Lab growth obtains capacity before local advancement and retries idempotent settlement with age/cell task metrics. Garden target saves are monotonic and transaction-fresh while current Garden growth, placement, revision, and output remain independent; client reconciliation keeps a newer Lab target across stale listing races. Code commit: 087c774. Verification: 325 MVP tests, 6 E2E journey tests, core invariants, API TypeScript, Vue typechecking, and diff checks pass. Status: WAITING.
+
+     [2026-07-19] Removed local Garden biology as a placement-removal blocker.
+     Files changed: src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden removal no longer calls the growth worker as a mandatory preflight. If the browser can derive an age-zero specimen it sends it; otherwise `resetGardenPlacement` proceeds without a specimen and accepts the server-derived reset or cleared current biology. Exact composition and growth revision checks remain authoritative.
+     Status: WAITING
+
+     [2026-07-19] Let broken local lineage subtrees delete without context repair.
+     Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Deletion preview now treats descendant persistence as best-effort. If a local node cannot be saved because its chemical context is empty or invalid, the preview still includes that local workspace record, uses the server token only for server-known rows, and confirmation removes both server-deleted and local-only ids from Pinia/IndexedDB. Context validation remains strict for save, mint, and Garden placement.
+     Status: WAITING
+
+     [2026-07-18] Unblocked contextless lineage deletion and resilient Garden removal.
+     Files changed: api/lineages.ts, src/components/lab/PhytoLab.vue, tests/e2e/lineageGardenJourney.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/lab/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: Subtree deletion is now projected as a local workspace-object action whenever the selected node is deletable, independent of missing or stale selected chemistry. Garden removal still checks exact composition and growth revision, but malformed browser biology no longer blocks unplacing; the API accepts a valid age-zero payload, derives one from the retained target, or clears current biology so later placement can reinitialize. E2E lifecycle coverage now includes invalid removal biology. Full MVP tests, E2E tests, and Vue typechecking pass.
+     Status: WAITING
+
+     [2026-07-18] Kept Garden geometry at its displayed age and recovered purchased staging slots.
+     Files changed: api/lineages.ts, src/components/GardenTab.vue, src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md, src/contracts/README.md, src/store/README.md (COMPONENT), TODO.org
+     Notes: Age-zero and pre-surface Garden states no longer render the retained Lab target mesh; they use a selectable seed marker until the exact current biology produces a surface. Geometry cache v2 rejects target-contaminated v1 entries. Garden listing, purchase, and placement reconcile capacity across gardenState, retained normalized user count, and assigned slots, while a successful listing replaces stale browser capacity. Focused Garden/state tests and Vue typechecking pass; the full MVP run has two unrelated failures in concurrent chemistry changes.
+     Status: WAITING
+
+     [2026-07-17] Restored the minimal TonConnect request accepted by the Android wallet.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The app already validates the connected account's chain and address before submission. The optional TonConnect `from` field had been removed, but the later-added optional `network` field remained in the wallet request and the Android wallet failed while parsing it with a null-object `getClass` exception. Requests now use the previously working minimal shape (`validUntil` and messages only); network validation remains mandatory before submission. Code commit: 5ec511a. All 208 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Restored retained chemistry at a broken mint inheritance boundary.
+     Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint replay previously attached a context only when promoting a missing-parent node to a root. A retained parent row could still exist without an effective context, causing the child save to fail with `Unable to resolve chemical context`. Replay now detects that boundary and persists the child's retained chemical source as an explicit canonical override before preflight. Code commit: 66ffbfd. All 208 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Reconciled retained ancestry before mint authorization.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: When a stale retained ancestor UUID is replaced, authenticated saves of existing unminted descendants now persist the rewritten parent set, primary parent, root, generation, and inherited context while balancing old/new parent child counts transactionally. Mint preflight receives the retained private capabilities for the final reconciled path, verifies each against its stored hash, and repairs stale Telegram owner metadata only after successful proof. Foreign lineage access remains unchanged. Code commit: 33312b5. All 207 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-16] Restored the TonConnect chain wire type used by working mints.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: TonConnect defines `CHAIN` as the strings `"-3"` and `"-239"`, but the app began overriding `network` with numeric values after the last successful testnet mint. Android wallet parsing failed before broadcast, so no transaction reached DNA Store v3. Transaction requests now retain explicit network pinning with the SDK-defined string value; focused TON catalog contracts pass. Code commit: 4ffff10.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Documented lineage ownership and Garden geometry-cache lifecycles with ASCII diagrams.
+     Files changed: src/store/README.md
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Added documentation-only diagrams for unminted local DNA, minted canonical DNA, acquired/Garden copy access, lineage creation/context/mint lifecycle, and Garden biological-state versus local geometry-cache lifecycle.
+     Status: WAITING
+
+     [2026-07-15] Repaired retained local ownership before chemical-context relinks and Garden placement.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Chemical context relinking now runs retained ownership restoration before calling `setContext`, and context attach/detach sends the retained private ownership key so the API authorizes the same local-DNA capability used by save/claim/mint paths. Garden placement no longer treats a stale UUID pointing at different keyless DNA as terminal `genotype_mismatch`; the client falls through to save/reconcile and the API allocates a fresh canonical id instead of overwriting the old row. Minted DNA remains immutable and raw owner fields still cannot bypass normalized permissions.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-15] Kept mint recovery on reconciled lineage ids.
+     Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint replay can save a retained local node whose stale UUID is reconciled to a new canonical id. The in-flight mint path now replaces that path entry with the resolved node before `prepareMint`, and each unminted mint step re-reads the live node before recovery/pending/attachment calls. This prevents interrupted mint recovery from calling the API with an already-replaced local id and surfacing `Lineage node not found`.
+     Status: WAITING
+
      [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
      Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
      Docs updated: src/components/README.md (COMPONENT), TODO.org
@@ -20,6 +450,41 @@
      Files changed: vercel.json
      Docs updated: README.md (SYSTEM), TODO.org
      Notes: Only staging and main may trigger Git deployments in the single Edenica Vercel project. Development commits remain on local and reach Preview through the established local-to-staging merge flow. Code commit: 047d0dc.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Removed the post-success Tonkeeper testnet request regression.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The last confirmed Edenica v3 mint used the same 9,224-character payload but sent only validUntil and messages. Commit a9d6aeb subsequently added optional network/from hints. A matching open Tonkeeper Android report reproduces the same Object.getClass() native exception with network "-3" despite successful contract emulation and execution through another wallet. Edenica continues to validate the connected account chain before submission, while its raw TonConnect request again matches the confirmed working envelope and omits both hints. Code commit: 221d2f5. The nine focused TON tests and Vue typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Updated the TonConnect mint client and added automatic live preflight.
+     Files changed: package.json, package-lock.json, src/App.vue, src/components/{GardenTab.vue,lab/PhytoLab.vue,layout/AppHeader.vue,market/DnaMarketSection.vue}, src/store/flowerStore.js, src/tonconnect/index.ts, tests/mvp/{tonCatalogContracts,tonMintPayload}.spec.ts
+     Docs updated: README.md (SYSTEM), src/store/README.md (COMPONENT), src/tonconnect/README.md (COMPONENT), TODO.org
+     Notes: Replaced the 2024 third-party Vue wrapper and TonConnect SDK 3.0.4 with official @tonconnect/ui 3.0.0 and SDK 4.0.0. Mint requests now include the validated network and, before any pending marker or wallet prompt, round-trip the generated body, require live DNA Store protocol v3, and resolve every parent on-chain. A realistic 9,224-character inherited payload is covered by the MVP suite. Code commit: ba96675. All 210 MVP tests and Vue typechecking pass; core invariants remain blocked by the unrelated pre-existing src/flower/cell.js worktree change.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-15] Bound the staging Vercel domain to the staging Git branch.
+     Files changed: Vercel project domain configuration
+     Docs updated: TODO.org
+     Notes: `edenica-staging.vercel.app` was only a manual alias to an older Preview deployment, while `edenica-git-staging-1suos-projects.vercel.app` tracked the newest staging deployment. The Edenica Vercel project now has `edenica-staging.vercel.app` as a verified project domain with `gitBranch: staging`, so commits merged to `staging` update the configured staging app URL.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-15] Sent TonConnect mint sender as raw wallet address.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: TonConnect declares transaction `from` as raw `wc:hex`, but mint requests copied the provider account string directly. Wallets that expose a friendly account address could fail natively while resolving the sender. Transaction creation now validates the connected wallet once and sends `from: wallet.toRawString()` while keeping numeric network pinning and the user-friendly contract destination. Focused TON catalog contracts pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-15] Omitted optional TonConnect sender field for Android wallet compatibility.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The DNA Store contract was not redeployed; the testnet deployment record remains v3 at its original address. The wallet crash remained before contract execution, so the app now validates the connected chain/address locally but omits optional `from` from `sendTransaction`, letting the wallet use its current selected account. Numeric network pinning and the user-friendly contract destination remain.
      Status: WAITING
 
 *** Agent Notes
@@ -626,6 +1091,27 @@
 
 ** Global refactor to MVP [WAITING]
 *** Agent Notes
+    [2026-07-18] Repaired Garden removal identity persistence and added lifecycle journey coverage.
+    Files changed: api/lineages.ts, package.json, tests/e2e/{memoryDatabase,lineageGardenJourney.spec,chainCopyJourney.spec}.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/store/README.md (COMPONENT), tests/{e2e,mvp}/README.md, TODO.org
+    Notes: `listGarden` now persists every ownership-verified legacy context/composition repair rather than coupling that write to the presence of obsolete geometry. `resetGardenPlacement` resolves the same canonical fallback for cached clients and reports stale growth revisions separately from composition changes. The real lineage API journey covers owned local creation, inheritance/relinking, cross-account isolation, immutable replay, paid placement, age-zero growth, checkpoint/reload, geometry stripping, legacy repair, and removal; the development chain journey covers retained originals, alternate compositions, acquired copies, branching, and Garden placement. Code commit: bd1d502. `npm run test:e2e` (3 journeys), all 281 MVP tests, and `npx vue-tsc --noEmit` pass.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-18] Repaired legacy Garden rows that collapsed on slot open.
+    Files changed: api/_utils/database.ts, api/lineages.ts, supabase/migrations/202607180004_decode_legacy_chunk_documents.sql, tests/mvp/databaseAdapter.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/_utils/README.md, supabase/README.md, src/store/README.md, src/components/README.md, TODO.org
+    Notes: Supabase document reads now decode legacy JSON-string arrays by merging object shards before snapshots reach lineage listing. Garden listing derives missing row context/composition ids from decoded canonical lineage nodes, cleanup retains those repaired identities, and existing current Garden biology is treated as initialized so the load timer cannot overwrite it with age-zero seed biology. Garden removal now rechecks the canonical composition separately from the growth revision. A staging repair normalized 72 legacy lineage nodes, restored 71 workspace lineage/context objects, patched all 6 Garden rows, and marked 4 current-biological Garden rows initialized. Focused adapter and persistence-contract tests pass.
+    Status: WAITING
+
+*** Agent Notes
+     [2026-07-18] Repaired workspace-context materialization for context saves and mint preflight.
+     Files changed: src/store/lineageStore.js, supabase/migrations/202607180005_repair_workspace_context_links.sql, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md, supabase/README.md, tests/mvp/README.md, TODO.org
+     Notes: Root commits, saved-context relinks, and retained-node retries now idempotently save the exact context source before referencing its user-scoped context object; a rejected persistence queue no longer prevents the retry from running. The migration repairs missing `users/{id}/contextObjects` only from valid explicit workspace lineage objects whose path and embedded owner/node identities agree, joined to canonical `chemicalContexts`. Creator/minter provenance, Garden placement, Market visibility, and entitlements remain non-authoritative. All 281 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-13] Made the authenticated header and TonConnect control persistent across tab navigation.
      Files changed: src/App.vue, src/components/ChemistryTab.vue, src/components/evolution/EvolutionTab.vue, src/components/lab/PhytoLab.vue, src/components/layout/PremiumGate.vue, src/components/market/DnaMarket.vue, src/components/social/SocialHub.vue, src/guide/GuideTab.vue, tests/mvp/persistenceContracts.spec.ts
      Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), TODO.org
@@ -765,7 +1251,7 @@
      Status: WAITING
 
 ** Evolution Selection Criteria [WAITING]
-   Select orderly closed meshes through integrity gates and configurable banded morphology.
+   Select mature closed meshes through hard topology/geometry gates, connected parametric-part canonicality, symmetry, repetition, and MAP-Elites diversity.
 
 *** Agent Notes
      [2026-07-07] Implemented lobed-body topology and chemistry selection
@@ -779,6 +1265,41 @@
      Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
      Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added hard integrity eligibility, saturating size, root-distance band profiles with configurable count/direction/change rate, connected terminal lobes with target count and branch localization, topology order, sparse-snapshot development, and band-coherent color gradients. Removed runtime execution of saturated beauty/chemistry/context criteria and per-step cell instrumentation. Evaluation remains biological-graph-only: no renderer, XPBD, coordinate relaxation, or collision scoring participates.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Replaced band targets with primitive-guided topology evolution
+     Files changed: .gitignore, package.json, scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/{mesh-analysis,primitive-library,primitive-fit,map-elites}.mjs, scripts/primitive-evolution-invariants.mjs, src/components/FlowerRenderer.vue, src/components/evolution/EvolutionTab.vue, vite.config.js
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), scripts/evolution/README.md (CODE level), src/components/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), src/data/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
+     Notes: Added 800-vertex maturity with 500-vertex fallback, sparse handoff/CPU-XPBD embeddings, closed-manifold and nonlocal-intersection hard gates, persistent geodesic body/terminal regions, band DP, ten parametric primitive families with unknown fallback, symmetry/repeated-part scoring, full-verification promotion, and configuration-hashed MAP-Elites checkpoints. Mutation still changes only genotype/context. Evolution controls now expose maturity and convergence/symmetry/repetition weights; public best records include a signature-guarded selectable part overlay while bundled examples stay compact. Focused primitive invariants and Vue typechecking pass; the broader core suite reaches an unrelated pre-existing topology-context assertion after its evolution contracts pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Exposed live evaluator state in compact evolution controls
+     Files changed: src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: The primary control now renders Running with an active spinner while evaluation is live, Resume while paused, and Stopping while shutdown is pending. Pause is enabled only during active evaluation, while Stop remains available for active or paused processes. Added a mobile UI source contract covering these states.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Restored evaluated count and live parts preview
+     Files changed: src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: Restored the summary Eval counter that primitive evolution had replaced with archive size, moved verified niche count into the Archive Elites heading, and made an empty-archive run preview its live status candidate. The Parts switch now uses provisional morphology overlays before the first fully verified archive admission, and stale best output is not mixed into a live empty archive.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Replaced primitive over-segmentation with developmental neck detection
+     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/{mesh-analysis,primitive-fit,map-elites}.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), scripts/evolution/README.md (CODE level), src/flower/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: Cell birth age now orders root-geodesic contour shells from tips toward the root. Parts are cut only at one-loop disk necks with one structural tip, minimum part/root sizes, and rapid loop-width expansion; every residual region must remain a connected genus-zero patch. Removed radial-band dynamic-programmed splitting, topology-gated primitive labels, required faceted evidence for Platonic fits, separated branch-penalized provisional pressure from canonical archive quality, and made the UI label nearest-family matches as unclassified diagnostics. Exact replay of the reported 810-vertex / 1,616-face chaotic candidate now yields one unclassified body with 102 structural tips, zero accepted necks, and no archive admission. Code commit: 838b02a. Primitive invariants, all 309 MVP tests, UI contracts, and Vue typechecking pass; the broader core suite still stops at the unrelated pre-existing topology-context neighbor-count assertion.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Simplified noisy tips without weakening primitive classification
+     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/{mesh-analysis,primitive-fit}.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), scripts/evolution/README.md (CODE level), src/flower/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: Evaluator version 12 keeps edge loops purely root-geodesic and uses birth age only to order equal-distance branch events. Merge-tree persistence and face support reduce dozens of shallow maxima to structural branches, while a lower 48-face/2.5% region floor lets individual branches become selectable. Platonic fits now compare connected facet patches, crease distribution, and convexity; an attached open tetrahedral lobe remains accepted, while rough regions and the reported chaotic replay remain unclassified. The replay now separates five terminal branches from a 14-tip residual body and raises provisional quality from 0.4067 to 16.5431 without archive admission; a four-candidate scratch run reached 32.5114 with ten separated terminals and no false labels. The Parts panel shows persistent/raw tip counts plus Platonic facet/convexity evidence. Code commit: 35ed8d5. Primitive invariants, all 309 MVP tests, UI contracts, and Vue typechecking pass; the broader core suite still stops at the unrelated pre-existing topology-context neighbor-count assertion.
      Status: WAITING
 
 ** Flower Renderer Visual Grounding [WAITING]
@@ -1219,3 +1740,24 @@
      Files changed: api/lineages.ts, src/store/gardenStore.js, src/store/flowerStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: api/README.md (CONTAINER level), src/store/README.md (COMPONENT level), TODO.org
      Notes: A retained user-scoped Garden record now proves copy access. Placement/baking carry the node id returned by reconciliation through Garden persistence and slot assignment. TonConnect requests explicitly include the validated chain and sender address, avoiding nullable native wallet account resolution on Android. `npm run test:mvp` (69 tests) and `npx vue-tsc --noEmit` pass. Code commits: 676fc5b, a9d6aeb.
+
+*** Agent Notes
+     [2026-07-15] Recovered one-time referral binding after an ordinary app launch.
+     Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: api/README.md (CONTAINER level), TODO.org
+     Notes: Kept the bot-first `?start=<code>` flow and its referral-bearing Play button. Sync now accepts an inviter whenever the account remains unbound, so an earlier app launch cannot permanently discard the referral; existing inviter bindings and self-referral remain rejected. Focused sync revision tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Rewrote the target lineage, context, ownership, and Garden contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Defined immediate ownership for new-lineage drafts, user-scoped app copies separate from immutable chain references, genotype/context pair identity, context-link inheritance and deletion, mint/acquisition authority, Garden placement semantics, and the Supabase-biology/browser-geometry cache boundary.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-18] Corrected object immutability and copy terminology in the target contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Locally created genotypes and contexts are now defined as immutable originals rather than copies. Acquired app objects and minted chain objects are immutable copies; mutation and chemistry editing create new originals, while selection, inheritance, provenance, and Garden placement remain separate links or state records.
+     Status: WAITING

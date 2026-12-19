@@ -1,0 +1,161 @@
+<template>
+  <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
+    <div class="mx-auto flex items-center justify-between gap-2 px-1.5 py-2 sm:px-5">
+      <!-- Resource balances -->
+      <div class="resources flex items-center gap-1 sm:gap-2">
+        <!-- Brand & Sanctuary Level Pill -->
+        <div class="ed-pill-lapis px-3 py-1 text-xs tracking-wide flex items-center gap-1.5">
+          <span class="hidden lg:inline">EDENICA</span>
+          <span class="hidden lg:inline opacity-50">·</span>
+          <span aria-label="Level" class="font-mono-num"><span class="inline">LV</span> {{ String(store.sanctuaryLevel).padStart(2, '0') }}</span>
+        </div>
+
+        <!-- Pollen Resource Pill -->
+        <div class="ed-pill-flora px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Pollen harvested by foraging bees">
+          <span>✿</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.pollen) }}</span>
+          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">POLLEN</span>
+        </div>
+
+        <!-- Stone Resource Pill (clickable to buy Stone packs with Telegram Stars) -->
+        <button
+          type="button"
+          class="ed-pill-stone px-2.5 sm:px-3 py-1 text-xs flex items-center gap-1.5"
+          title="Stone · Tap to get more with Stars"
+          @click="stoneMenuOpen = !stoneMenuOpen"
+        >
+          <span style="color: var(--ed-gold)">◆</span>
+          <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
+          <span class="hidden md:inline text-[10px] tracking-wider opacity-75">STONE</span>
+          <span class="text-[10px] opacity-60">+</span>
+        </button>
+      </div>
+
+      <!-- Right: Advance Season + Sanctuary Options Menu -->
+      <div class="relative flex items-center gap-1.5 shrink-0">
+        <!-- Stone Packs (Telegram Stars) Popover -->
+        <div
+          v-if="stoneMenuOpen"
+          class="absolute right-0 top-11 w-64 ed-card p-2.5 space-y-1.5 z-50"
+        >
+          <div class="flex items-center justify-between px-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">Stone Packs</span>
+            <button type="button" class="text-xs px-1 opacity-70" @click="stoneMenuOpen = false">×</button>
+          </div>
+          <button
+            v-for="pack in STONE_PACKS"
+            :key="pack.id"
+            type="button"
+            class="ed-btn w-full !justify-between text-xs"
+            @click="buyPack(pack.id)"
+          >
+            <span><span style="color: var(--ed-gold)">◆</span> {{ pack.stone }} Stone</span>
+            <span class="font-mono-num" style="color: var(--ed-lapis)">{{ pack.stars }} ★</span>
+          </button>
+        </div>
+        <span class="text-xs font-bold whitespace-nowrap">Season {{ store.worldStats.season }}</span>
+
+        <button
+          type="button"
+          class="ed-btn !py-1.5 !px-2.5 !text-sm"
+          aria-label="Sanctuary Menu"
+          @click="uiStore.menuOpen = !uiStore.menuOpen"
+        >
+          ☰
+        </button>
+
+        <!-- Clean Dropdown Menu -->
+        <div
+          v-if="uiStore.menuOpen"
+          class="absolute right-0 top-11 w-72 max-h-[75dvh] overflow-y-auto ed-card p-2.5 space-y-1.5 z-50"
+        >
+          <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
+            Settings
+          </div>
+
+          <div class="px-2 pt-1 text-[11px]" style="color: var(--ed-text-muted)">Growth speed</div>
+          <div class="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Growth speed">
+            <button
+              v-for="preset in SPEED_PRESETS"
+              :key="preset"
+              type="button"
+              role="radio"
+              :aria-checked="store.simSpeed === preset"
+              class="ed-btn !px-1 text-xs font-mono-num"
+              :class="store.simSpeed === preset ? 'ed-btn-lapis' : ''"
+              @click="store.setSimSpeed(preset)"
+            >
+              {{ speedLabel(preset) }}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="ed-btn w-full !justify-between"
+            @click="uiStore.toggleTheme()"
+          >
+            <span>Theme</span>
+            <span style="color: var(--ed-terracotta)">
+              {{ uiStore.theme === 'light' ? 'Light' : 'Dark' }}
+            </span>
+          </button>
+
+          <fieldset class="px-1 py-2 text-xs">
+            <legend class="font-bold">Garden mode · switching pauses auto-seasons</legend>
+            <div class="grid grid-cols-2 gap-1 my-2">
+              <button v-for="mode in ['Cultivation', 'Succession']" :key="mode"
+                class="ed-btn !px-1" :class="{ 'ed-btn-lapis': mode === store.worldStats.mode }"
+                :aria-pressed="mode === store.worldStats.mode" @click="store.setGardenMode(mode)">
+                {{ mode }}
+              </button>
+            </div>
+            <p v-if="store.worldStats.mode === 'Cultivation'">
+              Choose every planting. Plants grow without dying or self-seeding.
+              Each occupied grove with at least 45% irrigation earns 2 extra stone per season.
+              <strong>+{{ store.worldStats.irrigatedPlants * 2 }} stone next season.</strong>
+            </p>
+            <p v-else>
+              Unpinned plants can die of age or starvation. Pin keepers before advancing.
+              Mature parents can seed one empty grove with at least 38% irrigation every even season.
+              <strong>{{ store.worldStats.nurserySlots }} suitable beds.</strong>
+            </p>
+          </fieldset>
+
+          <button
+            type="button"
+            class="ed-btn ed-btn-gold w-full !justify-center mt-1"
+            @click="store.previewLayout()"
+          >
+            Explore layouts
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+</template>
+
+<script setup>
+import { ref } from 'vue';
+import { formatResource, useStore } from '../../store/index.js';
+import { useUiStore } from '../../store/uiStore.js';
+import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
+import { STONE_PACKS } from '../../contracts/stonePacks.js';
+
+const store = useStore();
+const uiStore = useUiStore();
+const stoneMenuOpen = ref(false);
+
+async function buyPack(packId) {
+  stoneMenuOpen.value = false;
+  await store.buyStonePack(packId);
+}
+</script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .resources > div { padding: 5px 6px; font-size: 11px; gap: 3px; white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .resources > div { padding-inline: 3px; font-size: 10px; }
+}
+</style>

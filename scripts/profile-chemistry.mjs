@@ -1,356 +1,69 @@
 import { performance } from 'node:perf_hooks';
+import { BABYLON_AQUEDUCT_PRESETS } from '../src/flower/contextChemistry.js';
+import { Flower } from '../src/flower/flower.js';
+import { Genotype } from '../src/flower/genotype.js';
+import { screenDiverseMutationBatch } from '../src/flower/phenotypeSelection.js';
+import { EdenicaModularEcosystem } from '../src/world/modularEcosystem.js';
 
-import { Flower, CONTEXT_MODES } from '../src/flower/flower.js';
-import { Cell } from '../src/flower/cell.js';
-import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
-import { Gene, Genotype } from '../src/flower/genotype.js';
-import { GeneVM } from '../src/flower/genevm.js';
-import { Hypergraph } from '../src/flower/hypergraph.js';
+// 1. Single Specimen 30-Step Ontogenesis Benchmark
+const t0 = performance.now();
+const specimen = new Flower({
+  genotype: Genotype.createArchetype('star-lotus', 5150),
+  context: BABYLON_AQUEDUCT_PRESETS[2],
+});
+specimen.grow(30, { terraceLight: 0.95, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
+const singleTotalMs = performance.now() - t0;
 
-let activeProfiler = null;
+// 2. 4-Offspring Artificial Selection Screening Funnel Benchmark
+const t1 = performance.now();
+const batch = screenDiverseMutationBatch({
+  primaryParentGenotype: specimen.genotype,
+  context: BABYLON_AQUEDUCT_PRESETS[2],
+  previewAge: 20,
+  batchSize: 4,
+  seed: 9001,
+});
+const breedingBatchMs = performance.now() - t1;
 
-class Profiler {
-  constructor(name) {
-    this.name = name;
-    this.records = new Map();
-    this.stack = [];
-  }
+// 3. Full 7x7 Modular WFC Hanging Gardens Season Tick & 60 FPS VBO Frame Benchmark
+const eco = new EdenicaModularEcosystem({ seed: 77 });
+eco.populateFounderGroves({ initialAge: 18 });
+for (let i = 0; i < 8; i++) eco.stepSeason();
 
-  start(name) {
-    const frame = { name, start: performance.now(), child: 0 };
-    this.stack.push(frame);
-    return frame;
-  }
+const t2 = performance.now();
+const seasonRuns = 10;
+for (let i = 0; i < seasonRuns; i++) eco.stepSeason();
+const avgSeasonMs = (performance.now() - t2) / seasonRuns;
 
-  end(frame) {
-    const elapsed = performance.now() - frame.start;
-    const current = this.stack.pop();
-    if (current !== frame) {
-      throw new Error(`Profiler stack mismatch: expected ${frame.name}`);
-    }
-
-    const record = this.records.get(frame.name) || {
-      name: frame.name,
-      count: 0,
-      total: 0,
-      self: 0,
-    };
-    record.count += 1;
-    record.total += elapsed;
-    record.self += Math.max(0, elapsed - frame.child);
-    this.records.set(frame.name, record);
-
-    const parent = this.stack[this.stack.length - 1];
-    if (parent) parent.child += elapsed;
-  }
-
-  measure(name, fn) {
-    const frame = this.start(name);
-    try {
-      return fn();
-    } finally {
-      this.end(frame);
+const t3 = performance.now();
+const frameRuns = 60;
+for (let f = 0; f < frameRuns; f++) {
+  for (const slot of eco.specimensByTile.values()) {
+    if (slot.flower) {
+      slot.flower.tickIdlePhysics();
+      slot.flower.toRenderBuffers(1.0);
     }
   }
-
-  rows() {
-    return [...this.records.values()].sort((a, b) => b.self - a.self);
-  }
 }
+const avgFrameMs = (performance.now() - t3) / frameRuns;
 
-function wrapMethod(target, method, name) {
-  const original = target[method];
-  if (typeof original !== 'function') return;
-
-  target[method] = function profiledMethod(...args) {
-    const profiler = activeProfiler;
-    if (!profiler) return original.apply(this, args);
-
-    const frame = profiler.start(name);
-    try {
-      const result = original.apply(this, args);
-      profiler.end(frame);
-      return result;
-    } catch (error) {
-      profiler.end(frame);
-      throw error;
-    }
-  };
-}
-
-function installInstrumentation() {
-  wrapMethod(Flower.prototype, 'maintainExternalContext', 'flower.context.maintain');
-  wrapMethod(Flower.prototype, 'modifyGraph', 'flower.graph.modify');
-  wrapMethod(Flower.prototype, '_getNeighborIds', 'flower.graph.neighborIds');
-  wrapMethod(Flower.prototype, 'getGraphData', 'flower.graphData');
-
-  wrapMethod(Cell.prototype, 'absorbChemicals', 'cell.absorb');
-  wrapMethod(Cell.prototype, 'absorbChemical', 'cell.absorbChemical');
-  wrapMethod(Cell.prototype, 'transferChemicalsToNeighbors', 'cell.transfer');
-  wrapMethod(Cell.prototype, 'tick', 'cell.tick');
-  wrapMethod(Cell.prototype, 'updateDescriptor', 'cell.descriptor');
-  wrapMethod(Cell.prototype, 'getChemicalEcologyDescriptor', 'cell.ecology');
-  wrapMethod(Cell.prototype, 'recordHistorySnapshot', 'cell.history');
-  wrapMethod(Cell.prototype, 'reactInternal', 'cell.reactInternal');
-  wrapMethod(Cell.prototype, 'requestReaction', 'cell.requestReaction');
-  wrapMethod(Cell.prototype, 'executeChemistryAction', 'cell.vmChemistryAction');
-  wrapMethod(Cell.prototype, 'divide', 'cell.divide');
-
-  wrapMethod(GeneVM.prototype, 'run', 'genevm.run');
-
-  wrapMethod(ChemicalRegistry, 'register', 'chemical.registry.register');
-
-  wrapMethod(Chemical.prototype, 'getDescriptor', 'chemical.descriptor');
-  wrapMethod(Chemical.prototype, '_computeFormalFields', 'chemical.formalFields');
-  wrapMethod(Chemical.prototype, 'getTraitVector', 'chemical.traitVector');
-  wrapMethod(Chemical.prototype, 'getMotifSpectrum', 'chemical.motifSpectrum');
-  wrapMethod(Chemical.prototype, 'getSiteDescriptors', 'chemical.siteDescriptors');
-  wrapMethod(Chemical.prototype, '_enumerateInteractionCandidates', 'chemical.enumerateCandidates');
-  wrapMethod(Chemical.prototype, 'evaluateTransitionCandidate', 'chemical.evaluateCandidate');
-  wrapMethod(Chemical.prototype, 'deriveMolecularProperties', 'chemical.fullProperties');
-  wrapMethod(Chemical.prototype, '_computeCoreProperties', 'chemical.coreProperties');
-  wrapMethod(Chemical.prototype, 'generateRationalNotation', 'chemical.notation');
-  wrapMethod(Chemical.prototype, 'serialize', 'chemical.serialize');
-  wrapMethod(Chemical.prototype, 'reactWith', 'chemical.reactWith');
-  wrapMethod(Chemical.prototype, '_findAllTransitions', 'chemical.findTransitions');
-  wrapMethod(Chemical.prototype, '_applyTransitions', 'chemical.applyTransitions');
-  wrapMethod(Chemical.prototype, '_handleBreaking', 'chemical.handleBreaking');
-  wrapMethod(Chemical.prototype, '_handleFormations', 'chemical.handleFormations');
-  wrapMethod(Chemical.prototype, 'splitIntoFragments', 'chemical.splitFragments');
-  wrapMethod(Chemical.prototype, 'generateRandom', 'chemical.generateRandom');
-
-  wrapMethod(Hypergraph.prototype, 'applyProceduralRule', 'hypergraph.applyRule');
-  wrapMethod(Hypergraph.prototype, 'executeAction', 'hypergraph.executeAction');
-}
-
-function seededRandom(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 0x100000000;
-  };
-}
-
-async function withSeed(seed, fn) {
-  const originalRandom = Math.random;
-  Math.random = seededRandom(seed);
-  ChemicalRegistry.clear();
-  try {
-    return await fn();
-  } finally {
-    Math.random = originalRandom;
-  }
-}
-
-function inertGenotype() {
-  return new Genotype([new Gene(2, 'GT')]);
-}
-
-function makeChemicalPool(count, nodeBase = 4) {
-  const pool = [];
-  for (let i = 0; i < count; i++) {
-    const chemical = new Chemical(`profile_chem_${count}_${i}`);
-    chemical.generateRandom(nodeBase + (i % 6));
-    pool.push(ChemicalRegistry.register(chemical));
-  }
-  return pool;
-}
-
-function buildSyntheticFlower({ cells, chemicalsPerCell, contextCount = 12, amount = 80 }) {
-  const genotype = inertGenotype();
-  const flower = new Flower(genotype, {
-    contextMode: CONTEXT_MODES.AUTOINJECT,
-    contextFluxRate: 0.08,
-    defaultContextAmount: 2000,
-    defaultContextCount: contextCount,
-  });
-
-  const pool = makeChemicalPool(Math.max(contextCount, chemicalsPerCell * 4), 3);
-  flower.replaceExternalContext(
-    pool.slice(0, contextCount).map((chemical) => ({ chemical, amount: 200000 })),
-    true,
-  );
-
-  flower.graph = new Hypergraph();
-  flower.graph.edges = new Set();
-  flower.graph.vertexInfo = new Map();
-  flower.cells = [];
-  flower.cellsById.clear();
-
-  for (let i = 0; i < cells; i++) {
-    const cell = new Cell(
-      i,
-      genotype,
-      { x: 0, y: 0 },
-      { light: 1, temperature: 25 },
-      flower.modifyGraph.bind(flower),
-      0,
-    );
-    cell.chemicalContext = new Map();
-
-    for (let j = 0; j < chemicalsPerCell; j++) {
-      const chemical = pool[(i + j) % pool.length];
-      cell.chemicalContext.set(chemical.id, {
-        chemical,
-        amount: amount + ((i + j) % 7),
-      });
-    }
-
-    cell.markChemistryChanged();
-    cell.updateDescriptor();
-    flower.cells.push(cell);
-    flower.cellsById.set(cell.id, cell);
-
-    if (i === 0) {
-      flower.graph.addEdge([0]);
-    } else {
-      flower.graph.addEdge([i - 1, i]);
-      if (i > 1) flower.graph.addEdge([i - 2, i - 1, i]);
-    }
-  }
-
-  flower.cells.forEach((cell) => cell.invalidateNeighborCache());
-  return flower;
-}
-
-function buildOrganicFlower() {
-  return new Flower(new Genotype(), {
-    contextMode: CONTEXT_MODES.AUTOINJECT,
-    contextFluxRate: 0.08,
-    defaultContextAmount: 2000,
-    defaultContextCount: 12,
-  });
-}
-
-function populationStats(flower) {
-  const cells = flower.cells;
-  const counts = cells.map((cell) => cell.chemicalContext.size);
-  const uniqueChemicals = new Set();
-  let totalEntries = 0;
-  let totalAmount = 0;
-  let reactive = 0;
-  let transferring = 0;
-  let permeability = 0;
-
-  for (const cell of cells) {
-    totalEntries += cell.chemicalContext.size;
-    totalAmount += cell.metrics.mass || 0;
-    if (cell.getDescriptorByte(2) / 255 > 0.1) reactive++;
-    if (cell.getDescriptorByte(4) / 255 > 0.1) transferring++;
-    permeability += cell.getDescriptorByte(5) / 255;
-    for (const id of cell.chemicalContext.keys()) uniqueChemicals.add(id);
-  }
-
-  return {
-    age: flower.age,
-    cells: cells.length,
-    avgChemicals: cells.length ? totalEntries / cells.length : 0,
-    maxChemicals: counts.length ? Math.max(...counts) : 0,
-    uniqueChemicals: uniqueChemicals.size,
-    totalEntries,
-    totalAmount,
-    reactivePct: cells.length ? (reactive / cells.length) * 100 : 0,
-    transferPct: cells.length ? (transferring / cells.length) * 100 : 0,
-    avgPermeability: cells.length ? permeability / cells.length : 0,
-  };
-}
-
-async function runScenario(scenario) {
-  return withSeed(scenario.seed, async () => {
-    const flower = scenario.synthetic
-      ? buildSyntheticFlower(scenario.synthetic)
-      : buildOrganicFlower();
-
-    for (let i = 0; i < (scenario.warmupSteps || 0); i++) {
-      await flower.grow();
-      if (flower.cells.length > (scenario.maxWarmupCells || 5000)) break;
-    }
-
-    const before = populationStats(flower);
-    const profiler = new Profiler(scenario.name);
-    activeProfiler = profiler;
-    const totalFrame = profiler.start('profile.total');
-    for (let i = 0; i < scenario.profileSteps; i++) {
-      await profiler.measure('flower.grow', () => flower.grow());
-    }
-    profiler.end(totalFrame);
-    activeProfiler = null;
-
-    const after = populationStats(flower);
-    const baselineStarted = performance.now();
-    for (let i = 0; i < scenario.profileSteps; i++) await flower.grow();
-    const baselineTotalMs = performance.now() - baselineStarted;
-
-    const total = profiler.records.get('profile.total')?.total || 0;
-    return {
-      scenario,
-      before,
-      after,
-      totalMs: total,
-      msPerStep: total / scenario.profileSteps,
-      baselineMsPerStep: baselineTotalMs / scenario.profileSteps,
-      msPerThousandCells:
-        before.cells > 0 ? total / scenario.profileSteps / (before.cells / 1000) : 0,
-      rows: profiler.rows(),
-    };
-  });
-}
-
-function fmt(value, digits = 2) {
-  return Number.isFinite(value) ? value.toFixed(digits) : '0.00';
-}
-
-function printScenario(result) {
-  const { scenario, before, after, rows, totalMs, msPerStep, baselineMsPerStep, msPerThousandCells } = result;
-  console.log(`\n## ${scenario.name}`);
-  console.log(`steps=${scenario.profileSteps} age=${before.age}->${after.age} cells=${before.cells}->${after.cells}`);
-  console.log(`avgChem=${fmt(before.avgChemicals)} maxChem=${before.maxChemicals} uniqueChem=${before.uniqueChemicals} reactive=${fmt(before.reactivePct, 1)}% transfer=${fmt(before.transferPct, 1)}% permeability=${fmt(before.avgPermeability, 3)}`);
-  console.log(`totalMs=${fmt(totalMs)} instrumentedMsPerStep=${fmt(msPerStep)} baselineMsPerStep=${fmt(baselineMsPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
-  console.log('| process | self ms | incl ms | calls | avg incl us | total % |');
-  console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
-
-  for (const row of rows.slice(0, 18)) {
-    console.log(`| ${row.name} | ${fmt(row.self)} | ${fmt(row.total)} | ${row.count} | ${fmt((row.total / row.count) * 1000, 1)} | ${fmt((row.self / totalMs) * 100, 1)} |`);
-  }
-}
-
-installInstrumentation();
-
-const scenarios = [
-  {
-    name: 'organic-default-age-60',
-    seed: 0x1234,
-    warmupSteps: 40,
-    profileSteps: 20,
-    maxWarmupCells: 5000,
+console.log(JSON.stringify({
+  singleFlower30Steps: {
+    totalMs: Number(singleTotalMs.toFixed(2)),
+    msPerStep: Number((singleTotalMs / 30).toFixed(3)),
+    cells: specimen.cells.size,
+    faces: specimen.hypergraph.faceCount,
   },
-  {
-    name: 'synthetic-1000-cells-4-chemicals',
-    seed: 0x2004,
-    profileSteps: 3,
-    synthetic: { cells: 1000, chemicalsPerCell: 4 },
+  artificialSelectionBatch4: {
+    totalMs: Number(breedingBatchMs.toFixed(2)),
+    candidatesReturned: batch.length,
   },
-  {
-    name: 'synthetic-1000-cells-8-chemicals',
-    seed: 0x2008,
-    profileSteps: 3,
-    synthetic: { cells: 1000, chemicalsPerCell: 8 },
+  edenicaModularWorld7x7: {
+    unlockedParcels: eco.getStats().unlockedCount,
+    plantedGroves: eco.getStats().plantedCount,
+    flowingWaterTiles: eco.getStats().flowingWaterTiles,
+    avgSeasonStepMs: Number(avgSeasonMs.toFixed(2)),
+    avg60FpsRenderFrameMs: Number(avgFrameMs.toFixed(3)),
+    budget60FpsMs: 16.67,
   },
-  {
-    name: 'synthetic-1000-cells-16-chemicals',
-    seed: 0x2016,
-    profileSteps: 3,
-    synthetic: { cells: 1000, chemicalsPerCell: 16 },
-  },
-  {
-    name: 'synthetic-5000-cells-16-chemicals',
-    seed: 0x5016,
-    profileSteps: 1,
-    synthetic: { cells: 5000, chemicalsPerCell: 16 },
-  },
-];
-
-for (const scenario of scenarios) {
-  const result = await runScenario(scenario);
-  printScenario(result);
-}
+}, null, 2));

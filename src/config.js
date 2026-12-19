@@ -1,140 +1,82 @@
 export const config = {
-  physics: {
-    algorithm: "xpbd", // "xpbd" or "graph"
-    execution: "gpu", // "cpu" or "gpu"; algorithm and execution are separate axes.
-  },
   genotype: {
+    magic: 'hg01',
     defaults: {
-      geneCount: 256,
-      geneLength: 64,
+      geneCount: 20,
+      geneOpcodes: 20, // 40 nucleotides per gene
     },
-    geneLength: {
-      min: 16,
-      max: 512,
+    bounds: {
+      minGenes: 8,
+      maxGenes: 64,
+      minOpcodes: 8,
+      maxOpcodes: 48,
     },
-    numGenes: {
-      min: 10,
-      max: 256,
-    },
-    // Procedural templates for gene generation will be defined here
-    templates: {
-        accumulate: (targetLength) => {
-            const block = [];
-            block.push(pickRandom(config.vm.opcodes.setup.concat(config.vm.opcodes.adjust))); // Start with setup or adjust
-            let pairs = 1;
-            while (pairs < targetLength - 1 && Math.random() < 0.7) {
-              // Random extension
-              block.push(pickRandom(config.vm.opcodes.adjust));
-              pairs++;
-            }
-            block.push(pickTerminalOp());
-            return block;
-          },
-          branch: (targetLength) => {
-            const block = [pickRandom(config.vm.opcodes.setup.concat(config.vm.opcodes.adjust)), "TT"];
-            if (targetLength > 2) block.push(pickRandom(config.vm.opcodes.control));
-            if (targetLength > 3) block.push(pickTerminalOp());
-            return block;
-          },
-          loop: (targetLength) => {
-            const block = [pickRandom(config.vm.opcodes.setup), pickRandom(config.vm.opcodes.adjust), "TT", "CT"];
-            if (targetLength > 4) block.push(pickTerminalOp());
-            return block;
-          },
-          sense: (targetLength) => {
-            const block = [];
-            const addressSteps = Math.max(0, Math.min(targetLength - 2, Math.floor(Math.random() * 8)));
-            for (let i = 0; i < addressSteps; i++) block.push("TG");
-            block.push("GC");
-            if (block.length < targetLength - 1) block.push(pickRandom(config.vm.opcodes.adjust.concat(config.vm.opcodes.compare)));
-            if (block.length < targetLength) block.push(pickTerminalOp());
-            return block;
-          },
-          toggle: (targetLength) => {
-            const block = [pickRandom(config.vm.opcodes.adjust), "TT", pickRandom(["CA", "CC"])];
-            if (targetLength > 3) {
-              // Nested evaluation
-              const nested = config.genotype.templates.evaluate(2); // Embed mini-eval
-              block.push(...nested);
-            }
-            if (targetLength > 5) block.push(pickTerminalOp());
-            return block;
-          },
-          evaluate: (targetLength) => {
-            // Mini-template for nesting
-            const block = [];
-            for (let i = 0; i < Math.min(targetLength, 3); i++) {
-              block.push(pickRandom(config.vm.opcodes.adjust));
-            }
-            block.push("TT");
-            return block;
-          },
-    }
   },
   vm: {
-    registers: ["R", "X", "F", "P", "L"],
-    maxLoops: 16,
+    registers: 8,
+    activeGenesPerTick: 2,
     opcodes: {
-        // Inner opcodes: Modify VM state
-        setup: ["AA", "AT", "TA", "GC", "GT"],
-        adjust: ["AG", "AC", "TG", "TC"],
-        control: ["CC", "CA", "CT", "CG"],
-        compare: ["TT"],
-        // Outer opcodes: Interact with the cell/hypergraph
-        action: ["GG", "GA"],
+      sense: ['AA', 'AT', 'AC', 'AG'],
+      compute: ['TA', 'TT', 'TC', 'TG'],
+      metabolize: ['CA', 'CT', 'CC', 'CG'],
+      morph: ['GA', 'GT', 'GC', 'GG'],
     },
     descriptions: {
-      'AA': 'R = normalized X context address',
-      'AT': 'X = floor(R * 15)',
-      'AG': 'R += normalized X context address',
-      'AC': 'R -= normalized X context address',
-      'TT': 'F = (R < normalized X context address)',
-      'TG': 'X++',
-      'TC': 'R += 0.1',
-      'TA': 'R -= 0.1',
-      'CC': 'P += X * 2',
-      'CA': 'if (F) P += X * 2',
-      'CT': 'P -= X * 2',
-      'CG': 'P = X * 2',
-      'GT': 'R = 0; X = 0',
-      'GC': 'R = receptor[X % 4]; if F, read topology[X % 8]',
-      'GG': 'request local tissue rewrite; chemistry pays accepted growth',
-      'GA': 'request one local reaction via receptor lobe X % 4',
-    }
+      AA: 'Sense light & solar exposure into R0/R1',
+      AT: 'Sense hydraulic moisture & chemical energy into R1/R2',
+      AC: 'Sense chromophore resonance & metal chelation into R2/R3',
+      AG: 'Sense local mesh valence, apex distance & epigenetic state into R3/R0',
+      TA: 'Hill sigmoid & cooperative threshold gate across registers',
+      TT: 'Harmonic phyllotaxis oscillator (golden-angle phase)',
+      TC: 'Lateral contrast & polar transport gradient',
+      TG: 'Tropism steering (phototropic reach vs hanging cascade)',
+      CA: 'Catalyze molecular condensation (chain & framework growth)',
+      CT: 'Catalyze photochemical cyclization (ring closure & pigment shift)',
+      CC: 'Catalyze metal/heteroatom chelation (pigment chromophores)',
+      CG: 'Catalyze exothermic cleavage & update inherited epigenetic memory',
+      GA: 'Morphogenesis: apical tip extrusion (stems, branches, hanging tendrils)',
+      GT: 'Morphogenesis: paired-face blade split (leaves, fronds, curtains)',
+      GC: 'Morphogenesis: star-corolla vertex fan & petal curvature (blossoms)',
+      GG: 'Membrane export: leak mobile surface pollen & exudate',
+    },
+  },
+  chemistry: {
+    version: 'hg-chem-1',
+    maxCellSpecies: 10,
+    maxMoleculeAtoms: 24,
+    defaultInfusionRate: 0.28,
+    transitionCacheLimit: 2048,
   },
   hypergraph: {
     maxVertices: 30000,
-    localTopology: {
-      enabled: true,
-      mode: "closedSurface",
-      maxPairIncidence: 2,
-      maxVertexNeighbors: 8,
-      maxOpenPairs: 8,
-      maxClosedPairs: 8,
-      maxHyperedgeSize: 3,
-      allowBinaryEdges: true,
-      requireClosedSurface: true,
-      autoCloseIsolatedTriangles: true,
-      requireSingleRootSurface: true,
-      rootFrameEdgeLength: 10,
-      rootFrameFixedVertexCount: 1,
-      allowVertexRemoval: false,
-    },
-    // Procedural rules for hypergraph modification will be defined here
-    rules: {
-        // ...
-    }
+    minVertexDegree: 3,
+    maxVertexDegree: 9,
+    baseEdgeLength: 0.08,
   },
-  cell: {
-    epigeneticMarkers: 8,
-  }
+  physics: {
+    substeps: 3,
+    edgeCompliance: 0.002,
+    bendCompliance: 0.035,
+    damping: 0.86,
+    repulsionRadius: 0.34,
+    repulsionStrength: 0.28,
+    turgorPressure: 0.045,
+    gravityBase: 0.018,
+  },
+  terraces: {
+    plotCount: 14,
+    tiers: [
+      { id: 3, name: 'Crown Aqueduct', elevation: 3.1, radius: 1.35, plots: 3, light: 1.0, baseMoisture: 0.88 },
+      { id: 2, name: 'Hanging Arcade', elevation: 1.75, radius: 2.55, plots: 5, light: 0.76, baseMoisture: 0.92 },
+      { id: 1, name: 'Sanctuary Canal', elevation: 0.45, radius: 3.75, plots: 6, light: 0.52, baseMoisture: 1.0 },
+    ],
+  },
+  selection: {
+    matureAge: 16,
+    maxNaturalAge: 220,
+    seedDispersalThreshold: 0.56,
+    starvationThreshold: 0.08,
+    candidatePreviewAge: 22,
+    candidateBatchSize: 4,
+  },
 };
-
-function pickRandom(arr) {
-    return arr[Math.floor(Math.random() * arr.length)];
-}
-
-function pickTerminalOp(actionProbability = 0.2) {
-    if (Math.random() < actionProbability) return pickRandom(config.vm.opcodes.action);
-    return pickRandom(config.vm.opcodes.compare.concat(config.vm.opcodes.adjust, config.vm.opcodes.setup));
-}

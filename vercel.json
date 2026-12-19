@@ -12,6 +12,12 @@
   "functions": {
     "api/*.ts": { "maxDuration": 30 }
   },
+  "rewrites": [
+    {
+      "source": "/api/readiness",
+      "destination": "/api/tonconnect-manifest?readiness=1"
+    }
+  ],
   "headers": [
     {
       "source": "/api/(.*)",
