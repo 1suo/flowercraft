@@ -248,33 +248,33 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     })
     : null;
 
-  // Helper: render one 3D stone voussoir arch portal along the current `dir` face.
+  // Helper: render one crisp 3D stone voussoir arch portal along the current `dir` face.
   function renderArchPortal(yBot, yTop, pierW) {
     const h = yTop - yBot;
     if (h < 0.25) return;
-    const archSpan = Math.max(0.28, 2 * wall - 2 * pierW);
+    const archSpan = Math.max(0.32, 2 * wall - 2 * pierW);
     const archR = archSpan * 0.5;
-    const archRise = Math.min(archR * 0.82, h * 0.40);
-    const springY = yTop - archRise - 0.11;
+    const archRise = Math.min(archR * 0.88, h * 0.46);
+    const springY = yTop - archRise - 0.10;
     const voussoirs = 9;
-    slab(0, yTop - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.92, course, 0.003);
+    slab(0, yTop - 0.09, wall - pierW * 0.5, 2 * wall, 0.09, pierW * 0.94, cap, 0.003);
     for (const sx of [-1, 1]) {
-      slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.14, 0.06, pierW + 0.02, cap, 0.002);
+      slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.16, 0.065, pierW + 0.04, ivory, 0.002);
     }
-    const zOut = wall;
+    const zOut = wall + 0.015;
     const zIn = wall - pierW;
     for (let k = 0; k < voussoirs; k++) {
       const a0 = (k / voussoirs) * Math.PI;
       const a1 = ((k + 1) / voussoirs) * Math.PI;
       const p0i = [Math.cos(a0) * archR, springY + Math.sin(a0) * archRise];
       const p1i = [Math.cos(a1) * archR, springY + Math.sin(a1) * archRise];
-      const p0o = [Math.cos(a0) * (archR + 0.10), Math.min(yTop - 0.08, springY + Math.sin(a0) * (archRise + 0.10))];
-      const p1o = [Math.cos(a1) * (archR + 0.10), Math.min(yTop - 0.08, springY + Math.sin(a1) * (archRise + 0.10))];
-      const vCol = k === 4 ? trim : k % 2 ? stone : cap;
+      const p0o = [Math.cos(a0) * (archR + 0.11), Math.min(yTop - 0.08, springY + Math.sin(a0) * (archRise + 0.11))];
+      const p1o = [Math.cos(a1) * (archR + 0.11), Math.min(yTop - 0.08, springY + Math.sin(a1) * (archRise + 0.11))];
+      const vCol = k === 4 ? trim : k % 2 ? cap : ivory;
       quad([p0i[0], p0i[1], zOut], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p0o[0], p0o[1], zOut], vCol);
-      quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.72));
-      quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zOut], [p0i[0], p0i[1], zOut], shade(course, 0.55));
-      quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], yTop - 0.09, zOut], [p0o[0], yTop - 0.09, zOut], stone);
+      quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.65));
+      quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zOut], [p0i[0], p0i[1], zOut], shade(course, 0.45));
+      quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], yTop - 0.08, zOut], [p0o[0], yTop - 0.08, zOut], stone);
     }
   }
 
@@ -351,11 +351,20 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           slab(0, deckBot - bDrop * 0.65, half - 0.06, 2 * wall, bDrop * 0.65 + deckH, 0.12, course, 0.003);
           slab(0, deckBot - 0.06, half - 0.07, 2 * wall, 0.07, 0.14, cap, 0.002);
         }
-        // Clean flagstone bridge paving strips along the span axis (no repetitive compass stars).
+        // Clean flagstone bridge paving strips + carved stone bridge parapets along open sides.
         if (isTopPlayable && kind === 'plaza') {
           dir = axis;
           for (let p = -2; p <= 2; p++) {
             slab(0, top - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
+          }
+          for (const sd of archSides) {
+            if (!(v.cap6 & (1 << sd))) continue;
+            dir = sd;
+            slab(0, top - 0.01, wall - 0.04, 2 * wall * 0.94, 0.14, 0.075, stone, 0.003);
+            slab(0, top + 0.13, wall - 0.04, 2 * wall * 0.96, 0.032, 0.095, ivory, 0.002);
+            for (const px of [-wall + 0.08, 0, wall - 0.08]) {
+              slab(px, top - 0.01, wall - 0.04, 0.10, 0.19, 0.10, cap, 0.002);
+            }
           }
         }
         dir = 2;
@@ -471,7 +480,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         }
         dir = 2;
       } else {
-        // Solid load-bearing `wall` mass: coursed ashlar stone flush on connected faces, capped on open faces.
+        // Solid load-bearing `wall` mass: coursed ashlar stone flush on connected faces,
+        // with crafted Babylonian pilasters, stringcourses, and recessed niches/windows on open faces.
         const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
         const bodyH = Math.max(0.12, bodyTop - vBase);
         slab(cX, vBase, cZ, wX, bodyH, wZ, stone, 0.004);
@@ -486,6 +496,26 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             for (let k = 0; k < count; k++) {
               slab(-wall + (k + 0.5) * bw, vBase + j * rh, wall, bw - 0.009, rh - 0.012, 0.026,
                 shade(stone, rng.range(0.84, 1.02)), 0.003);
+            }
+          }
+          // Architectural corner pilasters + warm stringcourse band on exposed wall faces
+          if (bodyH >= 0.36) {
+            for (const sx of [-1, 1]) {
+              slab(sx * (wall - 0.06), vBase, wall + 0.015, 0.11, bodyH, 0.04, course, 0.003);
+            }
+            slab(0, bodyTop - 0.065, wall + 0.018, 2 * wall, 0.048, 0.048, cap, 0.002);
+            // Seeded bronze lattice window or arched blind niche on mid/upper wall faces
+            const hash = ((v.x * 31 + v.y * 17 + v.z * 13 + d * 7 + (world.seed || 0)) >>> 0) % 5;
+            if (hash === 0 && bodyH >= 0.48) {
+              const winH = Math.min(0.42, bodyH * 0.54);
+              const winY = vBase + (bodyH - winH) * 0.5;
+              slab(0, winY, wall + 0.012, 0.44, winH, 0.022, shade(course, 0.36), 0.002);
+              parts.screen(-0.19, winY + 0.02, wall + 0.026, 0.38, winH - 0.04);
+              slab(0, winY - 0.035, wall + 0.024, 0.50, 0.038, 0.05, ivory, 0.002);
+              slab(0, winY + winH, wall + 0.024, 0.50, 0.042, 0.05, trim, 0.002);
+            } else if (hash === 1 && bodyH >= 0.48) {
+              // Glazed lapis & gold frieze band
+              parts.frieze(bodyTop - 0.17, wall + 0.02, 2 * wall * 0.82, 0.09);
             }
           }
           if (v.y === 0) slab(0, vBase, wall, 2 * wall, 0.065, 0.095, course, 0.003);

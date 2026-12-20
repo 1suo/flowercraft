@@ -272,16 +272,21 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Multi-octave 3D fBm density field (sculpted 3D mass with real voids, no flat base floor).
+  // 1. Multi-octave 3D fBm density field sculpted into distinct vertical piers separated
+  //    by an open-air architectural canyon (never a single solid wall monolith!).
   const density = new Float32Array(count);
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
   const oz = rng.range(2.0, 24.0);
-  const freqH = spanX <= 3 ? 0.56 : 0.44;
-  const freqV = 0.42;
+  const freqH = spanX <= 3 ? 0.56 : 0.48;
+  const freqV = 0.46;
   const cx = (spanX - 1) * 0.5;
   const cz = (spanZ - 1) * 0.5;
   const cy = (levels - 1) * 0.46;
+  // Seed an open-air canyon axis (X or Z) through the middle of 5x5 courts so bridges,
+  // balconies, stairs, and vaulted arcades open into visible 3D space!
+  const canyonAxisX = rng.next() < 0.5;
+  const canyonSlot = spanX >= 4 ? rng.int(1, spanX - 2) : -1;
 
   for (let y = 0; y < levels; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
@@ -290,7 +295,13 @@ export function generate3DWfcStructure({
         const rx = (lx - cx) / Math.max(1, spanX * 0.58);
         const rz = (lz - cz) / Math.max(1, spanZ * 0.58);
         const ry = (y - cy) / Math.max(1, levels * 0.58);
-        density[idxOf(lx, y, lz)] = n - Math.hypot(rx, ry * 0.82, rz) * 0.21;
+        let val = n - Math.hypot(rx, ry * 0.82, rz) * 0.21;
+        // Carve open air along the mid-court canyon at y >= 1 so skybridges & balconies span real voids.
+        if (canyonSlot >= 0 && y >= 1) {
+          const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
+          if (inCanyon) val -= 0.16;
+        }
+        density[idxOf(lx, y, lz)] = val;
       }
     }
   }
@@ -377,24 +388,24 @@ export function generate3DWfcStructure({
         }
       }
     }
-    // Sloped flying buttresses brace walls at y = 0..3.
-    if (y <= 3) {
+    // Sloped flying buttresses brace walls at y = 0..4.
+    if (y <= 4) {
       for (const bt of PROTO_BUTTRESSES) {
         const d = DIRS_3D[WFC_PROTOS[bt].facing];
         if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(bt);
       }
     }
-    // Vaulted arcades at y = 0..2 (ground & lower gallery only).
-    if (y <= 2) dom.push(PROTO_ARCADE);
-    // Colonnaded loggias at y = 1..5 backed against a wall.
+    // Vaulted arcades can pierce any story y = 0..levels-3 (COMPAT_TABLE still forbids arcade-on-arcade stacks!).
+    if (y <= levels - 3) dom.push(PROTO_ARCADE);
+    // Colonnaded loggias at y = 1..levels-2 backed against a wall.
     if (y >= 1 && y <= levels - 2) {
       for (const lg of PROTO_LOGGIAS) {
         const d = DIRS_3D[WFC_PROTOS[lg].facing];
         if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(lg);
       }
     }
-    // 3D stepped staircases at y = 0..4 climbing against a wall.
-    if (y <= levels - 3) {
+    // 3D stepped staircases at y = 0..levels-2 climbing against a wall.
+    if (y <= levels - 2) {
       for (const st of PROTO_STAIRS) {
         const d = DIRS_3D[WFC_PROTOS[st].facing];
         if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(st);
@@ -425,19 +436,21 @@ export function generate3DWfcStructure({
     }
   }
 
-  // Noise-driven module weights tuned for balanced architectural variety across all 7 families.
+  // Noise-driven module weights tuned for rich open 3D architecture across all 7 families
+  // (keeping solid `wall` to structural piers while elevating arcades, bridges, stairs, loggias, buttresses & balconies).
   function protoWeight(id, pIdx) {
     const d = density[id];
-    const { y } = neighbors[id];
+    const { lx, y, lz } = neighbors[id];
     const mod = WFC_PROTOS[pIdx].module;
-    if (mod === 'air') return (0.96 - d) * 1.08;
-    if (mod === 'wall') return d * (y <= 1 ? 1.02 : 0.84);
-    if (mod === 'balcony') return d > 0.34 ? (0.86 + d * 0.72) : 0.22;
-    if (mod === 'bridge') return (d > 0.34 && y >= 2 && y <= 5) ? (0.98 + d * 0.85) : 0.16;
-    if (mod === 'buttress') return (d > 0.35 && y <= 2) ? (0.80 + d * 0.62) : 0.14;
-    if (mod === 'arcade') return (d > 0.38 && y <= 2) ? (0.76 + d * 0.60) : 0.14;
-    if (mod === 'loggia') return (d > 0.36 && y >= 2) ? (0.82 + d * 0.62) : 0.15;
-    if (mod === 'stair') return (d > 0.36 && y <= 3) ? (0.78 + d * 0.58) : 0.14;
+    const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
+    if (mod === 'air') return (1.02 - d) * 1.24;
+    if (mod === 'wall') return d * (y <= 1 ? 0.80 : 0.56);
+    if (mod === 'arcade') return (d > 0.30 && y <= levels - 3) ? (1.16 + d * 0.68 + (isExterior ? 0.25 : 0)) : 0.16;
+    if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (1.38 + d * 0.72) : 0.22;
+    if (mod === 'stair') return (d > 0.26 && y <= levels - 2) ? (1.42 + d * 0.70 + (isExterior ? 0.25 : 0)) : 0.18;
+    if (mod === 'loggia') return (d > 0.28 && y >= 1) ? (1.40 + d * 0.72 + (isExterior ? 0.28 : 0)) : 0.18;
+    if (mod === 'balcony') return d > 0.28 ? (1.08 + d * 0.68) : 0.24;
+    if (mod === 'buttress') return (d > 0.28 && y <= 4) ? (1.32 + d * 0.68 + (isExterior ? 0.26 : 0)) : 0.16;
     return 0.1;
   }
 

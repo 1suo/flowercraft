@@ -330,10 +330,14 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
     for (const g of pickedGroves) g.blockType = 'grove';
 
-    // Optional pavilion on an open upper/mid deck.
-    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && !t.hasCeilingAbove);
+    // Optional pavilions on open upper/mid decks (up to 2 on 5x5 vertical courts).
+    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && !t.hasCeilingAbove);
     if (rest.length > 1) {
       rest[0].blockType = 'pavilion';
+      if (initialUnlockedRadius >= 2 && rest.length > 4) {
+        const second = rest.find((t, idx) => idx > 0 && Math.abs(t.x - rest[0].x) + Math.abs(t.z - rest[0].z) >= 2);
+        if (second) second.blockType = 'pavilion';
+      }
     }
 
     // Preserve the pure, unmutated, 100%-socket-verified 3D WFC voxel output!
