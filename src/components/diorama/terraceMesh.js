@@ -283,22 +283,17 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   let vaultedTower = false;
 
   if (colVoxels && colVoxels.length > 0 && !stair) {
-    // Pure 6-face connectivity & geometric capping 3D voxel builder:
-    // - Connected faces (conn6) join flush to adjacent 3D blocks with zero seams.
-    // - Unconnected faces (cap6) receive clean architectural caps in all 6 dimensions:
-    //   +Y: cornice & playable terrace top
-    //   -Y: chamfered stepped corbelled stone underside
-    //   ±X/±Z: clean coursed ashlar stone wall face + rim cornice
+    // Dedicated 3D WFC module renderer driven by each voxel's converged `module`
+    // (`wall`, `balcony`, `arcade`, `bridge`) and exact 6-face `conn6` / `cap6` masks.
     handledByVoxel3D = true;
 
     for (const v of colVoxels) {
+      const mod = v.module || v.kind || 'wall';
       const isTopPlayable = v.y === elevation;
       const vTop = isTopPlayable ? floor : BASE_FOUNDATION + v.y * TIER_HEIGHT;
       const vBase = v.y === 0 ? 0 : BASE_FOUNDATION + (v.y - 1) * TIER_HEIGHT;
-      const openDown = Boolean(v.cap6 & 32);
       const openUp = Boolean(v.cap6 & 16);
 
-      // Flush to `half` on connected horizontal faces, recessed to `wall` on capped exterior faces.
       const eN = (v.conn6 & 1) ? half : wall;
       const eE = (v.conn6 & 2) ? half : wall;
       const eS = (v.conn6 & 4) ? half : wall;
@@ -308,19 +303,78 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       const cX = (eE - eW) / 2;
       const cZ = (eS - eN) / 2;
 
-      if (openDown) {
-        // -Y Cap: clean cantilevered stone deck with two-step tapered corbel belly (no floating legs/stubs!).
-        const bodyH = Math.min(0.44, Math.max(0.28, (vTop - vBase) * 0.50));
-        const bodyY = Math.max(vBase, (isTopPlayable ? vTop - 0.06 : vTop) - bodyH);
-        slab(cX, bodyY, cZ, wX, (isTopPlayable ? vTop - 0.06 : vTop) - bodyY, wZ, stone, 0.004);
-        slab(cX * 0.8, bodyY - 0.12, cZ * 0.8, Math.min(wX, TILE_SIZE * 0.84), 0.12, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004);
-        slab(cX * 0.6, bodyY - 0.22, cZ * 0.6, Math.min(wX, TILE_SIZE * 0.64), 0.10, Math.min(wZ, TILE_SIZE * 0.64), shade(course, 0.68), 0.004);
+      if (mod === 'balcony') {
+        // First-class cantilevered balcony: projects ONLY from its mounting `wall` face (`v.facing`),
+        // with tapered corbel belly and heavy stone bracket ribs seated cleanly into that wall!
+        const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const deckH = Math.min(0.38, Math.max(0.24, (vTop - vBase) * 0.44));
+        const deckBot = Math.max(vBase, deckTop - deckH);
+        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
+        slab(cX * 0.85, deckBot - 0.11, cZ * 0.85, Math.min(wX, TILE_SIZE * 0.84), 0.11, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004);
+        slab(cX * 0.65, deckBot - 0.21, cZ * 0.65, Math.min(wX, TILE_SIZE * 0.62), 0.10, Math.min(wZ, TILE_SIZE * 0.62), shade(course, 0.66), 0.004);
+        // Diagonal stone corbel brackets seated into the mounting wall face (`v.facing`).
+        const mountDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
+        if (v.conn6 & (1 << mountDir)) {
+          dir = mountDir;
+          const bDrop = Math.min(TIER_HEIGHT * 0.72, Math.max(0.30, deckBot - vBase + 0.22));
+          for (const bx of [-0.34, 0, 0.34]) {
+            const yTop = deckBot - 0.02;
+            const yBot = deckBot - bDrop;
+            const bw = bx === 0 ? 0.13 : 0.10;
+            const zWall = half - 0.01;
+            const zOut = -wall * 0.36;
+            quad([bx - bw / 2, yTop, zOut], [bx + bw / 2, yTop, zOut], [bx + bw / 2, yBot, zWall], [bx - bw / 2, yBot, zWall], shade(course, 0.58));
+            tri([bx - bw / 2, yTop, zOut], [bx - bw / 2, yBot, zWall], [bx - bw / 2, yTop, zWall], stone);
+            tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.82));
+          }
+          slab(0, deckBot - bDrop, half - 0.07, 2 * wall, bDrop, 0.12, course, 0.003);
+          dir = 2;
+        }
+      } else if (mod === 'bridge') {
+        // True arched stone bridge spanning open air (-Y AIR) between opposite horizontal abutments!
+        const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const deckH = 0.24;
+        const deckBot = Math.max(vBase, deckTop - deckH);
+        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
+        const axis = (v.facing & 1); // 0 = N-S span (arches on E/W sides), 1 = E-W span (arches on N/S sides)
+        const archSides = axis === 0 ? [1, 3] : [0, 2];
+        const bDrop = Math.min(TIER_HEIGHT * 0.62, Math.max(0.28, deckBot - vBase + 0.16));
+        for (const sd of archSides) {
+          dir = sd;
+          renderArchPortal(deckBot - bDrop, deckTop, 0.20);
+        }
+        dir = 2;
+      } else if (mod === 'arcade') {
+        // Open vaulted gallery (single-story curved stone arches on exterior faces, never mounts a balcony).
+        const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const slabH = 0.18;
+        const slabY = deckTop - slabH;
+        slab(cX, slabY, cZ, wX, slabH, wZ, stone, 0.004);
+        const pierW = 0.22;
+        const px = wall - pierW * 0.5;
+        const pz = wall - pierW * 0.5;
+        const bodyH = Math.max(0.14, slabY - vBase);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.004);
+            if (v.y === 0) slab(sx * px, vBase, sz * pz, pierW + 0.05, 0.09, pierW + 0.05, course, 0.003);
+            slab(sx * px, slabY - 0.08, sz * pz, pierW + 0.04, 0.08, pierW + 0.04, cap, 0.003);
+          }
+        }
+        for (let d = 0; d < 4; d++) {
+          dir = d;
+          if (v.cap6 & (1 << d)) {
+            renderArchPortal(vBase, slabY, pierW);
+          } else {
+            slab(0, slabY - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.8, course, 0.003);
+          }
+        }
+        dir = 2;
       } else {
-        // Connected below (-Y): clean solid ashlar block flush with vertical & horizontal neighbors.
+        // Solid load-bearing `wall` mass: coursed ashlar stone flush on connected faces, capped on open faces.
         const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
         const bodyH = Math.max(0.12, bodyTop - vBase);
         slab(cX, vBase, cZ, wX, bodyH, wZ, stone, 0.004);
-        // Subtle masonry course relief on capped exterior side faces (no stacked box-frames or yellow stripes!).
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
           dir = d;
@@ -339,12 +393,12 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         dir = 2;
       }
 
-      // +Y Cap on lower exposed 3D top surfaces (if any non-playable voxel has air directly above).
+      // +Y Cap on lower exposed 3D top surfaces.
       if (openUp && !isTopPlayable) {
         slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.035, TILE_SIZE * 0.96, cap, 0.003);
       }
 
-      // Clean exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops.
+      // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops.
       if (openUp) {
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
@@ -364,15 +418,22 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     }
   } else {
-    // Regular (Low) & stair layouts: cantilevered balconies + vaulted Babylonian arcades
-    // are also included whenever a terrace rises >= 2 levels!
+    // Regular (Low) & stair layouts:
+    // Law: Balcony is first-class and mounts ONLY onto a solid wall; an arcade CANNOT
+    // be created as a balcony's mounting element!
     const tallerDirs = [];
+    let mountsLowerBalcony = false;
     for (let d = 0; d < 4; d++) {
-      if (neighbors[d] && neighbors[d].elevation > elevation) tallerDirs.push(d);
+      const nb = neighbors[d];
+      if (!nb) continue;
+      if (nb.elevation > elevation) tallerDirs.push(d);
+      if (nb.elevation < elevation && nb.elevation >= 2 && nb.blockType !== 'stair') {
+        mountsLowerBalcony = true;
+      }
     }
     const hasLowerEdge = neighbors.some(n => !n || n.elevation < elevation);
     cantilevered = elevation >= 2 && !stair && tallerDirs.length > 0 && hasLowerEdge;
-    vaultedTower = elevation >= 2 && !stair && !cantilevered && hasLowerEdge;
+    vaultedTower = elevation >= 2 && !stair && !cantilevered && !mountsLowerBalcony && hasLowerEdge;
 
     if (cantilevered) {
       const deckDepth = Math.min(0.42, Math.max(0.26, floor - 0.14));
