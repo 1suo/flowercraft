@@ -13,6 +13,23 @@ describe('Channel constraints and parametric architecture', () => {
     const junctions = new Set<number>();
     for (const seed of [0,1,7,9,2026]) {
       const verticalWorld = generateModularWorld({ seed, vertical: true, initialUnlockedRadius: 2 });
+      expect(Array.isArray(verticalWorld.voxels) && verticalWorld.voxels.length > 0).toBe(true);
+      const voxelByKey = new Map(verticalWorld.voxels.map((v: any) => [`${v.x},${v.y},${v.z}`, v]));
+      for (const v of verticalWorld.voxels) {
+        expect((v.conn6 | v.cap6) === 0x3f && (v.conn6 & v.cap6) === 0).toBe(true);
+        // Verify reciprocal 6-axis connections across all 6 directions.
+        const dirs = [
+          [0, 0, -1, 1, 4], [1, 0, 0, 2, 8], [0, 0, 1, 4, 1], [-1, 0, 0, 8, 2],
+          [0, 1, 0, 16, 32], [0, -1, 0, 32, 16],
+        ];
+        for (const [dx, dy, dz, bit, opp] of dirs) {
+          const nb: any = voxelByKey.get(`${v.x + dx},${v.y + dy},${v.z + dz}`);
+          if (nb) {
+            expect(Boolean(v.conn6 & bit)).toBe(true);
+            expect(Boolean(nb.conn6 & opp)).toBe(true);
+          }
+        }
+      }
       for (const t of verticalWorld.tiles.filter(t => t.unlocked)) {
         const { geometry } = terraceMesh(verticalWorld, t, palette, false, material);
         expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true);

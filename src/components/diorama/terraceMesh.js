@@ -220,123 +220,230 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   // masonry needs the setback for the relief of the arcade.
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
-  const isVertical = Boolean(world?.vertical ?? world?.world?.vertical);
-  const tallerDirs = [];
-  if (isVertical) {
+  const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
+  const colVoxels = Array.isArray(rawVoxels)
+    ? rawVoxels.filter(v => v.x === tile.x && v.z === tile.z)
+    : null;
+
+  // Helper: render one 3D stone voussoir arch portal along the current `dir` face.
+  function renderArchPortal(yBot, yTop, pierW) {
+    const h = yTop - yBot;
+    if (h < 0.25) return;
+    const archSpan = Math.max(0.28, 2 * wall - 2 * pierW);
+    const archR = archSpan * 0.5;
+    const archRise = Math.min(archR * 0.82, h * 0.40);
+    const springY = yTop - archRise - 0.11;
+    const voussoirs = 9;
+    slab(0, yTop - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.92, course, 0.003);
+    for (const sx of [-1, 1]) {
+      slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.14, 0.06, pierW + 0.02, cap, 0.002);
+    }
+    const zOut = wall;
+    const zIn = wall - pierW;
+    for (let k = 0; k < voussoirs; k++) {
+      const a0 = (k / voussoirs) * Math.PI;
+      const a1 = ((k + 1) / voussoirs) * Math.PI;
+      const p0i = [Math.cos(a0) * archR, springY + Math.sin(a0) * archRise];
+      const p1i = [Math.cos(a1) * archR, springY + Math.sin(a1) * archRise];
+      const p0o = [Math.cos(a0) * (archR + 0.10), Math.min(yTop - 0.08, springY + Math.sin(a0) * (archRise + 0.10))];
+      const p1o = [Math.cos(a1) * (archR + 0.10), Math.min(yTop - 0.08, springY + Math.sin(a1) * (archRise + 0.10))];
+      const vCol = k === 4 ? trim : k % 2 ? stone : cap;
+      quad([p0i[0], p0i[1], zOut], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p0o[0], p0o[1], zOut], vCol);
+      quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.72));
+      quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zOut], [p0i[0], p0i[1], zOut], shade(course, 0.55));
+      quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], yTop - 0.09, zOut], [p0o[0], yTop - 0.09, zOut], stone);
+    }
+  }
+
+  let handledByVoxel3D = false;
+  let cantilevered = false;
+  let vaultedTower = false;
+
+  if (colVoxels && colVoxels.length > 0 && !stair) {
+    // True 3D WFC voxel renderer: each occupied (x, y, z) slot renders its exact
+    // 6-direction open portals and non-connected caps (±X, ±Z, +Y, -Y), leaving
+    // real 3D air voids between stacked levels.
+    handledByVoxel3D = true;
+    const pierW = 0.22;
+    const px = wall - pierW * 0.5;
+    const pz = wall - pierW * 0.5;
+
+    for (const v of colVoxels) {
+      const isTopPlayable = v.y === elevation;
+      const vTop = isTopPlayable ? floor : BASE_FOUNDATION + v.y * TIER_HEIGHT;
+      const vBase = v.y === 0 ? 0 : BASE_FOUNDATION + (v.y - 1) * TIER_HEIGHT;
+      const openDown = Boolean(v.cap6 & 32);
+      const openUp = Boolean(v.cap6 & 16);
+      const deckH = openDown ? Math.min(0.36, Math.max(0.24, (vTop - vBase) * 0.44)) : 0.16;
+      const deckBot = openDown ? Math.max(vBase, vTop - deckH) : vBase;
+
+      // Top slab of this 3D block (connects flush to horizontal neighbors where conn6 bit is set).
+      const eN = (v.conn6 & 1) ? half : wall;
+      const eE = (v.conn6 & 2) ? half : wall;
+      const eS = (v.conn6 & 4) ? half : wall;
+      const eW = (v.conn6 & 8) ? half : wall;
+      const slabH = isTopPlayable ? Math.max(0.10, vTop - 0.06 - (openDown ? deckBot : vTop - 0.20)) : 0.18;
+      const slabY = isTopPlayable ? (vTop - 0.06 - slabH) : (vTop - slabH);
+      slab((eE - eW) / 2, slabY, (eS - eN) / 2, eE + eW, slabH, eS + eN, stone, 0.004);
+
+      // +Y Top Cap for lower exposed 3D voxels (air sits directly above under an overhang/bridge).
+      if (openUp && !isTopPlayable) {
+        slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.04, TILE_SIZE * 0.96, cap, 0.003);
+        slab(0, vTop + 0.01, 0, TILE_SIZE * 0.56, 0.02, TILE_SIZE * 0.56, trim, 0.002);
+      }
+
+      // -Y Bottom Cap for floating/cantilevered 3D voxels (air sits directly below).
+      if (openDown) {
+        slab(0, slabY - 0.10, 0, Math.min(eE + eW, TILE_SIZE * 0.84), 0.10, Math.min(eS + eN, TILE_SIZE * 0.84), course, 0.004);
+        slab(0, slabY - 0.19, 0, Math.min(eE + eW, TILE_SIZE * 0.62), 0.09, Math.min(eS + eN, TILE_SIZE * 0.62), shade(course, 0.62), 0.004);
+        // Pendant keystone boss at the center of the vaulted underside.
+        slab(0, slabY - 0.27, 0, 0.24, 0.08, 0.24, trim, 0.003);
+        // Angled stone corbel brackets into each horizontally connected neighbor face.
+        const bDrop = Math.min(TIER_HEIGHT * 0.58, Math.max(0.24, slabY - vBase));
+        for (let d = 0; d < 4; d++) {
+          if (!(v.conn6 & (1 << d))) continue;
+          dir = d;
+          for (const bx of [-0.30, 0.30]) {
+            const yTop = slabY - 0.02;
+            const yBot = slabY - bDrop;
+            const zWall = half - 0.01;
+            const zOut = -wall * 0.25;
+            quad([bx - 0.055, yTop, zOut], [bx + 0.055, yTop, zOut], [bx + 0.055, yBot, zWall], [bx - 0.055, yBot, zWall], shade(course, 0.58));
+            tri([bx - 0.055, yTop, zOut], [bx - 0.055, yBot, zWall], [bx - 0.055, yTop, zWall], stone);
+            tri([bx + 0.055, yTop, zWall], [bx + 0.055, yBot, zWall], [bx + 0.055, yTop, zOut], shade(stone, 0.82));
+          }
+        }
+        dir = 2;
+      } else {
+        // Grounded or stacked 3D chamber/pier: 4 ashlar corner piers + 4 horizontal faces
+        // (connected faces = open curved stone arch portals; unconnected faces = closed side caps!).
+        const bodyH = Math.max(0.12, slabY - vBase);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.004);
+            if (v.y === 0) slab(sx * px, vBase, sz * pz, pierW + 0.05, 0.08, pierW + 0.05, course, 0.003);
+          }
+        }
+        for (let d = 0; d < 4; d++) {
+          dir = d;
+          if (v.conn6 & (1 << d)) {
+            // Connected horizontal slot -> open curved stone arch portal.
+            renderArchPortal(vBase, slabY, pierW);
+          } else {
+            // Non-connected horizontal slot -> solid carved ashlar side cap + niche + cornice.
+            const capW = Math.max(0.24, 2 * wall - 2 * pierW + 0.04);
+            slab(0, vBase, wall - pierW * 0.45, capW, bodyH, pierW * 0.72, stone, 0.004);
+            if (bodyH >= 0.42) {
+              // Recessed decorative masonry panel & bronze molding on capped exterior faces.
+              slab(0, vBase + bodyH * 0.18, wall - 0.03, capW * 0.68, bodyH * 0.56, 0.04, shade(course, 0.68), 0.003);
+              slab(0, vBase + bodyH * 0.74, wall - 0.01, capW * 0.76, 0.045, 0.06, trim, 0.002);
+            }
+            slab(0, vBase, wall, 2 * wall, 0.06, 0.08, course, 0.003);
+          }
+        }
+        dir = 2;
+      }
+
+      // Exterior side cornice caps on every unconnected horizontal rim of this voxel.
+      for (let d = 0; d < 4; d++) {
+        if (!(v.cap6 & (1 << d))) continue;
+        if (isTopPlayable && tile.waterConnections[d]) continue;
+        dir = d;
+        slab(0, vTop - 0.14, wall, 2 * wall, 0.05, 0.055, trim);
+        slab(0, vTop - 0.085, wall, 2 * wall, 0.065, 0.085, cap);
+        if (isTopPlayable && !pool && !channel && neighbors[d]?.blockType !== 'stair') {
+          const depth = curb;
+          const exposed = nb => !nb || (nb.elevation < elevation && nb.blockType !== 'stair');
+          const inset = exposed(neighbors[(d + 1) % 4]) ? depth : 0;
+          slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.082, depth, stone, 0.004);
+          slab(inset / 2, top + 0.074, half - depth / 2, TILE_SIZE - inset, 0.022, depth, cap, 0.004);
+        }
+      }
+      dir = 2;
+    }
+  } else {
+    // Regular (Low) & stair layouts: cantilevered balconies + vaulted Babylonian arcades
+    // are also included whenever a terrace rises >= 2 levels!
+    const tallerDirs = [];
     for (let d = 0; d < 4; d++) {
       if (neighbors[d] && neighbors[d].elevation > elevation) tallerDirs.push(d);
     }
-  }
-  const hasLowerEdge = neighbors.some(n => !n || n.elevation < elevation);
-  // True cantilevered balcony: projects from a taller masonry neighbor over open air (no ground legs).
-  const cantilevered = isVertical && elevation >= 2 && !stair && tallerDirs.length > 0 && hasLowerEdge;
-  // Open-undercroft vaulted arcade: tall freestanding cliff/aqueduct tower with real stone arches.
-  const vaultedTower = isVertical && elevation >= 2 && !stair && !cantilevered && hasLowerEdge;
+    const hasLowerEdge = neighbors.some(n => !n || n.elevation < elevation);
+    cantilevered = elevation >= 2 && !stair && tallerDirs.length > 0 && hasLowerEdge;
+    vaultedTower = elevation >= 2 && !stair && !cantilevered && hasLowerEdge;
 
-  if (cantilevered) {
-    // Carved stone balcony deck with stepped corbelled underside and stone bracket ribs anchored into the taller wall.
-    const deckDepth = Math.min(0.42, Math.max(0.26, floor - 0.14));
-    const deckBottom = Math.max(0, floor - deckDepth);
-    slab((east - west) / 2, deckBottom, (south - north) / 2, east + west, floor - 0.06 - deckBottom, south + north, stone, 0.004);
-    if (deckBottom > 0.28) {
-      // Two-tier corbelled stone belly tapering inward toward the anchoring wall.
-      const midW = Math.min(east + west, TILE_SIZE * 0.86);
-      const midD = Math.min(south + north, TILE_SIZE * 0.86);
-      slab((east - west) / 3, deckBottom - 0.13, (south - north) / 3, midW, 0.13, midD, course, 0.004);
-      const lowW = Math.min(east + west, TILE_SIZE * 0.66);
-      const lowD = Math.min(south + north, TILE_SIZE * 0.66);
-      slab((east - west) / 2, deckBottom - 0.25, (south - north) / 2, lowW, 0.12, lowD, shade(course, 0.65), 0.004);
-      // Heavy stone diagonal corbel brackets anchored directly into each taller neighbor face.
-      const bracketDrop = Math.min(deckBottom - 0.08, TIER_HEIGHT * 0.92);
-      if (bracketDrop > 0.2) {
-        for (const td of tallerDirs) {
-          dir = td;
-          for (const bx of [-0.34, 0, 0.34]) {
-            // Angled stone corbel rib: wide at top under the balcony, seated deep into the taller wall below.
-            const yTop = deckBottom - 0.02;
-            const yBot = deckBottom - bracketDrop;
-            const w = bx === 0 ? 0.13 : 0.10;
-            const zWall = half - 0.01;
-            const zOut = -wall * 0.35;
-            quad([bx - w / 2, yTop, zOut], [bx + w / 2, yTop, zOut], [bx + w / 2, yBot, zWall], [bx - w / 2, yBot, zWall], shade(course, 0.58));
-            tri([bx - w / 2, yTop, zOut], [bx - w / 2, yBot, zWall], [bx - w / 2, yTop, zWall], stone);
-            tri([bx + w / 2, yTop, zWall], [bx + w / 2, yBot, zWall], [bx + w / 2, yTop, zOut], shade(stone, 0.82));
+    if (cantilevered) {
+      const deckDepth = Math.min(0.42, Math.max(0.26, floor - 0.14));
+      const deckBottom = Math.max(0, floor - deckDepth);
+      slab((east - west) / 2, deckBottom, (south - north) / 2, east + west, floor - 0.06 - deckBottom, south + north, stone, 0.004);
+      if (deckBottom > 0.28) {
+        const midW = Math.min(east + west, TILE_SIZE * 0.86);
+        const midD = Math.min(south + north, TILE_SIZE * 0.86);
+        slab((east - west) / 3, deckBottom - 0.13, (south - north) / 3, midW, 0.13, midD, course, 0.004);
+        const lowW = Math.min(east + west, TILE_SIZE * 0.66);
+        const lowD = Math.min(south + north, TILE_SIZE * 0.66);
+        slab((east - west) / 2, deckBottom - 0.25, (south - north) / 2, lowW, 0.12, lowD, shade(course, 0.65), 0.004);
+        const bracketDrop = Math.min(deckBottom - 0.08, TIER_HEIGHT * 0.92);
+        if (bracketDrop > 0.2) {
+          for (const td of tallerDirs) {
+            dir = td;
+            for (const bx of [-0.34, 0, 0.34]) {
+              const yTop = deckBottom - 0.02;
+              const yBot = deckBottom - bracketDrop;
+              const w = bx === 0 ? 0.13 : 0.10;
+              const zWall = half - 0.01;
+              const zOut = -wall * 0.35;
+              quad([bx - w / 2, yTop, zOut], [bx + w / 2, yTop, zOut], [bx + w / 2, yBot, zWall], [bx - w / 2, yBot, zWall], shade(course, 0.58));
+              tri([bx - w / 2, yTop, zOut], [bx - w / 2, yBot, zWall], [bx - w / 2, yTop, zWall], stone);
+              tri([bx + w / 2, yTop, zWall], [bx + w / 2, yBot, zWall], [bx + w / 2, yTop, zOut], shade(stone, 0.82));
+            }
+            slab(0, deckBottom - bracketDrop, half - 0.08, 2 * wall, bracketDrop, 0.14, course, 0.003);
           }
-          // Masonry wall-anchor ledger beam against the taller cliff face.
-          slab(0, deckBottom - bracketDrop, half - 0.08, 2 * wall, bracketDrop, 0.14, course, 0.003);
+          dir = 2;
         }
-        dir = 2;
       }
-    }
-  } else if (vaultedTower) {
-    // Monumental open-undercroft vaulted arcade (thick stone corner piers + real curved stone arches per story).
-    const deckDepth = 0.34;
-    const deckBottom = Math.max(0, floor - deckDepth);
-    slab((east - west) / 2, deckBottom, (south - north) / 2, east + west, floor - 0.06 - deckBottom, south + north, stone, 0.004);
-    slab(0, deckBottom - 0.06, 0, 2 * wall, 0.06, 2 * wall, shade(course, 0.55), 0.003);
+    } else if (vaultedTower) {
+      const deckDepth = 0.34;
+      const deckBottom = Math.max(0, floor - deckDepth);
+      slab((east - west) / 2, deckBottom, (south - north) / 2, east + west, floor - 0.06 - deckBottom, south + north, stone, 0.004);
+      slab(0, deckBottom - 0.06, 0, 2 * wall, 0.06, 2 * wall, shade(course, 0.55), 0.003);
 
-    const pierBottom = Math.min(
-      deckBottom - 0.1,
-      ...neighbors.map(n => (n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0)),
-    );
-    const totalH = deckBottom - pierBottom;
-    if (totalH > 0.15) {
-      const pierW = 0.24;
-      const px = wall - pierW * 0.5;
-      const pz = wall - pierW * 0.5;
-      // Four monumental ashlar corner piers.
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          slab(sx * px, pierBottom, sz * pz, pierW, totalH, pierW, stone, 0.004);
-          slab(sx * px, pierBottom, sz * pz, pierW + 0.06, 0.10, pierW + 0.06, course, 0.003);
-          slab(sx * px, deckBottom - 0.09, sz * pz, pierW + 0.05, 0.09, pierW + 0.05, cap, 0.003);
-        }
-      }
-      // Multi-story curved stone arches spanning between the corner piers on all 4 sides.
-      const stories = Math.max(1, Math.round(totalH / (TIER_HEIGHT * 1.85)));
-      const storyH = totalH / stories;
-      const archSpan = Math.max(0.28, 2 * wall - 2 * pierW);
-      const archR = archSpan * 0.5;
-      const archRise = Math.min(archR * 0.85, storyH * 0.38);
-      const voussoirs = 9;
-      for (let s = 0; s < stories; s++) {
-        const sTop = pierBottom + (s + 1) * storyH;
-        const springY = sTop - archRise - 0.11;
-        for (let d = 0; d < 4; d++) {
-          dir = d;
-          // Spandrel entablature band at the top of each arch story.
-          slab(0, sTop - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.92, course, 0.003);
-          if (s > 0) slab(0, sTop - storyH - 0.04, wall - pierW * 0.5, 2 * wall, 0.07, pierW + 0.03, cap, 0.003);
-          // Impost capitals where the arch springs from the piers.
-          for (const sx of [-1, 1]) {
-            slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.14, 0.06, pierW + 0.02, cap, 0.002);
-          }
-          // Solid 3D stone voussoir arch ring (visible from outside and through the open vault).
-          const zOut = wall;
-          const zIn = wall - pierW;
-          for (let k = 0; k < voussoirs; k++) {
-            const a0 = (k / voussoirs) * Math.PI;
-            const a1 = ((k + 1) / voussoirs) * Math.PI;
-            const p0i = [Math.cos(a0) * archR, springY + Math.sin(a0) * archRise];
-            const p1i = [Math.cos(a1) * archR, springY + Math.sin(a1) * archRise];
-            const p0o = [Math.cos(a0) * (archR + 0.10), Math.min(sTop - 0.08, springY + Math.sin(a0) * (archRise + 0.10))];
-            const p1o = [Math.cos(a1) * (archR + 0.10), Math.min(sTop - 0.08, springY + Math.sin(a1) * (archRise + 0.10))];
-            const vCol = k === 4 ? trim : k % 2 ? stone : cap;
-            // Front face, back face, intrados soffit, and top spandrel fill.
-            quad([p0i[0], p0i[1], zOut], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p0o[0], p0o[1], zOut], vCol);
-            quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.72));
-            quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zOut], [p0i[0], p0i[1], zOut], shade(course, 0.55));
-            quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], sTop - 0.09, zOut], [p0o[0], sTop - 0.09, zOut], stone);
+      const pierBottom = Math.min(
+        deckBottom - 0.1,
+        ...neighbors.map(n => (n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0)),
+      );
+      const totalH = deckBottom - pierBottom;
+      if (totalH > 0.15) {
+        const pierW = 0.24;
+        const px = wall - pierW * 0.5;
+        const pz = wall - pierW * 0.5;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            slab(sx * px, pierBottom, sz * pz, pierW, totalH, pierW, stone, 0.004);
+            slab(sx * px, pierBottom, sz * pz, pierW + 0.06, 0.10, pierW + 0.06, course, 0.003);
+            slab(sx * px, deckBottom - 0.09, sz * pz, pierW + 0.05, 0.09, pierW + 0.05, cap, 0.003);
           }
         }
-        dir = 2;
+        const stories = Math.max(1, Math.round(totalH / (TIER_HEIGHT * 1.85)));
+        const storyH = totalH / stories;
+        for (let s = 0; s < stories; s++) {
+          const sBot = pierBottom + s * storyH;
+          const sTop = pierBottom + (s + 1) * storyH;
+          for (let d = 0; d < 4; d++) {
+            dir = d;
+            if (s > 0) slab(0, sBot - 0.04, wall - pierW * 0.5, 2 * wall, 0.07, pierW + 0.03, cap, 0.003);
+            renderArchPortal(sBot, sTop, pierW);
+          }
+          dir = 2;
+        }
       }
+    } else {
+      slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
     }
-  } else {
-    slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
   }
   slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
   for (dir=0; dir<4; dir++) {
+    if (handledByVoxel3D) break;
     const n = neighbors[dir];
     if (n && n.elevation >= elevation) continue;
     const bottom = n ? BASE_FOUNDATION + n.elevation*TIER_HEIGHT : 0;

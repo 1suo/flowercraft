@@ -62,6 +62,71 @@ export function fbm2D(seed, x, z, octaves = 3, lacunarity = 2.05, gain = 0.5) {
   return clamp01((sum / Math.max(1e-6, norm)) * 0.5 + 0.5);
 }
 
+const GRAD3 = [
+  [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0],
+  [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
+  [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1],
+];
+
+function grad3D(seed, ix, iy, iz, dx, dy, dz) {
+  const h = hashCombine(
+    seed,
+    ((ix * 374761393) ^ (iy * 668265263) ^ (iz * 2147483647)) >>> 0,
+  ) % 12;
+  const g = GRAD3[h];
+  return g[0] * dx + g[1] * dy + g[2] * dz;
+}
+
+/**
+ * Deterministic 3D gradient noise in [-1, 1].
+ */
+export function noise3D(seedNum, x, y, z) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const u = fade(fx);
+  const v = fade(fy);
+  const w = fade(fz);
+
+  const n000 = grad3D(seedNum, ix, iy, iz, fx, fy, fz);
+  const n100 = grad3D(seedNum, ix + 1, iy, iz, fx - 1, fy, fz);
+  const n010 = grad3D(seedNum, ix, iy + 1, iz, fx, fy - 1, fz);
+  const n110 = grad3D(seedNum, ix + 1, iy + 1, iz, fx - 1, fy - 1, fz);
+  const n001 = grad3D(seedNum, ix, iy, iz + 1, fx, fy, fz - 1);
+  const n101 = grad3D(seedNum, ix + 1, iy, iz + 1, fx - 1, fy, fz - 1);
+  const n011 = grad3D(seedNum, ix, iy + 1, iz + 1, fx, fy - 1, fz - 1);
+  const n111 = grad3D(seedNum, ix + 1, iy + 1, iz + 1, fx - 1, fy - 1, fz - 1);
+
+  const x00 = lerp(n000, n100, u);
+  const x10 = lerp(n010, n110, u);
+  const x01 = lerp(n001, n101, u);
+  const x11 = lerp(n011, n111, u);
+  return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w);
+}
+
+/**
+ * Multi-octave 3D fractional Brownian motion normalized to [0, 1].
+ */
+export function fbm3D(seed, x, y, z, octaves = 3, lacunarity = 2.05, gain = 0.5) {
+  const baseSeed = typeof seed === 'number' ? (seed >>> 0) : stableHashUint(String(seed));
+  let amp = 1.0;
+  let freq = 1.0;
+  let sum = 0;
+  let norm = 0;
+
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * noise3D(hashCombine(baseSeed, o * 131 + 17), x * freq, y * freq, z * freq);
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+
+  return clamp01((sum / Math.max(1e-6, norm)) * 0.5 + 0.5);
+}
+
 /**
  * Generates a stepped ziggurat elevation grid (`0..3`) combining an asymmetric acropolis
  * slope (high summit corner -> stepped mid terraces -> low river canal basin) with 2D fBm noise.

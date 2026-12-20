@@ -1,6 +1,7 @@
 import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { generateSteppedElevationGrid } from './noise.js';
+import { generate3DWfcStructure, sync3DVoxelsWithTiles } from './wfc3d.js';
 
 export const WORLD_GRID_SIZE = 7;
 
@@ -131,43 +132,23 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // and open plazas for building.
   if (initialUnlockedRadius === 1) {
     if (vertical) {
-      // Coherent vertical starter: back citadel spine (7 -> 5 -> 3) with
-      // cantilevered hanging balconies projecting over a sunken reflecting pool (0).
-      const archetype = rng.int(0, 2);
-      const pattern = archetype === 0
-        ? [ // Spiral Ziggurat
-          [7, 6, 4],
-          [5, 3, 2],
-          [2, 0, 0],
-        ]
-        : archetype === 1
-          ? [ // Twin-Cliff Aqueduct Gorge
-            [7, 4, 6],
-            [5, 0, 4],
-            [2, 0, 2],
-          ]
-          : [ // Cantilevered Cliff Citadel
-            [7, 6, 5],
-            [4, 3, 2],
-            [0, 0, 0],
-          ];
-      for (let du = 0; du <= 2; du++) {
-        for (let dv = 0; dv <= 2; dv++) {
-          at(start + du, start + dv).elevation = pattern[dv][du];
+      // True 3D noise + 6-neighbor 3D WFC structure projected onto the 3x3 court.
+      const wfc3d = generate3DWfcStructure({ seed, size, start, end });
+      for (let dz = 0; dz < wfc3d.spanZ; dz++) {
+        for (let dx = 0; dx < wfc3d.spanX; dx++) {
+          const tile = tiles[(start + dz) * size + (start + dx)];
+          tile.elevation = wfc3d.topElevation[dz * wfc3d.spanX + dx];
         }
       }
       set(start, start, 'shrine', 1);
       at(start, start).elevation = MAX_ELEVATION;
       set(start + 1, start, 'sluice', 2);
-      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 5);
+      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 4);
       set(start + 1, start + 1, 'canal', 2);
-      at(start + 1, start + 1).elevation = archetype === 1 ? 0 : Math.min(at(start + 1, start + 1).elevation, 2);
-      if (archetype !== 1) {
-        set(start + 1, start + 2, 'canal', 2);
-        at(start + 1, start + 2).elevation = 0;
-      }
+      at(start + 1, start + 1).elevation = 0;
       set(start, start + 1, 'grove', 2);
       set(start + 2, start + 1, 'grove', 2);
+      world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
       recomputeWorldHydrology(world);
       return world;
     }
@@ -201,40 +182,13 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   const lane = rng.int(start + 1, end - 1);
   const landing = rng.int(start + 1, end - 2);
   const bank = rng.int(start, landing - 1);
-  const verticalArchetype = vertical ? rng.int(0, 2) : -1;
-  const span = end - start;
+  const wfc3d = vertical ? generate3DWfcStructure({ seed, size, start, end }) : null;
   for (let u = start; u <= end; u++) {
     const setback = rng.int(-1, 1);
     for (let v = start; v <= end; v++) {
       const t = at(u, v);
-      if (vertical) {
-        const du = u - start;
-        const dv = v - start;
-        const n = (relief[t.z][t.x] % 3) - 1;
-        let el = 0;
-        if (verticalArchetype === 0) {
-          // Archetype 0: Spiral Ziggurat wrapping down around an offset summit core.
-          const cu = span * 0.3;
-          const cv = span * 0.3;
-          const dist = Math.hypot(du - cu, dv - cv);
-          const angle = Math.atan2(dv - cv, du - cu);
-          const spiral = MAX_ELEVATION - dist * 1.45 - ((angle + Math.PI) / (2 * Math.PI)) * 1.4;
-          el = Math.round(spiral + n * 0.35);
-        } else if (verticalArchetype === 1) {
-          // Archetype 1: Twin-Cliff Aqueduct Gorge — high opposing walls framing a central chasm.
-          const gorgeDist = Math.abs(du - span * 0.5);
-          const cliff = gorgeDist >= 1.4 ? (MAX_ELEVATION - dv * 0.85) : (dv <= 1 ? 4 : 0);
-          el = Math.round(cliff + (gorgeDist >= 1.4 ? n * 0.4 : 0));
-        } else {
-          // Archetype 2: Cantilevered Cliff Citadel — tall back wall stepping into hanging balconies.
-          const tier = dv === 0 ? MAX_ELEVATION
-            : dv === 1 ? 5 + (du <= 2 ? 1 : 0)
-              : dv === 2 ? 3 + (du <= 1 ? 1 : 0)
-                : dv === 3 ? (du <= 2 ? 2 : 0)
-                  : 0;
-          el = tier + (tier >= 2 && tier < MAX_ELEVATION && n > 0 ? 1 : 0);
-        }
-        t.elevation = Math.max(0, Math.min(MAX_ELEVATION, el));
+      if (wfc3d) {
+        t.elevation = wfc3d.topElevation[(t.z - start) * wfc3d.spanX + (t.x - start)];
       } else {
         const westSlope = end - v + setback;
         const eastSlope = end - u + relief[t.z][t.x] - 2;
@@ -295,6 +249,9 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     rng.pick(space.filter(t => t.blockType === 'plaza')).blockType = 'pillar';
   }
   // Keep the remaining forecourt clear for construction.
+  if (wfc3d) {
+    world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
+  }
   recomputeWorldHydrology(world);
   return world;
 }
