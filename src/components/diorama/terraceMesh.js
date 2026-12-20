@@ -220,7 +220,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   // masonry needs the setback for the relief of the arcade.
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
-  const hanging = Boolean(world?.vertical) && elevation >= 2 && !stair;
+  const hanging = Boolean(world?.vertical ?? world?.world?.vertical) && elevation >= 2 && !stair;
   if (hanging) {
     // Open-air hanging platform: thin carved deck + tapered corbel underside + slender piers.
     const deckDepth = Math.min(0.46, Math.max(0.28, floor - 0.18));
