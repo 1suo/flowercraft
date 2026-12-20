@@ -131,25 +131,25 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // and open plazas for building.
   if (initialUnlockedRadius === 1) {
     if (vertical) {
-      // Vertical hanging-platform organization: staggered crown, mid cantilevered
-      // ledges, and deep catch-basin drops rather than a monotonic ramp.
-      const presetIdx = rng.int(0, 2);
-      const pattern = presetIdx === 0
-        ? [
-          [7, 4, 5],
-          [4, 2, 0],
-          [5, 0, 2],
+      // Coherent vertical starter: back citadel spine (7 -> 5 -> 3) with
+      // cantilevered hanging balconies projecting over a sunken reflecting pool (0).
+      const archetype = rng.int(0, 2);
+      const pattern = archetype === 0
+        ? [ // Spiral Ziggurat
+          [7, 6, 4],
+          [5, 3, 2],
+          [2, 0, 0],
         ]
-        : presetIdx === 1
-          ? [
-            [7, 5, 2],
-            [3, 4, 0],
-            [0, 2, 5],
+        : archetype === 1
+          ? [ // Twin-Cliff Aqueduct Gorge
+            [7, 4, 6],
+            [5, 0, 4],
+            [2, 0, 2],
           ]
-          : [
-            [6, 4, 7],
-            [2, 3, 0],
-            [4, 0, 2],
+          : [ // Cantilevered Cliff Citadel
+            [7, 6, 5],
+            [4, 3, 2],
+            [0, 0, 0],
           ];
       for (let du = 0; du <= 2; du++) {
         for (let dv = 0; dv <= 2; dv++) {
@@ -159,13 +159,15 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       set(start, start, 'shrine', 1);
       at(start, start).elevation = MAX_ELEVATION;
       set(start + 1, start, 'sluice', 2);
-      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 4);
+      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 5);
       set(start + 1, start + 1, 'canal', 2);
-      at(start + 1, start + 1).elevation = 0;
+      at(start + 1, start + 1).elevation = archetype === 1 ? 0 : Math.min(at(start + 1, start + 1).elevation, 2);
+      if (archetype !== 1) {
+        set(start + 1, start + 2, 'canal', 2);
+        at(start + 1, start + 2).elevation = 0;
+      }
       set(start, start + 1, 'grove', 2);
       set(start + 2, start + 1, 'grove', 2);
-      at(start + 2, start + 1).elevation = 0;
-      set(start + 2, start + 2, 'pillar', 2);
       recomputeWorldHydrology(world);
       return world;
     }
@@ -199,30 +201,40 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   const lane = rng.int(start + 1, end - 1);
   const landing = rng.int(start + 1, end - 2);
   const bank = rng.int(start, landing - 1);
-  const verticalAnchors = vertical ? [
-    { u: start + 0.4, v: start + 0.4, el: MAX_ELEVATION },
-    { u: end - 0.6, v: start + 0.8, el: rng.int(4, 5) },
-    { u: start + 0.9, v: end - 0.8, el: rng.int(3, 5) },
-    { u: end - 0.5, v: end - 0.5, el: rng.int(0, 1) },
-  ] : null;
+  const verticalArchetype = vertical ? rng.int(0, 2) : -1;
+  const span = end - start;
   for (let u = start; u <= end; u++) {
     const setback = rng.int(-1, 1);
     for (let v = start; v <= end; v++) {
       const t = at(u, v);
-      if (verticalAnchors) {
-        // Cellular/Voronoi hanging-platform noise: sharp multi-tier floating
-        // plateaus with steep 2-4 level drops instead of a stretched ramp.
-        let best = verticalAnchors[0];
-        let bestD = Infinity;
-        for (const a of verticalAnchors) {
-          const d = Math.hypot(u - a.u, v - a.v) + ((relief[t.z][t.x] % 3) - 1) * 0.22;
-          if (d < bestD) {
-            bestD = d;
-            best = a;
-          }
+      if (vertical) {
+        const du = u - start;
+        const dv = v - start;
+        const n = (relief[t.z][t.x] % 3) - 1;
+        let el = 0;
+        if (verticalArchetype === 0) {
+          // Archetype 0: Spiral Ziggurat wrapping down around an offset summit core.
+          const cu = span * 0.3;
+          const cv = span * 0.3;
+          const dist = Math.hypot(du - cu, dv - cv);
+          const angle = Math.atan2(dv - cv, du - cu);
+          const spiral = MAX_ELEVATION - dist * 1.45 - ((angle + Math.PI) / (2 * Math.PI)) * 1.4;
+          el = Math.round(spiral + n * 0.35);
+        } else if (verticalArchetype === 1) {
+          // Archetype 1: Twin-Cliff Aqueduct Gorge — high opposing walls framing a central chasm.
+          const gorgeDist = Math.abs(du - span * 0.5);
+          const cliff = gorgeDist >= 1.4 ? (MAX_ELEVATION - dv * 0.85) : (dv <= 1 ? 4 : 0);
+          el = Math.round(cliff + (gorgeDist >= 1.4 ? n * 0.4 : 0));
+        } else {
+          // Archetype 2: Cantilevered Cliff Citadel — tall back wall stepping into hanging balconies.
+          const tier = dv === 0 ? MAX_ELEVATION
+            : dv === 1 ? 5 + (du <= 2 ? 1 : 0)
+              : dv === 2 ? 3 + (du <= 1 ? 1 : 0)
+                : dv === 3 ? (du <= 2 ? 2 : 0)
+                  : 0;
+          el = tier + (tier >= 2 && tier < MAX_ELEVATION && n > 0 ? 1 : 0);
         }
-        const ridge = Math.abs(((u * 13 + v * 7 + seed) % 5) - 2) === 0 ? 1 : 0;
-        t.elevation = Math.max(0, Math.min(MAX_ELEVATION, best.el + (best.el > 0 && best.el < MAX_ELEVATION ? ridge : 0)));
+        t.elevation = Math.max(0, Math.min(MAX_ELEVATION, el));
       } else {
         const westSlope = end - v + setback;
         const eastSlope = end - u + relief[t.z][t.x] - 2;

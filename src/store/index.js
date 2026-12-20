@@ -1269,14 +1269,16 @@ export const useStore = defineStore('edenica', () => {
 
   function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
     const current = ecosystemRef.value;
-    const preview = new EdenicaModularEcosystem({ seed, vertical, aqueductContext: current.aqueductContext });
+    const living = [...current.specimensByTile.values()].filter(s => s.flower);
+    const unlockedCount = current.tiles.filter((t) => t.unlocked).length;
+    const initialUnlockedRadius = (living.length > 2 || unlockedCount > 9) ? 2 : 1;
+    const preview = new EdenicaModularEcosystem({ seed, vertical, initialUnlockedRadius, aqueductContext: current.aqueductContext });
     const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
     preview.getUnlockedShrines().forEach((s, idx) => {
       if (orderedContexts[idx]) preview.shrineContexts.set(s.index, orderedContexts[idx]);
     });
     const beds = preview.tiles.filter(t => t.unlocked && t.blockType === 'grove')
       .sort((a,b) => b.elevation - a.elevation);
-    const living = [...current.specimensByTile.values()].filter(s => s.flower);
     living.slice(0,beds.length).forEach((slot,i) => {
       preview.specimensByTile.set(beds[i].index, { ...slot, tileIndex: beds[i].index });
     });

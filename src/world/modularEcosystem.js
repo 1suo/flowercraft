@@ -65,7 +65,7 @@ function blendShrineContexts(weightedEntries) {
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
 export class EdenicaModularEcosystem {
-  constructor({ seed = 2026, vertical = false, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
+  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
     this.aqueductContext = normalizeContext(aqueductContext);
     this.shrineContexts = new Map(); // shrine tileIndex -> normalizedContext
@@ -74,7 +74,12 @@ export class EdenicaModularEcosystem {
     this.season = 0;
     this._rng = new DeterministicRng(seed);
 
-    this.world = generateModularWorld({ seed, vertical, size: WORLD_GRID_SIZE });
+    this.world = generateModularWorld({
+      seed,
+      vertical,
+      size: WORLD_GRID_SIZE,
+      ...(initialUnlockedRadius ? { initialUnlockedRadius } : {}),
+    });
     this._ensureShrineContexts(this.aqueductContext);
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
     this.history = [];
@@ -326,14 +331,15 @@ export class EdenicaModularEcosystem {
    * Regenerates a brand-new seeded Hanging Gardens layout while optionally
    * replanting existing living flowers onto the new world's Grove beds!
    */
-  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical } = {}) {
+  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical, initialUnlockedRadius } = {}) {
     this._flushPendingSeason();
     const preserved = keepExistingFlora
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
     const prevOrderedContexts = this.getUnlockedShrines().map((s) => this.getShrineContext(s.index));
-    const nextWorld = generateModularWorld({ seed: newSeed, vertical, size: WORLD_GRID_SIZE });
+    const radius = initialUnlockedRadius ?? (preserved.length > 2 || this.tiles.filter((t) => t.unlocked).length > 9 ? 2 : 1);
+    const nextWorld = generateModularWorld({ seed: newSeed, vertical, size: WORLD_GRID_SIZE, initialUnlockedRadius: radius });
     if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
     this._rng = new DeterministicRng(newSeed);
