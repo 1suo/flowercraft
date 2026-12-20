@@ -133,6 +133,9 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // different `y` layers in the same `(x, z)` column with open air between them.
   if (vertical) {
     const wfc3d = generate3DWfcStructure({ seed, size, start, end });
+    // Start all base tiles locked so empty 3D columns stay real open air void (NO forced flat y=0 floor!).
+    for (const t of tiles) t.unlocked = false;
+
     const byCol = new Map();
     for (const surf of wfc3d.playableSurfaces) {
       const colKey = surf.z * size + surf.x;
@@ -141,17 +144,15 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
     for (const list of byCol.values()) {
       list.sort((a, b) => a.y - b.y);
-      // Lowest playable surface in the column occupies the base tile slot (0..48).
       const low = list[0];
       const baseTile = tiles[low.z * size + low.x];
+      baseTile.unlocked = true;
       baseTile.elevation = low.y;
       baseTile.conn6 = low.conn6;
       baseTile.cap6 = low.cap6;
       baseTile.voxelKind = low.kind;
       baseTile.isUpperLayer = false;
       baseTile.hasCeilingAbove = list.length > 1;
-      // Every additional stacked playable surface at higher `y` in the SAME (x, z) column
-      // becomes its own full-class playable 3D tile (index >= 49)!
       for (let k = 1; k < list.length; k++) {
         const up = list[k];
         tiles.push({
@@ -172,9 +173,10 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
 
     const unlocked3D = tiles.filter((t) => t.unlocked);
-    // 1. Place summit Shrine on the highest playable 3D tile.
+    // 1. Place summit Shrine at MAX_ELEVATION on the highest playable 3D tile.
     unlocked3D.sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
     const summit = unlocked3D[0];
+    summit.elevation = MAX_ELEVATION;
     summit.blockType = 'shrine';
 
     // 2. Trace a true 3D descending watercourse across horizontal bridges AND vertical drops
@@ -219,6 +221,9 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     route3D.forEach((t, i) => {
       if (i === 0) {
         t.blockType = 'shrine';
+      } else if (i === route3D.length - 1) {
+        t.elevation = 0;
+        t.blockType = 'canal';
       } else if (t.elevation === 0) {
         t.blockType = 'canal';
       } else {
