@@ -758,11 +758,11 @@ export class Flower {
       if (snapshot.pose) flower.physics.restoreLivePose(snapshot.pose, snapshot.settled === true);
     } else if (targetAge > 0) {
       // Compact snapshot without coordinates: re-grow deterministically from
-      // the seed tetrahedron instead of collapsing saved topology onto the origin.
-      const replaySteps = Math.min(targetAge, 120);
-      flower.grow(replaySteps, { physicsStepsPerGrow: 3 });
+      // the seed tetrahedron with a bounded replay budget so startup stays fast.
+      const replaySteps = Math.min(targetAge, 36);
+      flower.grow(replaySteps, { physicsStepsPerGrow: 2 });
       flower.age = targetAge;
-      flower.physics.step(6);
+      flower.physics.step(4);
     } else {
       flower.age = 0;
       flower.physics.syncFromFlower(flower.hypergraph, flower.cells);

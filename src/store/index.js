@@ -45,6 +45,8 @@ import { useUiStore } from './uiStore.js';
 
 const WALLET_TOKEN_PREFIX = 'edenica:ton-session:';
 const MAX_OFFLINE_SEASONS = 60;
+const MAX_OFFLINE_SIM_SEASONS = 6;
+const OFFLINE_TIME_BUDGET_MS = 200;
 
 let activeLocalSaveFlush = null;
 let activeVisibilityResume = null;
@@ -274,7 +276,7 @@ export const useStore = defineStore('edenica', () => {
   }
 
   // --- API Request Wrapper ---
-  async function apiRequest(path, { method = 'POST', body = undefined, headers = {} } = {}) {
+  async function apiRequest(path, { method = 'POST', body = undefined, headers = {}, timeoutMs = 6000 } = {}) {
     if (!rawInitData) throw new Error('Telegram Mini App session is required for cloud/TON sync.');
     const reqHeaders = { Authorization: `Bearer ${rawInitData}`, ...headers };
     if (walletSessionToken) reqHeaders['x-edenica-wallet-session'] = walletSessionToken;
@@ -284,13 +286,24 @@ export const useStore = defineStore('edenica', () => {
       reqHeaders['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     }
-    const response = await fetch(path, { method, headers: reqHeaders, body: payload });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const msg = data?.message || data?.error?.message || data?.error || `HTTP ${response.status}`;
-      throw new Error(String(msg));
+    const controller = typeof AbortController !== 'undefined' && timeoutMs > 0 ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await fetch(path, {
+        method,
+        headers: reqHeaders,
+        body: payload,
+        signal: controller?.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const msg = data?.message || data?.error?.message || data?.error || `HTTP ${response.status}`;
+        throw new Error(String(msg));
+      }
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return data;
   }
 
   // --- TonConnect Provider Callbacks ---
@@ -538,7 +551,7 @@ export const useStore = defineStore('edenica', () => {
 
   let lastOfflineAdvanceAt = 0;
 
-  function advanceOfflineSeasons(elapsedMs, { notify = true, dedupe = false } = {}) {
+  function advanceOfflineSeasons(elapsedMs, { notify = true, dedupe = false, timeBudgetMs = OFFLINE_TIME_BUDGET_MS } = {}) {
     if (simSpeed.value <= 0 || !(elapsedMs > 0)) return 0;
     const now = Date.now();
     if (dedupe && now - lastOfflineAdvanceAt < 2500) return 0;
@@ -547,21 +560,49 @@ export const useStore = defineStore('edenica', () => {
     if (count <= 0) return 0;
     lastOfflineAdvanceAt = now;
 
+    const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const maxSimSteps = Math.min(count, MAX_OFFLINE_SIM_SEASONS);
+    let simulated = 0;
     let pollenAdded = 0;
     let stoneAdded = 0;
-    for (let i = 0; i < count; i++) {
+    let lastHarvest = null;
+
+    for (let i = 0; i < maxSimSteps; i++) {
+      if (i > 0) {
+        const elapsedSim = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startMs;
+        if (elapsedSim >= timeBudgetMs) break;
+      }
       const res = ecosystemRef.value.stepSeason({
-        physicsStepsPerGrow: i === count - 1 ? 8 : 2,
+        physicsStepsPerGrow: i === maxSimSteps - 1 ? 4 : 2,
         onNaturalBirth: ({ flower, genotypeHex, context, generation, parentIds }) =>
           registerLineage({ name: flower.name, genotypeHex, context, generation, parentIds }),
       });
+      simulated++;
+      lastHarvest = res.harvest;
       pollenAdded += res.harvest.pollen;
       stoneAdded += res.harvest.stone;
       applySeasonHarvest(res);
+      if (res?.vertexCapReached) break;
+    }
+
+    // Analytically credit remaining elapsed seasons so startup stays sub-second
+    // even after hours offline on large mature gardens.
+    const remaining = count - simulated;
+    if (remaining > 0) {
+      ecosystemRef.value.season += remaining;
+      const perPollen = lastHarvest?.pollen ?? Math.max(1, ecosystemRef.value.getStats().plantedCount * 4);
+      const perStone = lastHarvest?.stone ?? Math.max(0, ecosystemRef.value.getStats().irrigatedPlants * 2);
+      const extraHarvest = {
+        pollen: perPollen * remaining,
+        stone: perStone * remaining,
+      };
+      pollenAdded += extraHarvest.pollen;
+      stoneAdded += extraHarvest.stone;
+      applySeasonHarvest({ harvest: extraHarvest });
     }
 
     bumpSim();
-    scheduleSave();
+    scheduleSave({ deferLocal: true });
     if (notify) {
       uiStore.addToast({
         type: 'success',
@@ -579,7 +620,17 @@ export const useStore = defineStore('edenica', () => {
   };
 
   const yieldFrame = () => (typeof requestAnimationFrame === 'function'
-    ? new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    ? new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (!done) {
+          done = true;
+          resolve();
+        }
+      };
+      requestAnimationFrame(finish);
+      setTimeout(finish, 32);
+    })
     : Promise.resolve());
 
   // --- Bootstrap Session ---
@@ -590,7 +641,7 @@ export const useStore = defineStore('edenica', () => {
     rawInitData = readTelegramInitDataSafe();
     await yieldFrame();
 
-    // 1. Read local snapshots (IndexedDB + localStorage) BEFORE any network or lineage writes
+    // 1. Read local snapshots (timed IndexedDB + instant localStorage) BEFORE any network writes
     const [idbWorld, idbLineages] = await Promise.all([
       readIdbRecord(LOCAL_WORLD_KEY),
       readIdbRecord(LOCAL_LINEAGES_KEY),
@@ -642,13 +693,19 @@ export const useStore = defineStore('edenica', () => {
     let hydratedRecord = null;
     let needsRemoteUpload = false;
 
-    if (rawInitData) {
+    const applyRemoteSync = async ({ blocking = false } = {}) => {
+      if (!rawInitData) return;
       try {
-        loadingMessage.value = 'Syncing with Telegram cloud…';
+        if (blocking) loadingMessage.value = 'Syncing with Telegram cloud…';
         const startParam = readReferralStartParam(rawInitData);
-        const syncRes = await apiRequest('/api/sync', {
-          body: startParam ? { startParam } : undefined,
-        });
+        const timeoutMs = blocking ? 4000 : 8000;
+        const [syncRes, linRes] = await Promise.all([
+          apiRequest('/api/sync', {
+            body: startParam ? { startParam } : undefined,
+            timeoutMs,
+          }),
+          apiRequest('/api/lineages', { method: 'GET', timeoutMs }).catch(() => ({ lineages: [] })),
+        ]);
         if (syncRes?.botUsername) {
           botUsername.value = String(syncRes.botUsername).replace(/^@/, '').trim();
         }
@@ -662,6 +719,11 @@ export const useStore = defineStore('edenica', () => {
               message: 'Invitation accepted — bonus Stone added to your sanctuary.',
             });
           }
+          const delta = applyPurchasedStoneDelta(profile.value);
+          if (delta > 0 && !blocking) {
+            bumpSim();
+            scheduleSave({ deferLocal: true });
+          }
         }
         authenticated.value = true;
         usingDevelopmentSession.value = false;
@@ -669,10 +731,13 @@ export const useStore = defineStore('edenica', () => {
         const remoteWorld = syncRes?.sanctuary && syncRes.sanctuary.version === 'edenica-modular-1'
           ? normalizeSanctuaryRecord(syncRes.sanctuary)
           : null;
-        const chosen = pickFresherWorld(bestLocalWorld, remoteWorld);
-        if (chosen) {
-          hydrated = ecosystemRef.value.hydrateFromSnapshot(chosen);
-          if (hydrated) {
+        const currentBaseline = blocking ? bestLocalWorld : (hydratedRecord || bestLocalWorld);
+        const chosen = pickFresherWorld(currentBaseline, remoteWorld);
+
+        if (chosen && (blocking || chosen === remoteWorld)) {
+          const ok = ecosystemRef.value.hydrateFromSnapshot(chosen);
+          if (ok) {
+            hydrated = true;
             hydratedRecord = chosen;
             if (chosen.resources) resources.value = migrateResources(chosen.resources);
             if (Number.isFinite(Number(chosen.purchasedStoneApplied))) {
@@ -680,13 +745,17 @@ export const useStore = defineStore('edenica', () => {
             }
             applyPurchasedStoneDelta(profile.value);
             if (chosen.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...chosen.cjmProgress };
-            if (chosen === bestLocalWorld && remoteWorld !== bestLocalWorld) {
-              needsRemoteUpload = true;
+            if (!blocking) {
+              bumpSim();
+              scheduleSave({ deferLocal: true });
             }
           }
         }
+        if (chosen === currentBaseline && remoteWorld !== currentBaseline) {
+          needsRemoteUpload = true;
+          if (!blocking) scheduleSave({ deferLocal: true });
+        }
 
-        const linRes = await apiRequest('/api/lineages', { method: 'GET' }).catch(() => ({ lineages: [] }));
         if (Array.isArray(linRes?.lineages)) {
           for (const n of linRes.lineages) {
             if (n?.genotypeHex?.startsWith('hg01') && n?.contextSource) {
@@ -706,9 +775,16 @@ export const useStore = defineStore('edenica', () => {
         authenticated.value = true;
         usingDevelopmentSession.value = true;
       }
+    };
+
+    // Local-first instant boot: if we already have a local sanctuary snapshot,
+    // render immediately and reconcile Telegram cloud in the background.
+    const shouldBlockForCloud = Boolean(rawInitData && !bestLocalWorld);
+    if (shouldBlockForCloud) {
+      await applyRemoteSync({ blocking: true });
     } else {
       authenticated.value = true;
-      usingDevelopmentSession.value = true;
+      usingDevelopmentSession.value = !rawInitData;
     }
 
     if (!hydrated && bestLocalWorld) {
@@ -815,7 +891,7 @@ export const useStore = defineStore('edenica', () => {
         labSourceTileIndex.value = null;
         const f0 = founderCatalog[0];
         const seedFlw = new Flower({ name: f0.name, genotype: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
-        seedFlw.grow(16, { physicsStepsPerGrow: 10 });
+        seedFlw.grow(16, { physicsStepsPerGrow: 4 });
         const reg = registerLineage({ name: f0.name, genotypeHex: f0.genotypeHex, context: ecosystemRef.value.aqueductContext });
         loadFlowerIntoLab(seedFlw, reg.nodeId);
       }
@@ -823,23 +899,23 @@ export const useStore = defineStore('edenica', () => {
 
     hydratingSession = false;
 
-    // Advance elapsed offline seasons from the world snapshot's authoritative timestamp
+    // Advance bounded offline seasons (CPU time-budgeted to <= 200ms)
     const lastSavedAt = Number(hydratedRecord?.savedAt ?? hydratedRecord?.updatedAt ?? localSession?.savedAt) || 0;
-    if (hydrated && lastSavedAt > 0 && simSpeed.value > 0) {
-      loadingMessage.value = 'Catching up offline seasons…';
-      await yieldFrame();
-    }
     const offlineAdvanced = hydrated && lastSavedAt > 0 && simSpeed.value > 0
       ? advanceOfflineSeasons(Date.now() - lastSavedAt, { notify: true })
       : 0;
 
     if (!offlineAdvanced) {
-      if (needsRemoteUpload) scheduleSave();
-      else persistLocal(Date.now());
+      scheduleSave({ deferLocal: !needsRemoteUpload });
     }
 
     authStatus.value = 'ready';
     bumpSim();
+
+    // Background Telegram cloud sync when local snapshot rendered immediately
+    if (rawInitData && !shouldBlockForCloud) {
+      void applyRemoteSync({ blocking: false });
+    }
   }
 
   // --- Computed Projections ---

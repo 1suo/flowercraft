@@ -4,13 +4,42 @@ export const LOCAL_SESSION_KEY = 'edenica:session:v2';
 
 const IDB_NAME = 'edenica-sanctuary-v2';
 const IDB_STORE = 'kv';
+const IDB_TIMEOUT_MS = 1200;
 
 let idbPromise = null;
+
+function withTimeout(promise, ms, fallback) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise.then(
+      (val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      },
+    );
+  });
+}
 
 function openSanctuaryIdb() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (idbPromise) return idbPromise;
-  idbPromise = new Promise((resolve) => {
+  const openReq = new Promise((resolve) => {
     try {
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -21,9 +50,14 @@ function openSanctuaryIdb() {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
     } catch {
       resolve(null);
     }
+  });
+  idbPromise = withTimeout(openReq, IDB_TIMEOUT_MS, null).then((db) => {
+    if (!db) idbPromise = null;
+    return db;
   });
   return idbPromise;
 }
@@ -31,7 +65,7 @@ function openSanctuaryIdb() {
 export async function readIdbRecord(key) {
   const db = await openSanctuaryIdb();
   if (!db) return null;
-  return new Promise((resolve) => {
+  const readReq = new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).get(key);
@@ -41,6 +75,7 @@ export async function readIdbRecord(key) {
       resolve(null);
     }
   });
+  return withTimeout(readReq, IDB_TIMEOUT_MS, null);
 }
 
 export async function writeIdbRecord(key, value) {
