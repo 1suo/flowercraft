@@ -130,8 +130,47 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // 2 irrigated grove beds (1 planted at start, 1 open for first propagation),
   // and open plazas for building.
   if (initialUnlockedRadius === 1) {
-    const topEl = vertical ? MAX_ELEVATION : 2;
-    const midEl = vertical ? Math.floor(MAX_ELEVATION / 2) : 1;
+    if (vertical) {
+      // Vertical hanging-platform organization: staggered crown, mid cantilevered
+      // ledges, and deep catch-basin drops rather than a monotonic ramp.
+      const presetIdx = rng.int(0, 2);
+      const pattern = presetIdx === 0
+        ? [
+          [7, 4, 5],
+          [4, 2, 0],
+          [5, 0, 2],
+        ]
+        : presetIdx === 1
+          ? [
+            [7, 5, 2],
+            [3, 4, 0],
+            [0, 2, 5],
+          ]
+          : [
+            [6, 4, 7],
+            [2, 3, 0],
+            [4, 0, 2],
+          ];
+      for (let du = 0; du <= 2; du++) {
+        for (let dv = 0; dv <= 2; dv++) {
+          at(start + du, start + dv).elevation = pattern[dv][du];
+        }
+      }
+      set(start, start, 'shrine', 1);
+      at(start, start).elevation = MAX_ELEVATION;
+      set(start + 1, start, 'sluice', 2);
+      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 4);
+      set(start + 1, start + 1, 'canal', 2);
+      at(start + 1, start + 1).elevation = 0;
+      set(start, start + 1, 'grove', 2);
+      set(start + 2, start + 1, 'grove', 2);
+      at(start + 2, start + 1).elevation = 0;
+      set(start + 2, start + 2, 'pillar', 2);
+      recomputeWorldHydrology(world);
+      return world;
+    }
+    const topEl = 2;
+    const midEl = 1;
     for (let u = start; u <= end; u++) {
       for (let v = start; v <= end; v++) {
         const dist = (u - start) + (v - start);
@@ -160,14 +199,35 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   const lane = rng.int(start + 1, end - 1);
   const landing = rng.int(start + 1, end - 2);
   const bank = rng.int(start, landing - 1);
+  const verticalAnchors = vertical ? [
+    { u: start + 0.4, v: start + 0.4, el: MAX_ELEVATION },
+    { u: end - 0.6, v: start + 0.8, el: rng.int(4, 5) },
+    { u: start + 0.9, v: end - 0.8, el: rng.int(3, 5) },
+    { u: end - 0.5, v: end - 0.5, el: rng.int(0, 1) },
+  ] : null;
   for (let u = start; u <= end; u++) {
     const setback = rng.int(-1, 1);
     for (let v = start; v <= end; v++) {
       const t = at(u, v);
-      const westSlope = end - v + setback;
-      const eastSlope = end - u + relief[t.z][t.x] - 2;
-      const slope = Math.max(0, Math.min(3, westSlope, eastSlope));
-      t.elevation = vertical ? Math.round(slope*MAX_ELEVATION/3) : slope;
+      if (verticalAnchors) {
+        // Cellular/Voronoi hanging-platform noise: sharp multi-tier floating
+        // plateaus with steep 2-4 level drops instead of a stretched ramp.
+        let best = verticalAnchors[0];
+        let bestD = Infinity;
+        for (const a of verticalAnchors) {
+          const d = Math.hypot(u - a.u, v - a.v) + ((relief[t.z][t.x] % 3) - 1) * 0.22;
+          if (d < bestD) {
+            bestD = d;
+            best = a;
+          }
+        }
+        const ridge = Math.abs(((u * 13 + v * 7 + seed) % 5) - 2) === 0 ? 1 : 0;
+        t.elevation = Math.max(0, Math.min(MAX_ELEVATION, best.el + (best.el > 0 && best.el < MAX_ELEVATION ? ridge : 0)));
+      } else {
+        const westSlope = end - v + setback;
+        const eastSlope = end - u + relief[t.z][t.x] - 2;
+        t.elevation = Math.max(0, Math.min(3, westSlope, eastSlope));
+      }
     }
   }
   set(lane, landing, 'pavilion');

@@ -250,6 +250,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     // Keep the projecting foot and cornice out of the falling sheet.
     if (tile.waterConnections[dir]) continue;
     slab(0,bottom,wall,2*wall,0.065,0.10,course);
+    if (floor-bottom >= 2.1*TIER_HEIGHT && !stair && !pool && !channel) {
+      // Cantilevered corbel bracket ledge for dramatic hanging-platform drops.
+      slab(0,floor-0.23,wall,2*wall,0.075,0.135,course);
+      slab(0,floor-0.16,wall,2*wall,0.065,0.165,cap);
+    }
     slab(0,floor-0.14,wall,2*wall,0.05,0.055,trim);
     slab(0,floor-0.085,wall,2*wall,0.065,0.085,cap);
     if (!tile.waterConnections[dir] && !stair && !pool && !channel && n?.blockType !== 'stair') {
