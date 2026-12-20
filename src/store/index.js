@@ -37,6 +37,7 @@ import {
   LOCAL_WORLD_KEY,
   readIdbRecord,
   readLocalJson,
+  scopedStorageKey,
   writeLocalLineages,
   writeLocalSession,
   writeLocalWorld,
@@ -88,6 +89,19 @@ function readTelegramInitDataSafe() {
   try {
     const raw = retrieveRawInitData();
     return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function readTelegramStorageScope(initData) {
+  try {
+    if (!initData) return '';
+    const userRaw = new URLSearchParams(initData).get('user');
+    if (!userRaw) return '';
+    const parsed = JSON.parse(userRaw);
+    const id = Number(parsed?.id);
+    return Number.isSafeInteger(id) && id > 0 ? `u:${id}` : '';
   } catch {
     return '';
   }
@@ -149,6 +163,7 @@ export const useStore = defineStore('edenica', () => {
   });
 
   let rawInitData = '';
+  let storageScope = '';
   let walletSessionToken = '';
   let walletSessionEpoch = 0;
   const tonProofStatus = ref('idle');
@@ -444,7 +459,7 @@ export const useStore = defineStore('edenica', () => {
 
   function persistSessionOnly(now = Date.now()) {
     if (hydratingSession) return;
-    writeLocalSession(buildSessionRecord(now));
+    writeLocalSession(buildSessionRecord(now), storageScope);
   }
 
   function persistLocal(now = Date.now()) {
@@ -473,8 +488,8 @@ export const useStore = defineStore('edenica', () => {
         cjmProgress: { ...cjmProgress.value, claimedIds: [...(cjmProgress.value.claimedIds || [])] },
         simSpeed: simSpeed.value,
         savedAt: now,
-      }));
-      writeLocalLineages(lineages.value);
+      }), storageScope);
+      writeLocalLineages(lineages.value, storageScope);
     } catch {}
   }
 
@@ -639,16 +654,20 @@ export const useStore = defineStore('edenica', () => {
     loadingMessage.value = 'Reading saved sanctuary…';
     hydratingSession = true;
     rawInitData = readTelegramInitDataSafe();
+    storageScope = readTelegramStorageScope(rawInitData);
     await yieldFrame();
 
-    // 1. Read local snapshots (timed IndexedDB + instant localStorage) BEFORE any network writes
+    // 1. Read account-scoped local snapshots (never share caches across Telegram accounts)
+    const worldKey = scopedStorageKey(LOCAL_WORLD_KEY, storageScope);
+    const lineagesKey = scopedStorageKey(LOCAL_LINEAGES_KEY, storageScope);
+    const sessionKey = scopedStorageKey(LOCAL_SESSION_KEY, storageScope);
     const [idbWorld, idbLineages] = await Promise.all([
-      readIdbRecord(LOCAL_WORLD_KEY),
-      readIdbRecord(LOCAL_LINEAGES_KEY),
+      readIdbRecord(worldKey),
+      readIdbRecord(lineagesKey),
     ]);
-    const lsWorld = readLocalJson(LOCAL_WORLD_KEY, null);
-    const lsLineages = readLocalJson(LOCAL_LINEAGES_KEY, []);
-    const localSession = readLocalJson(LOCAL_SESSION_KEY, null);
+    const lsWorld = readLocalJson(worldKey, null);
+    const lsLineages = readLocalJson(lineagesKey, []);
+    const localSession = readLocalJson(sessionKey, null);
 
     const hasSpecimenCoords = (w) => {
       if (!Array.isArray(w?.specimens) || w.specimens.length === 0) return true;

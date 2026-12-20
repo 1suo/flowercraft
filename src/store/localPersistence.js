@@ -2,6 +2,11 @@ export const LOCAL_WORLD_KEY = 'edenica:world:v2';
 export const LOCAL_LINEAGES_KEY = 'edenica:lineages:v2';
 export const LOCAL_SESSION_KEY = 'edenica:session:v2';
 
+export function scopedStorageKey(baseKey, scope = '') {
+  const s = String(scope || '').trim();
+  return s ? `${baseKey}:${s}` : baseKey;
+}
+
 const IDB_NAME = 'edenica-sanctuary-v2';
 const IDB_STORE = 'kv';
 const IDB_TIMEOUT_MS = 1200;
@@ -114,10 +119,10 @@ export function readLocalJson(key, fallback = null) {
   }
 }
 
-export function writeLocalSession(sessionObj) {
+export function writeLocalSession(sessionObj, scope = '') {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionObj));
+    localStorage.setItem(scopedStorageKey(LOCAL_SESSION_KEY, scope), JSON.stringify(sessionObj));
   } catch {}
 }
 
@@ -129,18 +134,19 @@ export function writeLocalSession(sessionObj) {
  */
 let lsQuotaExceeded = false;
 
-export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
+export function writeLocalWorld(fullPayload, buildCompactPayload = null, scope = '') {
+  const key = scopedStorageKey(LOCAL_WORLD_KEY, scope);
   let json = null;
   if (!lsQuotaExceeded && typeof localStorage !== 'undefined') {
     try {
       json = JSON.stringify(fullPayload);
     } catch {}
   }
-  writeIdbPlain(LOCAL_WORLD_KEY, fullPayload, json);
+  writeIdbPlain(key, fullPayload, json);
   if (typeof localStorage === 'undefined') return;
   if (!lsQuotaExceeded && json !== null) {
     try {
-      localStorage.setItem(LOCAL_WORLD_KEY, json);
+      localStorage.setItem(key, json);
       return;
     } catch {
       lsQuotaExceeded = true;
@@ -148,19 +154,20 @@ export function writeLocalWorld(fullPayload, buildCompactPayload = null) {
   }
   if (typeof buildCompactPayload === 'function') {
     try {
-      localStorage.setItem(LOCAL_WORLD_KEY, JSON.stringify(buildCompactPayload()));
+      localStorage.setItem(key, JSON.stringify(buildCompactPayload()));
     } catch {}
   }
 }
 
-export function writeLocalLineages(list) {
+export function writeLocalLineages(list, scope = '') {
+  const key = scopedStorageKey(LOCAL_LINEAGES_KEY, scope);
   let json = null;
   try {
     json = JSON.stringify(list);
   } catch {}
-  writeIdbPlain(LOCAL_LINEAGES_KEY, list, json);
+  writeIdbPlain(key, list, json);
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(LOCAL_LINEAGES_KEY, json ?? JSON.stringify(list));
+    localStorage.setItem(key, json ?? JSON.stringify(list));
   } catch {}
 }
