@@ -768,4 +768,15 @@ it('keeps end-to-end CJM hooks, popover hygiene, Lab mode preservation, and plan
   store.labMode = 'breed';
   store.openLineageInLab(firstLineageId);
   expect(store.labMode).toBe('breed');
+
+  // 60-season offline catch-up honors strict CPU time budget while crediting all 60 seasons + harvest
+  const seasonBefore = store.worldStats.season;
+  const pollenBefore = store.resources.pollen;
+  const t0 = performance.now();
+  const advanced = store.advanceOfflineSeasons(60 * 5000, { notify: false, timeBudgetMs: 120 });
+  const elapsedMs = performance.now() - t0;
+  expect(advanced).toBe(60);
+  expect(store.worldStats.season).toBe(seasonBefore + 60);
+  expect(store.resources.pollen).toBeGreaterThan(pollenBefore);
+  expect(elapsedMs).toBeLessThan(1000);
 });
