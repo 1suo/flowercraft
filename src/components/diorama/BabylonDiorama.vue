@@ -793,7 +793,7 @@ function updateOrthographicFrustum() {
 
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
-  const isVert = Boolean(activeEcosystem()?.world?.vertical);
+  const isVert = Boolean((store.layoutPreview || store.ecosystemRef)?.world?.vertical);
   const frustumHalfHeight = isVert
     ? Math.max(6.4, coreWidth * 0.56 / aspect)
     : Math.max(5.3, coreWidth * 0.515 / aspect);
