@@ -344,6 +344,13 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           dir = sd;
           renderArchPortal(deckBot - bDrop, deckTop, 0.20);
         }
+        // Architectural bridge abutment connectors where the bridge meets solid walls at either end.
+        for (const endDir of [axis, axis + 2]) {
+          if (!(v.conn6 & (1 << endDir))) continue;
+          dir = endDir;
+          slab(0, deckBot - bDrop * 0.65, half - 0.06, 2 * wall, bDrop * 0.65 + deckH, 0.12, course, 0.003);
+          slab(0, deckBot - 0.06, half - 0.07, 2 * wall, 0.07, 0.14, cap, 0.002);
+        }
         // Clean flagstone bridge paving strips along the span axis (no repetitive compass stars).
         if (isTopPlayable && kind === 'plaza') {
           dir = axis;
@@ -369,6 +376,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         // Stepped stone side stringers / balustrades flanking the stair run.
         for (const sx of [-1, 1]) {
           slab(sx * (wall - 0.05), vBase, 0, 0.10, bodyH * 0.72, 2 * wall, course, 0.003);
+        }
+        // Architectural landing threshold collar where the stair joins its uphill wall.
+        if (v.conn6 & (1 << upDir)) {
+          slab(0, vBase, half - 0.06, 2 * wall, bodyH, 0.11, course, 0.003);
+          slab(0, bodyTop - 0.04, half - 0.07, 2 * wall, 0.055, 0.13, cap, 0.002);
         }
         dir = 2;
       } else if (mod === 'buttress') {
@@ -450,7 +462,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           if (v.cap6 & (1 << d)) {
             renderArchPortal(vBase, slabY, pierW);
           } else {
+            // Interior connected face: open passage with stone tie-lintel + engaged pilaster responds.
             slab(0, slabY - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.8, course, 0.003);
+            for (const sx of [-1, 1]) {
+              slab(sx * (wall - pierW * 0.5), vBase, half - 0.05, pierW, bodyH, 0.09, course, 0.003);
+            }
           }
         }
         dir = 2;

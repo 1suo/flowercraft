@@ -142,7 +142,8 @@ function buildPrototypes() {
       sockets: [...h, SOCK.AIR, SOCK.WALL],
     });
   }
-  // 17..20: 3D Stepped Staircase (facing = uphill WALL riser side; rests on WALL/ground below, open AIR above)
+  // 17..20: 3D Stepped Staircase (facing = uphill WALL riser side; rests on WALL/ground below,
+  // open AIR above (+Y), AND open AIR safety zone at its downhill entry foot `opp(dir)`!)
   for (let dir = 0; dir < 4; dir++) {
     const h = [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR];
     h[dir] = SOCK.STAIR_BACK;
@@ -194,6 +195,14 @@ export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
       if (d.dir === 4 && (pb.module === 'balcony' || pb.module === 'bridge') && pa.module !== 'air') continue;
       if (d.dir === 4 && (pa.module === 'balcony' || pa.module === 'bridge') && pb.module !== 'air') continue;
       if (d.dir === 5 && (pb.module === 'balcony' || pb.module === 'bridge') && pa.module !== 'air') continue;
+      // 6. Safety zone: stair, buttress, and loggia require true empty AIR above (+Y),
+      //    and a stair's downhill entry face (`opp(facing)`) MUST face empty AIR (never dead-end into a wall!).
+      const needsAirAbove = pa.module === 'stair' || pa.module === 'buttress' || pa.module === 'loggia';
+      const pbNeedsAirAbove = pb.module === 'stair' || pb.module === 'buttress' || pb.module === 'loggia';
+      if (d.dir === 4 && needsAirAbove && pb.module !== 'air') continue;
+      if (d.dir === 5 && pbNeedsAirAbove && pa.module !== 'air') continue;
+      if (pa.module === 'stair' && d.dir === ((pa.facing + 2) & 3) && pb.module !== 'air') continue;
+      if (pb.module === 'stair' && d.opp === ((pb.facing + 2) & 3) && pa.module !== 'air') continue;
       allowed.push(j);
     }
     return new Set(allowed);
@@ -286,6 +295,52 @@ export function generate3DWfcStructure({
     }
   }
 
+  // Pick summit pier column first so 3D CA and density cohesion anchor cleanly around it.
+  const crownX = rng.int(0, Math.min(1, spanX - 1));
+  const crownZ = rng.int(0, Math.min(1, spanZ - 1));
+  const basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
+  const basinZ = crownZ;
+
+  // 1b. Two-pass 3D Cellular Automata macro-shaping on the density field:
+  //     Smooths single-voxel noise pinholes and jagged teeth into coherent 3D volumes
+  //     and open architectural galleries BEFORE 6-face socket WFC collapses modules.
+  const sortedDensity = Float32Array.from(density).sort();
+  const caThreshold = Math.min(0.42, sortedDensity[Math.floor(count * 0.56)]);
+  const caSolid = new Uint8Array(count);
+  for (let i = 0; i < count; i++) caSolid[i] = density[i] >= caThreshold ? 1 : 0;
+  for (let y = 0; y < levels; y++) caSolid[idxOf(crownX, y, crownZ)] = 1;
+  for (let pass = 0; pass < 2; pass++) {
+    const nextCa = new Uint8Array(count);
+    for (let y = 0; y < levels; y++) {
+      for (let lz = 0; lz < spanZ; lz++) {
+        for (let lx = 0; lx < spanX; lx++) {
+          const id = idxOf(lx, y, lz);
+          let nbSolid = 0;
+          for (const d of DIRS_3D) {
+            const nx = lx + d.dx;
+            const ny = y + d.dy;
+            const nz = lz + d.dz;
+            if (inLocal(nx, ny, nz) && caSolid[idxOf(nx, ny, nz)]) nbSolid++;
+          }
+          // 3D CA rule B456/S23456: fills tiny pinholes and prunes single-voxel dust while keeping solid cores intact.
+          nextCa[id] = caSolid[id] ? (nbSolid >= 2 ? 1 : 0) : (nbSolid >= 4 ? 1 : 0);
+        }
+      }
+    }
+    caSolid.set(nextCa);
+    for (let y = 0; y < levels; y++) caSolid[idxOf(crownX, y, crownZ)] = 1;
+  }
+  for (let y = 0; y < levels; y++) {
+    for (let lz = 0; lz < spanZ; lz++) {
+      for (let lx = 0; lx < spanX; lx++) {
+        const id = idxOf(lx, y, lz);
+        const distCrown = Math.abs(lx - crownX) + Math.abs(lz - crownZ);
+        const anchorBoost = distCrown === 1 && y <= 3 ? 0.08 : 0;
+        density[id] = Math.max(0.05, Math.min(0.98, density[id] + (caSolid[id] ? 0.08 : -0.05) + anchorBoost));
+      }
+    }
+  }
+
   // 2. Build 6-neighbor adjacency table + boundary-legal initial WFC domains.
   const neighbors = Array.from({ length: count }, (_, id) => {
     const lx = id % spanX;
@@ -351,13 +406,9 @@ export function generate3DWfcStructure({
   // Seed one grounded structural summit column (y = 0..MAX_ELEVATION) AND an adjacent
   // grounded low basin (y = 0, with AIR above) INSIDE the WFC domain so summit & basin
   // converge natively with ZERO post-WFC elevation teleports!
-  const crownX = rng.int(0, Math.min(1, spanX - 1));
-  const crownZ = rng.int(0, Math.min(1, spanZ - 1));
   for (let y = 0; y < levels; y++) {
     initDomains[idxOf(crownX, y, crownZ)] = [PROTO_WALL];
   }
-  const basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
-  const basinZ = crownZ;
   initDomains[idxOf(basinX, 0, basinZ)] = [PROTO_WALL];
   initDomains[idxOf(basinX, 1, basinZ)] = [PROTO_AIR];
   if (levels > 2) initDomains[idxOf(basinX, 2, basinZ)] = [PROTO_AIR];
@@ -434,20 +485,19 @@ export function generate3DWfcStructure({
       branch[bestIdx] = [p];
       const res = solve(branch);
       if (res) return res;
-      if (++backtracks > 200) return null;
+      if (++backtracks > 400) return null;
     }
     return null;
   }
 
   let collapsed = solve(initDomains);
   if (!collapsed) {
-    // Retry with relaxed summit+basin seed if backtracking hit budget.
-    const fallbackDomains = initDomains.map((dom, id) => {
-      const { lx, y, lz } = neighbors[id];
+    // Retry with relaxed summit+basin seed (unpinning secondary pier) if backtracking hit budget.
+    const fallbackDomains = neighbors.map(({ lx, y, lz }, id) => {
       if (lx === crownX && lz === crownZ) return [PROTO_WALL];
       if (lx === basinX && lz === basinZ && y === 0) return [PROTO_WALL];
       if (lx === basinX && lz === basinZ && (y === 1 || y === 2)) return [PROTO_AIR];
-      return dom;
+      return initDomains[id].length === 1 ? [PROTO_AIR, PROTO_WALL] : initDomains[id];
     });
     backtracks = 0;
     collapsed = solve(fallbackDomains);

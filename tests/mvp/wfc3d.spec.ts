@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MeshStandardMaterial } from 'three';
 import {
+  COMPAT_TABLE,
   DIRS_3D,
   generate3DWfcStructure,
+  SOCK,
+  socketsCompatible,
   verify3DWfcConvergence,
+  WFC_PROTOS,
 } from '../../src/world/wfc3d.js';
 import { generateModularWorld } from '../../src/world/wfcGenerator.js';
 import { terraceMesh, TILE_SIZE } from '../../src/components/diorama/terraceMesh.js';
@@ -14,6 +18,125 @@ const palette = Object.fromEntries(
 );
 
 describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
+  it('verifies strict symmetry and architectural safety laws across all 21x21x6 (2,646) directed prototype pairs', () => {
+    const n = WFC_PROTOS.length;
+    expect(n).toBe(21);
+    let checked = 0;
+
+    for (let a = 0; a < n; a++) {
+      const pa = WFC_PROTOS[a];
+      for (const d of DIRS_3D) {
+        for (let b = 0; b < n; b++) {
+          const pb = WFC_PROTOS[b];
+          checked++;
+          const ab = COMPAT_TABLE[a][d.dir].has(b);
+          const ba = COMPAT_TABLE[b][d.opp].has(a);
+          // 1. Every directed pair in the 6-axis compatibility table MUST be strictly symmetric.
+          expect(ab).toBe(ba);
+          if (ab) {
+            expect(socketsCompatible(pa.sockets[d.dir], pb.sockets[d.opp])).toBe(true);
+            // 2. Balcony mount face can ONLY connect to solid wall (never arcade/air/bridge/etc.).
+            if (pa.module === 'balcony' && d.dir === pa.facing) {
+              expect(pb.module).toBe('wall');
+            }
+            // 3. No arcade-on-arcade vertical stacks.
+            if ((d.dir === 4 || d.dir === 5) && pa.module === 'arcade') {
+              expect(pb.module).not.toBe('arcade');
+            }
+            // 4. Safety zone: stair downhill entry face MUST be empty AIR.
+            if (pa.module === 'stair' && d.dir === ((pa.facing + 2) & 3)) {
+              expect(pb.module).toBe('air');
+            }
+            // 5. Safety zone: balcony, bridge, stair, buttress, loggia MUST have empty AIR above (+Y).
+            if (d.dir === 4 && ['balcony', 'bridge', 'stair', 'buttress', 'loggia'].includes(pa.module)) {
+              expect(pb.module).toBe('air');
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBe(n * n * 6);
+    expect(socketsCompatible(SOCK.BALCONY_MNT, SOCK.ARCADE)).toBe(false);
+    expect(socketsCompatible(SOCK.BALCONY_MNT, SOCK.WALL)).toBe(true);
+  });
+
+  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 7 modules (448) and all 8 playable blockTypes (56) in 3D geometry', () => {
+    const material = new MeshStandardMaterial();
+    const modules = ['wall', 'balcony', 'buttress', 'arcade', 'bridge', 'loggia', 'stair'] as const;
+    const blockTypes = ['plaza', 'grove', 'shrine', 'aqueduct', 'sluice', 'canal', 'pavilion', 'pillar'] as const;
+
+    const makeTestWorld = (mod: string, conn6: number, blockType: string) => {
+      const cap6 = (~conn6) & 0x3f;
+      const tile: any = {
+        index: 24,
+        x: 3,
+        z: 3,
+        elevation: 3,
+        unlocked: true,
+        blockType,
+        facing: 1,
+        voxelKind: mod,
+        conn6,
+        cap6,
+        waterFlow: ['shrine', 'aqueduct', 'sluice', 'canal'].includes(blockType) ? 1 : 0,
+        waterConnections: [false, false, false, false],
+        waterfallDrop: 0,
+      };
+      const tiles = Array.from({ length: 49 }, (_, idx) => (idx === 24 ? tile : {
+        index: idx,
+        x: idx % 7,
+        z: Math.floor(idx / 7),
+        elevation: 0,
+        unlocked: false,
+        blockType: 'plaza',
+        facing: 0,
+        waterFlow: 0,
+        waterConnections: [false, false, false, false],
+      }));
+      return {
+        version: 'edenica-world-1',
+        seed: 2026,
+        size: 7,
+        vertical: true,
+        tiles,
+        voxels: [{ x: 3, y: 3, z: 3, kind: mod, module: mod, facing: 1, conn6, cap6 }],
+      };
+    };
+
+    const assertCleanMesh = (world: any) => {
+      const { geometry } = terraceMesh(world, world.tiles[24], palette, false, material);
+      const { position, surface, normal, color } = geometry.attributes;
+      expect(position.count).toBeGreaterThan(0);
+      expect(position.array.every(Number.isFinite)).toBe(true);
+      expect(normal.array.every(Number.isFinite)).toBe(true);
+      expect(color.array.every(Number.isFinite)).toBe(true);
+      let reach = 0;
+      for (let i = 0; i < surface.count; i++) {
+        if (surface.getX(i) !== 2) {
+          reach = Math.max(reach, Math.abs(position.getX(i)), Math.abs(position.getZ(i)));
+        }
+      }
+      expect(reach).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.001);
+      geometry.dispose();
+    };
+
+    // Exhaustive 64 masks x 7 modules = 448 3D neighborhood combinations
+    for (const mod of modules) {
+      for (let conn6 = 0; conn6 < 64; conn6++) {
+        assertCleanMesh(makeTestWorld(mod, conn6, mod === 'stair' ? 'stair' : 'plaza'));
+      }
+    }
+
+    // Exhaustive 7 modules x 8 playable blockTypes = 56 combinations
+    for (const mod of modules) {
+      for (const bt of blockTypes) {
+        assertCleanMesh(makeTestWorld(mod, 0b101010, bt));
+      }
+    }
+
+    material.dispose();
+  });
+
   it('converges strictly with zero 6-face socket violations and one connected component across 30 seeds', () => {
     const moduleTotals: Record<string, number> = {};
     let multiLayerSeeds = 0;
