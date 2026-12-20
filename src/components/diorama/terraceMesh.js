@@ -232,7 +232,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab(0, deckBottom - 0.12, 0, midW, 0.12, midD, course, 0.004);
       const footW = Math.min(east + west, TILE_SIZE * 0.64);
       const footD = Math.min(south + north, TILE_SIZE * 0.64);
-      slab(0, deckBottom - 0.22, 0, footW, 0.10, footD, shadow, 0.004);
+      slab(0, deckBottom - 0.22, 0, footW, 0.10, footD, shade(course, 0.52), 0.004);
       // Four slender corner piers reaching down to the support datum, leaving open air beneath.
       const pierBottom = Math.min(
         deckBottom - 0.22,

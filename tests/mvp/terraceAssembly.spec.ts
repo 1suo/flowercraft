@@ -12,6 +12,12 @@ describe('Channel constraints and parametric architecture', () => {
     const finishes = new Set<number>();
     const junctions = new Set<number>();
     for (const seed of [0,1,7,9,2026]) {
+      const verticalWorld = generateModularWorld({ seed, vertical: true, initialUnlockedRadius: 2 });
+      for (const t of verticalWorld.tiles.filter(t => t.unlocked)) {
+        const { geometry } = terraceMesh(verticalWorld, t, palette, false, material);
+        expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+        geometry.dispose();
+      }
       const world = generateModularWorld({ seed, initialUnlockedRadius: 2 });
       for (const t of world.tiles.filter(t => t.unlocked)) {
         const ports = t.waterConnections;
