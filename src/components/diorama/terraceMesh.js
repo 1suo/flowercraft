@@ -286,59 +286,60 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       const slabY = isTopPlayable ? (vTop - 0.06 - slabH) : (vTop - slabH);
       slab((eE - eW) / 2, slabY, (eS - eN) / 2, eE + eW, slabH, eS + eN, stone, 0.004);
 
-      // +Y Top Cap for lower exposed 3D voxels (air sits directly above under an overhang/bridge).
+      // +Y Top Cap for lower exposed 3D voxels (air sits directly above under an overhang/bridge):
+      // carved stone terrace deck with subtle border curb (no bright yellow patch).
       if (openUp && !isTopPlayable) {
-        slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.04, TILE_SIZE * 0.96, cap, 0.003);
-        slab(0, vTop + 0.01, 0, TILE_SIZE * 0.56, 0.02, TILE_SIZE * 0.56, trim, 0.002);
+        slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.04, TILE_SIZE * 0.96, stone, 0.003);
+        slab(0, vTop + 0.005, 0, TILE_SIZE * 0.72, 0.014, TILE_SIZE * 0.72, course, 0.002);
       }
 
       // -Y Bottom Cap for floating/cantilevered 3D voxels (air sits directly below).
       if (openDown) {
         slab(0, slabY - 0.10, 0, Math.min(eE + eW, TILE_SIZE * 0.84), 0.10, Math.min(eS + eN, TILE_SIZE * 0.84), course, 0.004);
         slab(0, slabY - 0.19, 0, Math.min(eE + eW, TILE_SIZE * 0.62), 0.09, Math.min(eS + eN, TILE_SIZE * 0.62), shade(course, 0.62), 0.004);
-        // Pendant keystone boss at the center of the vaulted underside.
-        slab(0, slabY - 0.27, 0, 0.24, 0.08, 0.24, trim, 0.003);
         // Angled stone corbel brackets into each horizontally connected neighbor face.
-        const bDrop = Math.min(TIER_HEIGHT * 0.58, Math.max(0.24, slabY - vBase));
+        const bDrop = Math.min(TIER_HEIGHT * 0.62, Math.max(0.24, slabY - vBase));
         for (let d = 0; d < 4; d++) {
           if (!(v.conn6 & (1 << d))) continue;
           dir = d;
-          for (const bx of [-0.30, 0.30]) {
+          for (const bx of [-0.32, 0, 0.32]) {
             const yTop = slabY - 0.02;
             const yBot = slabY - bDrop;
+            const w = bx === 0 ? 0.12 : 0.095;
             const zWall = half - 0.01;
-            const zOut = -wall * 0.25;
-            quad([bx - 0.055, yTop, zOut], [bx + 0.055, yTop, zOut], [bx + 0.055, yBot, zWall], [bx - 0.055, yBot, zWall], shade(course, 0.58));
-            tri([bx - 0.055, yTop, zOut], [bx - 0.055, yBot, zWall], [bx - 0.055, yTop, zWall], stone);
-            tri([bx + 0.055, yTop, zWall], [bx + 0.055, yBot, zWall], [bx + 0.055, yTop, zOut], shade(stone, 0.82));
+            const zOut = -wall * 0.30;
+            quad([bx - w / 2, yTop, zOut], [bx + w / 2, yTop, zOut], [bx + w / 2, yBot, zWall], [bx - w / 2, yBot, zWall], shade(course, 0.58));
+            tri([bx - w / 2, yTop, zOut], [bx - w / 2, yBot, zWall], [bx - w / 2, yTop, zWall], stone);
+            tri([bx + w / 2, yTop, zWall], [bx + w / 2, yBot, zWall], [bx + w / 2, yTop, zOut], shade(stone, 0.82));
           }
         }
         dir = 2;
       } else {
-        // Grounded or stacked 3D chamber/pier: 4 ashlar corner piers + 4 horizontal faces
-        // (connected faces = open curved stone arch portals; unconnected faces = closed side caps!).
-        const bodyH = Math.max(0.12, slabY - vBase);
+        // Grounded or stacked 3D vaulted chamber/pier:
+        // Open curved stone arches on exterior faces (you see straight through the vaulted arcade!),
+        // with clean shared lintels on interior connected faces.
+        const bodyH = Math.max(0.14, slabY - vBase);
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
             slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.004);
-            if (v.y === 0) slab(sx * px, vBase, sz * pz, pierW + 0.05, 0.08, pierW + 0.05, course, 0.003);
+            if (v.y === 0) slab(sx * px, vBase, sz * pz, pierW + 0.05, 0.09, pierW + 0.05, course, 0.003);
+            slab(sx * px, slabY - 0.08, sz * pz, pierW + 0.04, 0.08, pierW + 0.04, cap, 0.003);
           }
         }
         for (let d = 0; d < 4; d++) {
           dir = d;
-          if (v.conn6 & (1 << d)) {
-            // Connected horizontal slot -> open curved stone arch portal.
-            renderArchPortal(vBase, slabY, pierW);
-          } else {
-            // Non-connected horizontal slot -> solid carved ashlar side cap + niche + cornice.
-            const capW = Math.max(0.24, 2 * wall - 2 * pierW + 0.04);
-            slab(0, vBase, wall - pierW * 0.45, capW, bodyH, pierW * 0.72, stone, 0.004);
-            if (bodyH >= 0.42) {
-              // Recessed decorative masonry panel & bronze molding on capped exterior faces.
-              slab(0, vBase + bodyH * 0.18, wall - 0.03, capW * 0.68, bodyH * 0.56, 0.04, shade(course, 0.68), 0.003);
-              slab(0, vBase + bodyH * 0.74, wall - 0.01, capW * 0.76, 0.045, 0.06, trim, 0.002);
+          if (v.cap6 & (1 << d)) {
+            // Exterior face -> open curved stone voussoir arch (gallery) or blind-arched stone masonry (core at y===0).
+            if (v.kind === 'core' && v.y === 0) {
+              const capW = Math.max(0.24, 2 * wall - 2 * pierW + 0.04);
+              slab(0, vBase, wall - pierW * 0.55, capW, bodyH, pierW * 0.65, shade(stone, 0.9), 0.004);
+              renderArchPortal(vBase, slabY, pierW);
+            } else {
+              renderArchPortal(vBase, slabY, pierW);
             }
-            slab(0, vBase, wall, 2 * wall, 0.06, 0.08, course, 0.003);
+          } else {
+            // Interior connected face -> open passage with overhead stone tie-lintel.
+            slab(0, slabY - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.8, course, 0.003);
           }
         }
         dir = 2;
