@@ -24,12 +24,13 @@ export const HORIZ_MASK = BIT_N | BIT_E | BIT_S | BIT_W;
 // Explicit 6-face architectural socket alphabet.
 export const SOCK = Object.freeze({
   AIR: 'AIR',               // open 3D void
-  WALL: 'WALL',             // solid load-bearing masonry (mounts balconies, buttresses, bridges, arcades, loggias)
+  WALL: 'WALL',             // solid load-bearing masonry (mounts balconies, buttresses, bridges, arcades, loggias, stairs)
   BALCONY_MNT: 'BALC_MNT',  // cantilevered balcony root — ONLY compatible with solid WALL, NEVER ARCADE or AIR
   BUTTRESS_MNT: 'BUTT_MNT', // sloped flying-buttress root — ONLY compatible with solid WALL
   ARCADE: 'ARCADE',         // open vaulted gallery — springs from WALL, chains with ARCADE, NEVER mounts balconies
   BRIDGE: 'BRIDGE',         // spanning arch abutment — mounts into WALL or chains with BRIDGE
   LOGGIA_BACK: 'LOGG_BACK', // colonnaded loggia anchor — mounts onto WALL
+  STAIR_BACK: 'STAIR_BACK', // 3D staircase uphill riser — anchors against solid WALL on its high side
 });
 
 // Explicit symmetric 6-face socket compatibility matrix.
@@ -43,12 +44,14 @@ export const SOCKET_COMPAT = Object.freeze({
     SOCK.ARCADE,
     SOCK.BRIDGE,
     SOCK.LOGGIA_BACK,
+    SOCK.STAIR_BACK,
   ]),
   [SOCK.BALCONY_MNT]: new Set([SOCK.WALL]),
   [SOCK.BUTTRESS_MNT]: new Set([SOCK.WALL]),
   [SOCK.ARCADE]: new Set([SOCK.AIR, SOCK.WALL, SOCK.ARCADE]),
   [SOCK.BRIDGE]: new Set([SOCK.WALL, SOCK.BRIDGE]),
   [SOCK.LOGGIA_BACK]: new Set([SOCK.WALL]),
+  [SOCK.STAIR_BACK]: new Set([SOCK.WALL]),
 });
 
 export function socketsCompatible(a, b) {
@@ -139,6 +142,17 @@ function buildPrototypes() {
       sockets: [...h, SOCK.AIR, SOCK.WALL],
     });
   }
+  // 17..20: 3D Stepped Staircase (facing = uphill WALL riser side; rests on WALL/ground below, open AIR above)
+  for (let dir = 0; dir < 4; dir++) {
+    const h = [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR];
+    h[dir] = SOCK.STAIR_BACK;
+    protos.push({
+      id: `stair_${dir}`,
+      module: 'stair',
+      facing: dir,
+      sockets: [...h, SOCK.AIR, SOCK.WALL],
+    });
+  }
   return protos;
 }
 
@@ -150,9 +164,10 @@ const PROTO_BUTTRESSES = [6, 7, 8, 9];
 const PROTO_ARCADE = 10;
 const PROTO_BRIDGES = [11, 12];
 const PROTO_LOGGIAS = [13, 14, 15, 16];
+const PROTO_STAIRS = [17, 18, 19, 20];
 
 // Grounded modules require non-air below (-Y) when y > 0.
-const NEEDS_SOLID_BELOW = new Set(['wall', 'arcade', 'buttress', 'loggia']);
+const NEEDS_SOLID_BELOW = new Set(['wall', 'arcade', 'buttress', 'loggia', 'stair']);
 
 // Precompute strict 6-direction prototype compatibility sets.
 export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
@@ -169,9 +184,11 @@ export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
       // 3. Grounded modules cannot float directly above air
       if (d.dir === 5 && NEEDS_SOLID_BELOW.has(pa.module) && pb.module === 'air') continue;
       if (d.dir === 4 && pa.module === 'air' && NEEDS_SOLID_BELOW.has(pb.module)) continue;
-      // 4. Buttress and Loggia can only rest on solid wall (never on top of another buttress/loggia/balcony/bridge)
-      if (d.dir === 5 && (pa.module === 'buttress' || pa.module === 'loggia') && pb.module !== 'wall') continue;
-      if (d.dir === 4 && (pb.module === 'buttress' || pb.module === 'loggia') && pa.module !== 'wall') continue;
+      // 4. Buttress, Loggia, and Stair can only rest on solid wall (never on top of another non-wall module)
+      const wallOnlyBase = pa.module === 'buttress' || pa.module === 'loggia' || pa.module === 'stair';
+      const pbWallOnlyBase = pb.module === 'buttress' || pb.module === 'loggia' || pb.module === 'stair';
+      if (d.dir === 5 && wallOnlyBase && pb.module !== 'wall') continue;
+      if (d.dir === 4 && pbWallOnlyBase && pa.module !== 'wall') continue;
       // 5. Floating cantilevers & skybridges require true empty AIR below (-Y) and above (+Y)!
       if (d.dir === 5 && (pa.module === 'balcony' || pa.module === 'bridge') && pb.module !== 'air') continue;
       if (d.dir === 4 && (pb.module === 'balcony' || pb.module === 'bridge') && pa.module !== 'air') continue;
@@ -321,37 +338,55 @@ export function generate3DWfcStructure({
         if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(lg);
       }
     }
+    // 3D stepped staircases at y = 0..4 climbing against a wall.
+    if (y <= levels - 3) {
+      for (const st of PROTO_STAIRS) {
+        const d = DIRS_3D[WFC_PROTOS[st].facing];
+        if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(st);
+      }
+    }
     return dom;
   });
 
-  // Seed one grounded structural summit column so water can enter at MAX_ELEVATION.
+  // Seed one grounded structural summit column (y = 0..MAX_ELEVATION) AND an adjacent
+  // grounded low basin (y = 0, with AIR above) INSIDE the WFC domain so summit & basin
+  // converge natively with ZERO post-WFC elevation teleports!
   const crownX = rng.int(0, Math.min(1, spanX - 1));
   const crownZ = rng.int(0, Math.min(1, spanZ - 1));
   for (let y = 0; y < levels; y++) {
     initDomains[idxOf(crownX, y, crownZ)] = [PROTO_WALL];
   }
+  const basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
+  const basinZ = crownZ;
+  initDomains[idxOf(basinX, 0, basinZ)] = [PROTO_WALL];
+  initDomains[idxOf(basinX, 1, basinZ)] = [PROTO_AIR];
+  if (levels > 2) initDomains[idxOf(basinX, 2, basinZ)] = [PROTO_AIR];
+
   // On 5x5 courts, seed a second offset structural pier so skybridges can span open air between them!
   if (spanX >= 4) {
     const p2x = spanX - 1 - crownX;
     const p2z = Math.min(spanZ - 1, crownZ + rng.int(0, 1));
-    const p2h = rng.int(4, Math.min(6, levels - 1));
-    for (let y = 0; y <= p2h; y++) {
-      initDomains[idxOf(p2x, y, p2z)] = [PROTO_WALL];
+    if (p2x !== basinX || p2z !== basinZ) {
+      const p2h = rng.int(4, Math.min(6, levels - 1));
+      for (let y = 0; y <= p2h; y++) {
+        initDomains[idxOf(p2x, y, p2z)] = [PROTO_WALL];
+      }
     }
   }
 
-  // Noise-driven module weights tuned for balanced architectural variety across all 6 families.
+  // Noise-driven module weights tuned for balanced architectural variety across all 7 families.
   function protoWeight(id, pIdx) {
     const d = density[id];
     const { y } = neighbors[id];
     const mod = WFC_PROTOS[pIdx].module;
-    if (mod === 'air') return (0.96 - d) * 1.10;
+    if (mod === 'air') return (0.96 - d) * 1.08;
     if (mod === 'wall') return d * (y <= 1 ? 1.02 : 0.84);
     if (mod === 'balcony') return d > 0.34 ? (0.86 + d * 0.72) : 0.22;
-    if (mod === 'bridge') return (d > 0.34 && y >= 2 && y <= 5) ? (0.95 + d * 0.85) : 0.16;
-    if (mod === 'buttress') return (d > 0.35 && y <= 2) ? (0.82 + d * 0.65) : 0.15;
+    if (mod === 'bridge') return (d > 0.34 && y >= 2 && y <= 5) ? (0.98 + d * 0.85) : 0.16;
+    if (mod === 'buttress') return (d > 0.35 && y <= 2) ? (0.80 + d * 0.62) : 0.14;
     if (mod === 'arcade') return (d > 0.38 && y <= 2) ? (0.76 + d * 0.60) : 0.14;
-    if (mod === 'loggia') return (d > 0.36 && y >= 2) ? (0.80 + d * 0.62) : 0.15;
+    if (mod === 'loggia') return (d > 0.36 && y >= 2) ? (0.82 + d * 0.62) : 0.15;
+    if (mod === 'stair') return (d > 0.36 && y <= 3) ? (0.78 + d * 0.58) : 0.14;
     return 0.1;
   }
 
@@ -406,10 +441,12 @@ export function generate3DWfcStructure({
 
   let collapsed = solve(initDomains);
   if (!collapsed) {
-    // Retry with relaxed single-pier seed if backtracking hit budget.
+    // Retry with relaxed summit+basin seed if backtracking hit budget.
     const fallbackDomains = initDomains.map((dom, id) => {
-      const { lx, lz } = neighbors[id];
+      const { lx, y, lz } = neighbors[id];
       if (lx === crownX && lz === crownZ) return [PROTO_WALL];
+      if (lx === basinX && lz === basinZ && y === 0) return [PROTO_WALL];
+      if (lx === basinX && lz === basinZ && (y === 1 || y === 2)) return [PROTO_AIR];
       return dom;
     });
     backtracks = 0;

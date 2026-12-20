@@ -148,9 +148,11 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       const baseTile = tiles[low.z * size + low.x];
       baseTile.unlocked = true;
       baseTile.elevation = low.y;
+      baseTile.blockType = low.module === 'stair' ? 'stair' : 'plaza';
+      baseTile.facing = low.module === 'stair' ? low.facing : 2;
       baseTile.conn6 = low.conn6;
       baseTile.cap6 = low.cap6;
-      baseTile.voxelKind = low.kind;
+      baseTile.voxelKind = low.module;
       baseTile.isUpperLayer = false;
       baseTile.hasCeilingAbove = list.length > 1;
       for (let k = 1; k < list.length; k++) {
@@ -161,11 +163,11 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
           z: up.z,
           elevation: up.y,
           unlocked: true,
-          blockType: 'plaza',
-          facing: 2,
+          blockType: up.module === 'stair' ? 'stair' : 'plaza',
+          facing: up.module === 'stair' ? up.facing : 2,
           conn6: up.conn6,
           cap6: up.cap6,
-          voxelKind: up.kind,
+          voxelKind: up.module,
           isUpperLayer: true,
           hasCeilingAbove: k < list.length - 1,
         });
@@ -173,57 +175,132 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
 
     const unlocked3D = tiles.filter((t) => t.unlocked);
-    // 1. Place summit Shrine at MAX_ELEVATION on the highest playable 3D tile.
-    unlocked3D.sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
-    const summit = unlocked3D[0];
-    summit.elevation = MAX_ELEVATION;
-    summit.blockType = 'shrine';
-
-    // 2. Trace a true 3D descending watercourse across horizontal bridges AND vertical drops
-    //    down through stacked layers into a low basin canal.
     const colMap = new Map();
     for (const t of unlocked3D) {
       const k = t.z * size + t.x;
       if (!colMap.has(k)) colMap.set(k, []);
       colMap.get(k).push(t);
     }
-    const route3D = [summit];
-    const visited = new Set([summit.index]);
-    let cur = summit;
-    const maxRoute = initialUnlockedRadius === 1 ? 4 : 9;
-    while (route3D.length < maxRoute && cur.elevation > 0) {
-      const candidates = [];
-      // Horizontal neighbors across all 3D layers with elevation <= cur.elevation
+
+    // 1. Select the WFC-converged summit (elevation === MAX_ELEVATION) as the Shrine.
+    //    NEVER teleport tile elevations after WFC!
+    const summitCandidates = unlocked3D
+      .filter((t) => t.voxelKind !== 'buttress' && t.blockType !== 'stair')
+      .sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
+    const summit = summitCandidates[0] || unlocked3D[0];
+    summit.blockType = 'shrine';
+
+    // 2. Find a rich, connected 3D descending watercourse from summit (y=7) to a converged
+    //    basin (y=0) via 3D reachability: prefer gentle 1-2 level cascading steps across
+    //    skybridges, balconies & ledges so waterfalls are prominent and irrigate many beds!
+    const stepNeighbors = (cur) => {
+      const out = [];
       for (const d of CARDINAL_DIRS) {
         const nx = cur.x + d.dx;
         const nz = cur.z + d.dz;
         if (!inBounds(nx, nz, size)) continue;
         for (const nb of colMap.get(nz * size + nx) || []) {
-          if (!visited.has(nb.index) && nb.elevation <= cur.elevation) {
-            candidates.push({ tile: nb, dir: d.dir, score: (cur.elevation - nb.elevation === 0 ? 1.1 : 1.4) + rng.next() * 0.5 });
+          if (nb.elevation <= cur.elevation && nb.voxelKind !== 'buttress' && nb.blockType !== 'stair') {
+            out.push({ tile: nb, dir: d.dir });
           }
         }
       }
-      // Vertical drop directly onto a lower stacked playable layer in the SAME (x, z) column!
       for (const below of colMap.get(cur.z * size + cur.x) || []) {
-        if (!visited.has(below.index) && below.elevation < cur.elevation) {
-          candidates.push({ tile: below, dir: 2, score: 1.55 + rng.next() * 0.4 });
+        if (below.index !== cur.index && below.elevation < cur.elevation && below.voxelKind !== 'buttress' && below.blockType !== 'stair') {
+          out.push({ tile: below, dir: 2 });
         }
       }
-      if (!candidates.length) break;
-      candidates.sort((a, b) => b.score - a.score);
-      const pick = candidates[0];
-      cur.facing = pick.dir;
-      cur = pick.tile;
-      visited.add(cur.index);
-      route3D.push(cur);
+      return out;
+    };
+
+    // Reverse BFS from all converged y===0 playable basins to get exact shortest hop distance to y===0.
+    const distToBasin = new Map();
+    const bfsQ = [];
+    for (const t of unlocked3D) {
+      if (t.elevation === 0 && t.voxelKind !== 'buttress' && t.blockType !== 'stair') {
+        distToBasin.set(t.index, 0);
+        bfsQ.push(t);
+      }
     }
+    const revParents = new Map();
+    for (const t of unlocked3D) {
+      for (const { tile } of stepNeighbors(t)) {
+        if (!revParents.has(tile.index)) revParents.set(tile.index, []);
+        revParents.get(tile.index).push(t);
+      }
+    }
+    for (let h = 0; h < bfsQ.length; h++) {
+      const node = bfsQ[h];
+      const d = distToBasin.get(node.index);
+      for (const parent of revParents.get(node.index) || []) {
+        if (!distToBasin.has(parent.index)) {
+          distToBasin.set(parent.index, d + 1);
+          bfsQ.push(parent);
+        }
+      }
+    }
+
+    // Backtracking DFS from summit (y=7) to a converged basin (y=0):
+    // prefers scenic 1-2 level cascade steps across bridges & balconies and NEVER
+    // paints itself into a visited dead-end!
+    const maxRoute = initialUnlockedRadius === 1 ? 5 : 9;
+    const desiredMin = initialUnlockedRadius === 1 ? 3 : 4;
+    let bestPath = null;
+    let dfsNodes = 0;
+
+    function findWaterPath(path, seen) {
+      if (++dfsNodes > 400) return false;
+      const cur = path[path.length - 1];
+      if (cur.elevation === 0) {
+        if (!bestPath || path.length > bestPath.length) bestPath = path.slice();
+        return path.length >= desiredMin;
+      }
+      if (path.length >= maxRoute) return false;
+      const rem = maxRoute - path.length;
+      const nexts = stepNeighbors(cur)
+        .filter(({ tile }) => !seen.has(tile.index) && distToBasin.has(tile.index) && distToBasin.get(tile.index) <= rem)
+        .map(({ tile, dir }) => {
+          const drop = cur.elevation - tile.elevation;
+          const dropScore = (drop === 1 || drop === 2) ? 2.4
+            : drop === 0 ? 1.3
+              : (tile.elevation === 0 && path.length < desiredMin) ? 0.3
+                : 1.1;
+          const bridgeBonus = (tile.voxelKind === 'bridge' || tile.voxelKind === 'balcony') ? 0.45 : 0;
+          return { tile, dir, score: dropScore + bridgeBonus + rng.next() * 0.3 };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      for (const { tile, dir } of nexts) {
+        cur.facing = dir;
+        seen.add(tile.index);
+        path.push(tile);
+        if (findWaterPath(path, seen)) return true;
+        path.pop();
+        seen.delete(tile.index);
+      }
+      return false;
+    }
+
+    findWaterPath([summit], new Set([summit.index]));
+    const route3D = bestPath || [summit];
+
+    // Add one scenic 1-2 tile side cascade branch off a mid-level route tile on 5x5 courts.
+    const wetSet = new Set(route3D.map((t) => t.index));
+    if (initialUnlockedRadius >= 2 && route3D.length >= 3) {
+      for (let bi = 1; bi < route3D.length - 1; bi++) {
+        const fork = route3D[bi];
+        const branch = stepNeighbors(fork).find(({ tile }) => !wetSet.has(tile.index) && tile.elevation <= fork.elevation && tile.elevation >= 0);
+        if (branch) {
+          wetSet.add(branch.tile.index);
+          branch.tile.blockType = branch.tile.elevation === 0 ? 'canal' : 'sluice';
+          break;
+        }
+      }
+    }
+
     route3D.forEach((t, i) => {
       if (i === 0) {
         t.blockType = 'shrine';
-      } else if (i === route3D.length - 1) {
-        t.elevation = 0;
-        t.blockType = 'canal';
       } else if (t.elevation === 0) {
         t.blockType = 'canal';
       } else {
@@ -235,7 +312,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     recomputeWorldHydrology(world);
 
     // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts
-    //    (skip sloped `buttress` masonry so plants only grow on level terraces, balconies, bridges, & loggias).
+    //    (skip sloped `buttress` masonry and `stair` runs).
     const plazas = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress');
     plazas.sort((a, b) => (b.irrigation + (b.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35)
       - (a.irrigation + (a.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35));
@@ -247,7 +324,6 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     const pickedGroves = [];
     let ui = 0;
     let li = 0;
-    // Interleave upper hanging terraces and lower courts so plants genuinely live on stacked 3D floors!
     while (pickedGroves.length < desiredGroves && (ui < upperPlazas.length || li < lowerPlazas.length)) {
       if (ui < upperPlazas.length) pickedGroves.push(upperPlazas[ui++]);
       if (pickedGroves.length < desiredGroves && li < lowerPlazas.length) pickedGroves.push(lowerPlazas[li++]);
@@ -255,12 +331,13 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     for (const g of pickedGroves) g.blockType = 'grove';
 
     // Optional pavilion on an open upper/mid deck.
-    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && !t.hasCeilingAbove);
+    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && !t.hasCeilingAbove);
     if (rest.length > 1) {
       rest[0].blockType = 'pavilion';
     }
 
-    world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
+    // Preserve the pure, unmutated, 100%-socket-verified 3D WFC voxel output!
+    world.voxels = wfc3d.voxels;
     recomputeWorldHydrology(world);
     return world;
   }

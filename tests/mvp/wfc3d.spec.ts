@@ -85,21 +85,28 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       if (hasStackedCol) multiLayerSeeds++;
     }
 
-    // 4. Verify genuine rich architectural diversity across the 30-seed corpus!
+    // 4. Verify genuine rich architectural diversity across all 7 module families!
     expect(moduleTotals.wall).toBeGreaterThan(200);
-    expect(moduleTotals.balcony).toBeGreaterThan(100);
-    expect(moduleTotals.buttress).toBeGreaterThan(20);
+    expect(moduleTotals.balcony).toBeGreaterThan(80);
+    expect(moduleTotals.buttress).toBeGreaterThan(15);
     expect(moduleTotals.arcade).toBeGreaterThan(15);
-    expect(moduleTotals.loggia).toBeGreaterThan(20);
+    expect(moduleTotals.loggia).toBeGreaterThan(15);
+    expect(moduleTotals.stair).toBeGreaterThan(15);
     expect(moduleTotals.bridge).toBeGreaterThan(5);
     expect(multiLayerSeeds).toBeGreaterThan(15);
   });
 
-  it('builds finite, in-bounds 3D geometry and connected summit-to-basin hydrology across vertical worlds', () => {
+  it('builds finite, in-bounds 3D geometry, preserves pure 3D WFC convergence, and connects summit-to-basin hydrology', () => {
     const material = new MeshStandardMaterial();
-    for (const seed of [1, 7, 42, 2026, 431329]) {
+    let totalWaterTiles = 0;
+    const seeds = [1, 7, 42, 2026, 431329];
+    for (const seed of seeds) {
       const world = generateModularWorld({ seed, vertical: true, initialUnlockedRadius: 2 });
+      // Final generated world.voxels MUST have ZERO 6-face socket violations (no post-WFC elevation teleports!).
+      expect(verify3DWfcConvergence(world.voxels)).toEqual([]);
+
       const wet = world.tiles.filter((t: any) => t.unlocked && ['shrine', 'sluice', 'aqueduct', 'canal'].includes(t.blockType));
+      totalWaterTiles += wet.length;
       expect(wet.find((t: any) => t.blockType === 'shrine')?.elevation).toBe(7);
       expect(wet.some((t: any) => t.elevation === 0)).toBe(true);
       expect(wet.every((t: any) => t.waterFlow > 0)).toBe(true);

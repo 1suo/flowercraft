@@ -268,6 +268,7 @@ function rebuildModularArchitecture() {
   flowerMeshByTile.clear();
 
   disposeWorld();
+  updateOrthographicFrustum();
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
@@ -792,7 +793,10 @@ function updateOrthographicFrustum() {
 
   const aspect = w / h;
   const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
-  const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
+  const isVert = Boolean(activeEcosystem()?.world?.vertical);
+  const frustumHalfHeight = isVert
+    ? Math.max(6.4, coreWidth * 0.56 / aspect)
+    : Math.max(5.3, coreWidth * 0.515 / aspect);
   if (store.caring || store.controllingShrine) focusKey = undefined;
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;

@@ -282,9 +282,10 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   let cantilevered = false;
   let vaultedTower = false;
 
-  if (colVoxels && colVoxels.length > 0 && !stair) {
+  if (colVoxels && colVoxels.length > 0) {
     // Dedicated 3D WFC module renderer driven by each voxel's converged `module`
-    // (`wall`, `balcony`, `arcade`, `bridge`) and exact 6-face `conn6` / `cap6` masks.
+    // (`wall`, `balcony`, `buttress`, `arcade`, `bridge`, `loggia`, `stair`)
+    // and exact 6-face `conn6` / `cap6` masks.
     handledByVoxel3D = true;
 
     for (const v of colVoxels) {
@@ -342,6 +343,32 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         for (const sd of archSides) {
           dir = sd;
           renderArchPortal(deckBot - bDrop, deckTop, 0.20);
+        }
+        // Clean flagstone bridge paving strips along the span axis (no repetitive compass stars).
+        if (isTopPlayable && kind === 'plaza') {
+          dir = axis;
+          for (let p = -2; p <= 2; p++) {
+            slab(0, top - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
+          }
+        }
+        dir = 2;
+      } else if (mod === 'stair') {
+        // True 3D stepped stone staircase rising cleanly toward its uphill wall (`v.facing`).
+        const upDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
+        dir = upDir;
+        const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const bodyH = Math.max(0.24, bodyTop - vBase);
+        const steps = 5;
+        const run = (2 * wall) / steps;
+        for (let s = 0; s < steps; s++) {
+          const sh = bodyH * ((s + 1) / steps);
+          const zStep = -wall + (s + 0.5) * run;
+          slab(0, vBase, zStep, 2 * wall - 0.14, sh, run + 0.008, s % 2 ? stone : shade(stone, 0.92), 0.003);
+          slab(0, vBase + sh, zStep, 2 * wall - 0.12, 0.032, run + 0.012, cap, 0.002);
+        }
+        // Stepped stone side stringers / balustrades flanking the stair run.
+        for (const sx of [-1, 1]) {
+          slab(sx * (wall - 0.05), vBase, 0, 0.10, bodyH * 0.72, 2 * wall, course, 0.003);
         }
         dir = 2;
       } else if (mod === 'buttress') {
@@ -456,8 +483,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
 
       // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops
-      // (skip flat plaza rim curbs on sloped `buttress` masonry so the diagonal profile reads cleanly).
-      if (openUp && mod !== 'buttress') {
+      // (skip flat plaza rim curbs on sloped `buttress` and `stair` runs).
+      if (openUp && mod !== 'buttress' && mod !== 'stair') {
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
           if (isTopPlayable && tile.waterConnections[d]) continue;
@@ -562,7 +589,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
     }
   }
-  if (!(handledByVoxel3D && tile.voxelKind === 'buttress')) {
+  const isSculpted3DTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair');
+  if (!isSculpted3DTop) {
     slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
   }
   for (dir=0; dir<4; dir++) {
@@ -625,8 +653,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   dir = 2;
   // The bed, temple and stair assemblies cover the inner floor.
   // Emit just the visible border and a single unbroken inset for plazas.
-  const isButtressTop = handledByVoxel3D && tile.voxelKind === 'buttress' && kind === 'plaza';
-  if (!pool && !channel && !isButtressTop) {
+  const isButtressTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair' || tile.voxelKind === 'bridge') && kind === 'plaza';
+  if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && tile.voxelKind === 'stair')) {
     const inset = plazaInset;
     const border = half-inset;
     for (dir=0;dir<4;dir++) {
@@ -810,7 +838,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     }
     finish = 0;
-  } else if (stair) {
+  } else if (stair && !(handledByVoxel3D && tile.voxelKind === 'stair')) {
     dir=tile.facing;
     const back=neighbors[(dir+2)%4];
 
