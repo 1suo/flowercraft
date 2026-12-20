@@ -239,11 +239,18 @@
   <!-- Build palette -->
   <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[60px] left-0 right-0 z-30 px-3 sm:px-5 pb-1">
     <div class="mx-auto max-w-4xl">
-      <div v-if="!store.activeBuildTool" class="pointer-events-auto mb-2.5 flex flex-wrap items-center justify-between text-xs gap-1.5">
+      <div class="pointer-events-auto mb-2 flex flex-wrap items-center justify-between text-xs gap-1.5">
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn" @click="store.gardenView = 'garden'; store.inspectorOpen = false">Done</button>
+          <button type="button" class="ed-btn" @click="store.exitGardenSubmode()">Done</button>
           <button type="button" class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
-          <button type="button" class="ed-btn" @click="store.selectBuildTool('expand')">Expand</button>
+          <button
+            type="button"
+            class="ed-btn"
+            :class="store.activeBuildTool === 'expand' ? 'ed-btn-lapis' : ''"
+            @click="store.selectBuildTool('expand')"
+          >
+            Expand
+          </button>
         </div>
         <div class="flex items-center gap-1.5">
           <button type="button" class="ed-btn ed-btn-lapis" @click="store.togglePause()">
@@ -254,7 +261,11 @@
       </div>
       <div class="mb-1.5 flex items-center justify-between px-1">
         <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-wide" style="color: var(--ed-text)">
-          {{ store.activeBuildTool === 'expand' ? 'Tap an outer parcel' : store.activeBuildTool ? 'Tap an outlined terrace' : 'Build' }}
+          {{ store.activeBuildTool === 'expand'
+            ? 'Tap outer parcels to unlock'
+            : store.activeBuildTool
+              ? `Tap terraces to place ${store.activeBuildTool} · auto-expands locked`
+              : 'Tap tile to raise/rotate or pick a block' }}
         </span>
         <button v-if="!store.activeBuildTool" class="pointer-events-auto text-[11px] font-bold"
           @click="uiStore.menuOpen = true">
@@ -268,7 +279,7 @@
           style="color: var(--ed-lapis)"
           @click="store.selectBuildTool(null)"
         >
-          Cancel
+          Inspect
         </button>
       </div>
 

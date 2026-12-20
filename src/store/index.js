@@ -1105,8 +1105,20 @@ export const useStore = defineStore('edenica', () => {
 
     inspectorOpen.value = !pendingPlantNodeId.value && (!activeBuildTool.value || !tile.unlocked);
 
-    // 1. Locked outer parcel -> prompt / unlock if affordable
+    // 1. Locked outer parcel -> 1-tap expand (or auto-expand + build) inside Build mode
     if (!tile.unlocked) {
+      if (activeBuildTool.value === 'expand') {
+        inspectorOpen.value = false;
+        unlockSelectedParcel(tileIndex);
+        return;
+      }
+      if (gardenView.value === 'build' && activeBuildTool.value) {
+        inspectorOpen.value = false;
+        if (unlockSelectedParcel(tileIndex)) {
+          buildBlockOnTile(tileIndex, activeBuildTool.value);
+        }
+        return;
+      }
       return;
     }
 
@@ -1197,7 +1209,6 @@ export const useStore = defineStore('edenica', () => {
     }
     spendCost(def.cost);
     if (def.id === 'shrine') selectedShrineIndex.value = tileIndex;
-    activeBuildTool.value = null;
     cjmProgress.value.blocksBuilt += 1;
     bumpSim();
     scheduleSave();
@@ -1225,7 +1236,6 @@ export const useStore = defineStore('edenica', () => {
     }
     spendCost(cost);
     ecosystemRef.value.unlockTileParcel(tileIndex);
-    activeBuildTool.value = null;
     cjmProgress.value.parcelsUnlocked += 1;
     bumpSim();
     scheduleSave();
