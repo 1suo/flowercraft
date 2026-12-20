@@ -127,31 +127,142 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     tile.facing = mirror ? [3, 2, 1, 0][facing] : facing;
   };
 
-  // Compact 3x3 starter sanctuary: 1 summit shrine, 1 cascading sluice -> canal,
+  // Build a true 3D multi-layer playable sanctuary when `vertical === true`:
+  // 3D fBm noise + 6-neighbor 3D WFC produces stacked playable terraces where
+  // multiple real blocks (groves, canals, aqueduct bridges, shrines) can occupy
+  // different `y` layers in the same `(x, z)` column with open air between them.
+  if (vertical) {
+    const wfc3d = generate3DWfcStructure({ seed, size, start, end });
+    const byCol = new Map();
+    for (const surf of wfc3d.playableSurfaces) {
+      const colKey = surf.z * size + surf.x;
+      if (!byCol.has(colKey)) byCol.set(colKey, []);
+      byCol.get(colKey).push(surf);
+    }
+    for (const list of byCol.values()) {
+      list.sort((a, b) => a.y - b.y);
+      // Lowest playable surface in the column occupies the base tile slot (0..48).
+      const low = list[0];
+      const baseTile = tiles[low.z * size + low.x];
+      baseTile.elevation = low.y;
+      baseTile.conn6 = low.conn6;
+      baseTile.cap6 = low.cap6;
+      baseTile.voxelKind = low.kind;
+      baseTile.isUpperLayer = false;
+      baseTile.hasCeilingAbove = list.length > 1;
+      // Every additional stacked playable surface at higher `y` in the SAME (x, z) column
+      // becomes its own full-class playable 3D tile (index >= 49)!
+      for (let k = 1; k < list.length; k++) {
+        const up = list[k];
+        tiles.push({
+          index: tiles.length,
+          x: up.x,
+          z: up.z,
+          elevation: up.y,
+          unlocked: true,
+          blockType: 'plaza',
+          facing: 2,
+          conn6: up.conn6,
+          cap6: up.cap6,
+          voxelKind: up.kind,
+          isUpperLayer: true,
+          hasCeilingAbove: k < list.length - 1,
+        });
+      }
+    }
+
+    const unlocked3D = tiles.filter((t) => t.unlocked);
+    // 1. Place summit Shrine on the highest playable 3D tile.
+    unlocked3D.sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
+    const summit = unlocked3D[0];
+    summit.blockType = 'shrine';
+
+    // 2. Trace a true 3D descending watercourse across horizontal bridges AND vertical drops
+    //    down through stacked layers into a low basin canal.
+    const colMap = new Map();
+    for (const t of unlocked3D) {
+      const k = t.z * size + t.x;
+      if (!colMap.has(k)) colMap.set(k, []);
+      colMap.get(k).push(t);
+    }
+    const route3D = [summit];
+    const visited = new Set([summit.index]);
+    let cur = summit;
+    const maxRoute = initialUnlockedRadius === 1 ? 4 : 9;
+    while (route3D.length < maxRoute && cur.elevation > 0) {
+      const candidates = [];
+      // Horizontal neighbors across all 3D layers with elevation <= cur.elevation
+      for (const d of CARDINAL_DIRS) {
+        const nx = cur.x + d.dx;
+        const nz = cur.z + d.dz;
+        if (!inBounds(nx, nz, size)) continue;
+        for (const nb of colMap.get(nz * size + nx) || []) {
+          if (!visited.has(nb.index) && nb.elevation <= cur.elevation) {
+            candidates.push({ tile: nb, dir: d.dir, score: (cur.elevation - nb.elevation === 0 ? 1.1 : 1.4) + rng.next() * 0.5 });
+          }
+        }
+      }
+      // Vertical drop directly onto a lower stacked playable layer in the SAME (x, z) column!
+      for (const below of colMap.get(cur.z * size + cur.x) || []) {
+        if (!visited.has(below.index) && below.elevation < cur.elevation) {
+          candidates.push({ tile: below, dir: 2, score: 1.55 + rng.next() * 0.4 });
+        }
+      }
+      if (!candidates.length) break;
+      candidates.sort((a, b) => b.score - a.score);
+      const pick = candidates[0];
+      cur.facing = pick.dir;
+      cur = pick.tile;
+      visited.add(cur.index);
+      route3D.push(cur);
+    }
+    route3D.forEach((t, i) => {
+      if (i === 0) {
+        t.blockType = 'shrine';
+      } else if (t.elevation === 0) {
+        t.blockType = 'canal';
+      } else {
+        const next = route3D[i + 1];
+        t.blockType = next && next.elevation < t.elevation ? 'sluice' : 'aqueduct';
+      }
+    });
+
+    recomputeWorldHydrology(world);
+
+    // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts!
+    const plazas = unlocked3D.filter((t) => t.blockType === 'plaza');
+    plazas.sort((a, b) => (b.irrigation + (b.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35)
+      - (a.irrigation + (a.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35));
+    const upperPlazas = plazas.filter((t) => t.isUpperLayer);
+    const lowerPlazas = plazas.filter((t) => !t.isUpperLayer);
+    const desiredGroves = initialUnlockedRadius === 1
+      ? Math.min(plazas.length, 3)
+      : Math.min(plazas.length - 2, rng.int(7, 10));
+    const pickedGroves = [];
+    let ui = 0;
+    let li = 0;
+    // Interleave upper hanging terraces and lower courts so plants genuinely live on stacked 3D floors!
+    while (pickedGroves.length < desiredGroves && (ui < upperPlazas.length || li < lowerPlazas.length)) {
+      if (ui < upperPlazas.length) pickedGroves.push(upperPlazas[ui++]);
+      if (pickedGroves.length < desiredGroves && li < lowerPlazas.length) pickedGroves.push(lowerPlazas[li++]);
+    }
+    for (const g of pickedGroves) g.blockType = 'grove';
+
+    // Optional pavilion on an open upper/mid deck.
+    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && !t.hasCeilingAbove);
+    if (rest.length > 1) {
+      rest[0].blockType = 'pavilion';
+    }
+
+    world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
+    recomputeWorldHydrology(world);
+    return world;
+  }
+
+  // Compact 3x3 starter sanctuary (Low relief): 1 summit shrine, 1 cascading sluice -> canal,
   // 2 irrigated grove beds (1 planted at start, 1 open for first propagation),
   // and open plazas for building.
   if (initialUnlockedRadius === 1) {
-    if (vertical) {
-      // True 3D noise + 6-neighbor 3D WFC structure projected onto the 3x3 court.
-      const wfc3d = generate3DWfcStructure({ seed, size, start, end });
-      for (let dz = 0; dz < wfc3d.spanZ; dz++) {
-        for (let dx = 0; dx < wfc3d.spanX; dx++) {
-          const tile = tiles[(start + dz) * size + (start + dx)];
-          tile.elevation = wfc3d.topElevation[dz * wfc3d.spanX + dx];
-        }
-      }
-      set(start, start, 'shrine', 1);
-      at(start, start).elevation = MAX_ELEVATION;
-      set(start + 1, start, 'sluice', 2);
-      at(start + 1, start).elevation = Math.min(at(start + 1, start).elevation, 4);
-      set(start + 1, start + 1, 'canal', 2);
-      at(start + 1, start + 1).elevation = 0;
-      set(start, start + 1, 'grove', 2);
-      set(start + 2, start + 1, 'grove', 2);
-      world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
-      recomputeWorldHydrology(world);
-      return world;
-    }
     const topEl = 2;
     const midEl = 1;
     for (let u = start; u <= end; u++) {
@@ -263,7 +374,14 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
  */
 export function recomputeWorldHydrology(world) {
   const { size, tiles } = world;
-  const tileAt = (x, z) => (inBounds(x, z, size) ? tiles[z * size + x] : null);
+  // Support both 2D (49-tile) and true 3D multi-layer (tiles.length > 49) worlds.
+  const colBuckets = new Map();
+  for (const t of tiles) {
+    const k = t.z * size + t.x;
+    if (!colBuckets.has(k)) colBuckets.set(k, []);
+    colBuckets.get(k).push(t);
+  }
+  const tilesAt = (x, z) => (inBounds(x, z, size) ? (colBuckets.get(z * size + x) || []) : []);
 
   for (const t of tiles) {
     t.waterFlow = 0;
@@ -276,7 +394,7 @@ export function recomputeWorldHydrology(world) {
     t.shrineSources = [];
   }
 
-  // 1. BFS downhill/level water propagation from all unlocked `shrine` spring blocks
+  // 1. BFS downhill/level 3D water propagation from all unlocked `shrine` spring blocks
   const sources = [];
   const queue = [];
   for (const t of tiles) {
@@ -287,7 +405,6 @@ export function recomputeWorldHydrology(world) {
     }
   }
 
-  // Fallback: if player demolished every shrine, high aqueduct/canal basins retain residual 0.45 spring moisture
   if (queue.length === 0) {
     for (const t of tiles) {
       if (t.unlocked && t.blockType === 'canal') {
@@ -298,33 +415,39 @@ export function recomputeWorldHydrology(world) {
 
   while (queue.length) {
     const cur = queue.shift();
+    // 1a. Horizontal / diagonal-drop flow to adjacent columns
     for (const d of CARDINAL_DIRS) {
-      const nb = tileAt(cur.x + d.dx, cur.z + d.dz);
-      if (!nb || !nb.unlocked) continue;
-      const nbDef = getBlockDef(nb.blockType);
-      if (!nbDef.waterConductive) continue;
-
-      // Water can flow across equal elevation OR drop downhill (never uphill!)
-      if (nb.elevation <= cur.elevation) {
-        cur.waterConnections[d.dir] = true;
-        nb.waterConnections[d.opp] = true;
-
-        if (cur.elevation - nb.elevation > cur.waterfallDrop) {
-          cur.waterfallDrop = cur.elevation - nb.elevation;
-          cur.facing = d.dir;
+      for (const nb of tilesAt(cur.x + d.dx, cur.z + d.dz)) {
+        if (!nb.unlocked) continue;
+        if (!getBlockDef(nb.blockType).waterConductive) continue;
+        if (nb.elevation <= cur.elevation) {
+          cur.waterConnections[d.dir] = true;
+          nb.waterConnections[d.opp] = true;
+          if (cur.elevation - nb.elevation > cur.waterfallDrop) {
+            cur.waterfallDrop = cur.elevation - nb.elevation;
+            cur.facing = d.dir;
+          }
+          const nextFlow = Math.max(0.35, cur.waterFlow * 0.94);
+          if (nextFlow > nb.waterFlow + 0.02) {
+            nb.waterFlow = nextFlow;
+            queue.push(nb);
+          }
         }
-
-        const nextFlow = Math.max(0.35, cur.waterFlow * 0.94);
-        if (nextFlow > nb.waterFlow + 0.02) {
-          nb.waterFlow = nextFlow;
-          queue.push(nb);
-        }
+      }
+    }
+    // 1b. Vertical waterfall drop to lower stacked conductive tiles in the SAME (x, z) column
+    for (const below of tilesAt(cur.x, cur.z)) {
+      if (below.index === cur.index || !below.unlocked || below.elevation >= cur.elevation) continue;
+      if (!getBlockDef(below.blockType).waterConductive) continue;
+      const nextFlow = Math.max(0.35, cur.waterFlow * 0.94);
+      if (nextFlow > below.waterFlow + 0.02) {
+        below.waterFlow = nextFlow;
+        queue.push(below);
       }
     }
   }
 
-  // 1b. Per-shrine hydraulic reach so each shrine routes its own spring chemistry
-  // downstream and blends proportionally where channels or splash zones meet.
+  // 1c. Per-shrine hydraulic reach across 3D layers
   const reachByShrine = new Map();
   for (const shrine of sources) {
     const flow = new Float32Array(tiles.length);
@@ -333,22 +456,31 @@ export function recomputeWorldHydrology(world) {
     while (sq.length) {
       const cur = sq.shift();
       for (const d of CARDINAL_DIRS) {
-        const nb = tileAt(cur.x + d.dx, cur.z + d.dz);
-        if (!nb || !nb.unlocked) continue;
-        if (!getBlockDef(nb.blockType).waterConductive) continue;
-        if (nb.elevation <= cur.elevation) {
-          const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
-          if (nextFlow > flow[nb.index] + 0.02) {
-            flow[nb.index] = nextFlow;
-            sq.push(nb);
+        for (const nb of tilesAt(cur.x + d.dx, cur.z + d.dz)) {
+          if (!nb.unlocked || !getBlockDef(nb.blockType).waterConductive) continue;
+          if (nb.elevation <= cur.elevation) {
+            const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
+            if (nextFlow > flow[nb.index] + 0.02) {
+              flow[nb.index] = nextFlow;
+              sq.push(nb);
+            }
           }
+        }
+      }
+      for (const below of tilesAt(cur.x, cur.z)) {
+        if (below.index === cur.index || !below.unlocked || below.elevation >= cur.elevation) continue;
+        if (!getBlockDef(below.blockType).waterConductive) continue;
+        const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
+        if (nextFlow > flow[below.index] + 0.02) {
+          flow[below.index] = nextFlow;
+          sq.push(below);
         }
       }
     }
     reachByShrine.set(shrine.index, flow);
   }
 
-  // 2. Compute Grove irrigation, architectural prestige aura, shading, and per-shrine chemistry weights
+  // 2. Compute Grove irrigation, architectural prestige aura, 3D shading, and per-shrine chemistry weights
   for (const t of tiles) {
     let bestWater = t.elevation === 0 ? 0.35 : 0.22;
     let aura = 0;
@@ -359,46 +491,46 @@ export function recomputeWorldHydrology(world) {
       contribByShrine.set(t.index, 1.0);
     } else if (contribByShrine) {
       for (const [shrineIdx, flow] of reachByShrine.entries()) {
-        if (flow[t.index] > 0) {
-          contribByShrine.set(shrineIdx, flow[t.index]);
-        }
+        if (flow[t.index] > 0) contribByShrine.set(shrineIdx, flow[t.index]);
       }
     }
 
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
-        if (dx === 0 && dz === 0) continue;
-        const nb = tileAt(t.x + dx, t.z + dz);
-        if (!nb || !nb.unlocked) continue;
-        const dist = Math.hypot(dx, dz);
-        const nbDef = getBlockDef(nb.blockType);
+        for (const nb of tilesAt(t.x + dx, t.z + dz)) {
+          if (nb.index === t.index || !nb.unlocked) continue;
+          const dist = Math.hypot(dx, dz);
+          const dy = Math.abs(nb.elevation - t.elevation);
+          const nbDef = getBlockDef(nb.blockType);
 
-        if (nb.waterFlow > 0 && dist <= 1.5) {
-          const splashBonus = nb.blockType === 'sluice' ? 0.22 : 0;
-          const distScale = dist <= 1.05 ? 0.88 : 0.55;
-          const contrib = (nb.waterFlow * distScale) + splashBonus;
-          if (contrib > bestWater) bestWater = contrib;
+          if (nb.waterFlow > 0 && dist <= 1.5 && dy <= 3) {
+            const splashBonus = nb.blockType === 'sluice' ? 0.22 : 0;
+            const distScale = dist === 0 ? 0.92 : dist <= 1.05 ? 0.88 : 0.55;
+            const contrib = (nb.waterFlow * distScale) + splashBonus;
+            if (contrib > bestWater) bestWater = contrib;
 
-          if (contribByShrine && !getBlockDef(t.blockType).waterSource) {
-            for (const [shrineIdx, flow] of reachByShrine.entries()) {
-              const sFlow = flow[nb.index];
-              if (sFlow > 0) {
-                const sContrib = (sFlow * distScale) + splashBonus;
-                const prev = contribByShrine.get(shrineIdx) || 0;
-                if (sContrib > prev) contribByShrine.set(shrineIdx, sContrib);
+            if (contribByShrine && !getBlockDef(t.blockType).waterSource) {
+              for (const [shrineIdx, flow] of reachByShrine.entries()) {
+                const sFlow = flow[nb.index];
+                if (sFlow > 0) {
+                  const sContrib = (sFlow * distScale) + splashBonus;
+                  const prev = contribByShrine.get(shrineIdx) || 0;
+                  if (sContrib > prev) contribByShrine.set(shrineIdx, sContrib);
+                }
               }
             }
           }
-        }
 
-        if (nbDef.prestigeAura > 0 && dist <= 1.5) {
-          aura += nbDef.prestigeAura * (dist <= 1.05 ? 1.0 : 0.5);
-        }
+          if (nbDef.prestigeAura > 0 && dist <= 1.5 && dy <= 2) {
+            aura += nbDef.prestigeAura * (dist <= 1.05 ? 1.0 : 0.5);
+          }
 
-        if (dist <= 1.05 && nb.elevation > t.elevation) {
-          shade += 0.06;
+          if (dist === 0 && nb.elevation > t.elevation) {
+            shade += 0.16; // Real overhead 3D overhang casts shade onto the lower garden!
+          } else if (dist <= 1.05 && nb.elevation > t.elevation) {
+            shade += 0.06;
+          }
         }
-
       }
     }
 
@@ -420,22 +552,30 @@ export function recomputeWorldHydrology(world) {
     t.sunlight = Number(clamp01(t.sunlight - shade + (t.blockType === 'shrine' ? 0.1 : 0)).toFixed(3));
   }
 
-  // Trace only live downhill paths. A visited set collapses level pool
-  // cycles and prevents two arms of a fork from counting a recipient twice.
+  // Trace live downhill 3D metabolite paths.
   const beds = tiles.filter(t => t.unlocked && t.blockType === 'grove');
   for (const bed of beds) {
     const reached = new Set();
     for (const d of CARDINAL_DIRS) {
-      const n = tileAt(bed.x+d.dx, bed.z+d.dz);
-      if (n?.waterFlow && n.elevation <= bed.elevation && n.waterConnections.some(Boolean)) reached.add(n);
+      for (const n of tilesAt(bed.x + d.dx, bed.z + d.dz)) {
+        if (n.waterFlow && n.elevation <= bed.elevation && n.waterConnections.some(Boolean)) reached.add(n);
+      }
     }
     for (const channel of reached) {
       for (const d of CARDINAL_DIRS) {
-        const n = tileAt(channel.x+d.dx, channel.z+d.dz);
-        if (!n?.unlocked || n.elevation > channel.elevation) continue;
-        if (channel.waterConnections[d.dir]) reached.add(n);
-        if (n.blockType === 'grove' && n.elevation < bed.elevation
-          && !n.upstreamIndices.includes(bed.index)) n.upstreamIndices.push(bed.index);
+        for (const n of tilesAt(channel.x + d.dx, channel.z + d.dz)) {
+          if (!n.unlocked || n.elevation > channel.elevation) continue;
+          if (channel.waterConnections[d.dir]) reached.add(n);
+          if (n.blockType === 'grove' && n.elevation < bed.elevation
+            && !n.upstreamIndices.includes(bed.index)) n.upstreamIndices.push(bed.index);
+        }
+      }
+      for (const below of tilesAt(channel.x, channel.z)) {
+        if (below.index === channel.index || !below.unlocked || below.elevation >= channel.elevation) continue;
+        if (getBlockDef(below.blockType).waterConductive) reached.add(below);
+        if (below.blockType === 'grove' && !below.upstreamIndices.includes(bed.index)) {
+          below.upstreamIndices.push(bed.index);
+        }
       }
     }
   }

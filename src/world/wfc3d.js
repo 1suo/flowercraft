@@ -54,42 +54,53 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Sample 3D fBm noise density field with carved 3D overhangs, cavities, and bridges.
+  // 1. Sample 3D fBm noise density field engineered for multi-story 3D overhang layers:
+  //    - Base floor layer (y = 0..1)
+  //    - Open 3D air gallery carved in mid-levels (y = 2..3) where lower flowers grow
+  //    - Upper hanging bridge / cantilevered canopy layer (y = 4..7) directly above open lower courts!
   const density = new Float32Array(count);
   const ox = rng.range(1.5, 19.5);
   const oy = rng.range(1.5, 19.5);
   const oz = rng.range(1.5, 19.5);
-  const freqH = spanX <= 3 ? 0.68 : 0.56;
-  const freqV = 0.58;
+  const freqH = spanX <= 3 ? 0.65 : 0.54;
+  const freqV = 0.62;
 
   for (let y = 0; y < levels; y++) {
-    const ny = y / Math.max(1, levels - 1);
     for (let lz = 0; lz < spanZ; lz++) {
       for (let lx = 0; lx < spanX; lx++) {
         const nPrimary = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 3);
-        const nCavity = fbm3D(seed + 7919, ox * 0.7 + lx * 0.85, oy * 0.7 + y * 0.9, oz * 0.7 + lz * 0.85, 2);
-        // Carve true 3D caves/arches in mid-layers (y = 1..5) while keeping a strong rear/corner spine.
-        const spineBias = (1 - (lx + lz) / Math.max(2, (spanX + spanZ - 2))) * 0.18;
-        const baseAnchor = y === 0 ? 0.22 : 0;
-        const midVoidCarve = (y >= 1 && y <= levels - 3 && nCavity < 0.42) ? -0.26 : 0;
-        const upperSpan = (y >= 3 && y <= levels - 2 && nPrimary > 0.56) ? 0.14 : 0;
-        const heightFalloff = -ny * 0.24;
-        density[idxOf(lx, y, lz)] = nPrimary + spineBias + baseAnchor + midVoidCarve + upperSpan + heightFalloff;
+        const nCarve = fbm3D(seed + 7919, ox * 0.7 + lx * 0.78, oy * 0.7 + y * 0.85, oz * 0.7 + lz * 0.78, 2);
+        // Strong 3D band structure: base floor (y=0), carved open-air gallery (y=1..2),
+        // floating mid-upper hanging bridges/terraces (y=3..5), high crown (y=6..7).
+        const layerBias = y === 0 ? 0.28
+          : (y === 1 || y === 2) ? -0.24
+            : (y === 3 || y === 4) ? 0.16
+              : (y === 5) ? 0.04
+                : -0.14;
+        const cavity = (y >= 1 && y <= 3 && nCarve < 0.56) ? -0.22 : 0;
+        density[idxOf(lx, y, lz)] = nPrimary + layerBias + cavity;
       }
     }
   }
 
-  // Ensure a vertical summit spine at one high corner so water can always enter near the top.
+  // Grounded vertical structural piers so upper hanging layers converge back to y === 0
+  // through real 3D arches & cantilevers (never disconnected floating chunks).
   const crownX = 0;
   const crownZ = 0;
   for (let y = 0; y < levels; y++) {
-    density[idxOf(crownX, y, crownZ)] = Math.max(density[idxOf(crownX, y, crownZ)], 0.92);
+    density[idxOf(crownX, y, crownZ)] = 0.96;
   }
-  // Ensure at least two grounded piers on opposite sides so 3D bridges can span open air between them.
   const pier2X = spanX - 1;
-  const pier2Z = Math.min(spanZ - 1, 1);
+  const pier2Z = 0;
   for (let y = 0; y <= Math.min(levels - 2, 5); y++) {
-    density[idxOf(pier2X, y, pier2Z)] = Math.max(density[idxOf(pier2X, y, pier2Z)], 0.86);
+    density[idxOf(pier2X, y, pier2Z)] = 0.90;
+  }
+  if (spanX >= 4) {
+    const pier3X = 0;
+    const pier3Z = spanZ - 1;
+    for (let y = 0; y <= Math.min(levels - 3, 4); y++) {
+      density[idxOf(pier3X, y, pier3Z)] = 0.88;
+    }
   }
 
   // 2. Build 6-neighbor adjacency table for the 3D WFC solver.
@@ -264,9 +275,10 @@ export function generate3DWfcStructure({
     }
   }
 
-  // 6. Compute exact 6-direction connection bitmasks (`conn6`) and cap bitmasks (`cap6`)
-  //    for every converged 3D voxel across ALL 6 dimensions (±X, ±Z, +Y, -Y).
+  // 6. Compute exact 6-direction connection bitmasks (`conn6`), cap bitmasks (`cap6`),
+  //    and headroom (`airAbove`) for every converged 3D voxel across ALL 6 dimensions.
   const voxels = [];
+  const playableSurfaces = [];
   const topElevation = new Int8Array(spanX * spanZ).fill(0);
 
   for (let y = 0; y < levels; y++) {
@@ -283,6 +295,14 @@ export function generate3DWfcStructure({
         // Ground contact counts as supported on -Y when y === 0.
         if (y === 0) conn6 |= BIT_DOWN;
 
+        // Count consecutive empty air slots directly above this 3D block.
+        let airAbove = 0;
+        for (let yy = y + 1; yy < levels; yy++) {
+          if (grid[idxOf(lx, yy, lz)] === 'air') airAbove++;
+          else break;
+        }
+        const isTopOfColumn = (y + airAbove) === levels - 1;
+
         const cap6 = (~conn6) & 0x3f;
         const hCount = bitCount4(conn6 & HORIZ_MASK);
         const floatingBelow = Boolean(cap6 & BIT_DOWN);
@@ -295,14 +315,22 @@ export function generate3DWfcStructure({
           kind = hCount >= 2 ? 'gallery' : 'core';
         }
 
-        voxels.push({
+        const voxel = {
           x: start + lx,
           y,
           z: start + lz,
           kind,
           conn6,
           cap6,
-        });
+          airAbove,
+          isTopOfColumn,
+        };
+        voxels.push(voxel);
+        // Any 3D block with open sky OR >= 2 levels of clear 3D headroom underneath an overhang
+        // is a real playable 3D terrace (plants, water, shrines, building)!
+        if (isTopOfColumn || airAbove >= 2) {
+          playableSurfaces.push(voxel);
+        }
         const colIdx = lz * spanX + lx;
         if (y > topElevation[colIdx]) topElevation[colIdx] = y;
       }
@@ -311,6 +339,7 @@ export function generate3DWfcStructure({
 
   return {
     voxels,
+    playableSurfaces,
     topElevation,
     spanX,
     spanZ,
@@ -333,19 +362,28 @@ export function sync3DVoxelsWithTiles(voxels, tiles, size = 7, levels = MAX_ELEV
     occupied.set(keyOf(v.x, v.y, v.z), { x: v.x, y: v.y, z: v.z, kind: v.kind || 'core' });
   }
 
+  // Track the highest playable tile elevation per (x, z) column so multi-layer
+  // lower tiles never erase upper stacked playable tiles in the same column!
+  const maxElByCol = new Map();
   for (const t of tiles) {
     if (!t.unlocked) continue;
-    // Remove any voxel strictly above the tile's playable top surface.
-    for (let y = t.elevation + 1; y < levels; y++) {
+    const ck = `${t.x},${t.z}`;
+    const prev = maxElByCol.get(ck);
+    if (prev === undefined || t.elevation > prev) maxElByCol.set(ck, t.elevation);
+  }
+
+  for (const t of tiles) {
+    if (!t.unlocked) continue;
+    const maxEl = maxElByCol.get(`${t.x},${t.z}`) ?? t.elevation;
+    for (let y = maxEl + 1; y < levels; y++) {
       occupied.delete(keyOf(t.x, y, t.z));
     }
-    // Ensure the playable top surface slot is occupied.
-    const topKey = keyOf(t.x, t.elevation, t.z);
-    if (!occupied.has(topKey)) {
-      occupied.set(topKey, { x: t.x, y: t.elevation, z: t.z, kind: t.elevation === 0 ? 'core' : 'cantilever' });
+    const slotKey = keyOf(t.x, t.elevation, t.z);
+    if (!occupied.has(slotKey)) {
+      occupied.set(slotKey, { x: t.x, y: t.elevation, z: t.z, kind: t.elevation === 0 ? 'core' : 'cantilever' });
     }
-    // Stairs and summit shrines need continuous vertical support below them.
-    if (t.blockType === 'stair' || t.blockType === 'shrine') {
+    // Stairs and summit shrines need continuous vertical support below them when not upper-floating.
+    if ((t.blockType === 'stair' || t.blockType === 'shrine') && !t.isUpperLayer) {
       for (let y = 0; y < t.elevation; y++) {
         const k = keyOf(t.x, y, t.z);
         if (!occupied.has(k)) occupied.set(k, { x: t.x, y, z: t.z, kind: 'core' });

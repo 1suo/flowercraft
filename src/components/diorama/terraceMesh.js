@@ -21,10 +21,26 @@ const waterHeight = tile => BASE_FOUNDATION + tile.elevation*TIER_HEIGHT
 const fallRun = drop => Math.min(half-channelRadius-.06,Math.sqrt(drop)*.22);
 const tau = Math.PI * 2;
 
-function neighbor(world,tile,{ dx,dz }) {
+function neighbor(world, tile, { dx, dz }) {
   const x = tile.x + dx;
-  const n = world.tiles[(tile.z+dz)*world.size+x];
-  return n?.unlocked && n.x === x ? n : null;
+  const z = tile.z + dz;
+  if (x < 0 || z < 0 || x >= world.size || z >= world.size) return null;
+  if (world.tiles.length <= world.size * world.size) {
+    const n = world.tiles[z * world.size + x];
+    return n?.unlocked && n.x === x ? n : null;
+  }
+  // Multi-layer 3D world: prefer a neighbor at the exact same elevation, otherwise nearest in height.
+  let best = null;
+  let bestDiff = Infinity;
+  for (const cand of world.tiles) {
+    if (!cand?.unlocked || cand.x !== x || cand.z !== z) continue;
+    const diff = Math.abs(cand.elevation - tile.elevation);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 // A bridge and both approaches must agree even when built in separate meshes.
@@ -221,8 +237,15 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
   const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
+  // In a multi-layer 3D world, each stacked playable tile renders ONLY its own 3D layer's voxels
+  // (upper tiles render their own floating/bridged deck; lower tiles render up to their own elevation)
+  // so lower playable terraces and living flowers stay completely open and visible underneath!
   const colVoxels = Array.isArray(rawVoxels)
-    ? rawVoxels.filter(v => v.x === tile.x && v.z === tile.z)
+    ? rawVoxels.filter((v) => {
+      if (v.x !== tile.x || v.z !== tile.z) return false;
+      if (tile.isUpperLayer) return v.y === elevation;
+      return v.y <= elevation;
+    })
     : null;
 
   // Helper: render one 3D stone voussoir arch portal along the current `dir` face.

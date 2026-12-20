@@ -864,6 +864,8 @@ export class EdenicaModularEcosystem {
         blockType: t.blockType,
         facing: t.facing,
         unlocked: t.unlocked,
+        ...(t.isUpperLayer ? { isUpperLayer: true } : {}),
+        ...(t.hasCeilingAbove ? { hasCeilingAbove: true } : {}),
       })),
       specimens: [...this.specimensByTile.values()]
         .filter((s) => s.flower)
@@ -881,7 +883,8 @@ export class EdenicaModularEcosystem {
   hydrateFromSnapshot(snap) {
     this._pendingSeason = null;
     if (!snap || snap.version !== 'edenica-modular-1' || !Array.isArray(snap.tiles)) return false;
-    if (snap.tiles.length !== this.tiles.length) return false;
+    const baseCount = WORLD_GRID_SIZE * WORLD_GRID_SIZE;
+    if (snap.tiles.length < baseCount) return false;
 
     this.seed = Number.isFinite(Number(snap.seed)) ? Number(snap.seed) : 2026;
     this.world.vertical = snap.vertical === true;
@@ -891,13 +894,31 @@ export class EdenicaModularEcosystem {
       this.aqueductContext = normalizeContext(snap.aqueductContext);
     }
 
+    this.world.tiles.length = baseCount;
     for (let i = 0; i < snap.tiles.length; i++) {
       const src = snap.tiles[i];
-      const dst = this.tiles[i];
-      dst.elevation = Math.max(0, Math.min(MAX_ELEVATION, Math.trunc(Number(src.elevation)) || 0));
-      dst.blockType = getBlockDef(src.blockType).id;
-      dst.facing = (Number(src.facing) || 0) & 3;
-      dst.unlocked = Boolean(src.unlocked);
+      if (!src) continue;
+      if (i < baseCount) {
+        const dst = this.tiles[i];
+        dst.elevation = Math.max(0, Math.min(MAX_ELEVATION, Math.trunc(Number(src.elevation)) || 0));
+        dst.blockType = getBlockDef(src.blockType).id;
+        dst.facing = (Number(src.facing) || 0) & 3;
+        dst.unlocked = Boolean(src.unlocked);
+        dst.isUpperLayer = Boolean(src.isUpperLayer);
+        dst.hasCeilingAbove = Boolean(src.hasCeilingAbove);
+      } else {
+        this.world.tiles.push({
+          index: i,
+          x: Math.max(0, Math.min(WORLD_GRID_SIZE - 1, Math.trunc(Number(src.x)) || 0)),
+          z: Math.max(0, Math.min(WORLD_GRID_SIZE - 1, Math.trunc(Number(src.z)) || 0)),
+          elevation: Math.max(0, Math.min(MAX_ELEVATION, Math.trunc(Number(src.elevation)) || 0)),
+          blockType: getBlockDef(src.blockType).id,
+          facing: (Number(src.facing) || 0) & 3,
+          unlocked: Boolean(src.unlocked),
+          isUpperLayer: Boolean(src.isUpperLayer),
+          hasCeilingAbove: Boolean(src.hasCeilingAbove),
+        });
+      }
     }
 
     recomputeWorldHydrology(this.world);
