@@ -220,12 +220,67 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   // masonry needs the setback for the relief of the arcade.
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
-  slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
+  const hanging = Boolean(world?.vertical) && elevation >= 2 && !stair;
+  if (hanging) {
+    // Open-air hanging platform: thin carved deck + tapered corbel underside + slender piers.
+    const deckDepth = Math.min(0.46, Math.max(0.28, floor - 0.18));
+    const deckBottom = Math.max(0, floor - deckDepth);
+    slab((east-west)/2, deckBottom, (south-north)/2, east+west, floor-0.06-deckBottom, south+north, stone, 0.004);
+    if (deckBottom > 0.24) {
+      const midW = Math.min(east + west, TILE_SIZE * 0.84);
+      const midD = Math.min(south + north, TILE_SIZE * 0.84);
+      slab(0, deckBottom - 0.12, 0, midW, 0.12, midD, course, 0.004);
+      const footW = Math.min(east + west, TILE_SIZE * 0.64);
+      const footD = Math.min(south + north, TILE_SIZE * 0.64);
+      slab(0, deckBottom - 0.22, 0, footW, 0.10, footD, shadow, 0.004);
+      // Four slender corner piers reaching down to the support datum, leaving open air beneath.
+      const pierBottom = Math.min(
+        deckBottom - 0.22,
+        ...neighbors.map(n => (n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0)),
+      );
+      const pierTop = deckBottom - 0.20;
+      const pierH = pierTop - pierBottom;
+      if (pierH > 0.05) {
+        const px = Math.min(half - 0.14, wall - 0.08);
+        const pz = Math.min(half - 0.14, wall - 0.08);
+        const pw = 0.13;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            slab(sx * px, pierBottom, sz * pz, pw, pierH, pw, course, 0.004);
+            slab(sx * px, pierBottom, sz * pz, pw + 0.05, 0.07, pw + 0.05, cap, 0.003);
+          }
+        }
+        // Horizontal tie-beams mid-span on tall hanging piers.
+        if (pierH >= 2.0 * TIER_HEIGHT) {
+          const tieY = pierBottom + pierH * 0.48;
+          slab(0, tieY, -pz, px * 2, 0.07, 0.07, trim, 0.003);
+          slab(0, tieY, pz, px * 2, 0.07, 0.07, trim, 0.003);
+          slab(-px, tieY, 0, 0.07, 0.07, pz * 2, trim, 0.003);
+          slab(px, tieY, 0, 0.07, 0.07, pz * 2, trim, 0.003);
+        }
+      }
+    }
+  } else {
+    slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
+  }
   slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
   for (dir=0; dir<4; dir++) {
     const n = neighbors[dir];
     if (n && n.elevation >= elevation) continue;
     const bottom = n ? BASE_FOUNDATION + n.elevation*TIER_HEIGHT : 0;
+    if (hanging) {
+      if (tile.waterConnections[dir]) continue;
+      slab(0, floor - 0.14, wall, 2 * wall, 0.05, 0.055, trim);
+      slab(0, floor - 0.085, wall, 2 * wall, 0.065, 0.085, cap);
+      if (!stair && !pool && !channel && n?.blockType !== 'stair') {
+        const depth = curb;
+        const exposed = nb => !nb || (nb.elevation < elevation && nb.blockType !== 'stair');
+        const inset = exposed(neighbors[(dir+1)%4]) ? depth : 0;
+        slab(inset/2,top-.012,half-depth/2,TILE_SIZE-inset,.082,depth,stone,.004);
+        slab(inset/2,top+.074,half-depth/2,TILE_SIZE-inset,.022,depth,cap,.004);
+      }
+      continue;
+    }
     if (bottom > 0) slab(0,0,(wall+half)/2,2*wall,bottom-.004,half-wall,stone,.004);
     const rows = Math.max(1,Math.round((floor-bottom-0.12)/0.24));
     const height = (floor-bottom-0.12)/rows;
