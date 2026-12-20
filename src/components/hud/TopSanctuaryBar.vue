@@ -76,12 +76,23 @@
 
         <button
           type="button"
-          class="ed-btn !py-1 !px-2.5 !text-sm"
-          aria-label="Sanctuary Menu"
+          class="relative h-8 w-8 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-[11px] font-extrabold border transition-transform active:scale-95"
+          :style="store.profile?.photoUrl && !avatarFailed
+            ? { borderColor: 'var(--ed-lapis)' }
+            : { background: 'var(--ed-lapis)', color: '#fff', borderColor: 'var(--ed-lapis)' }"
+          :title="store.profile?.name || 'Sanctuary Menu'"
+          aria-label="Account & Sanctuary Menu"
           :aria-expanded="uiStore.menuOpen"
           @click="uiStore.toggleMenu()"
         >
-          ☰
+          <img
+            v-if="store.profile?.photoUrl && !avatarFailed"
+            :src="store.profile.photoUrl"
+            :alt="store.profile.name || 'Account'"
+            class="h-full w-full object-cover"
+            @error="avatarFailed = true"
+          />
+          <span v-else>{{ avatarInitials }}</span>
         </button>
 
         <!-- Clean Dropdown Menu -->
@@ -89,7 +100,29 @@
           v-if="uiStore.menuOpen"
           class="absolute right-0 top-11 w-72 max-h-[75dvh] overflow-y-auto ed-card p-2.5 space-y-1.5 z-50"
         >
-          <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
+          <div class="flex items-center gap-2.5 px-2 py-1.5 border-b" style="border-color: var(--ed-border)">
+            <div
+              class="h-8 w-8 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-[11px] font-extrabold"
+              :style="{ background: 'var(--ed-lapis)', color: '#fff' }"
+            >
+              <img
+                v-if="store.profile?.photoUrl && !avatarFailed"
+                :src="store.profile.photoUrl"
+                :alt="store.profile.name || 'Account'"
+                class="h-full w-full object-cover"
+                @error="avatarFailed = true"
+              />
+              <span v-else>{{ avatarInitials }}</span>
+            </div>
+            <div class="min-w-0 leading-tight">
+              <div class="text-xs font-extrabold truncate">{{ store.profile?.name || 'Royal Architect' }}</div>
+              <div class="text-[10.5px] truncate" style="color: var(--ed-text-muted)">
+                {{ store.authenticated ? (store.profile?.username ? `@${store.profile.username}` : `Telegram #${store.profile?.telegramId}`) : 'Local browser session' }}
+              </div>
+            </div>
+          </div>
+
+          <div class="px-2 pt-0.5 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
             Settings
           </div>
 
@@ -155,7 +188,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
@@ -163,6 +196,18 @@ import { STONE_PACKS } from '../../contracts/stonePacks.js';
 
 const store = useStore();
 const uiStore = useUiStore();
+const avatarFailed = ref(false);
+
+watch(() => store.profile?.photoUrl, () => {
+  avatarFailed.value = false;
+});
+
+const avatarInitials = computed(() => {
+  const raw = String(store.profile?.name || store.profile?.username || 'E').trim();
+  const parts = raw.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return raw.slice(0, 2).toUpperCase();
+});
 
 async function buyPack(packId) {
   uiStore.closeMenus();
