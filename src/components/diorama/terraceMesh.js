@@ -344,6 +344,63 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           renderArchPortal(deckBot - bDrop, deckTop, 0.20);
         }
         dir = 2;
+      } else if (mod === 'buttress') {
+        // Sloped diagonal stepped stone flying-buttress leaning against its braced `wall` face (`v.facing`).
+        const mountDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
+        dir = mountDir;
+        const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const bodyH = Math.max(0.24, bodyTop - vBase);
+        // Ground/base plinth footing
+        slab(0, vBase, 0, 2 * wall, Math.min(0.22, bodyH * 0.28), 2 * wall, course, 0.004);
+        // 4 stepped masonry haunches rising diagonally toward the braced wall (+Z in local dir frame).
+        const steps = 4;
+        for (let s = 0; s < steps; s++) {
+          const frac = (s + 1) / steps;
+          const stepH = bodyH * frac;
+          const depth = (2 * wall) * (1 - s / (steps + 0.6));
+          const zCenter = half - depth * 0.5;
+          const wStep = 2 * wall * (0.94 - s * 0.05);
+          slab(0, vBase, zCenter, wStep, stepH, depth, s % 2 ? stone : shade(stone, 0.92), 0.004);
+          // Sloped coping cap on each step shoulder (strictly within TILE_SIZE / 2 bounds).
+          slab(0, vBase + stepH, zCenter, Math.min(2 * wall, wStep + 0.02), 0.045, depth, cap, 0.003);
+        }
+        // Central diagonal stone spur rib
+        const y0 = vBase + bodyH * 0.20;
+        const y1 = bodyTop;
+        const ribW = 0.22;
+        quad([-ribW / 2, y0, -wall * 0.85], [ribW / 2, y0, -wall * 0.85], [ribW / 2, y1, half - 0.02], [-ribW / 2, y1, half - 0.02], cap);
+        tri([-ribW / 2, y0, -wall * 0.85], [-ribW / 2, y0, half - 0.02], [-ribW / 2, y1, half - 0.02], stone);
+        tri([ribW / 2, y1, half - 0.02], [ribW / 2, y0, half - 0.02], [ribW / 2, y0, -wall * 0.85], shade(stone, 0.84));
+        dir = 2;
+      } else if (mod === 'loggia') {
+        // Colonnaded Babylonian Loggia: stone terrace floor + glazed lapis/bronze frieze +
+        // slender corner columns + bronze lattice screen on its back wall (`v.facing`).
+        const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const bodyH = Math.max(0.24, bodyTop - vBase);
+        const deckH = Math.min(0.20, bodyH * 0.28);
+        slab(cX, vBase, cZ, wX, deckH, wZ, stone, 0.004);
+        slab(cX, bodyTop - 0.14, cZ, wX, 0.14, wZ, stone, 0.004);
+        const colH = Math.max(0.14, bodyTop - 0.14 - (vBase + deckH));
+        const px = wall - 0.12;
+        const pz = wall - 0.12;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            column(sx * px, sz * pz, vBase + deckH, colH, 0.068);
+          }
+        }
+        const backDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
+        for (let d = 0; d < 4; d++) {
+          dir = d;
+          if (d === backDir) {
+            // Back wall anchor: solid stone backing + bronze lattice screen
+            slab(0, vBase + deckH, half - 0.07, 2 * wall, colH, 0.12, stone, 0.004);
+            if (colH >= 0.35) parts.screen(-wall * 0.72, vBase + deckH + 0.05, half - 0.14, wall * 1.44, colH - 0.10);
+          } else if (v.cap6 & (1 << d)) {
+            // Open panoramic side: glazed lapis & bronze frieze under entablature!
+            parts.frieze(bodyTop - 0.16, wall - 0.02, 2 * wall * 0.92, 0.11);
+          }
+        }
+        dir = 2;
       } else if (mod === 'arcade') {
         // Open vaulted gallery (single-story curved stone arches on exterior faces, never mounts a balcony).
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
@@ -398,8 +455,9 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.035, TILE_SIZE * 0.96, cap, 0.003);
       }
 
-      // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops.
-      if (openUp) {
+      // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops
+      // (skip flat plaza rim curbs on sloped `buttress` masonry so the diagonal profile reads cleanly).
+      if (openUp && mod !== 'buttress') {
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
           if (isTopPlayable && tile.waterConnections[d]) continue;
@@ -504,7 +562,9 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
     }
   }
-  slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
+  if (!(handledByVoxel3D && tile.voxelKind === 'buttress')) {
+    slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
+  }
   for (dir=0; dir<4; dir++) {
     if (handledByVoxel3D) break;
     const n = neighbors[dir];
@@ -565,7 +625,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   dir = 2;
   // The bed, temple and stair assemblies cover the inner floor.
   // Emit just the visible border and a single unbroken inset for plazas.
-  if (!pool && !channel) {
+  const isButtressTop = handledByVoxel3D && tile.voxelKind === 'buttress' && kind === 'plaza';
+  if (!pool && !channel && !isButtressTop) {
     const inset = plazaInset;
     const border = half-inset;
     for (dir=0;dir<4;dir++) {
@@ -680,7 +741,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     const facets = detail.int(4,9)*2;
     const crown = top+shaft+(links.some(Boolean) ? .25 : .12);
     loft(0,0,[[crown,.14,1,course],[crown+.09,.17,.7,trim],[crown+.19,.05,1,ivory]],facets);
-  } else if (kind === 'plaza') {
+  } else if (kind === 'plaza' && !isButtressTop) {
     // Derive every dimension from the inset, including the angular
     // clearance between petals. Keep one design across the court.
     const petals = 2*order.int(4,6);

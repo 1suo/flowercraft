@@ -21,33 +21,40 @@ export const BIT_UP = 16;
 export const BIT_DOWN = 32;
 export const HORIZ_MASK = BIT_N | BIT_E | BIT_S | BIT_W;
 
-// Explicit 6-face architectural socket alphabet:
+// Explicit 6-face architectural socket alphabet.
 export const SOCK = Object.freeze({
   AIR: 'AIR',               // open 3D void
-  WALL: 'WALL',             // solid load-bearing stone masonry (can mount balconies & spring arcades)
-  BALCONY_MNT: 'BALC_MNT',  // cantilevered balcony root — ONLY compatible with solid WALL, NEVER ARCADE!
-  ARCADE: 'ARCADE',         // open vaulted gallery face — compatible with WALL pier, ARCADE, or AIR (NEVER BALC_MNT!)
+  WALL: 'WALL',             // solid load-bearing masonry (mounts balconies, buttresses, bridges, arcades, loggias)
+  BALCONY_MNT: 'BALC_MNT',  // cantilevered balcony root — ONLY compatible with solid WALL, NEVER ARCADE or AIR
+  BUTTRESS_MNT: 'BUTT_MNT', // sloped flying-buttress root — ONLY compatible with solid WALL
+  ARCADE: 'ARCADE',         // open vaulted gallery — springs from WALL, chains with ARCADE, NEVER mounts balconies
   BRIDGE: 'BRIDGE',         // spanning arch abutment — mounts into WALL or chains with BRIDGE
+  LOGGIA_BACK: 'LOGG_BACK', // colonnaded loggia anchor — mounts onto WALL
 });
 
 // Explicit symmetric 6-face socket compatibility matrix.
-// Key architectural laws encoded directly in the WFC grammar:
-// 1. BALC_MNT <-> WALL is ALLOWED (balcony is first-class, mounted onto solid wall).
-// 2. BALC_MNT <-> ARCADE is FORBIDDEN (balconies can NEVER grow from arcades, nor arcades act as mounts).
-// 3. BALC_MNT <-> AIR is FORBIDDEN (balcony cannot float without its mounting wall).
-const SOCKET_COMPAT = Object.freeze({
+export const SOCKET_COMPAT = Object.freeze({
   [SOCK.AIR]: new Set([SOCK.AIR, SOCK.WALL, SOCK.ARCADE]),
-  [SOCK.WALL]: new Set([SOCK.AIR, SOCK.WALL, SOCK.BALCONY_MNT, SOCK.ARCADE, SOCK.BRIDGE]),
+  [SOCK.WALL]: new Set([
+    SOCK.AIR,
+    SOCK.WALL,
+    SOCK.BALCONY_MNT,
+    SOCK.BUTTRESS_MNT,
+    SOCK.ARCADE,
+    SOCK.BRIDGE,
+    SOCK.LOGGIA_BACK,
+  ]),
   [SOCK.BALCONY_MNT]: new Set([SOCK.WALL]),
+  [SOCK.BUTTRESS_MNT]: new Set([SOCK.WALL]),
   [SOCK.ARCADE]: new Set([SOCK.AIR, SOCK.WALL, SOCK.ARCADE]),
   [SOCK.BRIDGE]: new Set([SOCK.WALL, SOCK.BRIDGE]),
+  [SOCK.LOGGIA_BACK]: new Set([SOCK.WALL]),
 });
 
 export function socketsCompatible(a, b) {
   return Boolean(SOCKET_COMPAT[a]?.has(b));
 }
 
-// Rotate horizontal 4-socket tuple [N, E, S, W] clockwise by `rot` (0..3).
 function rot4(s, rot) {
   const out = [s[0], s[1], s[2], s[3]];
   for (let r = 0; r < rot; r++) {
@@ -60,7 +67,7 @@ function rot4(s, rot) {
   return out;
 }
 
-// Build the full 3D WFC module prototype library with explicit 6-face socket tuples:
+// Complete 17-prototype 3D WFC library across 7 architectural module families.
 // sockets = [N, E, S, W, UP, DOWN]
 function buildPrototypes() {
   const protos = [];
@@ -71,15 +78,15 @@ function buildPrototypes() {
     facing: 0,
     sockets: [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR],
   });
-  // 1: Solid load-bearing wall / masonry mass (mounts balconies, springs arcades & bridges)
+  // 1: Solid load-bearing wall / masonry cliff mass
   protos.push({
     id: 'wall',
     module: 'wall',
     facing: 0,
     sockets: [SOCK.WALL, SOCK.WALL, SOCK.WALL, SOCK.WALL, SOCK.WALL, SOCK.WALL],
   });
-  // 2..5: First-class cantilevered Balcony (4 orientations: facing = direction of mounting WALL)
-  // Requires AIR below (-Y), AIR above (+Y), WALL on mount side, AIR on 3 free cantilevered sides!
+  // 2..5: First-class cantilevered Balcony (facing = direction of mounting WALL)
+  // Open AIR below (-Y), AIR above (+Y), WALL on mount side, AIR on 3 free cantilevered sides.
   for (let dir = 0; dir < 4; dir++) {
     const h = [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR];
     h[dir] = SOCK.BALCONY_MNT;
@@ -90,15 +97,28 @@ function buildPrototypes() {
       sockets: [...h, SOCK.AIR, SOCK.AIR],
     });
   }
-  // 6: Vaulted Arcade gallery (open arched passage; CANNOT mount a balcony on any side!)
-  // Must rest on WALL or ground below; can carry WALL or AIR above (never stacked 3+ high blindly).
+  // 6..9: Sloped Flying Buttress (facing = direction of braced WALL)
+  // Rests on solid WALL/ground below (-Y), open AIR above (+Y), braces against WALL on `facing`,
+  // open AIR on opposite sloped face.
+  for (let dir = 0; dir < 4; dir++) {
+    const h = [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR];
+    h[dir] = SOCK.BUTTRESS_MNT;
+    protos.push({
+      id: `buttress_${dir}`,
+      module: 'buttress',
+      facing: dir,
+      sockets: [...h, SOCK.AIR, SOCK.WALL],
+    });
+  }
+  // 10: Open Vaulted Arcade gallery (cannot mount balconies, cannot stack on another arcade)
   protos.push({
     id: 'arcade',
     module: 'arcade',
     facing: 0,
     sockets: [SOCK.ARCADE, SOCK.ARCADE, SOCK.ARCADE, SOCK.ARCADE, SOCK.WALL, SOCK.WALL],
   });
-  // 7..8: Spanning Arch Bridge (E-W or N-S): AIR below (-Y), AIR above (+Y), BRIDGE abutments on opposite ends, AIR on sides!
+  // 11..12: Spanning Arch Skybridge (axis 0 = N-S span, axis 1 = E-W span)
+  // Open AIR below (-Y), AIR above (+Y), BRIDGE sockets on opposite ends, AIR on sides.
   for (let axis = 0; axis < 2; axis++) {
     const h = rot4([SOCK.BRIDGE, SOCK.AIR, SOCK.BRIDGE, SOCK.AIR], axis);
     protos.push({
@@ -108,46 +128,108 @@ function buildPrototypes() {
       sockets: [...h, SOCK.AIR, SOCK.AIR],
     });
   }
+  // 13..16: Colonnaded Loggia (facing = back WALL anchor; rests on WALL below, open sky AIR above)
+  for (let dir = 0; dir < 4; dir++) {
+    const h = [SOCK.AIR, SOCK.AIR, SOCK.AIR, SOCK.AIR];
+    h[dir] = SOCK.LOGGIA_BACK;
+    protos.push({
+      id: `loggia_${dir}`,
+      module: 'loggia',
+      facing: dir,
+      sockets: [...h, SOCK.AIR, SOCK.WALL],
+    });
+  }
   return protos;
 }
 
-const PROTOS = buildPrototypes();
+export const WFC_PROTOS = Object.freeze(buildPrototypes());
 const PROTO_AIR = 0;
 const PROTO_WALL = 1;
 const PROTO_BALCONIES = [2, 3, 4, 5];
-const PROTO_ARCADE = 6;
-const PROTO_BRIDGES = [7, 8];
+const PROTO_BUTTRESSES = [6, 7, 8, 9];
+const PROTO_ARCADE = 10;
+const PROTO_BRIDGES = [11, 12];
+const PROTO_LOGGIAS = [13, 14, 15, 16];
 
-// Precompute 6-direction prototype compatibility bitsets for fast AC-3 WFC propagation.
-const COMPAT_TABLE = PROTOS.map((pa) =>
+// Grounded modules require non-air below (-Y) when y > 0.
+const NEEDS_SOLID_BELOW = new Set(['wall', 'arcade', 'buttress', 'loggia']);
+
+// Precompute strict 6-direction prototype compatibility sets.
+export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
   DIRS_3D.map((d) => {
     const allowed = [];
-    for (let j = 0; j < PROTOS.length; j++) {
-      const pb = PROTOS[j];
+    for (let j = 0; j < WFC_PROTOS.length; j++) {
+      const pb = WFC_PROTOS[j];
       const sa = pa.sockets[d.dir];
       const sb = pb.sockets[d.opp];
-      // Prevent vertical parking-garage arcade stacks (arcade directly on arcade).
+      // 1. Socket compatibility law
+      if (!socketsCompatible(sa, sb)) continue;
+      // 2. No vertical arcade-on-arcade parking-garage stacks
       if ((d.dir === 4 || d.dir === 5) && pa.module === 'arcade' && pb.module === 'arcade') continue;
-      // Wall cannot float over air: -Y of wall must be ground (y===0) or non-air.
-      if (d.dir === 5 && pa.module === 'wall' && pb.module === 'air') continue;
-      if (d.dir === 4 && pa.module === 'air' && pb.module === 'wall') continue;
-      // Arcade cannot float over air.
-      if (d.dir === 5 && pa.module === 'arcade' && pb.module === 'air') continue;
-      if (d.dir === 4 && pa.module === 'air' && pb.module === 'arcade') continue;
-      if (socketsCompatible(sa, sb)) allowed.push(j);
+      // 3. Grounded modules cannot float directly above air
+      if (d.dir === 5 && NEEDS_SOLID_BELOW.has(pa.module) && pb.module === 'air') continue;
+      if (d.dir === 4 && pa.module === 'air' && NEEDS_SOLID_BELOW.has(pb.module)) continue;
+      // 4. Buttress and Loggia can only rest on solid wall (never on top of another buttress/loggia/balcony/bridge)
+      if (d.dir === 5 && (pa.module === 'buttress' || pa.module === 'loggia') && pb.module !== 'wall') continue;
+      if (d.dir === 4 && (pb.module === 'buttress' || pb.module === 'loggia') && pa.module !== 'wall') continue;
+      // 5. Floating cantilevers & skybridges require true empty AIR below (-Y) and above (+Y)!
+      if (d.dir === 5 && (pa.module === 'balcony' || pa.module === 'bridge') && pb.module !== 'air') continue;
+      if (d.dir === 4 && (pb.module === 'balcony' || pb.module === 'bridge') && pa.module !== 'air') continue;
+      if (d.dir === 4 && (pa.module === 'balcony' || pa.module === 'bridge') && pb.module !== 'air') continue;
+      if (d.dir === 5 && (pb.module === 'balcony' || pb.module === 'bridge') && pa.module !== 'air') continue;
+      allowed.push(j);
     }
     return new Set(allowed);
   }),
 );
 
 /**
- * True 3D fBm noise + explicit 6-face socket WFC solver.
- * - No forced flat y=0 floor: empty columns stay real open 3D void.
- * - Explicit socket compatibility matrix (`SOCKET_COMPAT`) enforces:
- *   * Balconies are first-class cantilevers that mount ONLY onto solid `wall` blocks.
- *   * Arcades can NEVER be created as a balcony's mounting element (nor stack endlessly).
- *   * Bridges span open air (`-Y` AIR) between opposite `wall` / `bridge` sockets.
- * - Converges to one single 6-connected 3D architectural structure.
+ * Verifies strict 6-face socket compatibility for every pair of adjacent cells in a collapsed 3D grid.
+ */
+export function verify3DWfcConvergence(voxels) {
+  const byKey = new Map();
+  for (const v of voxels) byKey.set(`${v.x},${v.y},${v.z}`, v);
+
+  const violations = [];
+  for (const v of voxels) {
+    const pa = WFC_PROTOS.find((p) => p.module === v.module && p.facing === (v.facing || 0)) || WFC_PROTOS[PROTO_WALL];
+    for (const d of DIRS_3D) {
+      const nx = v.x + d.dx;
+      const ny = v.y + d.dy;
+      const nz = v.z + d.dz;
+      const nb = byKey.get(`${nx},${ny},${nz}`);
+      if (!nb) {
+        // Empty neighbor is AIR; check if face is allowed to face AIR (except y===0 bottom face on grounded modules).
+        if (d.dir === 5 && v.y === 0 && NEEDS_SOLID_BELOW.has(v.module)) continue;
+        if (!socketsCompatible(pa.sockets[d.dir], SOCK.AIR)) {
+          violations.push({ at: `${v.x},${v.y},${v.z}`, module: v.module, dir: d.dir, reason: 'open_required_socket' });
+        }
+        continue;
+      }
+      const pb = WFC_PROTOS.find((p) => p.module === nb.module && p.facing === (nb.facing || 0)) || WFC_PROTOS[PROTO_WALL];
+      const pi = WFC_PROTOS.indexOf(pa);
+      const pj = WFC_PROTOS.indexOf(pb);
+      if (!COMPAT_TABLE[pi][d.dir].has(pj)) {
+        violations.push({
+          at: `${v.x},${v.y},${v.z}`,
+          module: v.module,
+          nb: `${nb.x},${nb.y},${nb.z}`,
+          nbModule: nb.module,
+          dir: d.dir,
+          reason: 'incompatible_pair',
+        });
+      }
+    }
+  }
+  return violations;
+}
+
+/**
+ * Generates a rich, strictly converged 3D architectural WFC structure across
+ * `(x, y, z)` driven by 3D fBm noise and 6-face socket propagation:
+ * - Modules: `wall`, `balcony`, `buttress`, `arcade`, `bridge`, `loggia`, `air`
+ * - Zero forced flat `y = 0` floor (empty columns remain genuine open 3D void)
+ * - 100% reciprocal 6-face socket compatibility verified after component convergence!
  */
 export function generate3DWfcStructure({
   seed = 2026,
@@ -156,7 +238,7 @@ export function generate3DWfcStructure({
   end = 5,
   levels = MAX_ELEVATION + 1,
 } = {}) {
-  const rng = new DeterministicRng(`wfc3d:${seed}:${start}:${end}`);
+  const rng = new DeterministicRng(`wfc3d-rich:${seed}:${start}:${end}`);
   const spanX = end - start + 1;
   const spanZ = end - start + 1;
   const count = spanX * levels * spanZ;
@@ -164,12 +246,12 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Sample 3D fBm density field across (x, y, z) — no flat base floor.
+  // 1. Multi-octave 3D fBm density field (sculpted 3D mass with real voids, no flat base floor).
   const density = new Float32Array(count);
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
   const oz = rng.range(2.0, 24.0);
-  const freqH = spanX <= 3 ? 0.54 : 0.44;
+  const freqH = spanX <= 3 ? 0.56 : 0.44;
   const freqV = 0.42;
   const cx = (spanX - 1) * 0.5;
   const cz = (spanZ - 1) * 0.5;
@@ -182,12 +264,12 @@ export function generate3DWfcStructure({
         const rx = (lx - cx) / Math.max(1, spanX * 0.58);
         const rz = (lz - cz) / Math.max(1, spanZ * 0.58);
         const ry = (y - cy) / Math.max(1, levels * 0.58);
-        density[idxOf(lx, y, lz)] = n - Math.hypot(rx, ry * 0.85, rz) * 0.22;
+        density[idxOf(lx, y, lz)] = n - Math.hypot(rx, ry * 0.82, rz) * 0.21;
       }
     }
   }
 
-  // 2. Build 6-neighbor adjacency table + boundary-constrained initial domains.
+  // 2. Build 6-neighbor adjacency table + boundary-legal initial WFC domains.
   const neighbors = Array.from({ length: count }, (_, id) => {
     const lx = id % spanX;
     const rem = Math.floor(id / spanX);
@@ -208,14 +290,14 @@ export function generate3DWfcStructure({
   const initDomains = neighbors.map(({ lx, y, lz }) => {
     const dom = [PROTO_AIR, PROTO_WALL];
     if (y >= 1) {
-      // Balconies can only exist if their mounting face points inside the grid.
+      // Balconies require mounting wall inside bounds.
       for (const b of PROTO_BALCONIES) {
-        const d = DIRS_3D[PROTOS[b].facing];
+        const d = DIRS_3D[WFC_PROTOS[b].facing];
         if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(b);
       }
-      // Bridges require both opposite abutment faces inside the grid.
+      // Skybridges require both opposite abutment sockets inside bounds.
       for (const br of PROTO_BRIDGES) {
-        const axis = PROTOS[br].facing;
+        const axis = WFC_PROTOS[br].facing;
         const d0 = DIRS_3D[axis];
         const d1 = DIRS_3D[axis + 2];
         if (inLocal(lx + d0.dx, y, lz + d0.dz) && inLocal(lx + d1.dx, y, lz + d1.dz)) {
@@ -223,8 +305,22 @@ export function generate3DWfcStructure({
         }
       }
     }
-    // Arcades only at y === 0..3 (vaulted ground/lower galleries, never tall parking-garage stacks).
-    if (y <= 3) dom.push(PROTO_ARCADE);
+    // Sloped flying buttresses brace walls at y = 0..3.
+    if (y <= 3) {
+      for (const bt of PROTO_BUTTRESSES) {
+        const d = DIRS_3D[WFC_PROTOS[bt].facing];
+        if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(bt);
+      }
+    }
+    // Vaulted arcades at y = 0..2 (ground & lower gallery only).
+    if (y <= 2) dom.push(PROTO_ARCADE);
+    // Colonnaded loggias at y = 1..5 backed against a wall.
+    if (y >= 1 && y <= levels - 2) {
+      for (const lg of PROTO_LOGGIAS) {
+        const d = DIRS_3D[WFC_PROTOS[lg].facing];
+        if (inLocal(lx + d.dx, y, lz + d.dz)) dom.push(lg);
+      }
+    }
     return dom;
   });
 
@@ -234,21 +330,32 @@ export function generate3DWfcStructure({
   for (let y = 0; y < levels; y++) {
     initDomains[idxOf(crownX, y, crownZ)] = [PROTO_WALL];
   }
+  // On 5x5 courts, seed a second offset structural pier so skybridges can span open air between them!
+  if (spanX >= 4) {
+    const p2x = spanX - 1 - crownX;
+    const p2z = Math.min(spanZ - 1, crownZ + rng.int(0, 1));
+    const p2h = rng.int(4, Math.min(6, levels - 1));
+    for (let y = 0; y <= p2h; y++) {
+      initDomains[idxOf(p2x, y, p2z)] = [PROTO_WALL];
+    }
+  }
 
-  // Noise-driven module preference weights.
+  // Noise-driven module weights tuned for balanced architectural variety across all 6 families.
   function protoWeight(id, pIdx) {
     const d = density[id];
     const { y } = neighbors[id];
-    const mod = PROTOS[pIdx].module;
-    if (mod === 'air') return (0.98 - d) * 1.12;
-    if (mod === 'wall') return d * (y <= 1 ? 1.05 : 0.88);
-    if (mod === 'balcony') return d > 0.36 ? (0.82 + d * 0.75) : 0.25;
-    if (mod === 'bridge') return d > 0.38 ? (0.78 + d * 0.70) : 0.18;
-    if (mod === 'arcade') return (d > 0.40 && y <= 2) ? (0.68 + d * 0.55) : 0.12;
+    const mod = WFC_PROTOS[pIdx].module;
+    if (mod === 'air') return (0.96 - d) * 1.10;
+    if (mod === 'wall') return d * (y <= 1 ? 1.02 : 0.84);
+    if (mod === 'balcony') return d > 0.34 ? (0.86 + d * 0.72) : 0.22;
+    if (mod === 'bridge') return (d > 0.34 && y >= 2 && y <= 5) ? (0.95 + d * 0.85) : 0.16;
+    if (mod === 'buttress') return (d > 0.35 && y <= 2) ? (0.82 + d * 0.65) : 0.15;
+    if (mod === 'arcade') return (d > 0.38 && y <= 2) ? (0.76 + d * 0.60) : 0.14;
+    if (mod === 'loggia') return (d > 0.36 && y >= 2) ? (0.80 + d * 0.62) : 0.15;
     return 0.1;
   }
 
-  // 3. AC-3 arc-consistency propagation + min-entropy WFC collapse with backtracking.
+  // 3. AC-3 propagation + min-entropy WFC collapse with backtracking.
   function propagate(wave) {
     const queue = [];
     for (let i = 0; i < count; i++) queue.push(i);
@@ -292,47 +399,85 @@ export function generate3DWfcStructure({
       branch[bestIdx] = [p];
       const res = solve(branch);
       if (res) return res;
-      if (++backtracks > 160) return null;
+      if (++backtracks > 200) return null;
     }
     return null;
   }
 
   let collapsed = solve(initDomains);
   if (!collapsed) {
-    collapsed = initDomains.map((dom, id) => {
-      const best = dom.slice().sort((a, b) => protoWeight(id, b) - protoWeight(id, a))[0];
-      return [best ?? PROTO_AIR];
+    // Retry with relaxed single-pier seed if backtracking hit budget.
+    const fallbackDomains = initDomains.map((dom, id) => {
+      const { lx, lz } = neighbors[id];
+      if (lx === crownX && lz === crownZ) return [PROTO_WALL];
+      return dom;
     });
+    backtracks = 0;
+    collapsed = solve(fallbackDomains);
   }
+  const chosen = collapsed
+    ? collapsed.map((d) => d[0])
+    : initDomains.map((_, id) => (neighbors[id].lx === crownX && neighbors[id].lz === crownZ ? PROTO_WALL : PROTO_AIR));
 
-  const chosen = collapsed.map((d) => d[0]);
+  // 4. Converge to the single largest 6-connected component AND iteratively repair/prune
+  //    any voxel whose required socket neighbor was removed during pruning, guaranteeing
+  //    100% strict 6-face socket satisfaction!
+  let stabilized = false;
+  let guard = 0;
+  while (!stabilized && guard++ < 16) {
+    stabilized = true;
 
-  // 4. Keep the single largest 6-connected component (converged, zero detached debris).
-  const compId = new Int32Array(count).fill(-1);
-  let bestComp = -1;
-  let bestSize = 0;
-  let nextComp = 0;
-  for (let i = 0; i < count; i++) {
-    if (chosen[i] === PROTO_AIR || compId[i] !== -1) continue;
-    const cid = nextComp++;
-    const q = [i];
-    compId[i] = cid;
+    // 4a. Keep only the single largest 6-connected component (containing crown).
+    const crownId = idxOf(crownX, 0, crownZ);
+    const reachable = new Uint8Array(count);
+    const q = [crownId];
+    reachable[crownId] = 1;
     for (let h = 0; h < q.length; h++) {
       const cur = q[h];
       for (const { nb } of neighbors[cur].list) {
-        if (chosen[nb] !== PROTO_AIR && compId[nb] === -1) {
-          compId[nb] = cid;
+        if (chosen[nb] !== PROTO_AIR && !reachable[nb]) {
+          reachable[nb] = 1;
           q.push(nb);
         }
       }
     }
-    if (q.length > bestSize) {
-      bestSize = q.length;
-      bestComp = cid;
+    for (let i = 0; i < count; i++) {
+      if (chosen[i] !== PROTO_AIR && !reachable[i]) {
+        chosen[i] = PROTO_AIR;
+        stabilized = false;
+      }
     }
-  }
-  for (let i = 0; i < count; i++) {
-    if (chosen[i] !== PROTO_AIR && compId[i] !== bestComp) chosen[i] = PROTO_AIR;
+
+    // 4b. Verify every non-air voxel against COMPAT_TABLE; prune any invalid cell to AIR.
+    for (let i = 0; i < count; i++) {
+      const pi = chosen[i];
+      if (pi === PROTO_AIR) continue;
+      const { y, list } = neighbors[i];
+      let valid = true;
+      for (const { nb, dir } of list) {
+        const pj = chosen[nb];
+        if (!COMPAT_TABLE[pi][dir].has(pj)) {
+          valid = false;
+          break;
+        }
+      }
+      // Also check out-of-bounds faces (treated as AIR except y===0 ground support).
+      if (valid) {
+        const presentDirs = new Set(list.map((e) => e.dir));
+        for (const d of DIRS_3D) {
+          if (presentDirs.has(d.dir)) continue;
+          if (d.dir === 5 && y === 0 && NEEDS_SOLID_BELOW.has(WFC_PROTOS[pi].module)) continue;
+          if (!socketsCompatible(WFC_PROTOS[pi].sockets[d.dir], SOCK.AIR)) {
+            valid = false;
+            break;
+          }
+        }
+      }
+      if (!valid) {
+        chosen[i] = PROTO_AIR;
+        stabilized = false;
+      }
+    }
   }
 
   // 5. Emit converged 3D voxels with exact 6-face sockets, reciprocal conn6, and cap6.
@@ -346,13 +491,13 @@ export function generate3DWfcStructure({
         const id = idxOf(lx, y, lz);
         const pIdx = chosen[id];
         if (pIdx === PROTO_AIR) continue;
-        const proto = PROTOS[pIdx];
+        const proto = WFC_PROTOS[pIdx];
 
         let conn6 = 0;
         for (const { nb, dir } of neighbors[id].list) {
           if (chosen[nb] !== PROTO_AIR) conn6 |= DIRS_3D[dir].bit;
         }
-        if (y === 0 && (proto.module === 'wall' || proto.module === 'arcade')) {
+        if (y === 0 && NEEDS_SOLID_BELOW.has(proto.module)) {
           conn6 |= BIT_DOWN;
         }
         const cap6 = (~conn6) & 0x3f;
@@ -378,6 +523,8 @@ export function generate3DWfcStructure({
           isTopOfColumn,
         };
         voxels.push(voxel);
+        // Any exposed top surface (open sky OR >= 2 levels of clear headroom) is emitted so
+        // playable terraces AND sloped structural buttresses all appear in the 3D scene.
         if (isTopOfColumn || airAbove >= 2) {
           playableSurfaces.push(voxel);
         }
@@ -402,7 +549,7 @@ export function generate3DWfcStructure({
 /**
  * Reconciles 3D WFC voxels with finalized playable tiles and recomputes exact
  * reciprocal 6-axis `conn6` and `cap6` bitmasks while preserving each voxel's
- * WFC `module` (`wall`, `balcony`, `arcade`, `bridge`) and `facing`.
+ * converged WFC `module` (`wall`, `balcony`, `buttress`, `arcade`, `bridge`, `loggia`).
  */
 export function sync3DVoxelsWithTiles(voxels, tiles, size = 7, levels = MAX_ELEVATION + 1) {
   const occupied = new Map();
@@ -440,7 +587,7 @@ export function sync3DVoxelsWithTiles(voxels, tiles, size = 7, levels = MAX_ELEV
         conn6 |= d.bit;
       }
     }
-    if (v.y === 0 && (v.module === 'wall' || v.module === 'arcade')) {
+    if (v.y === 0 && NEEDS_SOLID_BELOW.has(v.module)) {
       conn6 |= BIT_DOWN;
     }
     const cap6 = (~conn6) & 0x3f;

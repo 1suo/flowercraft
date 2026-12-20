@@ -234,8 +234,9 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
 
     recomputeWorldHydrology(world);
 
-    // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts!
-    const plazas = unlocked3D.filter((t) => t.blockType === 'plaza');
+    // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts
+    //    (skip sloped `buttress` masonry so plants only grow on level terraces, balconies, bridges, & loggias).
+    const plazas = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress');
     plazas.sort((a, b) => (b.irrigation + (b.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35)
       - (a.irrigation + (a.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35));
     const upperPlazas = plazas.filter((t) => t.isUpperLayer);
