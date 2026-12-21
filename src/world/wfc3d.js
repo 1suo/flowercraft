@@ -124,6 +124,7 @@ export function socketsCompatible(a, b) {
 export function matchesPatternKind(proto, kind) {
   if (kind === 'air') return proto.module === 'air';
   if (kind === 'wall') return proto.module === 'wall';
+  if (kind === 'walkable') return ['wall', 'arcade', 'platform', 'balcony', 'loggia'].includes(proto.module);
   if (kind === 'solid') return proto.module !== 'air';
   return false;
 }
@@ -318,7 +319,7 @@ function buildPrototypes() {
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.STAIR_BASE],
       pattern: [
         { dx: d.dx, dy: 1, dz: d.dz, match: 'air', label: 'uphill_landing_clear' },
-        { dx: opp.dx, dy: -1, dz: opp.dz, match: 'solid', label: 'downhill_entry_floor' },
+        { dx: opp.dx, dy: -1, dz: opp.dz, match: 'walkable', label: 'downhill_entry_floor' },
       ],
     });
   }
@@ -405,7 +406,7 @@ export function verify3DWfcConvergence(voxels) {
       const tx = v.x + pat.dx;
       const ty = v.y + pat.dy;
       const tz = v.z + pat.dz;
-      if (ty < 0 && pat.match === 'solid') continue;
+      if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
       const nb = byKey.get(`${tx},${ty},${tz}`);
       const nbProto = nb ? findProto(nb) : WFC_PROTOS[PROTO_AIR];
       if (!matchesPatternKind(nbProto, pat.match)) {
@@ -546,7 +547,7 @@ export function generate3DWfcStructure({
         const ty = y + pat.dy;
         const tz = lz + pat.dz;
         if (inLocal(tx, ty, tz)) continue;
-        if (ty < 0 && pat.match === 'solid') continue;
+        if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
         if (pat.match !== 'air') return false;
       }
       return true;
@@ -821,7 +822,7 @@ export function generate3DWfcStructure({
           const tx = lx + pat.dx;
           const ty = y + pat.dy;
           const tz = lz + pat.dz;
-          if (ty < 0 && pat.match === 'solid') continue;
+          if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
           const nbProto = inLocal(tx, ty, tz) ? WFC_PROTOS[chosen[idxOf(tx, ty, tz)]] : WFC_PROTOS[PROTO_AIR];
           if (!matchesPatternKind(nbProto, pat.match)) {
             valid = false;
@@ -830,6 +831,36 @@ export function generate3DWfcStructure({
         }
       }
       if (!valid) {
+        chosen[i] = PROTO_AIR;
+        stabilized = false;
+      }
+    }
+
+    // 4c. Structural cantilever stability: every floating `platform` MUST be anchored via
+    //     at most 2 horizontal `platform` hops to a load-bearing `wall` (never suspended only by stairs
+    //     or forming unsupported 6-tile floating islands!).
+    const wallDist = new Int8Array(count).fill(-1);
+    const wq = [];
+    for (let i = 0; i < count; i++) {
+      if (WFC_PROTOS[chosen[i]].module === 'wall') {
+        wallDist[i] = 0;
+        wq.push(i);
+      }
+    }
+    for (let h = 0; h < wq.length; h++) {
+      const cur = wq[h];
+      const dCur = wallDist[cur];
+      if (dCur >= 2) continue;
+      for (const { nb, dir } of neighbors[cur].list) {
+        if (dir >= 4) continue; // horizontal hops only
+        if (wallDist[nb] === -1 && WFC_PROTOS[chosen[nb]].module === 'platform') {
+          wallDist[nb] = dCur + 1;
+          wq.push(nb);
+        }
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      if (WFC_PROTOS[chosen[i]].module === 'platform' && wallDist[i] === -1) {
         chosen[i] = PROTO_AIR;
         stabilized = false;
       }
@@ -874,13 +905,21 @@ export function generate3DWfcStructure({
               }
             }
           }
-          // Check all 3D diagonal pattern constraints (uphill landing clear + downhill floor solid)
+          // Check all 3D diagonal pattern constraints (uphill landing clear + downhill floor walkable)
+          // AND ensure the uphill landing has >= 2 blocks of headroom (is a real playable surface, not a crawlspace!)
           if (legal) {
+            const upD = DIRS_3D[proto.facing];
+            const ux = lx + upD.dx;
+            const uz = lz + upD.dz;
+            if (inLocal(ux, y + 2, uz) && chosen[idxOf(ux, y + 2, uz)] !== PROTO_AIR) {
+              legal = false;
+            }
             for (const pat of proto.pattern) {
+              if (!legal) break;
               const tx = lx + pat.dx;
               const ty = y + pat.dy;
               const tz = lz + pat.dz;
-              if (ty < 0 && pat.match === 'solid') continue;
+              if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
               const nbProto = inLocal(tx, ty, tz) ? WFC_PROTOS[chosen[idxOf(tx, ty, tz)]] : WFC_PROTOS[PROTO_AIR];
               if (!matchesPatternKind(nbProto, pat.match)) {
                 legal = false;
@@ -933,7 +972,7 @@ export function generate3DWfcStructure({
         const tx = lx + pat.dx;
         const ty = y + pat.dy;
         const tz = lz + pat.dz;
-        if (ty < 0 && pat.match === 'solid') continue;
+        if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
         const nbProto = inLocal(tx, ty, tz) ? WFC_PROTOS[chosen[idxOf(tx, ty, tz)]] : WFC_PROTOS[PROTO_AIR];
         if (!matchesPatternKind(nbProto, pat.match)) { stillLegal = false; break; }
       }

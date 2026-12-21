@@ -286,17 +286,19 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     findWaterPath([summit], new Set([summit.index]));
     const route3D = bestPath || [summit];
 
-    // Add one scenic 1-2 tile side cascade branch off a mid-level route tile on 5x5 courts.
+    // Add a scenic multi-step cascade branch off the summit or mid-level route so vertical gardens
+    // always irrigate broadly across terraces (even when the main summit chute drops straight to y=0!).
     const wetSet = new Set(route3D.map((t) => t.index));
-    if (initialUnlockedRadius >= 2 && route3D.length >= 3) {
-      for (let bi = 1; bi < route3D.length - 1; bi++) {
-        const fork = route3D[bi];
-        const branch = stepNeighbors(fork).find(({ tile }) => !wetSet.has(tile.index) && tile.elevation <= fork.elevation && tile.elevation >= 0);
-        if (branch) {
-          wetSet.add(branch.tile.index);
-          branch.tile.blockType = branch.tile.elevation === 0 ? 'canal' : 'sluice';
-          break;
-        }
+    if (initialUnlockedRadius >= 2) {
+      let curBranch = route3D.length >= 3 ? route3D[1] : route3D[0];
+      for (let step = 0; step < 4 && curBranch; step++) {
+        const nextCand = stepNeighbors(curBranch)
+          .filter(({ tile }) => !wetSet.has(tile.index) && tile.elevation <= curBranch.elevation && tile.elevation >= 1)
+          .sort((a, b) => (b.tile.elevation - a.tile.elevation) || (rng.next() - 0.5))[0];
+        if (!nextCand) break;
+        wetSet.add(nextCand.tile.index);
+        nextCand.tile.blockType = nextCand.tile.elevation < curBranch.elevation ? 'sluice' : 'aqueduct';
+        curBranch = nextCand.tile;
       }
     }
 
@@ -313,9 +315,21 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
 
     recomputeWorldHydrology(world);
 
+    // Protect uphill & downhill landing tiles of every 3D staircase so groves/pavilions
+    // NEVER block stair entries or exits with raised planter curbs or railings!
+    const stairLandingIndices = new Set();
+    for (const st of unlocked3D) {
+      if (st.blockType !== 'stair') continue;
+      const d = CARDINAL_DIRS[st.facing & 3];
+      const upT = (colMap.get((st.z + d.dz) * size + (st.x + d.dx)) || []).find((t) => t.elevation === st.elevation);
+      const downT = (colMap.get((st.z - d.dz) * size + (st.x - d.dx)) || []).find((t) => t.elevation === st.elevation - 1);
+      if (upT) stairLandingIndices.add(upT.index);
+      if (downT) stairLandingIndices.add(downT.index);
+    }
+
     // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts
-    //    (skip sloped `buttress` masonry and `stair` runs).
-    const plazas = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress');
+    //    (skip sloped `buttress` masonry, `stair` runs, and protected stair landings!).
+    const plazas = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && !stairLandingIndices.has(t.index));
     plazas.sort((a, b) => (b.irrigation + (b.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35)
       - (a.irrigation + (a.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35));
     const upperPlazas = plazas.filter((t) => t.isUpperLayer);
@@ -332,8 +346,8 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
     for (const g of pickedGroves) g.blockType = 'grove';
 
-    // Optional pavilions on open upper/mid decks (up to 2 on 5x5 vertical courts).
-    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && !t.hasCeilingAbove);
+    // Optional pavilions on open upper/mid decks (skip protected stair landings!).
+    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && t.voxelKind !== 'platform' && !t.hasCeilingAbove && !stairLandingIndices.has(t.index));
     if (rest.length > 1) {
       rest[0].blockType = 'pavilion';
       if (initialUnlockedRadius >= 2 && rest.length > 4) {

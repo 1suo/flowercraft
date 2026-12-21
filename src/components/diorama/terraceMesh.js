@@ -409,8 +409,15 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003);
           } else {
             // Open exterior side: sleek trim fascia + consistent carved stone parapet railing
+            // (leave the edge open if a 3D staircase begins here climbing away at y + 1!)
+            const stairAtEdge = rawVoxels?.some((o) =>
+              (o.module === 'stair' || o.kind === 'stair')
+              && o.x === v.x + CARDINAL_DIRS[d].dx
+              && o.z === v.z + CARDINAL_DIRS[d].dz
+              && o.y === v.y + 1
+              && (o.facing & 3) === d);
             slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002);
-            if (openUp && (!isTopPlayable || kind === 'plaza')) {
+            if (openUp && !stairAtEdge && (!isTopPlayable || kind === 'plaza')) {
               const pTop = isTopPlayable ? top : vTop;
               slab(0, pTop - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
               slab(0, pTop + 0.12, wall - 0.04, 2 * wall * 0.96, 0.032, 0.09, ivory, 0.002);
