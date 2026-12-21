@@ -631,8 +631,8 @@ export function generate3DWfcStructure({
     const proto = WFC_PROTOS[pIdx];
     const mod = proto.module;
     const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
-    if (mod === 'air') return (1.06 - d) * 1.32;
-    if (mod === 'wall') return d * (y <= 1 ? 0.85 : 0.72);
+    if (mod === 'air') return (1.00 - d) * 1.16;
+    if (mod === 'wall') return d * (y <= 1 ? 0.90 : 0.78);
     if (mod === 'column') return 0.92 + d * 0.45;
     if (mod === 'arcade') return (d > 0.24 && y >= 1 && y <= levels - 2) ? (1.35 + d * 0.65 + (isExterior ? 0.25 : 0)) : 0.20;
     if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (2.10 + d * 0.72) : 0.28;
