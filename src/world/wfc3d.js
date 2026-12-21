@@ -91,7 +91,7 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.LOGGIA_BACK,
   ]),
   [PROFILE.WALL_MOUNT]: new Set([PROFILE.SOLID_WALL]),
-  [PROFILE.DECK_SPAN]: new Set([PROFILE.DECK_SPAN, PROFILE.SOLID_WALL, PROFILE.STAIR_UP, PROFILE.STAIR_SIDE]),
+  [PROFILE.DECK_SPAN]: new Set([PROFILE.DECK_SPAN, PROFILE.SOLID_WALL, PROFILE.STAIR_UP]),
   [PROFILE.ARCH_PASS]: new Set([
     PROFILE.EMPTY,
     PROFILE.ARCH_PASS,
@@ -101,7 +101,7 @@ export const PROFILE_CONTRACTS = Object.freeze({
   ]),
   [PROFILE.COL_OPEN]: new Set([PROFILE.EMPTY, PROFILE.COL_OPEN, PROFILE.SOLID_WALL]),
   [PROFILE.STAIR_UP]: new Set([PROFILE.SOLID_WALL, PROFILE.ARCH_PASS, PROFILE.DECK_SPAN]),
-  [PROFILE.STAIR_SIDE]: new Set([PROFILE.EMPTY, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS, PROFILE.DECK_SPAN]),
+  [PROFILE.STAIR_SIDE]: new Set([PROFILE.EMPTY, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
   [PROFILE.BUTTRESS_BACK]: new Set([PROFILE.SOLID_WALL]),
   [PROFILE.LOGGIA_BACK]: new Set([PROFILE.SOLID_WALL]),
   // Vertical contracts
@@ -382,6 +382,7 @@ export function verify3DWfcConvergence(voxels) {
   for (const v of voxels) {
     const pa = findProto(v);
     const pi = WFC_PROTOS.indexOf(pa);
+    let expected = v.y === 0 && NEEDS_SOLID_BELOW.has(pa.module) ? BIT_DOWN : 0;
 
     for (const d of DIRS_3D) {
       const nx = v.x + d.dx;
@@ -395,6 +396,7 @@ export function verify3DWfcConvergence(voxels) {
         }
         continue;
       }
+      expected |= d.bit;
       const pb = findProto(nb);
       const pj = WFC_PROTOS.indexOf(pb);
       if (!COMPAT_TABLE[pi][d.dir].has(pj)) {
@@ -409,6 +411,9 @@ export function verify3DWfcConvergence(voxels) {
       }
     }
 
+    if ((v.conn6 != null && v.conn6 !== expected) || (v.cap6 != null && v.cap6 !== (63 ^ expected))) {
+      violations.push({ at: `${v.x},${v.y},${v.z}`, reason: 'incorrect_face_masks', expected });
+    }
     for (const pat of pa.pattern || []) {
       const tx = v.x + pat.dx;
       const ty = v.y + pat.dy;
@@ -438,6 +443,9 @@ export function generate3DWfcStructure({
   end = 5,
   levels = MAX_ELEVATION + 1,
 } = {}) {
+  if (![size, start, end, levels].every(Number.isInteger) || start < 0 || end >= size || end <= start || levels < 2 || levels > MAX_ELEVATION + 1) {
+    throw new RangeError('WFC requires an in-bounds court with at least two cells per axis and supported elevations.');
+  }
   const rng = new DeterministicRng(`wfc3d-rich:${seed}:${start}:${end}`);
   const spanX = end - start + 1;
   const spanZ = end - start + 1;
@@ -486,7 +494,13 @@ export function generate3DWfcStructure({
   const caThreshold = Math.min(0.42, sortedDensity[Math.floor(count * 0.58)]);
   const caSolid = new Uint8Array(count);
   for (let i = 0; i < count; i++) caSolid[i] = density[i] >= caThreshold ? 1 : 0;
-  for (let y = 0; y < levels; y++) caSolid[idxOf(crownX, y, crownZ)] = 1;
+  function pinAnchors() {
+    for (let y = 0; y < levels; y++) {
+      caSolid[idxOf(crownX, y, crownZ)] = 1;
+      caSolid[idxOf(basinX, y, basinZ)] = y === 0 ? 1 : 0;
+    }
+  }
+  pinAnchors();
   for (let pass = 0; pass < 2; pass++) {
     const nextCa = new Uint8Array(count);
     for (let y = 0; y < levels; y++) {
@@ -505,7 +519,7 @@ export function generate3DWfcStructure({
       }
     }
     caSolid.set(nextCa);
-    for (let y = 0; y < levels; y++) caSolid[idxOf(crownX, y, crownZ)] = 1;
+    pinAnchors();
   }
   for (let y = 0; y < levels; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
@@ -630,7 +644,7 @@ export function generate3DWfcStructure({
 
   // On 5x5 courts, seed a second colonnaded pier: an arcade header at y = p2h dictating
   // open `column` shafts straight down to y = 0!
-  if (spanX >= 4) {
+  if (spanX >= 4 && levels >= 6) {
     const p2x = spanX - 1 - crownX;
     const p2z = Math.min(spanZ - 1, crownZ + rng.int(0, 1));
     if (p2x !== basinX || p2z !== basinZ) {
@@ -653,7 +667,7 @@ export function generate3DWfcStructure({
     const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
     if (mod === 'air') return (1.00 - d) * 1.16;
     if (mod === 'wall') return d * (y <= 1 ? 0.90 : 0.78);
-    if (mod === 'column') return 0.92 + d * 0.45;
+    if (mod === 'column') return 0.46 + d * 0.74;
     if (mod === 'arcade') return (d > 0.24 && y >= 1 && y <= levels - 2) ? (1.35 + d * 0.65 + (isExterior ? 0.25 : 0)) : 0.20;
     if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (2.10 + d * 0.72) : 0.28;
     if (mod === 'platform') return (y >= 1 && y <= levels - 2) ? (2.15 + d * 0.75) : 0.28;
@@ -788,8 +802,8 @@ export function generate3DWfcStructure({
   // 4. Converge to the single largest 6-connected component AND iteratively verify
   //    BOTH 6-face Profile Contracts AND 3D diagonal pattern constraints!
   let stabilized = false;
-  let guard = 0;
-  while (!stabilized && guard++ < 20) {
+  // Each changing pass removes at least one voxel, including cascading support losses.
+  while (!stabilized) {
     stabilized = true;
 
     const crownId = idxOf(crownX, 0, crownZ);

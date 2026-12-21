@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MeshStandardMaterial } from 'three';
+import { DoubleSide, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 import {
   COMPAT_TABLE,
   DIRS_3D,
@@ -10,7 +10,9 @@ import {
   WFC_PROTOS,
 } from '../../src/world/wfc3d.js';
 import { generateModularWorld } from '../../src/world/wfcGenerator.js';
-import { terraceMesh, TILE_SIZE } from '../../src/components/diorama/terraceMesh.js';
+import { EdenicaModularEcosystem } from '../../src/world/modularEcosystem.js';
+import { BLOCK_TYPES } from '../../src/world/blocks.js';
+import { terraceMesh, TILE_SIZE, BASE_FOUNDATION, TIER_HEIGHT } from '../../src/components/diorama/terraceMesh.js';
 
 const palette = Object.fromEntries(
   ['stoneMain', 'stoneCourse', 'trimFrieze', 'stoneCap', 'pillarStone', 'water', 'soil', 'palmTrunk', 'palmLeaf']
@@ -65,6 +67,8 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     }
     expect(checked).toBe(n * n * 6);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.ARCH_PASS)).toBe(false);
+    expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_SIDE)).toBe(false);
+    expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_UP)).toBe(true);
     expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.ARCH_PASS)).toBe(false);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.SOLID_WALL)).toBe(true);
     expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.SOLID_WALL)).toBe(false);
@@ -82,10 +86,10 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     expect(diagViolations.some((v) => v.reason === 'diagonal_pattern_violation' && v.rule === 'uphill_landing_clear')).toBe(true);
   });
 
-  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 9 modules (576) and all 8 playable blockTypes (72) in 3D geometry', () => {
+  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 9 modules (576) and all playable block types in 3D geometry', () => {
     const material = new MeshStandardMaterial();
     const modules = ['wall', 'column', 'balcony', 'buttress', 'arcade', 'bridge', 'platform', 'loggia', 'stair'] as const;
-    const blockTypes = ['plaza', 'grove', 'shrine', 'aqueduct', 'sluice', 'canal', 'pavilion', 'pillar'] as const;
+    const blockTypes = Object.keys(BLOCK_TYPES);
 
     const makeTestWorld = (mod: string, conn6: number, blockType: string) => {
       const cap6 = (~conn6) & 0x3f;
@@ -142,21 +146,65 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       geometry.dispose();
     };
 
-    // Exhaustive 64 masks x 7 modules = 448 3D neighborhood combinations
+    // Exhaustive 64 masks x 9 modules = 576 3D neighborhood combinations
     for (const mod of modules) {
       for (let conn6 = 0; conn6 < 64; conn6++) {
         assertCleanMesh(makeTestWorld(mod, conn6, mod === 'stair' ? 'stair' : 'plaza'));
       }
     }
 
-    // Exhaustive 7 modules x 8 playable blockTypes = 56 combinations
+    // Exhaustive module and playable block combinations
     for (const mod of modules) {
       for (const bt of blockTypes) {
         assertCleanMesh(makeTestWorld(mod, 0b101010, bt));
       }
     }
 
+    material.side = DoubleSide;
+    const top = BASE_FOUNDATION + 3 * TIER_HEIGHT;
+    for (const d of DIRS_3D.slice(0, 4)) {
+      const deck = makeTestWorld('platform', 15 ^ d.bit, 'plaza');
+      const height = (distance: number) => {
+        const mesh = terraceMesh(deck, deck.tiles[24], palette, false, material);
+        const ray = new Raycaster(new Vector3(d.dx * distance, top + 1, d.dz * distance), new Vector3(0, -1, 0));
+        const hit = ray.intersectObject(mesh)[0];
+        mesh.geometry.dispose();
+        return hit?.point.y;
+      };
+      expect(height(-TILE_SIZE / 2 + 0.01)).toBeCloseTo(top - 0.004, 4);
+      expect(height(0.52)).toBeGreaterThan(top + 0.1);
+      expect(height(0.63)).toBeLessThan(top);
+      deck.voxels.push({ x: 3 + d.dx, y: 4, z: 3 + d.dz, module: 'stair', kind: 'stair',
+        facing: d.dir, conn6: d.bit, cap6: 63 ^ d.bit });
+      expect(height(0.52)).toBeLessThan(top);
+    }
+
     material.dispose();
+  });
+
+  it('checks both masks against occupancy and supports short courts', () => {
+    const { voxels } = generate3DWfcStructure({ seed: 1, levels: 3 });
+    expect(verify3DWfcConvergence(voxels)).toEqual([]);
+    voxels[0].conn6 ^= 1;
+    voxels[0].cap6 ^= 1;
+    expect(verify3DWfcConvergence(voxels)).toContainEqual(expect.objectContaining({ reason: 'incorrect_face_masks' }));
+  });
+
+  it('restores solved columns across seeds and clears them for low relief', () => {
+    const garden = new EdenicaModularEcosystem({ seed: 42, vertical: true, initialUnlockedRadius: 2 });
+    const copy = new EdenicaModularEcosystem();
+    const snapshot = JSON.parse(JSON.stringify(garden.toSnapshot()));
+    const faces = (eco: any) => eco.world.voxels.map((v: any) =>
+      [v.x, v.y, v.z, v.protoId, v.facing, v.conn6, v.cap6].join(':')).sort();
+    for (const legacy of [false, true]) {
+      if (legacy) for (const t of snapshot.tiles) delete t.voxelColumn;
+      expect(copy.hydrateFromSnapshot(snapshot)).toBe(true);
+      expect(faces(copy)).toEqual(faces(garden));
+      expect(copy.tiles.map(t => t.voxelKind)).toEqual(garden.tiles.map(t => t.voxelKind));
+    }
+    copy.hydrateFromSnapshot(new EdenicaModularEcosystem().toSnapshot());
+    expect(copy.world.voxels).toBeUndefined();
+    expect(copy.tiles.some(t => t.voxelKind)).toBe(false);
   });
 
   it('converges strictly with zero 6-face socket violations and one connected component across 30 seeds', () => {
@@ -211,14 +259,15 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
           const below: any = byKey.get(`${v.x},${v.y - 1},${v.z}`);
           expect(below?.module).not.toBe('arcade');
         }
-        if (v.module === 'bridge') {
-          const d0 = DIRS_3D[v.facing];
-          const d1 = DIRS_3D[v.facing + 2];
-          const end0: any = byKey.get(`${v.x + d0.dx},${v.y},${v.z + d0.dz}`);
-          const end1: any = byKey.get(`${v.x + d1.dx},${v.y},${v.z + d1.dz}`);
-          expect(end0 && ['wall', 'bridge', 'platform'].includes(end0.module)).toBe(true);
-          expect(end1 && ['wall', 'bridge', 'platform'].includes(end1.module)).toBe(true);
-          expect(byKey.get(`${v.x},${v.y - 1},${v.z}`)).toBeUndefined();
+        if (v.module === 'platform' || v.module === 'balcony') {
+          expect(v.conn6).toBe(v.mountMask);
+          for (const d of DIRS_3D.slice(0, 4)) {
+            if (!(v.mountMask & d.bit)) continue;
+            const neighbor: any = byKey.get(`${v.x + d.dx},${v.y},${v.z + d.dz}`);
+            if (v.module === 'balcony') expect(neighbor.module).toBe('wall');
+            else if (neighbor.module === 'stair') expect(neighbor.facing).toBe(d.opp);
+            else expect(['wall', 'platform']).toContain(neighbor.module);
+          }
         }
       }
 

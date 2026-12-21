@@ -147,7 +147,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     const last = rings[rings.length - 1];
     for (let i = 1; i < prev.length - 1; i++) tri(prev[0], prev[i], prev[i+1], last[3]);
   }
-  function slab(u, y, v, w, h, d, tint, bevel = 0.012) {
+  function slab(u, y, v, w, h, d, tint, bevel = 0.012, closeBottom = false) {
     // Tiny bevels are subpixel. Keep the top and four visible sides only.
     if (bevel <= .005) {
       const corners = [[-1,-1],[-1,1],[1,1],[1,-1]];
@@ -157,6 +157,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         const j=(i+1)%4;
         quad(low[i],low[j],high[j],high[i],tint);
       }
+      if (closeBottom) quad(...low.reverse(), shade(tint, 0.68));
       quad(...high,shade(tint,1.08));
       return;
     }
@@ -339,15 +340,20 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       const cX = (eE - eW) / 2;
       const cZ = (eS - eN) / 2;
 
+      const floatingDeck = mod === 'bridge' || mod === 'platform';
+      const stairEntry = (d) => rawVoxels.some((o) =>
+        (o.module || o.kind) === 'stair' && o.y === v.y + 1 && (o.facing & 3) === d
+        && o.x === v.x + CARDINAL_DIRS[d].dx && o.z === v.z + CARDINAL_DIRS[d].dz);
+
       if (mod === 'balcony') {
         // First-class cantilevered balcony: projects ONLY from its mounting `wall` face (`v.facing`),
         // with tapered corbel belly and heavy stone bracket ribs seated cleanly into that wall!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
         const deckH = Math.min(0.38, Math.max(0.24, (vTop - vBase) * 0.44));
         const deckBot = Math.max(vBase, deckTop - deckH);
-        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
-        slab(cX * 0.85, deckBot - 0.11, cZ * 0.85, Math.min(wX, TILE_SIZE * 0.84), 0.11, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004);
-        slab(cX * 0.65, deckBot - 0.21, cZ * 0.65, Math.min(wX, TILE_SIZE * 0.62), 0.10, Math.min(wZ, TILE_SIZE * 0.62), shade(course, 0.66), 0.004);
+        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004, true);
+        slab(cX * 0.85, deckBot - 0.11, cZ * 0.85, Math.min(wX, TILE_SIZE * 0.84), 0.11, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004, true);
+        slab(cX * 0.65, deckBot - 0.21, cZ * 0.65, Math.min(wX, TILE_SIZE * 0.62), 0.10, Math.min(wZ, TILE_SIZE * 0.62), shade(course, 0.66), 0.004, true);
         // Diagonal stone corbel brackets seated into EVERY connected horizontal mounting wall face
         // (supports both 1-wall cantilevered balconies and 2-wall corner hanging balconies!).
         for (let d = 0; d < 4; d++) {
@@ -358,13 +364,13 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             const yTop = deckBot - 0.02;
             const yBot = deckBot - bDrop;
             const bw = bx === 0 ? 0.13 : 0.10;
-            const zWall = half - 0.01;
+            const zWall = half;
             const zOut = -wall * 0.36;
             quad([bx - bw / 2, yTop, zOut], [bx + bw / 2, yTop, zOut], [bx + bw / 2, yBot, zWall], [bx - bw / 2, yBot, zWall], shade(course, 0.58));
             tri([bx - bw / 2, yTop, zOut], [bx - bw / 2, yBot, zWall], [bx - bw / 2, yTop, zWall], stone);
             tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.82));
           }
-          slab(0, deckBot - bDrop, half - 0.07, 2 * wall, bDrop, 0.12, course, 0.003);
+          slab(0, deckBot - bDrop, half - 0.06, 2 * wall, bDrop, 0.12, course, 0.003, true);
         }
         dir = 2;
       } else if (mod === 'column') {
@@ -401,34 +407,28 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           }
         }
         dir = 2;
-      } else if (mod === 'bridge' || mod === 'platform') {
+      } else if (floatingDeck) {
         // Sleek floating hanging platform / chainable skybridge over open air (-Y EMPTY)!
         // Distinct from arcades: inverted-stepped stone keel + bronze tie-beams underneath,
         // flush deck continuation on connected sides, carved stone parapets on OPEN_AIR sides!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
         const deckH = 0.20;
         const deckBot = Math.max(vBase, deckTop - deckH);
-        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
+        slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004, true);
         // Sculpted floating underside keel + warm bronze cross-beams (zero dangling arcade arches!)
-        slab(cX * 0.8, deckBot - 0.09, cZ * 0.8, Math.min(wX, TILE_SIZE * 0.82), 0.09, Math.min(wZ, TILE_SIZE * 0.82), course, 0.004);
-        slab(0, deckBot - 0.15, 0, Math.min(wX, TILE_SIZE * 0.58), 0.06, Math.min(wZ, TILE_SIZE * 0.58), shade(course, 0.68), 0.003);
+        slab(cX * 0.8, deckBot - 0.09, cZ * 0.8, Math.min(wX, TILE_SIZE * 0.82), 0.09, Math.min(wZ, TILE_SIZE * 0.82), course, 0.004, true);
+        slab(0, deckBot - 0.15, 0, Math.min(wX, TILE_SIZE * 0.58), 0.06, Math.min(wZ, TILE_SIZE * 0.58), shade(course, 0.68), 0.003, true);
         for (const d of [0, 1, 2, 3]) {
           dir = d;
           if (v.conn6 & (1 << d)) {
             // Connected DECK_SPAN / wall edge: under-deck bronze tie-beam & corbel ledger
-            slab(0, deckBot - 0.075, half - 0.05, 2 * wall * 0.78, 0.07, 0.10, trim, 0.002);
-            slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003);
+            slab(0, deckBot - 0.075, half - 0.05, 2 * wall * 0.78, 0.07, 0.10, trim, 0.002, true);
+            slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003, true);
           } else {
             // Open exterior side: sleek trim fascia + consistent carved stone parapet railing
             // (leave the edge open if a 3D staircase begins here climbing away at y + 1!)
-            const stairAtEdge = rawVoxels?.some((o) =>
-              (o.module === 'stair' || o.kind === 'stair')
-              && o.x === v.x + CARDINAL_DIRS[d].dx
-              && o.z === v.z + CARDINAL_DIRS[d].dz
-              && o.y === v.y + 1
-              && (o.facing & 3) === d);
-            slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002);
-            if (openUp && !stairAtEdge && (!isTopPlayable || kind === 'plaza')) {
+            slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002, true);
+            if (openUp && !stairEntry(d) && (!isTopPlayable || kind === 'plaza')) {
               const pTop = isTopPlayable ? top : vTop;
               slab(0, pTop - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
               slab(0, pTop + 0.12, wall - 0.04, 2 * wall * 0.96, 0.032, 0.09, ivory, 0.002);
@@ -438,12 +438,12 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             }
           }
         }
-        // Consistent clean flagstone paving on every open floating platform (no flat vs striped mismatch!)
-        if (openUp && (!isTopPlayable || kind === 'plaza')) {
-          const pTop = isTopPlayable ? top : vTop;
-          dir = (v.facing & 1);
+        // A continuous bed supports the pavers right up to each shared seam.
+        if (openUp && isTopPlayable && kind === 'plaza') {
+          dir = v.facing & 1;
+          const pitch = TILE_SIZE / 5;
           for (let p = -2; p <= 2; p++) {
-            slab(0, pTop - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
+            slab(0, top - 0.032, p * pitch, TILE_SIZE - 0.004, 0.025, pitch - 0.006, p % 2 ? cap : stone, 0.003);
           }
         }
         dir = 2;
@@ -561,7 +561,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         const bodyH = Math.max(0.24, bodyTop - vBase);
         const deckH = Math.min(0.20, bodyH * 0.28);
         slab(cX, vBase, cZ, wX, deckH, wZ, stone, 0.004);
-        slab(cX, bodyTop - 0.14, cZ, wX, 0.14, wZ, stone, 0.004);
+        slab(cX, bodyTop - 0.14, cZ, wX, 0.14, wZ, stone, 0.004, true);
         const colH = Math.max(0.14, bodyTop - 0.14 - (vBase + deckH));
         const px = wall - 0.12;
         const pz = wall - 0.12;
@@ -575,7 +575,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           dir = d;
           if (d === backDir) {
             // Back wall anchor: solid stone backing + bronze lattice screen
-            slab(0, vBase + deckH, half - 0.07, 2 * wall, colH, 0.12, stone, 0.004);
+            slab(0, vBase + deckH, half - 0.06, 2 * wall, colH, 0.12, stone, 0.004);
             if (colH >= 0.35) parts.screen(-wall * 0.72, vBase + deckH + 0.05, half - 0.14, wall * 1.44, colH - 0.10);
           } else if (v.cap6 & (1 << d)) {
             // Open panoramic side: glazed lapis & bronze frieze under entablature!
@@ -588,7 +588,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
         const slabH = 0.18;
         const slabY = deckTop - slabH;
-        slab(cX, slabY, cZ, wX, slabH, wZ, stone, 0.004);
+        slab(cX, slabY, cZ, wX, slabH, wZ, stone, 0.004, true);
         const pierW = 0.22;
         const px = wall - pierW * 0.5;
         const pz = wall - pierW * 0.5;
@@ -608,7 +608,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             // Interior connected face: open passage with stone tie-lintel + engaged pilaster responds.
             slab(0, slabY - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.8, course, 0.003);
             for (const sx of [-1, 1]) {
-              slab(sx * (wall - pierW * 0.5), vBase, half - 0.05, pierW, bodyH, 0.09, course, 0.003);
+              slab(sx * (wall - pierW * 0.5), vBase, half - 0.045, pierW, bodyH, 0.09, course, 0.003);
             }
           }
         }
@@ -671,10 +671,10 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           dir = d;
           slab(0, vTop - 0.14, wall, 2 * wall, 0.05, 0.055, trim);
           slab(0, vTop - 0.085, wall, 2 * wall, 0.065, 0.085, cap);
-          if (isTopPlayable && !pool && !channel && neighbors[d]?.blockType !== 'stair') {
+          if (isTopPlayable && !pool && !channel && !floatingDeck && !stairEntry(d)) {
             const depth = curb;
-            const exposed = nb => !nb || (nb.elevation < elevation && nb.blockType !== 'stair');
-            const inset = exposed(neighbors[(d + 1) % 4]) ? depth : 0;
+            const next = (d + 1) % 4;
+            const inset = (v.cap6 & (1 << next)) && !stairEntry(next) ? depth : 0;
             slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.082, depth, stone, 0.004);
             slab(inset / 2, top + 0.074, half - depth / 2, TILE_SIZE - inset, 0.022, depth, cap, 0.004);
           }
@@ -769,9 +769,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
     }
   }
-  const isSculpted3DTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair');
+  const surfaceVoxel = colVoxels?.find(v => v.y === elevation);
+  const surfaceKind = surfaceVoxel?.module || surfaceVoxel?.kind || tile.voxelKind;
+  const isSculpted3DTop = handledByVoxel3D && (surfaceKind === 'buttress' || surfaceKind === 'stair');
   if (!isSculpted3DTop) {
-    slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004);
+    slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004,handledByVoxel3D);
   }
   for (dir=0; dir<4; dir++) {
     if (handledByVoxel3D) break;
@@ -833,8 +835,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   dir = 2;
   // The bed, temple and stair assemblies cover the inner floor.
   // Emit just the visible border and a single unbroken inset for plazas.
-  const isButtressTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair' || tile.voxelKind === 'bridge' || tile.voxelKind === 'platform') && kind === 'plaza';
-  if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && tile.voxelKind === 'stair')) {
+  const isButtressTop = handledByVoxel3D && (surfaceKind === 'buttress' || surfaceKind === 'stair' || surfaceKind === 'bridge' || surfaceKind === 'platform') && kind === 'plaza';
+  if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && surfaceKind === 'stair')) {
     const inset = plazaInset;
     const border = half-inset;
     for (dir=0;dir<4;dir++) {
@@ -1018,7 +1020,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     }
     finish = 0;
-  } else if (stair && !(handledByVoxel3D && tile.voxelKind === 'stair')) {
+  } else if (stair && !(handledByVoxel3D && surfaceKind === 'stair')) {
     dir=tile.facing;
     const back=neighbors[(dir+2)%4];
 

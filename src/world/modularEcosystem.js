@@ -14,9 +14,55 @@ import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSe
 import { getBlockDef, MAX_ELEVATION } from './blocks.js';
 import { buildGroveEnvironmentColliders } from './environmentColliders.js';
 import { hydrateHives, serializeHives, stepPollinators, syncHives } from './pollinators.js';
+import { sync3DVoxelsWithTiles, verify3DWfcConvergence, WFC_PROTOS } from './wfc3d.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
 
 export const GROVE_LEDGE_RADIUS = 0.86;
+
+function restoreArchitecture(world, savedTiles) {
+  delete world.voxels;
+  for (const tile of world.tiles) {
+    delete tile.voxelKind;
+    delete tile.conn6;
+    delete tile.cap6;
+  }
+  if (!world.vertical) return;
+
+  const voxels = [];
+  for (const tile of world.tiles.slice(0, world.size ** 2)) {
+    const column = savedTiles[tile.index]?.voxelColumn;
+    if (!tile.unlocked || !Array.isArray(column)) continue;
+    for (let y = 0; y <= MAX_ELEVATION; y++) {
+      if (column[y] == null) continue;
+      const proto = WFC_PROTOS.find(p => p.id === column[y]);
+      if (!proto || proto.module === 'air') return;
+      voxels.push({ x: tile.x, z: tile.z, y, protoId: proto.id,
+        module: proto.module, facing: proto.facing, mountMask: proto.mountMask });
+    }
+  }
+  if (voxels.length) {
+    if (verify3DWfcConvergence(voxels).length) return;
+    world.voxels = sync3DVoxelsWithTiles(voxels, []);
+  } else {
+    // Older saves only identify playable surfaces. Never overlay a different seed layout.
+    for (const initialUnlockedRadius of [1, 2]) {
+      const candidate = generateModularWorld({ seed: world.seed, vertical: true, initialUnlockedRadius });
+      if (candidate.tiles.length !== world.tiles.length) continue;
+      if (!candidate.tiles.every((t, i) => {
+        const saved = world.tiles[i];
+        return t.unlocked === saved.unlocked && (!t.unlocked ||
+          (t.x === saved.x && t.z === saved.z && t.elevation === saved.elevation));
+      })) continue;
+      world.voxels = candidate.voxels;
+      break;
+    }
+  }
+  for (const tile of world.tiles) {
+    if (!tile.unlocked) continue;
+    const v = world.voxels?.find(v => v.x === tile.x && v.z === tile.z && v.y === tile.elevation);
+    if (v) Object.assign(tile, { voxelKind: v.module, conn6: v.conn6, cap6: v.cap6 });
+  }
+}
 
 function blendShrineContexts(weightedEntries) {
   if (!weightedEntries.length) return normalizeContext(BABYLON_AQUEDUCT_PRESETS[0]);
@@ -844,6 +890,12 @@ export class EdenicaModularEcosystem {
 
   toSnapshot({ includeCoordinates = true } = {}) {
     this._flushPendingSeason();
+    const columns = new Map();
+    for (const v of this.world.voxels || []) {
+      const index = v.z * this.size + v.x;
+      if (!columns.has(index)) columns.set(index, []);
+      columns.get(index)[v.y] = v.protoId;
+    }
     return {
       version: 'edenica-modular-1',
       seed: this.seed,
@@ -864,6 +916,7 @@ export class EdenicaModularEcosystem {
         blockType: t.blockType,
         facing: t.facing,
         unlocked: t.unlocked,
+        ...(columns.has(t.index) ? { voxelColumn: columns.get(t.index) } : {}),
         ...(t.isUpperLayer ? { isUpperLayer: true } : {}),
         ...(t.hasCeilingAbove ? { hasCeilingAbove: true } : {}),
       })),
@@ -887,6 +940,7 @@ export class EdenicaModularEcosystem {
     if (snap.tiles.length < baseCount) return false;
 
     this.seed = Number.isFinite(Number(snap.seed)) ? Number(snap.seed) : 2026;
+    this.world.seed = this.seed;
     this.world.vertical = snap.vertical === true;
     this.season = Math.max(0, Number(snap.season) || 0);
     this.naturalSelectionEnabled = snap.naturalSelectionEnabled !== false;
@@ -921,6 +975,7 @@ export class EdenicaModularEcosystem {
       }
     }
 
+    restoreArchitecture(this.world, snap.tiles);
     recomputeWorldHydrology(this.world);
     this.shrineContexts.clear();
     if (Array.isArray(snap.shrines)) {
