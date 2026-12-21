@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Merge layout controls and restore stacked courts
+*** Agent Notes
+    [2026-12-21] Remove the relief selector and solve galleries above playable lower courts
+    Files changed: src/components/{hud/GardenOverlay,diorama/BabylonDiorama}.vue, src/store/index.js, src/world/{wfc3d,wfcGenerator}.js, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: system, components, HUD, diorama, store, world and MVP READMEs
+    Notes: Seed selects the tier range. Preserve legacy saves, purchased coordinates and both surfaces after expansion. Checked isolated renders and release tests.
+
 ** WAITING Unify layout shuffles, batch expansion and screen workflows
 *** Agent Notes
     [2026-12-21] Preserve purchased land across both heights and simplify chapter actions across Garden, Lab and Lineage

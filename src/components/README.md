@@ -2,7 +2,7 @@
 
 Lab displays the selected cell’s turgor. Lab and the garden own their [idle compute workers](../flower/README.md).
 
-[GardenOverlay](hud/README.md) shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. Build leaves planted beds available for height edits. Layouts previews low and vertical relief.
+[GardenOverlay](hud/README.md) shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. Build leaves planted beds available for height edits. Layouts previews a single seed-driven 3D garden.
 
 ## Garden
 

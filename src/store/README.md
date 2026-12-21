@@ -1,6 +1,6 @@
 # State Management (`src/store/`)
 
-New gardens start in Cultivation with the overview visible. previewLayout preserves the vertical flag across shuffles and transfers the preview world on acceptance. showCare selects a living specimen. tendPlant spends eight Flora and credits plantsTended only after uptake succeeds.
+New gardens start in Cultivation with the overview visible. previewLayout takes a seed and transfers the preview world on acceptance. showCare selects a living specimen. tendPlant spends eight Flora and credits plantsTended only after uptake succeeds.
 
 ## Overview
 Provides the unified **Edenica** Pinia store (`index.js`), durable `IndexedDB` + quota-safe `localStorage` session persistence (`localPersistence.js`), theme and CJM screen navigation state (`uiStore.js`), and the generated TON DNA Store v5 contract ABI (`DnaStore_DnaStore.ts`).
@@ -40,6 +40,6 @@ Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves
 
 ## Layout ownership
 
-`previewLayout` builds an isolated 7×7 [world](../world/README.md) using the current base parcel indices, minimum bed count, seed and height mode. Cancel discards it. `generateNewProceduralWorld` adopts the exact preview after checking plant capacity. Regeneration replaces buildings and retains parcel ownership.
+`previewLayout` builds an isolated 7×7 [world](../world/README.md) using the current base parcel indices, minimum bed count and seed. Cancel discards it. `generateNewProceduralWorld` adopts the exact preview after checking plant capacity. Regeneration replaces buildings and retains parcel ownership.
 
 `expansionPlan` reacts to balance and simulation changes. The [build overlay](../components/hud/README.md) displays its count and combined price. `autoExpand` buys one affordable boundary batch, increments chapter progress per parcel, and saves once. Manual unlocking remains available. A combined unlock and build checks both costs before spending.
