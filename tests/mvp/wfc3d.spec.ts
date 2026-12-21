@@ -289,6 +289,34 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     expect(multiLayerSeeds).toBeGreaterThan(15);
   });
 
+  it('keeps arcade and column bays balanced against walls and hanging decks across parcel layouts', () => {
+    const parcels5x5 = new Set<number>();
+    for (let z = 1; z <= 5; z++) {
+      for (let x = 1; x <= 5; x++) parcels5x5.add(z * 7 + x);
+    }
+    let totalOwned = 0;
+    let totalArcadeCol = 0;
+    let totalPlayable = 0;
+    let totalHangingPlayable = 0;
+
+    for (let seed = 1; seed <= 15; seed++) {
+      const world = generateModularWorld({ seed, parcels: parcels5x5 });
+      expect(verify3DWfcConvergence(world.voxels)).toEqual([]);
+      for (const v of world.voxels as any[]) {
+        totalOwned++;
+        if (v.module === 'arcade' || v.module === 'column') totalArcadeCol++;
+      }
+      for (const t of world.tiles as any[]) {
+        if (!t.unlocked) continue;
+        totalPlayable++;
+        if (t.voxelKind === 'platform' || t.voxelKind === 'balcony') totalHangingPlayable++;
+      }
+    }
+
+    expect(totalArcadeCol / totalOwned).toBeLessThan(0.32);
+    expect(totalHangingPlayable / totalPlayable).toBeGreaterThan(0.22);
+  });
+
   it('builds finite, in-bounds 3D geometry, preserves pure 3D WFC convergence, and connects summit-to-basin hydrology', () => {
     const material = new MeshStandardMaterial();
     let totalWaterTiles = 0;
