@@ -335,7 +335,8 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     });
 
     if (!compact) {
-      const targetWet = Math.min(wetLimit, rng.int(6, 8));
+      const scaledTarget = Math.max(6, Math.min(14, Math.round(unlocked3D.length * 0.17) + rng.int(0, 2)));
+      const targetWet = Math.min(wetLimit, scaledTarget);
       while (wetList.length < targetWet) {
         let bestCand = null;
         let bestScore = -1;
@@ -350,7 +351,16 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
               const dy = Math.abs(other.elevation - tile.elevation);
               if (dist <= 1.5 && dy <= 3) dryAdj++;
             }
-            const score = dryAdj * 2.0 + (tile.elevation === src.elevation ? 0.6 : 0.9) + rng.next() * 0.25;
+            // Prefer branching into distinct sides of the 3D court with visible waterfall drops
+            let minOtherWetDist = Infinity;
+            for (const w of wetList) {
+              if (w.index === src.index) continue;
+              const d = Math.hypot(w.x - tile.x, w.z - tile.z);
+              if (d < minOtherWetDist) minOtherWetDist = d;
+            }
+            const spreadBonus = minOtherWetDist >= 1.5 ? 0.85 : 0;
+            const dropBonus = tile.elevation < src.elevation ? 1.15 : 0.55;
+            const score = dryAdj * 2.0 + dropBonus + spreadBonus + rng.next() * 0.25;
             if (score > bestScore) {
               bestScore = score;
               bestCand = { src, tile };
@@ -383,8 +393,16 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     const pickedGroves = plazas.slice(0, Math.max(minimumGroves, desiredGroves));
     for (const g of pickedGroves) g.blockType = 'grove';
 
-    // Optional pavilions on open upper/mid decks (skip protected stair landings!).
-    const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && t.voxelKind !== 'platform' && !t.hasCeilingAbove && !stairLandingIndices.has(t.index));
+    // Optional pavilions on scenic open upper/mid overlooks (skip protected stair landings!).
+    const rest = unlocked3D
+      .filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && t.voxelKind !== 'platform' && !t.hasCeilingAbove && !stairLandingIndices.has(t.index))
+      .map((t) => {
+        const nearWater = wetList.some((w) => Math.hypot(w.x - t.x, w.z - t.z) <= 1.5);
+        const vantageBonus = (t.voxelKind === 'loggia' || t.voxelKind === 'balcony' || t.voxelKind === 'arcade') ? 1.5 : 0;
+        return { t, score: t.elevation * 0.6 + (nearWater ? 1.2 : 0) + vantageBonus + rng.next() * 0.3 };
+      })
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.t);
     if (rest.length > 1) {
       rest[0].blockType = 'pavilion';
       if (!compact && rest.length > 4) {
