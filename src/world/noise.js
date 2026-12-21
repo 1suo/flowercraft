@@ -142,7 +142,7 @@ export function generateSteppedElevationGrid(size = 7, seed = 2026) {
       const nz = z / Math.max(1, size - 1);
       // Acropolis rises toward (nx=0, nz=0) and descends toward the front river basin (nx=1, nz=1)
       const acropolisSlope = 1 - (nx * 0.52 + nz * 0.48);
-      const organicNoise = fbm2D(seedUint, x * 0.42 + 3.1, z * 0.42 + 7.7, 3);
+      const organicNoise = fbm2D(seedUint, x * 0.24 + 3.1, z * 0.24 + 7.7, 2, 2.0, 0.45);
       const blended = acropolisSlope * 0.72 + organicNoise * 0.28;
 
       let tier = 0;
