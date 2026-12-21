@@ -48,31 +48,15 @@
             />
             <EdenicaEmblem :size="112" class="relative drop-shadow-lg" />
           </div>
-          <div class="text-center space-y-1">
-            <div class="ed-brand-title text-[36px] leading-none">
-              Edenica
-            </div>
-            <div class="text-[11px] font-semibold tracking-[0.18em] uppercase" style="color: var(--ed-text-muted)">
-              Neo-Mesopotamian Garden
-            </div>
+          <div class="ed-brand-title text-[32px] leading-none">
+            Edenica
           </div>
-          <!-- Stepped Gold Filigree Bar (matches Ref 1 & 2) -->
-          <div class="relative w-full max-w-[290px] flex items-center justify-center">
-            <div class="h-px flex-1" style="background: var(--ed-border-strong)" />
-            <div
-              class="ed-btn-gold px-5 py-2 text-[11px] tracking-[0.14em] uppercase rounded-[4px]"
-              style="box-shadow: inset 0 0 0 2px var(--ed-surface-solid), inset 0 0 0 3px var(--ed-border-strong)"
-            >
-              Terrace // Level 0{{ store.sanctuaryLevel }}
-            </div>
-            <div class="h-px flex-1" style="background: var(--ed-border-strong)" />
-          </div>
-          <div class="w-60 space-y-2 text-center">
+          <div class="w-56 space-y-2 text-center">
             <div class="h-1.5 w-full overflow-hidden rounded-full border" style="background: var(--ed-card-muted); border-color: var(--ed-border-strong)">
               <div class="ed-loading-bar h-full w-1/2 rounded-full" />
             </div>
-            <div class="text-[10px] font-semibold tracking-[0.1em] uppercase" style="color: var(--ed-text-muted)">
-              {{ store.loadingMessage || 'Open-Ended Evolution · Mesh Ontogenesis' }}
+            <div class="text-[11px] font-medium" style="color: var(--ed-text-muted)">
+              {{ store.loadingMessage || 'Loading…' }}
             </div>
           </div>
         </div>

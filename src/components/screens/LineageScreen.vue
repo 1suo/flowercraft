@@ -5,7 +5,7 @@
   >
     <div class="mx-auto max-w-3xl p-4 sm:p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h1 class="ed-title">Botanical Ledger <span style="color: var(--ed-text-muted)">//</span> Lineage</h1>
+        <h1 class="ed-title">Lineage</h1>
         <button v-if="tab === 'specimens'" class="ed-btn" :aria-expanded="importOpen" @click="importOpen = !importOpen">
           {{ importOpen ? 'Cancel' : 'Import seed' }}
         </button>

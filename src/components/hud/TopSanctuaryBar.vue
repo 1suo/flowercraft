@@ -7,7 +7,7 @@
           <EdenicaEmblem :size="22" />
           <span class="text-[12px] sm:text-[13px] font-bold tracking-[0.12em] uppercase truncate" style="color: var(--ed-text)">
             Edenica
-            <span class="font-mono-num" style="color: var(--ed-gold)">· LVL 0{{ store.sanctuaryLevel }}</span>
+            <span class="font-mono-num" style="color: var(--ed-gold)">· Lv {{ store.sanctuaryLevel }}</span>
           </span>
         </div>
 
@@ -121,7 +121,7 @@
             >
               <span>Theme</span>
               <span style="color: var(--ed-gold)">
-                {{ uiStore.theme === 'light' ? 'Light · Alabaster' : 'Dark · Obsidian' }}
+                {{ uiStore.theme === 'light' ? 'Light' : 'Dark' }}
               </span>
             </button>
 
@@ -241,7 +241,7 @@
           </svg>
           <div class="text-center leading-none">
             <div class="text-[10px] font-bold font-mono-num">{{ biomeHealthPct }}%</div>
-            <div class="text-[6.5px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">Biome</div>
+            <div class="text-[6.5px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">Water</div>
           </div>
         </div>
       </div>

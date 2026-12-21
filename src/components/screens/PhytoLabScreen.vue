@@ -5,7 +5,7 @@
   >
     <div class="mx-auto max-w-6xl lg:h-full flex flex-col gap-3 p-3 sm:p-5">
       <div class="flex items-center justify-between gap-3">
-        <h1 class="ed-title">Mesh Ontogenesis <span style="color: var(--ed-text-muted)">//</span> Plant Lab</h1>
+        <h1 class="ed-title">Plant lab</h1>
         <div class="ed-tabs">
           <button :aria-pressed="!breeding" @click="store.labMode = 'ontogenesis'">Grow</button>
           <button :aria-pressed="breeding" @click="switchToBreedingMode">Breed</button>

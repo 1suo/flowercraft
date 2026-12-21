@@ -56,7 +56,6 @@
       <div class="flex items-center justify-between gap-2">
         <div class="text-xs font-bold tracking-[0.06em]">
           Terrace {{ romanTier(tile.elevation) }}
-          <span class="font-mono-num font-semibold" style="color: var(--ed-text-muted)">// +{{ tile.elevation * 6 }}m</span>
         </div>
         <span
           v-if="tile.unlocked"
@@ -253,12 +252,6 @@
           vector-effect="non-scaling-stroke"
         />
       </svg>
-
-      <div class="text-center mb-1.5">
-        <div class="text-[11px] font-bold tracking-[0.16em] uppercase" style="color: var(--ed-text)">
-          Build Architecture
-        </div>
-      </div>
 
       <div class="mb-2 flex items-center justify-between gap-2 text-xs border-b pb-2" style="border-color: var(--ed-border)">
         <div class="flex items-center gap-1.5">
