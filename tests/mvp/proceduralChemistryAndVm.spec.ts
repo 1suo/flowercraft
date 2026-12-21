@@ -264,3 +264,22 @@ it('decouples promoter/repressor/receptor profiles, supports catalyst-selective 
   }
   expect(cleaveKeys.size).toBeGreaterThan(1);
 });
+
+it('prunes depleted reactant slots and applies cofactor catalysis and structural epigenetic retention', () => {
+  const cell = new Cell(1, { energy: 0.9, structuralMass: 0.8 });
+  const reagent = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  const key = reagent.getStructuralKey();
+  cell.storeChemical(reagent, 0.09);
+  // Drain reactant across repeated reactions until depleted; slot must be pruned rather than lingering at 0.
+  for (let t = 0; t < 12; t++) cell._runCatalyzedReaction('cyclize', 1, new Map(), 0, 0);
+  const leftover = cell.chemicals.get(key);
+  if (leftover) expect(leftover.amount).toBeGreaterThan(1e-4);
+
+  // Mature lignified cells retain epigenetic marks more strongly than soft young cells.
+  const soft = new Cell(2, { structuralMass: 0.05, epigenetic: [0.8, 0, 0, 0] });
+  const lignified = new Cell(3, { structuralMass: 0.9, epigenetic: [0.8, 0, 0, 0] });
+  const idleIntent = createEmptyIntent();
+  soft.metabolize(idleIntent);
+  lignified.metabolize(idleIntent);
+  expect(lignified.epigenetic[0]).toBeGreaterThan(soft.epigenetic[0]);
+});

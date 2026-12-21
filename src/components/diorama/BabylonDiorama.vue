@@ -517,11 +517,16 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       continue;
     }
 
-    const buffers = slot.flower.toRenderBuffers(lerp);
-    slot.flower.physics.displayProgress = growthEase(lerp);
     let geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
-    if (!posAttr || posAttr.array.length !== buffers.positions.length) {
+    const colAttr = geo.getAttribute('color');
+    const expectedLen = slot.flower.hypergraph.faceCount * 9;
+    const canReuse = Boolean(posAttr && colAttr && posAttr.array.length === expectedLen);
+    const buffers = canReuse
+      ? slot.flower.toRenderBuffers(lerp, { positions: posAttr.array, colors: colAttr.array })
+      : slot.flower.toRenderBuffers(lerp);
+    slot.flower.physics.displayProgress = growthEase(lerp);
+    if (!canReuse) {
       // Allocate a fresh BufferGeometry on topology growth so WebGL2 main +
       // shadow VAOs never see mismatched attribute counts across drivers.
       const nextGeo = new THREE.BufferGeometry();
@@ -534,10 +539,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       geo = nextGeo;
       shadowDirty = true;
     } else {
-      posAttr.array.set(buffers.positions);
       posAttr.needsUpdate = true;
-      const colAttr = geo.getAttribute('color');
-      colAttr.array.set(buffers.colors);
       colAttr.needsUpdate = true;
       geo.computeVertexNormals();
       geo.computeBoundingSphere();

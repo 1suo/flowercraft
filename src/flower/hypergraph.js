@@ -32,7 +32,9 @@ export class Hypergraph {
     this.topologyRevision = 0;
     this._cachedRootDistances = null;
     this._cachedRootDistArray = new Int16Array(0);
+    this._cachedRootDistArrayRev = -1;
     this._cachedRootDistRev = -1;
+    this._bfsQueue = new Int32Array(64);
     this.seedRootTetrahedron();
   }
 
@@ -363,36 +365,55 @@ export class Hypergraph {
   }
 
   /**
-   * Computes unweighted BFS topological hop distances from root vertex 0.
+   * Zero-alloc BFS topological hop distances into a reusable Int16Array indexed by vertex ID.
    */
-  computeRootDistances() {
-    if (this._cachedRootDistances && this._cachedRootDistRev === this.topologyRevision) {
-      return this._cachedRootDistances;
+  computeRootDistanceArray() {
+    if (this._cachedRootDistArrayRev === this.topologyRevision) {
+      return this._cachedRootDistArray;
     }
     const len = this.maxVertexId + 2;
     if (this._cachedRootDistArray.length < len) {
       this._cachedRootDistArray = new Int16Array(Math.max(64, len * 2));
     }
+    if (this._bfsQueue.length < this.vertexCount + 4) {
+      this._bfsQueue = new Int32Array(Math.max(64, (this.vertexCount + 4) * 2));
+    }
     const arr = this._cachedRootDistArray;
+    const queue = this._bfsQueue;
     arr.fill(-1, 0, len);
     arr[0] = 0;
 
-    const dist = new Map([[0, 0]]);
-    const queue = [0];
     let head = 0;
-    while (head < queue.length) {
+    let tail = 0;
+    queue[tail++] = 0;
+    while (head < tail) {
       const cur = queue[head++];
-      const d = arr[cur];
-      const nd = d + 1;
+      const nd = arr[cur] + 1;
       const nbrs = this.neighborsByVertex.get(cur);
       if (!nbrs) continue;
       for (const nb of nbrs) {
         if (arr[nb] < 0) {
           arr[nb] = nd;
-          dist.set(nb, nd);
-          queue.push(nb);
+          queue[tail++] = nb;
         }
       }
+    }
+    this._cachedRootDistArrayRev = this.topologyRevision;
+    return arr;
+  }
+
+  /**
+   * Computes unweighted BFS topological hop distances from root vertex 0 as a Map.
+   */
+  computeRootDistances() {
+    if (this._cachedRootDistances && this._cachedRootDistRev === this.topologyRevision) {
+      return this._cachedRootDistances;
+    }
+    const arr = this.computeRootDistanceArray();
+    const dist = new Map();
+    for (const v of this.vertexSet) {
+      const d = arr[v];
+      if (d >= 0) dist.set(v, d);
     }
     this._cachedRootDistances = dist;
     this._cachedRootDistRev = this.topologyRevision;

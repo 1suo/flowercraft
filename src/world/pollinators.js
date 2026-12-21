@@ -134,10 +134,14 @@ export function stepPollinators(eco) {
         const second = others[Math.min(others.length - 1, Math.floor(rng.next() * Math.min(3, others.length)))].cand;
         const siteB = second.sites[0];
         const share = carried.map(e => ({ chemical: e.chemical, amount: e.amount * 0.45 }));
-        const accepted = second.slot.flower.offerChemicals(share, { maxDose: 0.25 });
-        if (accepted > 0.005) {
-          for (let k = 0; k < carried.length; k++) carried[k].amount = Math.max(0, carried[k].amount - share[k].amount * 0.5);
-          if (donorHex && donorHex !== second.slot.flower.genotype.toHexString()) {
+        const shareBefore = share.map(e => e.amount);
+        const accepted = second.slot.flower.offerChemicals(share, { maxDose: 0.25, debitEntries: true });
+        if (accepted > 0) {
+          for (let k = 0; k < carried.length; k++) {
+            const taken = Math.max(0, shareBefore[k] - share[k].amount);
+            carried[k].amount = Math.max(0, carried[k].amount - taken);
+          }
+          if (accepted > 0.005 && donorHex && donorHex !== second.slot.flower.genotype.toHexString()) {
             const xseed = second.slot.flower.condenseCrossSeed(donorHex, donorNodeId);
             if (xseed) {
               crossSeeds++;

@@ -327,22 +327,41 @@ class Registry {
     this.byStructuralKey = new Map();
     this.byId = new Map();
     this.transitionCache = new Map();
+    this._nextRegId = 1;
+    this._finalizer = typeof FinalizationRegistry === 'function'
+      ? new FinalizationRegistry(({ key, id, ref }) => {
+        if (this.byStructuralKey.get(key) === ref) this.byStructuralKey.delete(key);
+        if (this.byId.get(id) === ref) this.byId.delete(id);
+      })
+      : null;
+  }
+
+  _deref(entry) {
+    return typeof WeakRef === 'function' && entry instanceof WeakRef ? entry.deref() : entry;
   }
 
   register(chemical) {
     const key = chemical.getStructuralKey();
-    const existing = this.byStructuralKey.get(key);
+    const existing = this._deref(this.byStructuralKey.get(key));
     if (existing) {
-      this.byId.set(chemical.id, existing);
+      if (existing.id !== chemical.id) {
+        const ref = this.byStructuralKey.get(key);
+        this.byId.set(chemical.id, ref);
+      }
       return existing;
     }
-    this.byStructuralKey.set(key, chemical);
-    this.byId.set(chemical.id, chemical);
+    if (!chemical._regId) chemical._regId = this._nextRegId++;
+    const stored = typeof WeakRef === 'function' ? new WeakRef(chemical) : chemical;
+    this.byStructuralKey.set(key, stored);
+    this.byId.set(chemical.id, stored);
+    if (this._finalizer && typeof WeakRef === 'function') {
+      this._finalizer.register(chemical, { key, id: chemical.id, ref: stored });
+    }
     return chemical;
   }
 
   getById(id) {
-    return this.byId.get(id) || null;
+    return this._deref(this.byId.get(id)) || null;
   }
 
   _cacheTransition(cacheKey, result) {
@@ -365,9 +384,9 @@ class Registry {
     if (!chemA) return null;
     const isUnary = mode === 'cyclize' || mode === 'cleave' || !chemB;
     const bias = (Number(catalystBias) | 0) & 3;
-    const keyA = chemA.getStructuralKey();
-    const keyB = isUnary ? '_' : chemB.getStructuralKey();
-    const cacheKey = `${mode}|${bias}|${keyA}|${keyB}`;
+    const idA = chemA._regId || chemA.getStructuralKey();
+    const idB = isUnary ? 0 : (chemB._regId || chemB.getStructuralKey());
+    const cacheKey = `${mode}|${bias}|${idA}|${idB}`;
     if (this.transitionCache.has(cacheKey)) {
       return this.transitionCache.get(cacheKey);
     }

@@ -6,6 +6,11 @@ import { clamp, clamp01 } from './determinism.js';
 // Share binding calculations across all cells that express the same gene.
 const receptorCache = new WeakMap();
 
+// Module-level scratch buffers for zero-alloc reaction batch evaluation.
+const _rxEntries = [];
+const _rxProducts = new Map();
+const _rxOutput = [];
+
 export class Cell {
   constructor(id, {
     generation = 0,
@@ -164,12 +169,12 @@ export class Cell {
   /**
    * Executes cellular photosynthesis, basal respiration, and GeneVM-catalyzed molecular reactions.
    */
-  metabolize(intent, exudateSink = null) {
+  metabolize(intent, exudateSink = null, activeContract = null) {
     this.age++;
     this._cachedAppearance = null;
     if (this.divisionCooldown > 0 && this.id !== 0) this.divisionCooldown--;
 
-    // 1. Apply GeneVM state updates with responsive smoothing & wider morphogenetic range
+    // 1. Apply GeneVM state updates with responsive smoothing & safe morphogenetic bounds
     this.lastGeneIndex = intent.primaryGene;
     this.permeability = clamp(this.permeability * 0.40 + intent.permeability * 0.60, 0.08, 0.96);
     this.polarPump = clamp(this.polarPump * 0.40 + intent.polarPump * 0.60, -1, 1);
@@ -178,10 +183,12 @@ export class Cell {
     this.morphogenesis.curvature = clamp(this.morphogenesis.curvature * 0.45 + intent.curvature * 0.55, -0.9, 0.9);
     this.morphogenesis.tropism = clamp(this.morphogenesis.tropism * 0.50 + intent.tropism * 0.50, -0.9, 0.95);
 
-    this.epigenetic[0] = clamp(this.epigenetic[0] * 0.88 + intent.epigeneticDelta0, -1, 1);
-    this.epigenetic[1] = clamp(this.epigenetic[1] * 0.88 + intent.epigeneticDelta1, -1, 1);
-    this.epigenetic[2] = clamp(this.epigenetic[2] * 0.88 + intent.epigeneticDelta2, -1, 1);
-    this.epigenetic[3] = clamp(this.epigenetic[3] * 0.88 + intent.epigeneticDelta3, -1, 1);
+    // Mature/lignified cells retain epigenetic state longer while young meristems stay plastic.
+    const retention = 0.88 + this.structuralMass * 0.09;
+    this.epigenetic[0] = clamp(this.epigenetic[0] * retention + intent.epigeneticDelta0, -1, 1);
+    this.epigenetic[1] = clamp(this.epigenetic[1] * retention + intent.epigeneticDelta1, -1, 1);
+    this.epigenetic[2] = clamp(this.epigenetic[2] * retention + intent.epigeneticDelta2, -1, 1);
+    this.epigenetic[3] = clamp(this.epigenetic[3] * retention + intent.epigeneticDelta3, -1, 1);
 
     // 2. Solar photosynthesis & metabolic respiration
     let photoCapacity = 0;
@@ -200,10 +207,10 @@ export class Cell {
     // 3. Catalyzed molecular-graph reactions (primary + optional coupled secondary pathway)
     const exportDrive = intent.exportDrive ?? intent.bloomDrive ?? 0;
     if (intent.reactionMode !== 'none' && intent.reactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, exportDrive, intent.catalystBias ?? 0);
+      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, exportDrive, intent.catalystBias ?? 0, activeContract);
     }
     if (intent.secondaryReactionMode && intent.secondaryReactionMode !== 'none' && intent.secondaryReactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.secondaryReactionMode, intent.secondaryReactionRate * 0.8, exudateSink, exportDrive, intent.secondaryCatalystBias ?? 0);
+      this._runCatalyzedReaction(intent.secondaryReactionMode, intent.secondaryReactionRate * 0.8, exudateSink, exportDrive, intent.secondaryCatalystBias ?? 0, activeContract);
     }
   }
 
@@ -241,31 +248,31 @@ export class Cell {
     return taken;
   }
 
-  _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0, catalystBias = 0) {
-    const entries = [];
+  _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0, catalystBias = 0, activeContract = null) {
+    _rxEntries.length = 0;
     for (const e of this.chemicals.values()) {
-      if (e.amount > 0.08) entries.push(e);
+      if (e.amount > 0.08) _rxEntries.push(e);
     }
-    if (!entries.length) return;
-    if (entries.length > 1) {
+    if (!_rxEntries.length) return;
+    if (_rxEntries.length > 1) {
       if (catalystBias === 1) {
-        entries.sort((a, b) => b.chemical.traits.reactivity - a.chemical.traits.reactivity);
+        _rxEntries.sort((a, b) => b.chemical.traits.reactivity - a.chemical.traits.reactivity);
       } else if (catalystBias === 2) {
-        entries.sort((a, b) => (a.amount / (0.2 + a.chemical.traits.reactivity)) - (b.amount / (0.2 + b.chemical.traits.reactivity)));
+        _rxEntries.sort((a, b) => (a.amount / (0.2 + a.chemical.traits.reactivity)) - (b.amount / (0.2 + b.chemical.traits.reactivity)));
       } else if (catalystBias === 3) {
-        entries.sort((a, b) => (b.chemical.optics.chromophore + b.chemical.traits.polarity) - (a.chemical.optics.chromophore + a.chemical.traits.polarity));
+        _rxEntries.sort((a, b) => (b.chemical.optics.chromophore + b.chemical.traits.polarity) - (a.chemical.optics.chromophore + a.chemical.traits.polarity));
       } else {
-        entries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
+        _rxEntries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
       }
     }
 
     const isUnary = mode === 'cyclize' || mode === 'cleave';
     let primary, secondary, transition;
     // A highly concentrated inert species must not silence the whole cell.
-    search: for (let i = 0; i < entries.length; i++) {
-      primary = entries[i];
-      for (let j = i; j < (isUnary ? i + 1 : entries.length); j++) {
-        secondary = entries[j];
+    search: for (let i = 0; i < _rxEntries.length; i++) {
+      primary = _rxEntries[i];
+      for (let j = i; j < (isUnary ? i + 1 : _rxEntries.length); j++) {
+        secondary = _rxEntries[j];
         transition = ChemicalRegistry.react(primary.chemical, isUnary ? null : secondary.chemical, mode, catalystBias);
         if (transition) break search;
       }
@@ -273,27 +280,41 @@ export class Cell {
 
     if (!transition || !transition.products?.length) return;
 
+    // Emergent cofactor catalysis: a spectator molecule matching the active gene's
+    // receptor speeds kinetics and lowers activation barrier without creating energy.
+    let cofactorBoost = 0;
+    if (activeContract && this.chemicals.size > (isUnary ? 1 : 2)) {
+      for (const e of this.chemicals.values()) {
+        if (e.amount <= 0.04 || e === primary || (!isUnary && e === secondary)) continue;
+        const aff = this.affinity(e.chemical, activeContract);
+        if (aff >= 0.45) {
+          const boost = clamp01((aff - 0.45) * 1.8) * Math.min(1, e.amount * 0.8);
+          if (boost > cofactorBoost) cofactorBoost = boost;
+        }
+      }
+    }
+
     const avail = isUnary
       ? primary.amount
       : primary.chemical === secondary.chemical
         ? primary.amount * 0.5
         : Math.min(primary.amount, secondary.amount);
-    const extent = Math.min(avail * 0.28, 0.22 * rate);
+    const extent = Math.min(avail * (0.28 + cofactorBoost * 0.14), 0.22 * rate * (1 + cofactorBoost * 0.6));
     if (extent < 0.008) return;
 
     // Check thermodynamic / solar energy budget for endothermic synthesis
     const netEnergyCost = -transition.energyDelta * extent;
-    if (netEnergyCost > 0 && this.energy < netEnergyCost) return;
+    if (netEnergyCost > 0 && this.energy < netEnergyCost * (1 - cofactorBoost * 0.35)) return;
 
     // Check the whole batch before withdrawing substrates. Repeated products
     // share one storage slot but each contributes to its concentration.
-    const products = new Map();
+    _rxProducts.clear();
     for (const product of transition.products) {
       const key = product.getStructuralKey();
-      products.set(key, (products.get(key) || 0) + extent);
+      _rxProducts.set(key, (_rxProducts.get(key) || 0) + extent);
     }
     let slots = this.chemicals.size;
-    for (const [key, quantity] of products) {
+    for (const [key, quantity] of _rxProducts) {
       const entry = this.chemicals.get(key);
       if (!entry) slots++;
       if ((entry?.amount || 0) + quantity > 12) return;
@@ -304,7 +325,7 @@ export class Cell {
     if (exportNew) {
       if (!exudateSink) return;
       let exports = exudateSink.size;
-      for (const [key, quantity] of products) {
+      for (const [key, quantity] of _rxProducts) {
         if (this.chemicals.has(key)) continue;
         const entry = exudateSink.get(key);
         if (!entry) exports++;
@@ -320,11 +341,21 @@ export class Cell {
       primary.amount -= extent;
       secondary.amount -= extent;
     }
+    // Prune depleted reactants so dead 0-amount entries never clog species slots.
+    if (primary.amount <= 1e-4) this.chemicals.delete(primary.chemical.getStructuralKey());
+    if (!isUnary && secondary !== primary && secondary.amount <= 1e-4) {
+      this.chemicals.delete(secondary.chemical.getStructuralKey());
+    }
 
     // Reserve export slots before optional diffusion of existing products.
-    const output = exportNew ? [...transition.products].sort((a,b) =>
-      Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())))
-      : transition.products;
+    let output = transition.products;
+    if (exportNew && transition.products.length > 1) {
+      _rxOutput.length = 0;
+      for (let k = 0; k < transition.products.length; k++) _rxOutput.push(transition.products[k]);
+      _rxOutput.sort((a, b) =>
+        Number(this.chemicals.has(a.getStructuralKey())) - Number(this.chemicals.has(b.getStructuralKey())));
+      output = _rxOutput;
+    }
     const exportPerm = clamp(this.permeability * (1 + exportDrive * 0.65), 0.08, 0.98);
     for (const prod of output) {
       let leak = 0;
@@ -383,11 +414,12 @@ export class Cell {
     daughter.permeability = this.permeability;
     daughter.morphogenesis = { ...this.morphogenesis };
 
-    for (const entry of this.chemicals.values()) {
+    for (const [key, entry] of this.chemicals.entries()) {
       const splitAmt = entry.amount * share;
       if (splitAmt > 0.005) {
         entry.amount -= splitAmt;
         daughter.storeChemical(entry.chemical, splitAmt);
+        if (entry.amount <= 1e-4) this.chemicals.delete(key);
       }
     }
     this._chemRevision++;

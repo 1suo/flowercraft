@@ -161,6 +161,14 @@ export class GeneVM {
         const match = Math.exp(-3.5 * distSq / Math.max(1, dims));
         act = clamp01(act * (0.45 + 1.35 * match));
       }
+      if (act > 0 && epigenetic4) {
+        // All 4 epigenetic marks naturally modulate gene activation against regulatory fields.
+        let epiBias = 0;
+        for (let k = 0; k < 4; k++) {
+          epiBias += epigenetic4[k] * (gene.promoter[4 + k] - gene.repressor[4 + k]);
+        }
+        if (epiBias !== 0) act = clamp01(act * (1 + 0.35 * Math.tanh(epiBias)));
+      }
       if (act <= 0.08) continue;
 
       // Insertion into small sorted top-K buffer (zero allocation)

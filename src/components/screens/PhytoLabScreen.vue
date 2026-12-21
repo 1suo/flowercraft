@@ -518,7 +518,14 @@ function syncStudioSpecimen(now, dt = 0) {
   lastSignature = sig;
   unfolded = lerp >= 1;
 
-  const buffers = flw.toRenderBuffers(lerp);
+  const existingGeo = flowerMesh?.geometry;
+  const existingPos = existingGeo?.getAttribute('position');
+  const existingCol = existingGeo?.getAttribute('color');
+  const expectedLen = flw.hypergraph.faceCount * 9;
+  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length === expectedLen);
+  const buffers = canReuse
+    ? flw.toRenderBuffers(lerp, { positions: existingPos.array, colors: existingCol.array })
+    : flw.toRenderBuffers(lerp);
   flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
@@ -554,7 +561,7 @@ function syncStudioSpecimen(now, dt = 0) {
 
   let geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
-  if (!posAttr || posAttr.array.length !== buffers.positions.length) {
+  if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
     nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
     nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
@@ -565,10 +572,8 @@ function syncStudioSpecimen(now, dt = 0) {
     geo.dispose();
     geo = nextGeo;
   } else {
-    posAttr.array.set(buffers.positions);
     posAttr.needsUpdate = true;
     const colAttr = geo.getAttribute('color');
-    colAttr.array.set(buffers.colors);
     colAttr.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();

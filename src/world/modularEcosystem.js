@@ -630,6 +630,29 @@ export class EdenicaModularEcosystem {
     return true;
   }
 
+  _hydrologySignature() {
+    let h = 2166136261;
+    const tiles = this.tiles;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const bt = t.blockType || '';
+      const code = (t.unlocked ? 1 : 0)
+        | ((t.elevation & 15) << 1)
+        | ((t.facing & 3) << 5)
+        | (((bt.charCodeAt(0) || 0) & 31) << 7)
+        | (((bt.charCodeAt(1) || 0) & 31) << 12);
+      h = Math.imul(h ^ code, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  _ensureHydrologyCurrent() {
+    const sig = this._hydrologySignature();
+    if (this._hydrologySig === sig) return;
+    recomputeWorldHydrology(this.world);
+    this._hydrologySig = sig;
+  }
+
   /**
    * Advances one plant step of an in-progress or newly started season so live 60 FPS
    * auto-seasons spread multi-plant growth across consecutive frames without blocking.
@@ -637,7 +660,7 @@ export class EdenicaModularEcosystem {
   stepSeasonIncremental({ onNaturalBirth = null, onComplete = null, physicsStepsPerGrow = 8 } = {}) {
     if (!this._pendingSeason) {
       this.season++;
-      recomputeWorldHydrology(this.world);
+      this._ensureHydrologyCurrent();
 
       let pollenGain = 0;
       let stoneGain = 4; // Base quarry trickle (keeps browser/dev mode playable without Stars)

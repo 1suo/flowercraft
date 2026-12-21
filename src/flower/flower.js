@@ -56,6 +56,8 @@ export class Flower {
     this._stateMutationRev = 0;
     this._vPosScratch = new Float32Array(0);
     this._vColScratch = new Float32Array(0);
+    this._energySnap = new Float32Array(0);
+    this._energyDelta = new Float32Array(0);
 
     this.fitness = {
       solarCapture: 0.65,
@@ -146,8 +148,7 @@ export class Flower {
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
-      this.hypergraph.computeRootDistances();
-      const hopArr = this.hypergraph._cachedRootDistArray;
+      const hopArr = this.hypergraph.computeRootDistanceArray();
       let maxHop = 1;
       for (const v of this.hypergraph.vertexSet) {
         const d = hopArr[v];
@@ -198,7 +199,7 @@ export class Flower {
           this.expressedGenes.add(this.vm._topIdx[g]);
         }
 
-        cell.metabolize(intent, this.exudateBuffer);
+        cell.metabolize(intent, this.exudateBuffer, compiled[intent.primaryGene] ?? null);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
           const apicalFactor = 0.18 + apexSignal ** 2 + Math.max(0, -cell.polarPump) * (1 - apexSignal) * 0.45;
@@ -310,6 +311,7 @@ export class Flower {
       const accepted = sink.importChemical(entry.chemical, flux * 0.12);
       if (accepted > 0) {
         entry.amount -= accepted;
+        if (entry.amount <= 1e-4) source.chemicals.delete(key);
         changed = true;
         if (++moved >= 4) break;
       }
@@ -318,7 +320,21 @@ export class Flower {
   }
 
   _transportAcrossTissue(hopArr) {
-    // Deterministic acropetal water/nutrient transport + multi-solute down-gradient sharing
+    // Jacobi-buffered energy diffusion eliminates vertex-ID teleportation across hops in one tick.
+    const cap = this.hypergraph.maxVertexId + 2;
+    if (this._energySnap.length < cap) {
+      const next = Math.max(64, cap * 2);
+      this._energySnap = new Float32Array(next);
+      this._energyDelta = new Float32Array(next);
+    }
+    const eSnap = this._energySnap;
+    const eDelta = this._energyDelta;
+    for (const [v, cell] of this.cells.entries()) {
+      eSnap[v] = cell.energy;
+      eDelta[v] = 0;
+    }
+
+    const reverseSoluteOrder = (this.age & 1) === 1;
     for (const [v, cell] of this.cells.entries()) {
       const nbrs = this.hypergraph.neighborsByVertex.get(v);
       if (!nbrs || nbrs.size === 0) continue;
@@ -330,19 +346,33 @@ export class Flower {
         if (!nb) continue;
         const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
 
-        // Vascular energy equilibration (biased upward from root -> tips)
+        // Vascular energy equilibration (biased upward from root -> tips),
+        // bounded by per-edge share so Jacobi accumulation strictly conserves energy in [0, 1].
         const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
         const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
-        const eFlux = Math.max(-nb.energy, cell.energy-1,
-          Math.min(cell.energy, 1-nb.energy, (cell.energy - nb.energy) * 0.12 + pumpBias));
-        cell.energy = clamp01(cell.energy - eFlux);
-        nb.energy = clamp01(nb.energy + eFlux);
+        const eV = eSnap[v];
+        const eNb = eSnap[nbId];
+        const degV = nbrs.size;
+        const degNb = this.hypergraph.neighborsByVertex.get(nbId)?.size || 1;
+        const maxOut = Math.min(eV / degV, (1 - eNb) / degNb);
+        const maxIn = Math.min(eNb / degNb, (1 - eV) / degV);
+        const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.12 + pumpBias));
+        eDelta[v] -= eFlux;
+        eDelta[nbId] += eFlux;
 
-        // Transport follows the chemical gradient in either direction. A cell
-        // number only determines which end visits an edge first.
-        this._transferSolutes(cell, nb);
-        this._transferSolutes(nb, cell);
+        // Alternate solute direction order by tick parity so neither vertex ID end is favored.
+        if (reverseSoluteOrder) {
+          this._transferSolutes(nb, cell);
+          this._transferSolutes(cell, nb);
+        } else {
+          this._transferSolutes(cell, nb);
+          this._transferSolutes(nb, cell);
+        }
       }
+    }
+
+    for (const [v, cell] of this.cells.entries()) {
+      if (eDelta[v] !== 0) cell.energy = clamp01(eSnap[v] + eDelta[v]);
     }
   }
 
@@ -488,24 +518,32 @@ export class Flower {
   }
 
   // Offer arbitrary chemicals (e.g. bee pollen load) through normal competitive uptake.
-  offerChemicals(entries, { maxDose = 0.5 } = {}) {
+  // When debitEntries is true, subtracts the exact accepted amount from each input entry.
+  offerChemicals(entries, { maxDose = 0.5, debitEntries = false } = {}) {
     if (!entries?.length) return 0;
     const dose = entries.map(({ chemical, amount }) => ({ chemical, amount: Math.min(amount, maxDose) }));
-    const initial = dose.reduce((s, e) => s + e.amount, 0);
+    const initialByEntry = dose.map((e) => e.amount);
+    const initial = initialByEntry.reduce((s, a) => s + a, 0);
     if (initial <= 1e-4) return 0;
     const contracts = this.genotype.getCompiledContracts();
-    const hops = this.hypergraph.computeRootDistances();
+    const hops = this.hypergraph.computeRootDistanceArray();
     let maxHop = 1;
-    for (const d of hops.values()) if (d > maxHop) maxHop = d;
+    for (const v of this.hypergraph.vertexSet) if (hops[v] > maxHop) maxHop = hops[v];
     const competitors = [...this.context.molecules, ...dose];
     for (const cell of this.cells.values()) {
       if (dose.every(e => e.amount <= 0.005)) break;
-      const apical = (hops.get(cell.id) || 0) / maxHop;
+      const apical = (hops[cell.id] > 0 ? hops[cell.id] : 0) / maxHop;
       const access = 0.14 + apical * 0.22;
       cell.absorbFromReservoir(dose, access, contracts[cell.lastGeneIndex], competitors);
     }
-    const remaining = dose.reduce((s, e) => s + e.amount, 0);
-    const accepted = initial - remaining;
+    let accepted = 0;
+    for (let k = 0; k < dose.length; k++) {
+      const taken = Math.max(0, initialByEntry[k] - dose[k].amount);
+      accepted += taken;
+      if (debitEntries && taken > 0) {
+        entries[k].amount = Math.max(0, entries[k].amount - taken);
+      }
+    }
     if (accepted > 0) {
       this.physics.syncFromFlower(this.hypergraph, this.cells);
       this._stateMutationRev++;
@@ -620,7 +658,7 @@ export class Flower {
     return summary;
   }
 
-  toRenderBuffers(lerp = 1.0) {
+  toRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null } = {}) {
     // Linear blend, matching tissueMotion.growthEase (no per-step pulse).
     const t = clamp01(lerp);
     const invT = 1 - t;
@@ -666,8 +704,9 @@ export class Flower {
 
     const fCount = phys.faceCount;
     const cornerCount = fCount * 3;
-    const positions = new Float32Array(cornerCount * 3);
-    const colors = new Float32Array(cornerCount * 3);
+    const expectedLen = cornerCount * 3;
+    const positions = targetPos && targetPos.length === expectedLen ? targetPos : new Float32Array(expectedLen);
+    const colors = targetCol && targetCol.length === expectedLen ? targetCol : new Float32Array(expectedLen);
 
     for (let k = 0; k < cornerCount; k++) {
       const vBase = faceIndices[k] * 3;
