@@ -275,11 +275,24 @@ it('prunes depleted reactant slots and applies cofactor catalysis and structural
   const leftover = cell.chemicals.get(key);
   if (leftover) expect(leftover.amount).toBeGreaterThan(1e-4);
 
-  // Mature lignified cells retain epigenetic marks more strongly than soft young cells.
-  const soft = new Cell(2, { structuralMass: 0.05, epigenetic: [0.8, 0, 0, 0] });
-  const lignified = new Cell(3, { structuralMass: 0.9, epigenetic: [0.8, 0, 0, 0] });
+  // Chemistry-driven lignification: rigid ringed polymers lignify & lock epigenetic fate,
+  // while small mobile solutes with high turgor reversibly soften structuralMass.
+  const mobileSolute = new Chemical({ nodes: [{ type: 256 }], edges: [] });
+  const rigidPolymer = new Chemical({
+    nodes: Array.from({ length: 6 }, () => ({ type: 259 })),
+    edges: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1], [0, 3, 1], [1, 4, 1]],
+  });
+  const soft = new Cell(2, { structuralMass: 0.45, epigenetic: [0.8, 0, 0, 0] });
+  const rigid = new Cell(3, { structuralMass: 0.45, epigenetic: [0.8, 0, 0, 0] });
+  soft.storeChemical(mobileSolute, 3.0);
+  rigid.storeChemical(rigidPolymer, 3.0);
   const idleIntent = createEmptyIntent();
-  soft.metabolize(idleIntent);
-  lignified.metabolize(idleIntent);
-  expect(lignified.epigenetic[0]).toBeGreaterThan(soft.epigenetic[0]);
+  for (let t = 0; t < 5; t++) {
+    soft.metabolize(idleIntent);
+    rigid.metabolize(idleIntent);
+  }
+  expect(rigid.lignification).toBeGreaterThan(soft.lignification);
+  expect(rigid.epigenetic[0]).toBeGreaterThan(soft.epigenetic[0]);
+  expect(rigid.structuralMass).toBeGreaterThan(0.45);
+  expect(soft.structuralMass).toBeLessThan(0.45);
 });

@@ -74,17 +74,32 @@ export class Cell {
     return this.storeChemical(chemical, amount, config.chemistry.maxCellSpecies - 2);
   }
 
+  _refreshMechanicalChemistry() {
+    if (this._pressureRevision === this._chemRevision) return;
+    let mobile = 0;
+    let rigid = 0;
+    for (const { chemical, amount } of this.chemicals.values()) {
+      mobile += amount * chemical.traits.mobility;
+      rigid += amount * chemical.traits.rigidity;
+    }
+    this._mobile = mobile;
+    this._rigid = rigid;
+    this._pressureRevision = this._chemRevision;
+  }
+
   // Mobile inventory supplies pressure against the local structural load.
   // Proportional division preserves the ratio without copying a second pool.
   get turgor() {
-    if (this._pressureRevision !== this._chemRevision) {
-      this._mobile = 0;
-      for (const {chemical,amount} of this.chemicals.values()) {
-        this._mobile += amount * chemical.traits.mobility;
-      }
-      this._pressureRevision = this._chemRevision;
-    }
+    this._refreshMechanicalChemistry();
     return this._mobile / Math.max(1e-8, this._mobile + this.structuralMass);
+  }
+
+  // Live lignification combines deposited wall mass with intracellular rigid-polymer
+  // vs mobile-solute balance and hydraulic softness (1 - turgor).
+  get lignification() {
+    this._refreshMechanicalChemistry();
+    const chemRigidity = this._rigid / Math.max(1e-8, this._rigid + this._mobile + 0.35);
+    return clamp01(this.structuralMass * 0.55 + chemRigidity * 0.35 + (1 - this.turgor) * 0.10);
   }
 
   totalChemicalAmount() {
@@ -183,26 +198,34 @@ export class Cell {
     this.morphogenesis.curvature = clamp(this.morphogenesis.curvature * 0.45 + intent.curvature * 0.55, -0.9, 0.9);
     this.morphogenesis.tropism = clamp(this.morphogenesis.tropism * 0.50 + intent.tropism * 0.50, -0.9, 0.95);
 
-    // Mature/lignified cells retain epigenetic state longer while young meristems stay plastic.
-    const retention = 0.88 + this.structuralMass * 0.09;
+    // Chemistry-driven lignification (rigid polymers + low turgor + wall mass)
+    // retains epigenetic fate longer while soft, turgid, mobile-rich meristems stay plastic.
+    const retention = 0.86 + this.lignification * 0.11;
     this.epigenetic[0] = clamp(this.epigenetic[0] * retention + intent.epigeneticDelta0, -1, 1);
     this.epigenetic[1] = clamp(this.epigenetic[1] * retention + intent.epigeneticDelta1, -1, 1);
     this.epigenetic[2] = clamp(this.epigenetic[2] * retention + intent.epigeneticDelta2, -1, 1);
     this.epigenetic[3] = clamp(this.epigenetic[3] * retention + intent.epigeneticDelta3, -1, 1);
 
-    // 2. Solar photosynthesis & metabolic respiration
+    // 2. Solar photosynthesis, metabolic respiration & reversible wall remodeling
+    this._refreshMechanicalChemistry();
     let photoCapacity = 0;
-    let rigidLoad = 0;
     for (const { chemical, amount } of this.chemicals.values()) {
       photoCapacity += chemical.traits.photosynthetic * Math.sqrt(amount) * 0.28;
-      rigidLoad += amount * chemical.traits.rigidity;
     }
 
-    const pressureEfficiency = 0.32 + this.turgor * 0.68;
+    const turg = this.turgor;
+    const pressureEfficiency = 0.32 + turg * 0.68;
     const solarGain = this.lightExposure * Math.min(0.60, photoCapacity) * pressureEfficiency;
     const upkeep = 0.032 + this.structuralMass * 0.025;
     this.energy = clamp01(this.energy + solarGain - upkeep);
-    this.structuralMass = clamp(this.structuralMass + 0.024 * rigidLoad / (1 + rigidLoad), 0, 0.95);
+
+    // Reversible structural remodeling driven by live rigid-polymer vs mobile-solute balance & turgor.
+    const rigidEquilibrium = clamp(this._rigid / (this._rigid + this._mobile * 0.25 + 0.25), 0.12, 0.95);
+    const wallDelta = rigidEquilibrium - this.structuralMass;
+    const remodelRate = wallDelta >= 0
+      ? 0.065 * (0.45 + 0.55 * (1 - turg))
+      : 0.024 * (0.40 + 0.60 * turg) * (intent.reactionMode === 'cleave' ? 1.5 : 1.0);
+    this.structuralMass = clamp(this.structuralMass + wallDelta * remodelRate, 0.08, 0.95);
 
     // 3. Catalyzed molecular-graph reactions (primary + optional coupled secondary pathway)
     const exportDrive = intent.exportDrive ?? intent.bloomDrive ?? 0;
