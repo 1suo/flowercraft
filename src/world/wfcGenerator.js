@@ -182,10 +182,22 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       colMap.get(k).push(t);
     }
 
+    // Identify protected uphill & downhill landing tiles of every 3D staircase BEFORE
+    // placing water, groves, or pavilions so NOTHING can ever block a stair entry or exit!
+    const stairLandingIndices = new Set();
+    for (const st of unlocked3D) {
+      if (st.blockType !== 'stair') continue;
+      const d = CARDINAL_DIRS[st.facing & 3];
+      const upT = (colMap.get((st.z + d.dz) * size + (st.x + d.dx)) || []).find((t) => t.elevation === st.elevation);
+      const downT = (colMap.get((st.z - d.dz) * size + (st.x - d.dx)) || []).find((t) => t.elevation === st.elevation - 1);
+      if (upT) stairLandingIndices.add(upT.index);
+      if (downT) stairLandingIndices.add(downT.index);
+    }
+
     // 1. Select the WFC-converged summit (elevation === MAX_ELEVATION) as the Shrine.
     //    NEVER teleport tile elevations after WFC!
     const summitCandidates = unlocked3D
-      .filter((t) => t.voxelKind !== 'buttress' && t.blockType !== 'stair')
+      .filter((t) => t.voxelKind !== 'buttress' && t.blockType !== 'stair' && !stairLandingIndices.has(t.index))
       .sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
     const summit = summitCandidates[0] || unlocked3D[0];
     summit.blockType = 'shrine';
@@ -193,7 +205,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     // 2. Find a rich, connected 3D descending watercourse from summit (y=7) to a converged
     //    basin (y=0) via physically unobstructed 3D gravity: water pouring off `cur` in
     //    cardinal direction `d` can ONLY land on the HIGHEST tile in `(nx, nz)` at `<= cur.elevation`
-    //    (never teleporting through solid floors or same-column slabs!).
+    //    (never teleporting through solid floors or same-column slabs, and never blocking stair landings!).
     const stepNeighbors = (cur) => {
       const out = [];
       for (const d of CARDINAL_DIRS) {
@@ -208,7 +220,12 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
             }
           }
         }
-        if (highestAtOrBelow && highestAtOrBelow.voxelKind !== 'buttress' && highestAtOrBelow.blockType !== 'stair') {
+        if (
+          highestAtOrBelow
+          && highestAtOrBelow.voxelKind !== 'buttress'
+          && highestAtOrBelow.blockType !== 'stair'
+          && !stairLandingIndices.has(highestAtOrBelow.index)
+        ) {
           out.push({ tile: highestAtOrBelow, dir: d.dir });
         }
       }
@@ -286,22 +303,10 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     findWaterPath([summit], new Set([summit.index]));
     const route3D = bestPath || [summit];
 
-    // Add a scenic multi-step cascade branch off the summit or mid-level route so vertical gardens
-    // always irrigate broadly across terraces (even when the main summit chute drops straight to y=0!).
+    // Grow scenic descending/level water branches from the main route up to 6-8 total water tiles,
+    // preferring candidates that border the most dry plazas so vertical terraces stay richly irrigated!
     const wetSet = new Set(route3D.map((t) => t.index));
-    if (initialUnlockedRadius >= 2) {
-      let curBranch = route3D.length >= 3 ? route3D[1] : route3D[0];
-      for (let step = 0; step < 4 && curBranch; step++) {
-        const nextCand = stepNeighbors(curBranch)
-          .filter(({ tile }) => !wetSet.has(tile.index) && tile.elevation <= curBranch.elevation && tile.elevation >= 1)
-          .sort((a, b) => (b.tile.elevation - a.tile.elevation) || (rng.next() - 0.5))[0];
-        if (!nextCand) break;
-        wetSet.add(nextCand.tile.index);
-        nextCand.tile.blockType = nextCand.tile.elevation < curBranch.elevation ? 'sluice' : 'aqueduct';
-        curBranch = nextCand.tile;
-      }
-    }
-
+    const wetList = route3D.slice();
     route3D.forEach((t, i) => {
       if (i === 0) {
         t.blockType = 'shrine';
@@ -313,37 +318,53 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       }
     });
 
+    if (initialUnlockedRadius >= 2) {
+      const targetWet = rng.int(6, 8);
+      while (wetList.length < targetWet) {
+        let bestCand = null;
+        let bestScore = -1;
+        for (const src of wetList) {
+          for (const { tile } of stepNeighbors(src)) {
+            if (wetSet.has(tile.index) || tile.elevation > src.elevation) continue;
+            // Count how many dry plaza neighbors this water tile would newly irrigate
+            let dryAdj = 0;
+            for (const other of unlocked3D) {
+              if (other.blockType !== 'plaza' || wetSet.has(other.index) || stairLandingIndices.has(other.index)) continue;
+              const dist = Math.hypot(other.x - tile.x, other.z - tile.z);
+              const dy = Math.abs(other.elevation - tile.elevation);
+              if (dist <= 1.5 && dy <= 3) dryAdj++;
+            }
+            const score = dryAdj * 2.0 + (tile.elevation === src.elevation ? 0.6 : 0.9) + rng.next() * 0.25;
+            if (score > bestScore) {
+              bestScore = score;
+              bestCand = { src, tile };
+            }
+          }
+        }
+        if (!bestCand) break;
+        const { src, tile } = bestCand;
+        wetSet.add(tile.index);
+        wetList.push(tile);
+        tile.blockType = tile.elevation === 0 ? 'canal' : (tile.elevation < src.elevation ? 'sluice' : 'aqueduct');
+      }
+    }
+
     recomputeWorldHydrology(world);
 
-    // Protect uphill & downhill landing tiles of every 3D staircase so groves/pavilions
-    // NEVER block stair entries or exits with raised planter curbs or railings!
-    const stairLandingIndices = new Set();
-    for (const st of unlocked3D) {
-      if (st.blockType !== 'stair') continue;
-      const d = CARDINAL_DIRS[st.facing & 3];
-      const upT = (colMap.get((st.z + d.dz) * size + (st.x + d.dx)) || []).find((t) => t.elevation === st.elevation);
-      const downT = (colMap.get((st.z - d.dz) * size + (st.x - d.dx)) || []).find((t) => t.elevation === st.elevation - 1);
-      if (upT) stairLandingIndices.add(upT.index);
-      if (downT) stairLandingIndices.add(downT.index);
-    }
-
-    // 3. Allocate Groves across BOTH upper hanging decks AND lower shaded courts
+    // 3. Allocate Groves prioritizing IRRIGATED tiles across BOTH upper hanging decks AND lower courts
     //    (skip sloped `buttress` masonry, `stair` runs, and protected stair landings!).
     const plazas = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && !stairLandingIndices.has(t.index));
-    plazas.sort((a, b) => (b.irrigation + (b.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35)
-      - (a.irrigation + (a.isUpperLayer ? 0.25 : 0.15) + rng.next() * 0.35));
-    const upperPlazas = plazas.filter((t) => t.isUpperLayer);
-    const lowerPlazas = plazas.filter((t) => !t.isUpperLayer);
+    plazas.sort((a, b) => {
+      const aIrr = a.irrigation >= 0.45 ? 1 : 0;
+      const bIrr = b.irrigation >= 0.45 ? 1 : 0;
+      if (bIrr !== aIrr) return bIrr - aIrr;
+      return (b.irrigation + rng.next() * 0.06) - (a.irrigation + rng.next() * 0.06);
+    });
+    const irrigatedPlazas = plazas.filter((t) => t.irrigation >= 0.45);
     const desiredGroves = initialUnlockedRadius === 1
       ? Math.min(plazas.length, 3)
-      : Math.min(plazas.length - 2, rng.int(7, 10));
-    const pickedGroves = [];
-    let ui = 0;
-    let li = 0;
-    while (pickedGroves.length < desiredGroves && (ui < upperPlazas.length || li < lowerPlazas.length)) {
-      if (ui < upperPlazas.length) pickedGroves.push(upperPlazas[ui++]);
-      if (pickedGroves.length < desiredGroves && li < lowerPlazas.length) pickedGroves.push(lowerPlazas[li++]);
-    }
+      : Math.min(plazas.length - 1, Math.max(Math.min(plazas.length, 5), Math.min(irrigatedPlazas.length + 1, rng.int(7, 9))));
+    const pickedGroves = plazas.slice(0, desiredGroves);
     for (const g of pickedGroves) g.blockType = 'grove';
 
     // Optional pavilions on open upper/mid decks (skip protected stair landings!).
@@ -591,7 +612,12 @@ export function recomputeWorldHydrology(world) {
           const dy = Math.abs(nb.elevation - t.elevation);
           const nbDef = getBlockDef(nb.blockType);
 
-          if (nb.waterFlow > 0 && dist <= 1.5 && dy <= 3) {
+          // Water irrigate reach: within horizontal distance 1.5 AND either within 3 elevation tiers
+          // OR physically adjacent to a falling waterfall sheet spanning [nb.elevation - nb.waterfallDrop, nb.elevation]!
+          const inWaterfallMist = nb.waterfallDrop > 0
+            && t.elevation <= nb.elevation + 1
+            && t.elevation >= nb.elevation - nb.waterfallDrop - 1;
+          if (nb.waterFlow > 0 && dist <= 1.5 && (dy <= 3 || inWaterfallMist)) {
             const splashBonus = nb.blockType === 'sluice' ? 0.22 : 0;
             const distScale = dist === 0 ? 0.92 : dist <= 1.05 ? 0.88 : 0.55;
             const contrib = (nb.waterFlow * distScale) + splashBonus;

@@ -261,15 +261,26 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
   const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
-  // In a multi-layer 3D world, each stacked playable tile renders ONLY its own 3D layer's voxels
-  // (upper tiles render their own floating/bridged deck; lower tiles render up to their own elevation)
-  // so lower playable terraces and living flowers stay completely open and visible underneath!
+  // Exact partition of column voxels across stacked playable tiles in `(tile.x, tile.z)`:
+  // sorted unlocked tiles e_0 < e_1 < ... < e_k own disjoint elevation bands so EVERY voxel
+  // in `rawVoxels` is rendered EXACTLY ONCE (zero dropped mid-column voxels, zero double-draws!).
   const colVoxels = Array.isArray(rawVoxels)
-    ? rawVoxels.filter((v) => {
-      if (v.x !== tile.x || v.z !== tile.z) return false;
-      if (tile.isUpperLayer) return v.y === elevation;
-      return v.y <= elevation;
-    })
+    ? (() => {
+      const colTiles = (world?.tiles || [])
+        .filter((t) => t?.unlocked && t.x === tile.x && t.z === tile.z)
+        .sort((a, b) => a.elevation - b.elevation);
+      const myPos = colTiles.findIndex((t) => t.index === tile.index);
+      if (myPos === -1) {
+        return rawVoxels.filter((v) => v.x === tile.x && v.z === tile.z && (tile.isUpperLayer ? v.y === elevation : v.y <= elevation));
+      }
+      const lowerBound = myPos === 0 ? -Infinity : colTiles[myPos - 1].elevation;
+      const isHighestTile = myPos === colTiles.length - 1;
+      return rawVoxels.filter((v) => {
+        if (v.x !== tile.x || v.z !== tile.z) return false;
+        if (v.y <= lowerBound) return false;
+        return isHighestTile ? true : v.y <= elevation;
+      });
+    })()
     : null;
 
   // Helper: render one crisp 3D stone voussoir arch portal along the current `dir` face.

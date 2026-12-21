@@ -317,9 +317,16 @@ function buildPrototypes() {
       facing: dir,
       mountMask: 1 << dir,
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.STAIR_BASE],
+      // 3D diagonal pattern constraints (guaranteeing >= 2-block headroom on BOTH uphill & downhill landings!):
+      // 1) Uphill landing (dx, +1, dz) & (dx, +2, dz) MUST be air -> guaranteed playable terrace!
+      // 2) Downhill entry floor (-dx, -1, -dz) MUST be flat walkable surface (NEVER stair/buttress/column/cliff!)
+      // 3) Downhill entry headroom (-dx, +1, -dz) MUST be air -> guaranteed playable terrace!
       pattern: [
+        { dx: 0, dy: 2, dz: 0, match: 'air', label: 'stair_headroom2' },
         { dx: d.dx, dy: 1, dz: d.dz, match: 'air', label: 'uphill_landing_clear' },
+        { dx: d.dx, dy: 2, dz: d.dz, match: 'air', label: 'uphill_landing_headroom2' },
         { dx: opp.dx, dy: -1, dz: opp.dz, match: 'walkable', label: 'downhill_entry_floor' },
+        { dx: opp.dx, dy: 1, dz: opp.dz, match: 'air', label: 'downhill_entry_headroom' },
       ],
     });
   }
@@ -568,9 +575,21 @@ export function generate3DWfcStructure({
       for (const ar of PROTO_ARCADES) if (checkProtoBounds(ar)) dom.push(ar);
       for (const lg of PROTO_LOGGIAS) if (checkProtoBounds(lg)) dom.push(lg);
     }
-    if (y <= levels - 2) {
-      for (const st of PROTO_STAIRS) if (checkProtoBounds(st)) dom.push(st);
-    }
+      if (y <= levels - 2) {
+        for (const st of PROTO_STAIRS) {
+          const proto = WFC_PROTOS[st];
+          const d = DIRS_3D[proto.facing];
+          const opp = DIRS_3D[d.opp];
+          // Never let a stair land on the summit shrine (crown, y=levels-1), the y=0 plunge basin,
+          // or the summit's primary water-distribution wing (crownX, wingZ)!
+          const wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
+          const hitsCrownUp = (lx + d.dx === crownX && lz + d.dz === crownZ && y === levels - 1);
+          const hitsBasinDown = (lx + opp.dx === basinX && lz + opp.dz === basinZ && y - 1 === 0);
+          const hitsBasinUp = (lx + d.dx === basinX && lz + d.dz === basinZ && y === 0);
+          const hitsWing = (lx + d.dx === crownX && lz + d.dz === wingZ) || (lx + opp.dx === crownX && lz + opp.dz === wingZ);
+          if (!hitsCrownUp && !hitsBasinDown && !hitsBasinUp && !hitsWing && checkProtoBounds(st)) dom.push(st);
+        }
+      }
     return dom;
   });
 
@@ -885,6 +904,15 @@ export function generate3DWfcStructure({
         // Check each of the 4 stair prototypes
         for (const stIdx of PROTO_STAIRS) {
           const proto = WFC_PROTOS[stIdx];
+          const upD = DIRS_3D[proto.facing];
+          const dnD = DIRS_3D[upD.opp];
+          if (
+            (lx + upD.dx === crownX && lz + upD.dz === crownZ && y === levels - 1)
+            || (lx + dnD.dx === basinX && lz + dnD.dz === basinZ && y - 1 === 0)
+            || (lx + upD.dx === basinX && lz + upD.dz === basinZ && y === 0)
+            || (lx + upD.dx === crownX && lz + upD.dz === wingZ)
+            || (lx + dnD.dx === crownX && lz + dnD.dz === wingZ)
+          ) continue;
           let legal = true;
           // Check all 6 orthogonal faces against COMPAT_TABLE & out-of-bounds
           const { list } = neighbors[id];

@@ -255,6 +255,41 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       expect(wet.some((t: any) => t.elevation === 0)).toBe(true);
       expect(wet.every((t: any) => t.waterFlow > 0)).toBe(true);
 
+      // Every 3D voxel must be owned by EXACTLY ONE unlocked tile (zero dropped, zero double-drawn)
+      // and every 3D staircase must land on open walkable plaza tiles with >= 2-block headroom.
+      const renderCount = new Map<string, number>();
+      for (const v of world.voxels as any[]) renderCount.set(`${v.x},${v.y},${v.z}`, 0);
+      for (const tile of world.tiles as any[]) {
+        if (!tile.unlocked) continue;
+        const colTiles = (world.tiles as any[])
+          .filter((t) => t?.unlocked && t.x === tile.x && t.z === tile.z)
+          .sort((a, b) => a.elevation - b.elevation);
+        const myPos = colTiles.findIndex((t) => t.index === tile.index);
+        const lowerBound = myPos === 0 ? -Infinity : colTiles[myPos - 1].elevation;
+        const isHighestTile = myPos === colTiles.length - 1;
+        for (const v of world.voxels as any[]) {
+          if (v.x !== tile.x || v.z !== tile.z || v.y <= lowerBound) continue;
+          if (!isHighestTile && v.y > tile.elevation) continue;
+          const k = `${v.x},${v.y},${v.z}`;
+          renderCount.set(k, (renderCount.get(k) || 0) + 1);
+        }
+      }
+      for (const cnt of renderCount.values()) {
+        expect(cnt).toBe(1);
+      }
+
+      const vByKey = new Map((world.voxels as any[]).map((v) => [`${v.x},${v.y},${v.z}`, v]));
+      for (const v of (world.voxels as any[]).filter((x) => x.module === 'stair')) {
+        const d = DIRS_3D[v.facing & 3];
+        const upTile = (world.tiles as any[]).find((t) => t.unlocked && t.x === v.x + d.dx && t.z === v.z + d.dz && t.elevation === v.y);
+        expect(upTile?.blockType).toBe('plaza');
+        expect(vByKey.has(`${v.x + d.dx},${v.y + 2},${v.z + d.dz}`)).toBe(false);
+        if (v.y > 0) {
+          const downTile = (world.tiles as any[]).find((t) => t.unlocked && t.x === v.x - d.dx && t.z === v.z - d.dz && t.elevation === v.y - 1);
+          expect(downTile?.blockType).toBe('plaza');
+        }
+      }
+
       for (const t of world.tiles.filter((tile: any) => tile.unlocked)) {
         const { geometry } = terraceMesh(world, t, palette, false, material);
         const { position, surface } = geometry.attributes;
