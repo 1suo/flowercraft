@@ -797,7 +797,12 @@ describe('Shared layout and parcel purchases', () => {
     const preview = store.layoutPreview;
     expect(preview.world.vertical).toBe(tiers > 4);
     expect(preview.ownedParcels()).toEqual(owned);
-    const deck = preview.tiles.find(t => t.isUpperLayer && t.voxelKind === 'platform');
+    const deck = preview.tiles.find(t => {
+      if (!t.isUpperLayer || t.voxelKind !== 'platform') return false;
+      const under = preview.tiles[t.z * 7 + t.x];
+      return t.elevation - under.elevation >= 3 && !preview.world.voxels.some(v =>
+        v.x === t.x && v.z === t.z && v.y > under.elevation && v.y < t.elevation);
+    });
     expect(deck).toBeDefined();
     const lower = preview.tiles[deck.z * 7 + deck.x];
     expect(lower.hasCeilingAbove).toBe(true);

@@ -461,8 +461,8 @@ export function generate3DWfcStructure({
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
   const oz = rng.range(2.0, 24.0);
-  const freqH = spanX <= 3 ? 0.56 : 0.48;
-  const freqV = 0.46;
+  const freqH = spanX <= 3 ? 0.26 : 0.21;
+  const freqV = 0.19;
   const cx = (spanX - 1) * 0.5;
   const cz = (spanZ - 1) * 0.5;
   const cy = (levels - 1) * 0.46;
@@ -472,7 +472,8 @@ export function generate3DWfcStructure({
   for (let y = 0; y < levels; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
       for (let lx = 0; lx < spanX; lx++) {
-        const n = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 3);
+        const rawN = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 2, 2.0, 0.42);
+        const n = Math.max(0, Math.min(1, 0.5 + (rawN - 0.5) * 1.45));
         const rx = (lx - cx) / Math.max(1, spanX * 0.58);
         const rz = (lz - cz) / Math.max(1, spanZ * 0.58);
         const ry = (y - cy) / Math.max(1, levels * 0.58);
