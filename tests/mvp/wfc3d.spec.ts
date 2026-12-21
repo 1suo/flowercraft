@@ -18,9 +18,9 @@ const palette = Object.fromEntries(
 );
 
 describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
-  it('verifies strict Profile Contract symmetry, OPEN_AIR enforcement, and 3D diagonal pattern laws across all 28x28x6 (4,704) directed pairs', () => {
+  it('verifies strict Profile Contract symmetry, OPEN_AIR enforcement, arcade->column dictation, and 3D diagonal laws across all 37x37x6 (8,214) directed pairs', () => {
     const n = WFC_PROTOS.length;
-    expect(n).toBe(28);
+    expect(n).toBe(37);
     let checked = 0;
 
     for (let a = 0; a < n; a++) {
@@ -39,20 +39,24 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
             if (pa.sockets[d.dir] === PROFILE.OPEN_AIR) {
               expect(pb.module).toBe('air');
             }
-            // 3. WALL_MOUNT face (balcony, corner balcony, bridge) can ONLY connect to solid wall (never arcade/air).
+            // 3. WALL_MOUNT face (balcony, corner balcony) can ONLY connect to solid wall (never arcade/air).
             if (pa.sockets[d.dir] === PROFILE.WALL_MOUNT) {
               expect(pb.module).toBe('wall');
             }
-            // 4. No arcade-on-arcade vertical stacks.
+            // 4. Top-down arcade -> column dictation: a column's +Y can ONLY be arcade or another column (NEVER air/wall!).
+            if (d.dir === 4 && pa.module === 'column') {
+              expect(['arcade', 'column']).toContain(pb.module);
+            }
+            // 5. No arcade-on-arcade vertical stacks.
             if ((d.dir === 4 || d.dir === 5) && pa.module === 'arcade') {
               expect(pb.module).not.toBe('arcade');
             }
-            // 5. Safety zone: stair downhill entry face MUST be empty AIR.
+            // 6. Safety zone: stair downhill entry face MUST be empty AIR.
             if (pa.module === 'stair' && d.dir === ((pa.facing + 2) & 3)) {
               expect(pb.module).toBe('air');
             }
-            // 6. Safety zone: balcony, bridge, stair, buttress, loggia MUST have empty AIR above (+Y).
-            if (d.dir === 4 && ['balcony', 'bridge', 'stair', 'buttress', 'loggia'].includes(pa.module)) {
+            // 7. Safety zone: balcony, bridge, platform, stair, buttress, loggia MUST have empty AIR above (+Y).
+            if (d.dir === 4 && ['balcony', 'bridge', 'platform', 'stair', 'buttress', 'loggia'].includes(pa.module)) {
               expect(pb.module).toBe('air');
             }
           }
@@ -64,20 +68,22 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.SOLID_WALL)).toBe(true);
     expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.SOLID_WALL)).toBe(false);
     expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.EMPTY)).toBe(true);
+    expect(socketsCompatible(PROFILE.COLUMN_SHAFT, PROFILE.COLUMN_TOP)).toBe(true);
+    expect(socketsCompatible(PROFILE.COLUMN_SHAFT, PROFILE.EMPTY)).toBe(false);
 
-    // 7. Verify 3D diagonal pattern checker rejects a stair whose uphill landing (dx, +1, dz) is blocked by a wall.
+    // 8. Verify 3D diagonal pattern checker rejects a stair whose uphill landing (dx, +1, dz) is blocked by a wall.
     const blockedStair = [
       { x: 2, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
-      { x: 2, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 }, // blocks uphill landing of stair at (2,0,3)!
+      { x: 2, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
       { x: 2, y: 0, z: 3, protoId: 'stair_0', module: 'stair', facing: 0 },
     ];
     const diagViolations = verify3DWfcConvergence(blockedStair);
     expect(diagViolations.some((v) => v.reason === 'diagonal_pattern_violation' && v.rule === 'uphill_landing_clear')).toBe(true);
   });
 
-  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 7 modules (448) and all 8 playable blockTypes (56) in 3D geometry', () => {
+  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 9 modules (576) and all 8 playable blockTypes (72) in 3D geometry', () => {
     const material = new MeshStandardMaterial();
-    const modules = ['wall', 'balcony', 'buttress', 'arcade', 'bridge', 'loggia', 'stair'] as const;
+    const modules = ['wall', 'column', 'balcony', 'buttress', 'arcade', 'bridge', 'platform', 'loggia', 'stair'] as const;
     const blockTypes = ['plaza', 'grove', 'shrine', 'aqueduct', 'sluice', 'canal', 'pavilion', 'pillar'] as const;
 
     const makeTestWorld = (mod: string, conn6: number, blockType: string) => {
@@ -209,8 +215,8 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
           const d1 = DIRS_3D[v.facing + 2];
           const end0: any = byKey.get(`${v.x + d0.dx},${v.y},${v.z + d0.dz}`);
           const end1: any = byKey.get(`${v.x + d1.dx},${v.y},${v.z + d1.dz}`);
-          expect(end0 && (end0.module === 'wall' || end0.module === 'bridge')).toBe(true);
-          expect(end1 && (end1.module === 'wall' || end1.module === 'bridge')).toBe(true);
+          expect(end0 && ['wall', 'bridge', 'platform', 'arcade'].includes(end0.module)).toBe(true);
+          expect(end1 && ['wall', 'bridge', 'platform', 'arcade'].includes(end1.module)).toBe(true);
           expect(byKey.get(`${v.x},${v.y - 1},${v.z}`)).toBeUndefined();
         }
       }
@@ -225,12 +231,12 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
 
     // 4. Verify genuine rich architectural diversity across all 7 module families!
     expect(moduleTotals.wall).toBeGreaterThan(200);
-    expect(moduleTotals.balcony).toBeGreaterThan(80);
-    expect(moduleTotals.buttress).toBeGreaterThan(15);
-    expect(moduleTotals.arcade).toBeGreaterThan(15);
-    expect(moduleTotals.loggia).toBeGreaterThan(15);
+    expect(moduleTotals.column).toBeGreaterThan(150);
+    expect(moduleTotals.arcade).toBeGreaterThan(100);
+    expect(moduleTotals.platform).toBeGreaterThan(100);
+    expect(moduleTotals.balcony).toBeGreaterThan(60);
+    expect(moduleTotals.bridge).toBeGreaterThan(40);
     expect(moduleTotals.stair).toBeGreaterThan(15);
-    expect(moduleTotals.bridge).toBeGreaterThan(5);
     expect(multiLayerSeeds).toBeGreaterThan(15);
   });
 

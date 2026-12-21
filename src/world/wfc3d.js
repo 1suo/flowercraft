@@ -25,35 +25,42 @@ export const BIT_DOWN = 32;
 /**
  * Explicit 6-face Connection Profiles (Contracts).
  *
- * Every prototype declares a typed profile on each of its 6 faces.
- * Crucially, `EMPTY` (air) and `OPEN_AIR` (a block's open/uncovered face) ONLY
- * contract with each other — never silently colliding with solid walls or unhandled edges.
+ * Every prototype declares a typed profile on each of its 6 faces:
+ * - `EMPTY` / `OPEN_AIR`: strictly empty air only (zero unhandled collisions).
+ * - `DECK_SPAN`: chainable floating hanging-platform / skybridge edge (connects flush to
+ *   another `DECK_SPAN` OR anchors into `SOLID_WALL` / `ARCH_PASS`!).
+ * - `COLUMN_TOP` / `COLUMN_SHAFT` / `COLUMN_BASE`: top-down colonnade dictation!
+ *   An `arcade` sits at the TOP (`-Y = COLUMN_TOP`) and dictates `column` shafts downwards
+ *   (`+Y = COLUMN_SHAFT`, `-Y = COLUMN_BASE` -> another `column`, `wall`, or `y=0` ground).
+ *   A `column` NEVER stands bare topped by `EMPTY` air!
  */
 export const PROFILE = Object.freeze({
-  EMPTY: 'empty',                 // True empty air voxel face
-  OPEN_AIR: 'open_air',           // Open/exposed block face that strictly requires EMPTY air neighbor
-  SOLID_WALL: 'solid_wall',       // Full-width load-bearing stone wall face
-  WALL_MOUNT: 'wall_mount',       // Hanging deck/balcony/bridge corbel or abutment mounting strictly into SOLID_WALL
-  ARCH_PASS: 'arch_pass',         // Vaulted arcade face (pairs with EMPTY->arch portal, ARCH_PASS->vault, SOLID_WALL->pilaster respond)
-  STAIR_UP: 'stair_up',           // Stair uphill riser face (strictly into SOLID_WALL with landing collar)
-  STAIR_SIDE: 'stair_side',       // Stair flank face (pairs with EMPTY->balustrade or SOLID_WALL->flush stringer)
-  BUTTRESS_BACK: 'buttress_back', // Flying buttress face bracing strictly into SOLID_WALL
-  LOGGIA_BACK: 'loggia_back',     // Colonnaded loggia back screen anchoring strictly into SOLID_WALL
-  ROOF_WALL: 'roof_wall',         // Top (+Y) of load-bearing wall (supports any grounded module or EMPTY sky)
-  ROOF_ARCADE: 'roof_arcade',     // Top (+Y) of arcade (supports wall or EMPTY sky, NEVER another arcade!)
-  ROOF_OPEN: 'roof_open',         // Top (+Y) requiring strict EMPTY headroom (hanging deck, stair, buttress, loggia)
-  FLOOR_WALL: 'floor_wall',       // Bottom (-Y) of wall (rests on ROOF_WALL, ROOF_ARCADE, or y=0 ground)
-  FLOOR_WALL_ONLY: 'floor_wall_only', // Bottom (-Y) requiring strictly ROOF_WALL (or y=0 ground): arcade, stair, buttress, loggia
-  UNDERSIDE_OPEN: 'underside_open',   // Bottom (-Y) requiring strict EMPTY cantilever void: hanging balcony & skybridge
+  EMPTY: 'empty',
+  OPEN_AIR: 'open_air',
+  SOLID_WALL: 'solid_wall',
+  WALL_MOUNT: 'wall_mount',
+  DECK_SPAN: 'deck_span',
+  ARCH_PASS: 'arch_pass',
+  COL_OPEN: 'col_open',
+  STAIR_UP: 'stair_up',
+  STAIR_SIDE: 'stair_side',
+  BUTTRESS_BACK: 'buttress_back',
+  LOGGIA_BACK: 'loggia_back',
+  ROOF_WALL: 'roof_wall',
+  ROOF_ARCADE: 'roof_arcade',
+  ROOF_OPEN: 'roof_open',
+  FLOOR_WALL: 'floor_wall',
+  FLOOR_WALL_ONLY: 'floor_wall_only',
+  COLUMN_TOP: 'column_top',       // -Y of arcade: dictates column (or wall/ground) below!
+  COLUMN_SHAFT: 'column_shaft',   // +Y of column: accepts ONLY arcade or another column above!
+  COLUMN_BASE: 'column_base',     // -Y of column: rests on another column, wall, or y=0 ground!
+  UNDERSIDE_OPEN: 'underside_open',
 });
 
-// Keep legacy alias `SOCK` exported for backwards compatibility with any caller/test importing it.
 export const SOCK = PROFILE;
 
 /**
  * Symmetric Connection Profile Contract Table.
- * Every allowed pair `(profileA, profileB)` is explicitly contracted here and handled
- * in `terraceMesh.js` either as a flush profile match or a generated architectural connector.
  */
 export const PROFILE_CONTRACTS = Object.freeze({
   [PROFILE.EMPTY]: new Set([
@@ -61,6 +68,7 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.OPEN_AIR,
     PROFILE.SOLID_WALL,
     PROFILE.ARCH_PASS,
+    PROFILE.COL_OPEN,
     PROFILE.STAIR_SIDE,
     PROFILE.ROOF_WALL,
     PROFILE.ROOF_ARCADE,
@@ -72,23 +80,38 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.EMPTY,
     PROFILE.SOLID_WALL,
     PROFILE.WALL_MOUNT,
+    PROFILE.DECK_SPAN,
     PROFILE.ARCH_PASS,
+    PROFILE.COL_OPEN,
     PROFILE.STAIR_UP,
     PROFILE.STAIR_SIDE,
     PROFILE.BUTTRESS_BACK,
     PROFILE.LOGGIA_BACK,
   ]),
   [PROFILE.WALL_MOUNT]: new Set([PROFILE.SOLID_WALL]),
-  [PROFILE.ARCH_PASS]: new Set([PROFILE.EMPTY, PROFILE.ARCH_PASS, PROFILE.SOLID_WALL, PROFILE.STAIR_UP, PROFILE.STAIR_SIDE]),
+  [PROFILE.DECK_SPAN]: new Set([PROFILE.DECK_SPAN, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
+  [PROFILE.ARCH_PASS]: new Set([
+    PROFILE.EMPTY,
+    PROFILE.ARCH_PASS,
+    PROFILE.SOLID_WALL,
+    PROFILE.DECK_SPAN,
+    PROFILE.STAIR_UP,
+    PROFILE.STAIR_SIDE,
+  ]),
+  [PROFILE.COL_OPEN]: new Set([PROFILE.EMPTY, PROFILE.COL_OPEN, PROFILE.SOLID_WALL]),
   [PROFILE.STAIR_UP]: new Set([PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
   [PROFILE.STAIR_SIDE]: new Set([PROFILE.EMPTY, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
   [PROFILE.BUTTRESS_BACK]: new Set([PROFILE.SOLID_WALL]),
   [PROFILE.LOGGIA_BACK]: new Set([PROFILE.SOLID_WALL]),
-  [PROFILE.ROOF_WALL]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL, PROFILE.FLOOR_WALL_ONLY]),
+  // Vertical contracts
+  [PROFILE.ROOF_WALL]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL, PROFILE.FLOOR_WALL_ONLY, PROFILE.COLUMN_TOP, PROFILE.COLUMN_BASE]),
   [PROFILE.ROOF_ARCADE]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL]),
   [PROFILE.ROOF_OPEN]: new Set([PROFILE.EMPTY]),
   [PROFILE.FLOOR_WALL]: new Set([PROFILE.ROOF_WALL, PROFILE.ROOF_ARCADE]),
   [PROFILE.FLOOR_WALL_ONLY]: new Set([PROFILE.ROOF_WALL]),
+  [PROFILE.COLUMN_TOP]: new Set([PROFILE.COLUMN_SHAFT, PROFILE.ROOF_WALL]),
+  [PROFILE.COLUMN_SHAFT]: new Set([PROFILE.COLUMN_TOP, PROFILE.COLUMN_BASE]),
+  [PROFILE.COLUMN_BASE]: new Set([PROFILE.COLUMN_SHAFT, PROFILE.ROOF_WALL]),
   [PROFILE.UNDERSIDE_OPEN]: new Set([PROFILE.EMPTY]),
 });
 
@@ -96,9 +119,6 @@ export function socketsCompatible(a, b) {
   return Boolean(PROFILE_CONTRACTS[a]?.has(b) && PROFILE_CONTRACTS[b]?.has(a));
 }
 
-/**
- * Evaluates whether a prototype `proto` satisfies a 3D diagonal/offset pattern matcher.
- */
 export function matchesPatternKind(proto, kind) {
   if (kind === 'air') return proto.module === 'air';
   if (kind === 'wall') return proto.module === 'wall';
@@ -107,16 +127,19 @@ export function matchesPatternKind(proto, kind) {
 }
 
 /**
- * 25 strict 3D WFC prototypes driven purely by 6-face Connection Profiles + 3D Diagonal Patterns:
+ * 37 strict 3D WFC prototypes driven purely by 6-face Connection Profiles + 3D Diagonal Patterns:
  *   0      : air
- *   1      : wall
- *   2..5   : hanging balcony (1-wall cantilever; 3 open air sides)
- *   6..9   : hanging corner balcony (2 adjacent walls; 2 open air sides)
- *   10..11 : hanging skybridge (2 opposite walls; 2 open arch sides)
- *   12     : arcade (vaulted gallery; never stacks on arcade, never mounts balcony)
- *   13..16 : buttress (sloped brace; 3 open air sides + diagonal upper wall pattern)
- *   17..20 : loggia (colonnaded pavilion; 3 open air sides)
- *   21..24 : stair (3D stepped flight + 3D diagonal uphill landing & downhill entry patterns)
+ *   1      : wall (load-bearing pier)
+ *   2      : column (open 4-shaft colonnade bay dictated downwards by arcade!)
+ *   3..6   : hanging balcony (1-wall cantilever; 3 open air sides)
+ *   7..10  : hanging corner balcony (2 adjacent walls; 2 open air sides)
+ *   11..12 : hanging skybridge (2 opposite DECK_SPAN; chainable into multi-tile spans!)
+ *   13..16 : hanging floating L-platform (2 adjacent DECK_SPAN; forms floating corners & plazas!)
+ *   17..20 : hanging floating T-platform (3 DECK_SPAN; forms branching aerial decks!)
+ *   21..24 : arcade (top vaulted arch header; dictates `column` downwards, >=1 OPEN_AIR face)
+ *   25..28 : buttress (sloped brace + diagonal upper wall pattern)
+ *   29..32 : loggia (colonnaded panoramic pavilion; 3 OPEN_AIR sides)
+ *   33..36 : stair (3D stepped flight + diagonal uphill landing & downhill floor patterns)
  */
 function buildPrototypes() {
   const protos = [];
@@ -143,7 +166,20 @@ function buildPrototypes() {
     ],
     pattern: [],
   });
-  // 2..5: Hanging Block -> 1-wall Cantilevered Balcony (1 WALL_MOUNT + 3 strict OPEN_AIR)
+  // 2: Open Monumental Column Bay (dictated downwards by `arcade` or another `column` above!)
+  protos.push({
+    id: 'column',
+    module: 'column',
+    blockClass: 'column',
+    facing: 0,
+    mountMask: 0,
+    sockets: [
+      PROFILE.COL_OPEN, PROFILE.COL_OPEN, PROFILE.COL_OPEN, PROFILE.COL_OPEN,
+      PROFILE.COLUMN_SHAFT, PROFILE.COLUMN_BASE,
+    ],
+    pattern: [],
+  });
+  // 3..6: Hanging Block -> 1-wall Cantilevered Balcony
   for (let dir = 0; dir < 4; dir++) {
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
     h[dir] = PROFILE.WALL_MOUNT;
@@ -157,7 +193,7 @@ function buildPrototypes() {
       pattern: [],
     });
   }
-  // 6..9: Hanging Block -> 2-adjacent-wall Corner Balcony (2 WALL_MOUNT + 2 strict OPEN_AIR)
+  // 7..10: Hanging Block -> 2-adjacent-wall Corner Balcony
   for (let dir = 0; dir < 4; dir++) {
     const dir2 = (dir + 1) & 3;
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
@@ -173,11 +209,11 @@ function buildPrototypes() {
       pattern: [],
     });
   }
-  // 10..11: Hanging Block -> 2-opposite-wall Arched Skybridge (2 opposite WALL_MOUNT + 2 strict OPEN_AIR)
+  // 11..12: Hanging Block -> Chainable Skybridge (2 opposite DECK_SPAN + 2 OPEN_AIR)
   for (let axis = 0; axis < 2; axis++) {
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
-    h[axis] = PROFILE.WALL_MOUNT;
-    h[axis + 2] = PROFILE.WALL_MOUNT;
+    h[axis] = PROFILE.DECK_SPAN;
+    h[axis + 2] = PROFILE.DECK_SPAN;
     protos.push({
       id: `bridge_${axis}`,
       module: 'bridge',
@@ -188,7 +224,37 @@ function buildPrototypes() {
       pattern: [],
     });
   }
-  // 12..15: Vaulted Arcade (4 orientations: at least 1 strict OPEN_AIR exterior portal face so an arcade is NEVER buried!)
+  // 13..16: Hanging Block -> Floating L-Platform (2 adjacent DECK_SPAN + 2 OPEN_AIR)
+  for (let dir = 0; dir < 4; dir++) {
+    const dir2 = (dir + 1) & 3;
+    const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
+    h[dir] = PROFILE.DECK_SPAN;
+    h[dir2] = PROFILE.DECK_SPAN;
+    protos.push({
+      id: `platform_l_${dir}`,
+      module: 'platform',
+      blockClass: 'hanging',
+      facing: dir,
+      mountMask: (1 << dir) | (1 << dir2),
+      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
+      pattern: [],
+    });
+  }
+  // 17..20: Hanging Block -> Floating T-Platform (3 DECK_SPAN + 1 OPEN_AIR)
+  for (let openDir = 0; openDir < 4; openDir++) {
+    const h = [PROFILE.DECK_SPAN, PROFILE.DECK_SPAN, PROFILE.DECK_SPAN, PROFILE.DECK_SPAN];
+    h[openDir] = PROFILE.OPEN_AIR;
+    protos.push({
+      id: `platform_t_${openDir}`,
+      module: 'platform',
+      blockClass: 'hanging',
+      facing: openDir,
+      mountMask: 0x0f ^ (1 << openDir),
+      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
+      pattern: [],
+    });
+  }
+  // 21..24: Vaulted Arcade Header (dictates `column` downwards via COLUMN_TOP; >=1 OPEN_AIR portal!)
   for (let dir = 0; dir < 4; dir++) {
     const h = [PROFILE.ARCH_PASS, PROFILE.ARCH_PASS, PROFILE.ARCH_PASS, PROFILE.ARCH_PASS];
     h[dir] = PROFILE.OPEN_AIR;
@@ -198,11 +264,11 @@ function buildPrototypes() {
       blockClass: 'arcade',
       facing: dir,
       mountMask: 0,
-      sockets: [...h, PROFILE.ROOF_ARCADE, PROFILE.FLOOR_WALL_ONLY],
+      sockets: [...h, PROFILE.ROOF_ARCADE, PROFILE.COLUMN_TOP],
       pattern: [],
     });
   }
-  // 16..19: Flying Buttress (braces wall on `dir`, front `opp` strictly OPEN_AIR, flanks STAIR_SIDE, + diagonal upper wall pattern)
+  // 25..28: Flying Buttress
   for (let dir = 0; dir < 4; dir++) {
     const d = DIRS_3D[dir];
     const h = [PROFILE.STAIR_SIDE, PROFILE.STAIR_SIDE, PROFILE.STAIR_SIDE, PROFILE.STAIR_SIDE];
@@ -215,13 +281,12 @@ function buildPrototypes() {
       facing: dir,
       mountMask: 1 << dir,
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.FLOOR_WALL_ONLY],
-      // 3D diagonal pattern: the braced wall must continue upward at (dx, +1, dz)!
       pattern: [
         { dx: d.dx, dy: 1, dz: d.dz, match: 'wall', label: 'braced_upper_wall' },
       ],
     });
   }
-  // 17..20: Colonnaded Loggia (backed against wall on `dir`, 3 strict OPEN_AIR panoramic sides)
+  // 29..32: Colonnaded Loggia
   for (let dir = 0; dir < 4; dir++) {
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
     h[dir] = PROFILE.LOGGIA_BACK;
@@ -235,7 +300,7 @@ function buildPrototypes() {
       pattern: [],
     });
   }
-  // 21..24: 3D Stepped Staircase with full 3D diagonal landing & entry pattern constraints!
+  // 33..36: 3D Stepped Staircase with 3D diagonal landing & entry floor patterns
   for (let dir = 0; dir < 4; dir++) {
     const d = DIRS_3D[dir];
     const opp = DIRS_3D[d.opp];
@@ -249,9 +314,6 @@ function buildPrototypes() {
       facing: dir,
       mountMask: 1 << dir,
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.FLOOR_WALL],
-      // 3D diagonal pattern constraints:
-      // 1) Uphill landing headroom (dx, +1, dz) MUST be air so top step opens onto a walkable terrace!
-      // 2) Downhill entry floor (-dx, -1, -dz) MUST be solid (or y=0 ground) so bottom step never drops into a cliff!
       pattern: [
         { dx: d.dx, dy: 1, dz: d.dz, match: 'air', label: 'uphill_landing_clear' },
         { dx: opp.dx, dy: -1, dz: opp.dz, match: 'solid', label: 'downhill_entry_floor' },
@@ -264,21 +326,19 @@ function buildPrototypes() {
 export const WFC_PROTOS = Object.freeze(buildPrototypes());
 const PROTO_AIR = 0;
 const PROTO_WALL = 1;
-const PROTO_BALCONIES = [2, 3, 4, 5];
-const PROTO_CORNER_BALCONIES = [6, 7, 8, 9];
-const PROTO_BRIDGES = [10, 11];
-const PROTO_ARCADES = [12, 13, 14, 15];
-const PROTO_BUTTRESSES = [16, 17, 18, 19];
-const PROTO_LOGGIAS = [20, 21, 22, 23];
-const PROTO_STAIRS = [24, 25, 26, 27];
+const PROTO_COLUMN = 2;
+const PROTO_BALCONIES = [3, 4, 5, 6];
+const PROTO_CORNER_BALCONIES = [7, 8, 9, 10];
+const PROTO_BRIDGES = [11, 12];
+const PROTO_PLATFORMS_L = [13, 14, 15, 16];
+const PROTO_PLATFORMS_T = [17, 18, 19, 20];
+const PROTO_ARCADES = [21, 22, 23, 24];
+const PROTO_BUTTRESSES = [25, 26, 27, 28];
+const PROTO_LOGGIAS = [29, 30, 31, 32];
+const PROTO_STAIRS = [33, 34, 35, 36];
 
-const NEEDS_SOLID_BELOW = new Set(['wall', 'arcade', 'buttress', 'loggia', 'stair']);
+const NEEDS_SOLID_BELOW = new Set(['wall', 'column', 'arcade', 'buttress', 'loggia', 'stair']);
 
-/**
- * Pure Profile-Contract 6-direction compatibility matrix (zero ad-hoc module hacks!).
- * Two prototypes `(pa, pb)` are compatible along `dir` iff `PROFILE_CONTRACTS` allows
- * `(pa.sockets[dir], pb.sockets[opp])`.
- */
 export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
   DIRS_3D.map((d) => {
     const allowed = [];
@@ -292,11 +352,6 @@ export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
   }),
 );
 
-/**
- * Verifies BOTH:
- * 1) Strict 6-face Profile Contract compatibility for every voxel and out-of-bounds face.
- * 2) Strict 3D diagonal/offset `pattern` constraints (stair uphill landing, downhill floor/headroom, buttress upper wall).
- */
 export function verify3DWfcConvergence(voxels) {
   const byKey = new Map();
   for (const v of voxels) byKey.set(`${v.x},${v.y},${v.z}`, v);
@@ -306,8 +361,8 @@ export function verify3DWfcConvergence(voxels) {
       const exact = WFC_PROTOS.find((p) => p.id === v.protoId);
       if (exact) return exact;
     }
-    if (v.module === 'balcony' && typeof v.mountMask === 'number') {
-      const exact = WFC_PROTOS.find((p) => p.module === 'balcony' && p.mountMask === v.mountMask);
+    if ((v.module === 'balcony' || v.module === 'platform') && typeof v.mountMask === 'number') {
+      const exact = WFC_PROTOS.find((p) => p.module === v.module && p.mountMask === v.mountMask);
       if (exact) return exact;
     }
     return WFC_PROTOS.find((p) => p.module === v.module && p.facing === (v.facing || 0)) || WFC_PROTOS[PROTO_WALL];
@@ -318,7 +373,6 @@ export function verify3DWfcConvergence(voxels) {
     const pa = findProto(v);
     const pi = WFC_PROTOS.indexOf(pa);
 
-    // 1. Check all 6 orthogonal faces against PROFILE_CONTRACTS
     for (const d of DIRS_3D) {
       const nx = v.x + d.dx;
       const ny = v.y + d.dy;
@@ -345,12 +399,11 @@ export function verify3DWfcConvergence(voxels) {
       }
     }
 
-    // 2. Check all 3D diagonal/offset pattern constraints
     for (const pat of pa.pattern || []) {
       const tx = v.x + pat.dx;
       const ty = v.y + pat.dy;
       const tz = v.z + pat.dz;
-      if (ty < 0 && pat.match === 'solid') continue; // y=0 ground plane satisfies solid floor
+      if (ty < 0 && pat.match === 'solid') continue;
       const nb = byKey.get(`${tx},${ty},${tz}`);
       const nbProto = nb ? findProto(nb) : WFC_PROTOS[PROTO_AIR];
       if (!matchesPatternKind(nbProto, pat.match)) {
@@ -368,12 +421,6 @@ export function verify3DWfcConvergence(voxels) {
   return violations;
 }
 
-/**
- * Generates a strictly converged 3D architectural WFC structure across `(x, y, z)` driven by:
- * 1) Multi-pier 3D fBm density field with open-air canyon carving
- * 2) 2-pass 3D Cellular Automata macro-shaping (`B456/S23456`)
- * 3) AC-3 WFC solver over 6-face Connection Profiles AND 3D diagonal pattern constraints
- */
 export function generate3DWfcStructure({
   seed = 2026,
   size = 7,
@@ -389,8 +436,7 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Multi-octave 3D fBm density field sculpted into distinct vertical piers separated
-  //    by an open-air architectural canyon (never a single solid wall monolith!).
+  // 1. Multi-octave 3D fBm density field sculpted with open-air atrium/canyon voids.
   const density = new Float32Array(count);
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
@@ -410,25 +456,24 @@ export function generate3DWfcStructure({
         const rx = (lx - cx) / Math.max(1, spanX * 0.58);
         const rz = (lz - cz) / Math.max(1, spanZ * 0.58);
         const ry = (y - cy) / Math.max(1, levels * 0.58);
-        let val = n - Math.hypot(rx, ry * 0.82, rz) * 0.21;
+        let val = n - Math.hypot(rx, ry * 0.82, rz) * 0.22;
         if (canyonSlot >= 0 && y >= 1) {
           const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
-          if (inCanyon) val -= 0.16;
+          if (inCanyon) val -= 0.18;
         }
         density[idxOf(lx, y, lz)] = val;
       }
     }
   }
 
-  // Pick summit pier column first so 3D CA and density cohesion anchor cleanly around it.
   const crownX = rng.int(0, Math.min(1, spanX - 1));
   const crownZ = rng.int(0, Math.min(1, spanZ - 1));
   const basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
   const basinZ = crownZ;
 
-  // 1b. Two-pass 3D Cellular Automata macro-shaping (`B456/S23456`) on the density field.
+  // 1b. Two-pass 3D Cellular Automata macro-shaping (`B456/S23456`).
   const sortedDensity = Float32Array.from(density).sort();
-  const caThreshold = Math.min(0.42, sortedDensity[Math.floor(count * 0.56)]);
+  const caThreshold = Math.min(0.42, sortedDensity[Math.floor(count * 0.58)]);
   const caSolid = new Uint8Array(count);
   for (let i = 0; i < count; i++) caSolid[i] = density[i] >= caThreshold ? 1 : 0;
   for (let y = 0; y < levels; y++) caSolid[idxOf(crownX, y, crownZ)] = 1;
@@ -458,12 +503,12 @@ export function generate3DWfcStructure({
         const id = idxOf(lx, y, lz);
         const distCrown = Math.abs(lx - crownX) + Math.abs(lz - crownZ);
         const anchorBoost = distCrown === 1 && y <= 3 ? 0.08 : 0;
-        density[id] = Math.max(0.05, Math.min(0.98, density[id] + (caSolid[id] ? 0.08 : -0.05) + anchorBoost));
+        density[id] = Math.max(0.05, Math.min(0.98, density[id] + (caSolid[id] ? 0.07 : -0.06) + anchorBoost));
       }
     }
   }
 
-  // 2. Build 6-neighbor adjacency table + reverse 3D diagonal pattern watcher table.
+  // 2. Build 6-neighbor adjacency table + boundary-legal initial WFC domains.
   const neighbors = Array.from({ length: count }, (_, id) => {
     const lx = id % spanX;
     const rem = Math.floor(id / spanX);
@@ -481,12 +526,10 @@ export function generate3DWfcStructure({
     return { lx, y, lz, list };
   });
 
-  // Precompute boundary-legal initial WFC domains (checking both 6-face bounds AND diagonal pattern bounds!).
   const initDomains = neighbors.map(({ lx, y, lz }) => {
     const dom = [PROTO_AIR, PROTO_WALL];
     const checkProtoBounds = (pIdx) => {
       const proto = WFC_PROTOS[pIdx];
-      // Check 6 orthogonal faces against out-of-bounds EMPTY
       for (const d of DIRS_3D) {
         const nx = lx + d.dx;
         const ny = y + d.dy;
@@ -495,30 +538,30 @@ export function generate3DWfcStructure({
         if (d.dir === 5 && y === 0 && NEEDS_SOLID_BELOW.has(proto.module)) continue;
         if (!socketsCompatible(proto.sockets[d.dir], PROFILE.EMPTY)) return false;
       }
-      // Check 3D diagonal pattern constraints against out-of-bounds
       for (const pat of proto.pattern) {
         const tx = lx + pat.dx;
         const ty = y + pat.dy;
         const tz = lz + pat.dz;
         if (inLocal(tx, ty, tz)) continue;
-        if (ty < 0 && pat.match === 'solid') continue; // y=0 ground plane
+        if (ty < 0 && pat.match === 'solid') continue;
         if (pat.match !== 'air') return false;
       }
       return true;
     };
 
+    if (y <= levels - 2 && checkProtoBounds(PROTO_COLUMN)) dom.push(PROTO_COLUMN);
     if (y >= 1) {
       for (const b of PROTO_BALCONIES) if (checkProtoBounds(b)) dom.push(b);
       for (const cb of PROTO_CORNER_BALCONIES) if (checkProtoBounds(cb)) dom.push(cb);
       for (const br of PROTO_BRIDGES) if (checkProtoBounds(br)) dom.push(br);
+      for (const pl of PROTO_PLATFORMS_L) if (checkProtoBounds(pl)) dom.push(pl);
+      for (const pt of PROTO_PLATFORMS_T) if (checkProtoBounds(pt)) dom.push(pt);
     }
     if (y <= 4) {
       for (const bt of PROTO_BUTTRESSES) if (checkProtoBounds(bt)) dom.push(bt);
     }
-    if (y <= levels - 3) {
-      for (const ar of PROTO_ARCADES) if (checkProtoBounds(ar)) dom.push(ar);
-    }
     if (y >= 1 && y <= levels - 2) {
+      for (const ar of PROTO_ARCADES) if (checkProtoBounds(ar)) dom.push(ar);
       for (const lg of PROTO_LOGGIAS) if (checkProtoBounds(lg)) dom.push(lg);
     }
     if (y <= levels - 2) {
@@ -527,7 +570,6 @@ export function generate3DWfcStructure({
     return dom;
   });
 
-  // Reverse index: when cell `t` narrows, which cells `i` have a diagonal pattern referencing `t`?
   const patternWatchers = Array.from({ length: count }, () => []);
   for (let i = 0; i < count; i++) {
     const { lx, y, lz } = neighbors[i];
@@ -548,6 +590,7 @@ export function generate3DWfcStructure({
   }
 
   // Seed summit pier column & grounded basin inside WFC domains.
+  // Allow lower stories of the summit pier (y=0..4) to be EITHER wall or column-supported arcade!
   for (let y = 0; y < levels; y++) {
     initDomains[idxOf(crownX, y, crownZ)] = [PROTO_WALL];
   }
@@ -555,13 +598,19 @@ export function generate3DWfcStructure({
   initDomains[idxOf(basinX, 1, basinZ)] = [PROTO_AIR];
   if (levels > 2) initDomains[idxOf(basinX, 2, basinZ)] = [PROTO_AIR];
 
+  // On 5x5 courts, seed a second colonnaded pier: an arcade header at y = p2h dictating
+  // open `column` shafts straight down to y = 0!
   if (spanX >= 4) {
     const p2x = spanX - 1 - crownX;
     const p2z = Math.min(spanZ - 1, crownZ + rng.int(0, 1));
     if (p2x !== basinX || p2z !== basinZ) {
-      const p2h = rng.int(4, Math.min(6, levels - 1));
-      for (let y = 0; y <= p2h; y++) {
-        initDomains[idxOf(p2x, y, p2z)] = [PROTO_WALL];
+      const p2h = rng.int(4, Math.min(5, levels - 2));
+      const legalArcs = PROTO_ARCADES.filter((a) => initDomains[idxOf(p2x, p2h, p2z)].includes(a));
+      if (legalArcs.length > 0) {
+        initDomains[idxOf(p2x, p2h, p2z)] = legalArcs;
+        for (let y = 0; y < p2h; y++) {
+          initDomains[idxOf(p2x, y, p2z)] = [PROTO_COLUMN];
+        }
       }
     }
   }
@@ -572,17 +621,19 @@ export function generate3DWfcStructure({
     const proto = WFC_PROTOS[pIdx];
     const mod = proto.module;
     const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
-    if (mod === 'air') return (1.02 - d) * 1.22;
-    if (mod === 'wall') return d * (y <= 1 ? 0.80 : 0.56);
-    if (mod === 'arcade') return (d > 0.30 && y <= levels - 3) ? (1.16 + d * 0.68 + (isExterior ? 0.24 : 0)) : 0.16;
-    if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (1.42 + d * 0.72) : 0.22;
+    if (mod === 'air') return (1.06 - d) * 1.32;
+    if (mod === 'wall') return d * (y <= 1 ? 0.85 : 0.72);
+    if (mod === 'column') return 0.92 + d * 0.45;
+    if (mod === 'arcade') return (d > 0.24 && y >= 1 && y <= levels - 2) ? (1.35 + d * 0.65 + (isExterior ? 0.25 : 0)) : 0.20;
+    if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (2.10 + d * 0.72) : 0.28;
+    if (mod === 'platform') return (y >= 1 && y <= levels - 2) ? (2.15 + d * 0.75) : 0.28;
     if (mod === 'stair') return (d > 0.10 && y <= levels - 2) ? (4.4 + d * 0.72 + (isExterior ? 0.85 : 0)) : 0.55;
-    if (mod === 'loggia') return (d > 0.28 && y >= 1) ? (1.42 + d * 0.70 + (isExterior ? 0.26 : 0)) : 0.18;
+    if (mod === 'loggia') return (d > 0.20 && y >= 1) ? (2.10 + d * 0.70 + (isExterior ? 0.35 : 0)) : 0.25;
     if (mod === 'balcony') {
-      const cornerBonus = proto.id.startsWith('balcony_corner') ? 0.18 : 0;
-      return d > 0.26 ? (1.12 + d * 0.68 + cornerBonus) : 0.24;
+      const cornerBonus = proto.id.startsWith('balcony_corner') ? 0.22 : 0;
+      return d > 0.22 ? (1.75 + d * 0.68 + cornerBonus) : 0.30;
     }
-    if (mod === 'buttress') return (d > 0.14 && y <= 4) ? (2.55 + d * 0.72 + (isExterior ? 0.55 : 0)) : 0.32;
+    if (mod === 'buttress') return (d > 0.14 && y <= 4) ? (2.85 + d * 0.72 + (isExterior ? 0.55 : 0)) : 0.32;
     return 0.1;
   }
 
@@ -605,7 +656,6 @@ export function generate3DWfcStructure({
       const domI = wave[i];
       const { lx, y, lz, list } = neighbors[i];
 
-      // 3a. 6-face Profile Contract arc propagation
       for (const { nb, dir } of list) {
         const domJ = wave[nb];
         const filtered = domJ.filter((pj) => domI.some((pi) => COMPAT_TABLE[pi][dir].has(pj)));
@@ -617,9 +667,6 @@ export function generate3DWfcStructure({
         }
       }
 
-      // 3b. Forward 3D diagonal pattern propagation:
-      //     (1) prune any `pi` in `wave[i]` whose diagonal target currently has NO matching prototype;
-      //     (2) if `wave[i]` is collapsed to a single prototype `[pi]`, enforce its diagonal targets!
       const keptI = domI.filter((pi) => {
         const pats = WFC_PROTOS[pi].pattern;
         if (pats.length === 0) return true;
@@ -847,11 +894,6 @@ export function generate3DWfcStructure({
   };
 }
 
-/**
- * Reconciles 3D WFC voxels with finalized playable tiles and recomputes exact
- * reciprocal 6-axis `conn6` and `cap6` bitmasks while preserving each voxel's
- * converged WFC `module` and `protoId`.
- */
 export function sync3DVoxelsWithTiles(voxels, tiles, size = 7, levels = MAX_ELEVATION + 1) {
   const occupied = new Map();
   const keyOf = (x, y, z) => `${x},${y},${z}`;

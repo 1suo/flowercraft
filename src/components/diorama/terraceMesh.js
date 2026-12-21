@@ -332,40 +332,60 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           slab(0, deckBot - bDrop, half - 0.07, 2 * wall, bDrop, 0.12, course, 0.003);
         }
         dir = 2;
-      } else if (mod === 'bridge') {
-        // True arched stone bridge spanning open air (-Y AIR) between opposite horizontal abutments!
+      } else if (mod === 'column') {
+        // Open monumental colonnade shaft bay dictated downwards by an `arcade` (or another `column`) above!
+        // 4 slender stone corner shafts with completely open air through the center (NO walls, NO ceiling slab).
+        const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
+        const bodyH = Math.max(0.18, bodyTop - vBase);
+        const pierW = 0.20;
+        const px = wall - pierW * 0.5;
+        const pz = wall - pierW * 0.5;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            // Slender corner stone column shaft (matching arcade pier alignment flush!)
+            column(sx * px, sz * pz, vBase + (v.y === 0 ? 0.10 : 0), bodyH - (v.y === 0 ? 0.10 : 0), pierW * 0.44);
+            if (v.y === 0) {
+              slab(sx * px, vBase, sz * pz, pierW + 0.08, 0.10, pierW + 0.08, course, 0.003);
+            }
+            // Carved stone astragal band at mid-shaft / top joint
+            slab(sx * px, bodyTop - 0.055, sz * pz, pierW + 0.03, 0.045, pierW + 0.03, trim, 0.002);
+          }
+        }
+        dir = 2;
+      } else if (mod === 'bridge' || mod === 'platform') {
+        // Sleek floating hanging platform / chainable skybridge over open air (-Y EMPTY)!
+        // Distinct from arcades: inverted-stepped stone keel + bronze tie-beams underneath,
+        // flush deck continuation on connected sides, carved stone parapets on OPEN_AIR sides!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
-        const deckH = 0.24;
+        const deckH = 0.20;
         const deckBot = Math.max(vBase, deckTop - deckH);
         slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
-        const axis = (v.facing & 1); // 0 = N-S span (arches on E/W sides), 1 = E-W span (arches on N/S sides)
-        const archSides = axis === 0 ? [1, 3] : [0, 2];
-        const bDrop = Math.min(TIER_HEIGHT * 0.62, Math.max(0.28, deckBot - vBase + 0.16));
-        for (const sd of archSides) {
-          dir = sd;
-          renderArchPortal(deckBot - bDrop, deckTop, 0.20);
+        // Sculpted floating underside keel + warm bronze cross-beams (zero dangling arcade arches!)
+        slab(cX * 0.8, deckBot - 0.09, cZ * 0.8, Math.min(wX, TILE_SIZE * 0.82), 0.09, Math.min(wZ, TILE_SIZE * 0.82), course, 0.004);
+        slab(0, deckBot - 0.15, 0, Math.min(wX, TILE_SIZE * 0.58), 0.06, Math.min(wZ, TILE_SIZE * 0.58), shade(course, 0.68), 0.003);
+        for (const d of [0, 1, 2, 3]) {
+          dir = d;
+          if (v.conn6 & (1 << d)) {
+            // Connected DECK_SPAN / wall edge: under-deck bronze tie-beam & corbel ledger
+            slab(0, deckBot - 0.075, half - 0.05, 2 * wall * 0.78, 0.07, 0.10, trim, 0.002);
+            slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003);
+          } else {
+            // Open exterior side: sleek trim fascia + carved stone parapet railing
+            slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002);
+            if (isTopPlayable && kind === 'plaza') {
+              slab(0, top - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
+              slab(0, top + 0.12, wall - 0.04, 2 * wall * 0.96, 0.032, 0.09, ivory, 0.002);
+              for (const px of [-wall + 0.08, 0, wall - 0.08]) {
+                slab(px, top - 0.01, wall - 0.04, 0.095, 0.18, 0.095, cap, 0.002);
+              }
+            }
+          }
         }
-        // Architectural bridge abutment connectors where the bridge meets solid walls at either end.
-        for (const endDir of [axis, axis + 2]) {
-          if (!(v.conn6 & (1 << endDir))) continue;
-          dir = endDir;
-          slab(0, deckBot - bDrop * 0.65, half - 0.06, 2 * wall, bDrop * 0.65 + deckH, 0.12, course, 0.003);
-          slab(0, deckBot - 0.06, half - 0.07, 2 * wall, 0.07, 0.14, cap, 0.002);
-        }
-        // Clean flagstone bridge paving strips + carved stone bridge parapets along open sides.
+        // Clean flagstone paving on top of floating platforms & bridges (no repetitive sunburst stars)
         if (isTopPlayable && kind === 'plaza') {
-          dir = axis;
+          dir = (v.facing & 1);
           for (let p = -2; p <= 2; p++) {
             slab(0, top - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
-          }
-          for (const sd of archSides) {
-            if (!(v.cap6 & (1 << sd))) continue;
-            dir = sd;
-            slab(0, top - 0.01, wall - 0.04, 2 * wall * 0.94, 0.14, 0.075, stone, 0.003);
-            slab(0, top + 0.13, wall - 0.04, 2 * wall * 0.96, 0.032, 0.095, ivory, 0.002);
-            for (const px of [-wall + 0.08, 0, wall - 0.08]) {
-              slab(px, top - 0.01, wall - 0.04, 0.10, 0.19, 0.10, cap, 0.002);
-            }
           }
         }
         dir = 2;
@@ -524,14 +544,14 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         dir = 2;
       }
 
-      // +Y Cap on lower exposed 3D top surfaces.
-      if (openUp && !isTopPlayable) {
+      // +Y Cap on lower exposed 3D top surfaces (NEVER cap over stepped stair/buttress or open column!).
+      if (openUp && !isTopPlayable && mod !== 'buttress' && mod !== 'stair' && mod !== 'column') {
         slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.035, TILE_SIZE * 0.96, cap, 0.003);
       }
 
       // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops
-      // (skip flat plaza rim curbs on sloped `buttress` and `stair` runs).
-      if (openUp && mod !== 'buttress' && mod !== 'stair') {
+      // (skip flat plaza rim curbs on sloped `buttress`, `stair`, `bridge`, `platform`, and `column`).
+      if (openUp && mod !== 'buttress' && mod !== 'stair' && mod !== 'column') {
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
           if (isTopPlayable && tile.waterConnections[d]) continue;
@@ -700,7 +720,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   dir = 2;
   // The bed, temple and stair assemblies cover the inner floor.
   // Emit just the visible border and a single unbroken inset for plazas.
-  const isButtressTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair' || tile.voxelKind === 'bridge') && kind === 'plaza';
+  const isButtressTop = handledByVoxel3D && (tile.voxelKind === 'buttress' || tile.voxelKind === 'stair' || tile.voxelKind === 'bridge' || tile.voxelKind === 'platform') && kind === 'plaza';
   if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && tile.voxelKind === 'stair')) {
     const inset = plazaInset;
     const border = half-inset;
