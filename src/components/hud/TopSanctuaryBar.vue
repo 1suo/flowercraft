@@ -1,34 +1,43 @@
 <template>
   <header class="pointer-events-auto fixed top-0 left-0 right-0 z-40 ed-surface border-x-0 border-t-0">
-    <div class="mx-auto flex items-center justify-between gap-1 px-2 h-[47px] sm:px-5">
-      <!-- Resource balances -->
-      <div class="resources flex items-center gap-1 sm:gap-2">
-        <!-- Brand & Sanctuary Level Pill -->
-        <div class="pr-1 sm:pr-3 text-xs flex items-center gap-1.5">
-          <span class="hidden sm:inline font-display text-xl">Edenica</span>
-          <span class="hidden sm:inline opacity-50">·</span>
-          <span aria-label="Level" class="font-mono-num">Lv {{ store.sanctuaryLevel }}</span>
+    <div class="mx-auto flex items-center justify-between gap-1.5 px-2.5 h-[48px] sm:px-5">
+      <!-- Brand + Resource Pills -->
+      <div class="resources flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <!-- Brand Medallion & Sanctuary Level -->
+        <div class="pr-0.5 sm:pr-2 flex items-center gap-1.5 shrink-0">
+          <EdenicaEmblem :size="24" />
+          <span class="hidden sm:inline font-display text-[15px] tracking-[0.12em] uppercase" style="color: var(--ed-gold-bright)">
+            Edenica
+          </span>
+          <span class="hidden sm:inline text-[11px] opacity-40" style="color: var(--ed-gold)">//</span>
+          <span
+            aria-label="Level"
+            class="font-mono-num text-[11px] font-bold tracking-[0.08em] uppercase"
+            style="color: var(--ed-text-muted)"
+          >
+            Lv 0{{ store.sanctuaryLevel }}
+          </span>
         </div>
 
         <!-- Pollen Resource Pill -->
-        <div class="px-1 sm:px-3 py-1 text-xs flex items-center gap-1.5" title="Pollen harvested by foraging bees">
-          <span style="color:var(--ed-terracotta)" aria-label="Pollen">✿</span>
+        <div class="ed-res-pill" title="Pollen harvested by foraging bees">
+          <span style="color: var(--ed-emerald)" aria-label="Pollen">✿</span>
           <span class="font-mono-num">{{ formatResource(store.resources.pollen) }}</span>
-          <span class="hidden sm:inline text-[10px] tracking-wider opacity-90">Pollen</span>
+          <span class="hidden sm:inline text-[10px] uppercase tracking-wider opacity-70">Pollen</span>
         </div>
 
         <!-- Stone Resource Pill (clickable to buy Stone packs with Telegram Stars) -->
         <button
           type="button"
-          class="px-1 sm:px-3 py-1 text-xs flex items-center gap-1.5"
+          class="ed-res-pill cursor-pointer"
           title="Stone · Tap to get more with Stars"
           :aria-expanded="uiStore.stoneMenuOpen"
           @click="uiStore.toggleStoneMenu()"
         >
           <span style="color: var(--ed-gold)">◆</span>
           <span class="font-mono-num">{{ formatResource(store.resources.stone) }}</span>
-          <span class="hidden md:inline text-[10px] tracking-wider opacity-75">Stone</span>
-          <span class="text-[10px] opacity-60">+</span>
+          <span class="hidden md:inline text-[10px] uppercase tracking-wider opacity-70">Stone</span>
+          <span class="text-[10px] font-bold" style="color: var(--ed-gold)">+</span>
         </button>
       </div>
 
@@ -193,6 +202,7 @@ import { formatResource, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { SPEED_PRESETS, speedLabel } from '../../contracts/simSpeed.js';
 import { STONE_PACKS } from '../../contracts/stonePacks.js';
+import EdenicaEmblem from './EdenicaEmblem.vue';
 
 const store = useStore();
 const uiStore = useUiStore();

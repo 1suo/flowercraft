@@ -1,7 +1,7 @@
 <template>
   <section class="shrine-tools" aria-label="Selected shrine chemistry">
     <!-- Expandable Full Reaction Crucible & Molecular Clusters Sheet -->
-    <div v-if="crucibleOpen" class="crucible-sheet ed-card p-3.5 space-y-3 mb-2">
+    <div v-if="crucibleOpen" class="crucible-sheet ed-card ed-ziggurat-top p-3.5 space-y-3 mb-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-terracotta)">

@@ -1,24 +1,36 @@
 <template>
   <nav class="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 ed-surface border-x-0 border-b-0">
-    <div class="mx-auto max-w-lg grid grid-cols-3 h-[53px]">
+    <div class="mx-auto max-w-lg grid grid-cols-3 h-[54px]">
       <button
         v-for="tab in navTabs"
         :key="tab.id"
         type="button"
-        class="relative flex items-center justify-center gap-1.5 border-t-2 text-[13px] font-semibold"
+        class="relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 border-t-2 text-[11px] sm:text-[12px] font-bold uppercase tracking-[0.08em] transition-colors"
         :aria-current="uiStore.activeScreen === tab.id ? 'page' : undefined"
-        :style="{ borderColor: uiStore.activeScreen === tab.id ? 'currentColor' : 'transparent',
-          color: uiStore.activeScreen === tab.id ? 'var(--ed-text)' : 'var(--ed-text-muted)' }"
+        :style="{
+          borderColor: uiStore.activeScreen === tab.id ? 'var(--ed-emerald)' : 'transparent',
+          color: uiStore.activeScreen === tab.id ? 'var(--ed-emerald)' : 'var(--ed-text-muted)',
+        }"
         @click="onSelectTab(tab.id)"
       >
-        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          class="w-[19px] h-[19px]"
+          :style="uiStore.activeScreen === tab.id ? { filter: 'drop-shadow(0 0 6px var(--ed-emerald-glow))' } : undefined"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <path :d="tab.icon" />
         </svg>
         <span>{{ tab.label }}</span>
         <span
           v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
-          class="absolute top-2 right-2 sm:static h-1.5 w-1.5 rounded-full"
-          style="background: var(--ed-terracotta)"
+          class="absolute top-2 right-5 sm:static h-1.5 w-1.5 rounded-full"
+          style="background: var(--ed-gem)"
           aria-hidden="true"
         />
       </button>

@@ -31,21 +31,39 @@
       <!-- Non-Intrusive Top-Center Editorial Feedback Toasts -->
       <ToastTicker />
 
-      <!-- Startup Loading Overlay while Sanctuary & Cloud State Hydrate -->
+      <!-- Startup Loading Overlay (Neo-Mesopotamian Medallion Splash) -->
       <Transition name="ed-fade">
         <div
           v-if="store.authStatus !== 'ready'"
-          class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 backdrop-blur-sm"
-          style="background: color-mix(in srgb, var(--ed-bg) 92%, transparent)"
+          class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 px-6 backdrop-blur-md"
+          style="background: var(--ed-bg-radial), var(--ed-bg)"
           role="status"
           aria-live="polite"
         >
-          <div class="ed-spinner" aria-hidden="true" />
-          <div class="text-center">
-            <div class="ed-title" style="color: var(--ed-text)">
+          <div class="relative flex items-center justify-center">
+            <div
+              class="absolute h-44 w-44 rounded-full opacity-35 blur-2xl"
+              style="background: radial-gradient(circle, var(--ed-gold) 0%, transparent 72%)"
+              aria-hidden="true"
+            />
+            <EdenicaEmblem :size="112" class="relative drop-shadow-lg" />
+          </div>
+          <div class="text-center space-y-1.5">
+            <div class="ed-title !text-[34px] !tracking-[0.14em]">
               Edenica
             </div>
-            <div class="mt-1 text-xs font-medium" style="color: var(--ed-text-muted)">
+            <div class="ed-kicker">
+              Neo-Mesopotamian Garden
+            </div>
+          </div>
+          <div class="ed-card px-4 py-1.5 text-[11px] font-mono-num font-bold tracking-[0.12em] uppercase" style="color: var(--ed-text-muted)">
+            Babylon Terrace // Level 0{{ store.sanctuaryLevel }}
+          </div>
+          <div class="w-56 space-y-2 text-center">
+            <div class="h-1.5 w-full overflow-hidden rounded-full border" style="background: var(--ed-card-muted); border-color: var(--ed-border-strong)">
+              <div class="ed-loading-bar h-full w-1/2 rounded-full" />
+            </div>
+            <div class="text-[11px] font-medium tracking-wide" style="color: var(--ed-text-muted)">
               {{ store.loadingMessage }}
             </div>
           </div>
@@ -60,6 +78,7 @@ import { onMounted, ref } from 'vue';
 import { TonConnectUIProvider } from './tonconnect';
 import BabylonDiorama from './components/diorama/BabylonDiorama.vue';
 import BottomCjmNav from './components/hud/BottomCjmNav.vue';
+import EdenicaEmblem from './components/hud/EdenicaEmblem.vue';
 import GardenOverlay from './components/hud/GardenOverlay.vue';
 import ToastTicker from './components/hud/ToastTicker.vue';
 import TopSanctuaryBar from './components/hud/TopSanctuaryBar.vue';
@@ -99,16 +118,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.ed-spinner {
-  width: 36px;
-  height: 36px;
-  border-radius: 9999px;
-  border: 2.5px solid color-mix(in srgb, var(--ed-lapis) 22%, transparent);
-  border-top-color: var(--ed-lapis);
-  animation: ed-spin 0.8s linear infinite;
+.ed-loading-bar {
+  background: linear-gradient(90deg, var(--ed-gold-deep), var(--ed-gold-bright), var(--ed-emerald));
+  animation: ed-shimmer 1.4s ease-in-out infinite;
 }
-@keyframes ed-spin {
-  to { transform: rotate(360deg); }
+@keyframes ed-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
 }
 .ed-fade-leave-active {
   transition: opacity 0.25s ease;
