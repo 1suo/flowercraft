@@ -315,6 +315,22 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
 
     expect(totalArcadeCol / totalOwned).toBeLessThan(0.32);
     expect(totalHangingPlayable / totalPlayable).toBeGreaterThan(0.22);
+
+    // Every hanging deck/loggia has >= 2-block headroom (zero dead crawlspace pancakes)
+    // and no arcade forms a y -> y+2 sandwich in the same column.
+    for (const seed of [2, 15, 51, 2026]) {
+      const world = generateModularWorld({ seed, parcels: parcels5x5 });
+      const byKey = new Map((world.voxels as any[]).map((v) => [`${v.x},${v.y},${v.z}`, v]));
+      for (const v of world.voxels as any[]) {
+        if (v.module === 'platform' || v.module === 'balcony' || v.module === 'loggia') {
+          expect(byKey.has(`${v.x},${v.y + 1},${v.z}`)).toBe(false);
+          expect(byKey.has(`${v.x},${v.y + 2},${v.z}`)).toBe(false);
+        }
+        if (v.module === 'arcade') {
+          expect(byKey.get(`${v.x},${v.y + 2},${v.z}`)?.module).not.toBe('arcade');
+        }
+      }
+    }
   });
 
   it('builds finite, in-bounds 3D geometry, preserves pure 3D WFC convergence, and connects summit-to-basin hydrology', () => {

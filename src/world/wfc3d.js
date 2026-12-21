@@ -124,6 +124,7 @@ export function socketsCompatible(a, b) {
 export function matchesPatternKind(proto, kind) {
   if (kind === 'air') return proto.module === 'air';
   if (kind === 'wall') return proto.module === 'wall';
+  if (kind === 'not_arcade') return proto.module !== 'arcade';
   if (kind === 'walkable') return ['wall', 'arcade', 'platform', 'balcony', 'loggia'].includes(proto.module);
   if (kind === 'solid') return proto.module !== 'air';
   return false;
@@ -182,6 +183,7 @@ function buildPrototypes() {
     ],
     pattern: [],
   });
+  const deckHeadroom2 = [{ dx: 0, dy: 2, dz: 0, match: 'air', label: 'deck_headroom2' }];
   // 3..6: Hanging Block -> 1-wall Cantilevered Balcony
   for (let dir = 0; dir < 4; dir++) {
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
@@ -193,7 +195,7 @@ function buildPrototypes() {
       facing: dir,
       mountMask: 1 << dir,
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
-      pattern: [],
+      pattern: deckHeadroom2,
     });
   }
   // 7..10: Hanging Block -> 2-adjacent-wall Corner Balcony
@@ -209,7 +211,7 @@ function buildPrototypes() {
       facing: dir,
       mountMask: (1 << dir) | (1 << dir2),
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
-      pattern: [],
+      pattern: deckHeadroom2,
     });
   }
   // 11..12: Hanging Block -> Straight Floating Platform Span (2 opposite DECK_SPAN + 2 OPEN_AIR)
@@ -224,7 +226,7 @@ function buildPrototypes() {
       facing: axis,
       mountMask: (1 << axis) | (1 << (axis + 2)),
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
-      pattern: [],
+      pattern: deckHeadroom2,
     });
   }
   // 13..16: Hanging Block -> Floating L-Platform (2 adjacent DECK_SPAN + 2 OPEN_AIR)
@@ -240,7 +242,7 @@ function buildPrototypes() {
       facing: dir,
       mountMask: (1 << dir) | (1 << dir2),
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
-      pattern: [],
+      pattern: deckHeadroom2,
     });
   }
   // 17..20: Hanging Block -> Floating T-Platform (3 DECK_SPAN + 1 OPEN_AIR)
@@ -254,7 +256,7 @@ function buildPrototypes() {
       facing: openDir,
       mountMask: 0x0f ^ (1 << openDir),
       sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.UNDERSIDE_OPEN],
-      pattern: [],
+      pattern: deckHeadroom2,
     });
   }
   // 21..24: Vaulted Arcade Header (dictates `column` downwards via COLUMN_TOP; >=1 OPEN_AIR portal!)
@@ -268,7 +270,9 @@ function buildPrototypes() {
       facing: dir,
       mountMask: 0,
       sockets: [...h, PROFILE.ROOF_ARCADE, PROFILE.COLUMN_TOP],
-      pattern: [],
+      pattern: [
+        { dx: 0, dy: 2, dz: 0, match: 'not_arcade', label: 'no_arcade_sandwich' },
+      ],
     });
   }
   // 25..28: Flying Buttress
@@ -299,8 +303,8 @@ function buildPrototypes() {
       blockClass: 'loggia',
       facing: dir,
       mountMask: 1 << dir,
-      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.FLOOR_WALL_ONLY],
-      pattern: [],
+      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.FLOOR_WALL],
+      pattern: deckHeadroom2,
     });
   }
   // 33..36: 3D Stepped Staircase with 3D diagonal landing & entry floor patterns
@@ -456,7 +460,8 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Multi-octave 3D fBm density field sculpted with open-air atrium/canyon voids.
+  // 1. Multi-octave 3D fBm density field sculpted with 360° architectural massing archetypes
+  //    (designed to read cleanly from all orbit angles with zero blank back-wall bias).
   const density = new Float32Array(count);
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
@@ -465,23 +470,53 @@ export function generate3DWfcStructure({
   const freqV = 0.19;
   const cx = (spanX - 1) * 0.5;
   const cz = (spanZ - 1) * 0.5;
-  const cy = (levels - 1) * 0.46;
+  const cy = (levels - 1) * 0.44;
+  const archetypes = ['citadel', 'twin_peaks', 'cloister', 'cascade_ridge'];
+  const archetype = rng.pick(archetypes);
   const canyonAxisX = rng.next() < 0.5;
   const canyonSlot = spanX >= 4 ? rng.int(1, spanX - 2) : -1;
+  const ridgeDiag = rng.next() < 0.5 ? 1 : -1;
+  const peakOffX = rng.range(-0.35, 0.35);
+  const peakOffZ = rng.range(-0.35, 0.35);
 
   for (let y = 0; y < levels; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
       for (let lx = 0; lx < spanX; lx++) {
         const rawN = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 2, 2.0, 0.42);
         const n = Math.max(0, Math.min(1, 0.5 + (rawN - 0.5) * 1.45));
-        const rx = (lx - cx) / Math.max(1, spanX * 0.58);
-        const rz = (lz - cz) / Math.max(1, spanZ * 0.58);
-        const ry = (y - cy) / Math.max(1, levels * 0.58);
-        let val = n - Math.hypot(rx, ry * 0.82, rz) * 0.22;
-        if (canyonSlot >= 0 && y >= 1) {
-          const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
-          if (inCanyon) val -= 0.18;
+        const rx = (lx - cx) / Math.max(1, spanX * 0.56);
+        const rz = (lz - cz) / Math.max(1, spanZ * 0.56);
+        const ry = (y - cy) / Math.max(1, levels * 0.56);
+        const rHoriz = Math.hypot(rx, rz);
+        const yNorm = y / Math.max(1, levels - 1);
+        let val = n;
+
+        if (archetype === 'citadel') {
+          // 360° stepped ziggurat: off-center peak stepping down on all four facades
+          const rPeak = Math.hypot(rx - peakOffX, rz - peakOffZ);
+          const terraceShelf = Math.abs(yNorm - 0.45) < 0.14 ? 0.06 : 0;
+          val += 0.12 - rPeak * 0.24 - yNorm * 0.18 + terraceShelf;
+        } else if (archetype === 'twin_peaks') {
+          // Two opposing sculptural piers split by an open through-view canyon
+          const p1 = Math.hypot(rx - 0.52, rz - 0.42);
+          const p2 = Math.hypot(rx + 0.52, rz + 0.42);
+          const minPeak = Math.min(p1, p2);
+          val += 0.10 - minPeak * 0.26 - Math.abs(ry) * 0.12;
+          if (canyonSlot >= 0 && y >= 1) {
+            const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
+            if (inCanyon) val -= 0.24;
+          }
+        } else if (archetype === 'cloister') {
+          // Ringed perimeter galleries framing a sunlit central sunken court
+          const ringDist = Math.abs(rHoriz - 0.72);
+          val += 0.10 - ringDist * 0.22 - Math.abs(ry) * 0.14;
+          if (rHoriz < 0.42 && y >= 1) val -= 0.22;
+        } else {
+          // Diagonal stepped ridge descending gracefully on both opposing flanks
+          const perp = Math.abs((rx + ridgeDiag * rz) * 0.707);
+          val += 0.12 - perp * 0.28 - yNorm * 0.16;
         }
+
         density[idxOf(lx, y, lz)] = val;
       }
     }
@@ -620,7 +655,8 @@ export function generate3DWfcStructure({
         const ty = y + pat.dy;
         const tz = lz + pat.dz;
         if (inLocal(tx, ty, tz)) continue;
-        if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable')) continue;
+        if (ty < 0 && (pat.match === 'solid' || pat.match === 'walkable' || pat.match === 'not_arcade')) continue;
+        if (ty >= levels && (pat.match === 'air' || pat.match === 'not_arcade')) continue;
         if (pat.match !== 'air') return false;
       }
       return true;
@@ -651,7 +687,7 @@ export function generate3DWfcStructure({
           const hitsCrownUp = (lx + d.dx === crownX && lz + d.dz === crownZ && y === levels - 1);
           const hitsBasinDown = (lx + opp.dx === basinX && lz + opp.dz === basinZ && y - 1 === 0);
           const hitsBasinUp = (lx + d.dx === basinX && lz + d.dz === basinZ && y === 0);
-          const hitsWing = (lx + d.dx === crownX && lz + d.dz === wingZ) || (lx + opp.dx === crownX && lz + opp.dz === wingZ);
+          const hitsWing = y <= 1 && ((lx + d.dx === crownX && lz + d.dz === wingZ) || (lx + opp.dx === crownX && lz + opp.dz === wingZ));
           if (!hitsCrownUp && !hitsBasinDown && !hitsBasinUp && !hitsWing && checkProtoBounds(st)) dom.push(st);
         }
       }
@@ -722,20 +758,39 @@ export function generate3DWfcStructure({
     }
   }
 
-  function protoWeight(id, pIdx) {
+  function protoWeight(id, pIdx, wave) {
     const d = density[id];
-    const { lx, y, lz } = neighbors[id];
+    const { lx, y, lz, list } = neighbors[id];
     const proto = WFC_PROTOS[pIdx];
     const mod = proto.module;
     const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
     if (mod === 'air') return (1.00 - d) * 1.16;
-    if (mod === 'wall') return y === 0 ? (0.34 + d * 0.80) : d * (y === 1 ? 1.00 : 0.88);
+    if (mod === 'wall') {
+      let w = y === 0 ? (0.34 + d * 0.80) : d * (y === 1 ? 1.00 : 0.88);
+      if (wave && y > 0) {
+        const belowDom = wave[idxOf(lx, y - 1, lz)];
+        if (belowDom.length === 1 && WFC_PROTOS[belowDom[0]].module === 'arcade') w *= 0.52;
+      }
+      return w;
+    }
     if (mod === 'column') return d * 0.58 + (y > 0 ? 0.14 : 0);
-    if (mod === 'arcade') return (d > 0.34 && y >= 1 && y <= levels - 2) ? (0.36 + d * 0.46 + (isExterior ? 0.12 : 0)) : 0.12;
+    if (mod === 'arcade') {
+      if (!(d > 0.34 && y >= 1 && y <= levels - 2)) return 0.12;
+      let cloisterBonus = 0;
+      if (wave) {
+        for (const { nb, dir } of list) {
+          if (dir < 4 && wave[nb].length === 1 && WFC_PROTOS[wave[nb][0]].module === 'arcade') {
+            cloisterBonus = 0.28;
+            break;
+          }
+        }
+      }
+      return 0.34 + d * 0.44 + (isExterior ? 0.12 : 0) + cloisterBonus;
+    }
     if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (2.10 + d * 0.72) : 0.28;
     if (mod === 'platform') return (y >= 1 && y <= levels - 2) ? (2.15 + d * 0.75) : 0.28;
     if (mod === 'stair') return (d > 0.10 && y <= levels - 2) ? (4.4 + d * 0.72 + (isExterior ? 0.85 : 0)) : 0.55;
-    if (mod === 'loggia') return (d > 0.20 && y >= 1) ? (2.10 + d * 0.70 + (isExterior ? 0.35 : 0)) : 0.25;
+    if (mod === 'loggia') return (d > 0.18 && y >= 1) ? (2.35 + d * 0.75 + (isExterior ? 0.45 : 0)) : 0.25;
     if (mod === 'balcony') {
       const cornerBonus = proto.id.startsWith('balcony_corner') ? 0.22 : 0;
       return d > 0.22 ? (1.75 + d * 0.68 + cornerBonus) : 0.30;
@@ -834,7 +889,7 @@ export function generate3DWfcStructure({
     if (bestIdx === -1) return wave;
 
     const choices = wave[bestIdx]
-      .map((p) => ({ p, w: protoWeight(bestIdx, p) + rng.next() * 0.22 }))
+      .map((p) => ({ p, w: protoWeight(bestIdx, p, wave) + rng.next() * 0.22 }))
       .sort((a, b) => b.w - a.w);
 
     for (const { p } of choices) {
@@ -990,8 +1045,8 @@ export function generate3DWfcStructure({
             (lx + upD.dx === crownX && lz + upD.dz === crownZ && y === levels - 1)
             || (lx + dnD.dx === basinX && lz + dnD.dz === basinZ && y - 1 === 0)
             || (lx + upD.dx === basinX && lz + upD.dz === basinZ && y === 0)
-            || (lx + upD.dx === crownX && lz + upD.dz === wingZ)
-            || (lx + dnD.dx === crownX && lz + dnD.dz === wingZ)
+            || (y <= 1 && ((lx + upD.dx === crownX && lz + upD.dz === wingZ)
+            || (lx + dnD.dx === crownX && lz + dnD.dz === wingZ)))
           ) continue;
           let legal = true;
           // Check all 6 orthogonal faces against COMPAT_TABLE & out-of-bounds
@@ -1062,9 +1117,10 @@ export function generate3DWfcStructure({
     }
   }
   stairCandidates.sort((a, b) => b.score - a.score);
+  const maxPlacedStairs = Math.max(5, Math.floor(spanX * 1.4));
   let placedStairs = 0;
   for (const cand of stairCandidates) {
-    if (placedStairs >= 5) break;
+    if (placedStairs >= maxPlacedStairs) break;
     // Re-verify legality since an earlier placed stair might neighbor this cell
     const { id, stIdx } = cand;
     const proto = WFC_PROTOS[stIdx];
