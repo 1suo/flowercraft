@@ -233,10 +233,9 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     expect(moduleTotals.wall).toBeGreaterThan(200);
     expect(moduleTotals.column).toBeGreaterThan(150);
     expect(moduleTotals.arcade).toBeGreaterThan(100);
-    expect(moduleTotals.platform).toBeGreaterThan(100);
+    expect(moduleTotals.platform).toBeGreaterThan(150);
     expect(moduleTotals.balcony).toBeGreaterThan(60);
-    expect(moduleTotals.bridge).toBeGreaterThan(40);
-    expect(moduleTotals.stair).toBeGreaterThan(15);
+    expect(moduleTotals.stair).toBeGreaterThan(40);
     expect(multiLayerSeeds).toBeGreaterThan(15);
   });
 

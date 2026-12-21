@@ -89,7 +89,7 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.LOGGIA_BACK,
   ]),
   [PROFILE.WALL_MOUNT]: new Set([PROFILE.SOLID_WALL]),
-  [PROFILE.DECK_SPAN]: new Set([PROFILE.DECK_SPAN, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
+  [PROFILE.DECK_SPAN]: new Set([PROFILE.DECK_SPAN, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS, PROFILE.STAIR_UP, PROFILE.STAIR_SIDE]),
   [PROFILE.ARCH_PASS]: new Set([
     PROFILE.EMPTY,
     PROFILE.ARCH_PASS,
@@ -99,8 +99,8 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.STAIR_SIDE,
   ]),
   [PROFILE.COL_OPEN]: new Set([PROFILE.EMPTY, PROFILE.COL_OPEN, PROFILE.SOLID_WALL]),
-  [PROFILE.STAIR_UP]: new Set([PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
-  [PROFILE.STAIR_SIDE]: new Set([PROFILE.EMPTY, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS]),
+  [PROFILE.STAIR_UP]: new Set([PROFILE.SOLID_WALL, PROFILE.ARCH_PASS, PROFILE.DECK_SPAN]),
+  [PROFILE.STAIR_SIDE]: new Set([PROFILE.EMPTY, PROFILE.SOLID_WALL, PROFILE.ARCH_PASS, PROFILE.DECK_SPAN]),
   [PROFILE.BUTTRESS_BACK]: new Set([PROFILE.SOLID_WALL]),
   [PROFILE.LOGGIA_BACK]: new Set([PROFILE.SOLID_WALL]),
   // Vertical contracts
@@ -209,14 +209,14 @@ function buildPrototypes() {
       pattern: [],
     });
   }
-  // 11..12: Hanging Block -> Chainable Skybridge (2 opposite DECK_SPAN + 2 OPEN_AIR)
+  // 11..12: Hanging Block -> Straight Floating Platform Span (2 opposite DECK_SPAN + 2 OPEN_AIR)
   for (let axis = 0; axis < 2; axis++) {
     const h = [PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR, PROFILE.OPEN_AIR];
     h[axis] = PROFILE.DECK_SPAN;
     h[axis + 2] = PROFILE.DECK_SPAN;
     protos.push({
-      id: `bridge_${axis}`,
-      module: 'bridge',
+      id: `platform_span_${axis}`,
+      module: 'platform',
       blockClass: 'hanging',
       facing: axis,
       mountMask: (1 << axis) | (1 << (axis + 2)),
@@ -831,6 +831,128 @@ export function generate3DWfcStructure({
         chosen[i] = PROTO_AIR;
         stabilized = false;
       }
+    }
+  }
+
+  // 4b. Smart 3D Staircase Placement Pass:
+  //     Scan for natural 1-story elevation steps between adjacent walkable terraces where
+  //     an AIR cell sits on solid support (y=0, wall, or arcade) with an unobstructed uphill
+  //     terrace at (x+dx, y, z+dz) [with AIR above] and an unobstructed downhill entry AIR
+  //     at (x-dx, y, z-dz) standing on a walkable floor at (x-dx, y-1, z-dz).
+  //     Only places a stair if ALL 6-face Profile Contracts & 3D diagonal patterns hold strictly!
+  const stairCandidates = [];
+  for (let y = 0; y <= levels - 2; y++) {
+    for (let lz = 0; lz < spanZ; lz++) {
+      for (let lx = 0; lx < spanX; lx++) {
+        if (lx === basinX && lz === basinZ) continue; // never block the open basin waterfall chute!
+        const id = idxOf(lx, y, lz);
+        if (chosen[id] !== PROTO_AIR) continue;
+        // Must have open AIR above (+Y)
+        if (y + 1 < levels && chosen[idxOf(lx, y + 1, lz)] !== PROTO_AIR) continue;
+        // Check each of the 4 stair prototypes
+        for (const stIdx of PROTO_STAIRS) {
+          const proto = WFC_PROTOS[stIdx];
+          let legal = true;
+          // Check all 6 orthogonal faces against COMPAT_TABLE & out-of-bounds
+          const { list } = neighbors[id];
+          const presentDirs = new Set(list.map((e) => e.dir));
+          for (const { nb, dir } of list) {
+            if (!COMPAT_TABLE[stIdx][dir].has(chosen[nb])) {
+              legal = false;
+              break;
+            }
+          }
+          if (legal) {
+            for (const d of DIRS_3D) {
+              if (presentDirs.has(d.dir)) continue;
+              if (d.dir === 5 && y === 0) continue;
+              if (!socketsCompatible(proto.sockets[d.dir], PROFILE.EMPTY)) {
+                legal = false;
+                break;
+              }
+            }
+          }
+          // Check all 3D diagonal pattern constraints (uphill landing clear + downhill floor solid)
+          if (legal) {
+            for (const pat of proto.pattern) {
+              const tx = lx + pat.dx;
+              const ty = y + pat.dy;
+              const tz = lz + pat.dz;
+              if (ty < 0 && pat.match === 'solid') continue;
+              const nbProto = inLocal(tx, ty, tz) ? WFC_PROTOS[chosen[idxOf(tx, ty, tz)]] : WFC_PROTOS[PROTO_AIR];
+              if (!matchesPatternKind(nbProto, pat.match)) {
+                legal = false;
+                break;
+              }
+            }
+          }
+          // Also ensure placing this stair doesn't violate any existing neighbor's diagonal pattern
+          if (legal) {
+            for (const wIdx of patternWatchers[id]) {
+              const wp = chosen[wIdx];
+              if (wp === PROTO_AIR) continue;
+              const wProto = WFC_PROTOS[wp];
+              const wn = neighbors[wIdx];
+              for (const pat of wProto.pattern) {
+                if (wn.lx + pat.dx === lx && wn.y + pat.dy === y && wn.lz + pat.dz === lz) {
+                  if (!matchesPatternKind(proto, pat.match)) {
+                    legal = false;
+                    break;
+                  }
+                }
+              }
+              if (!legal) break;
+            }
+          }
+          if (legal) {
+            stairCandidates.push({ id, stIdx, y, score: (y <= 3 ? 2 : 1) + rng.next() * 0.5 });
+            break;
+          }
+        }
+      }
+    }
+  }
+  stairCandidates.sort((a, b) => b.score - a.score);
+  let placedStairs = 0;
+  for (const cand of stairCandidates) {
+    if (placedStairs >= 5) break;
+    // Re-verify legality since an earlier placed stair might neighbor this cell
+    const { id, stIdx } = cand;
+    const proto = WFC_PROTOS[stIdx];
+    const { lx, y, lz, list } = neighbors[id];
+    let stillLegal = chosen[id] === PROTO_AIR;
+    if (stillLegal) {
+      for (const { nb, dir } of list) {
+        if (!COMPAT_TABLE[stIdx][dir].has(chosen[nb])) { stillLegal = false; break; }
+      }
+    }
+    if (stillLegal) {
+      for (const pat of proto.pattern) {
+        const tx = lx + pat.dx;
+        const ty = y + pat.dy;
+        const tz = lz + pat.dz;
+        if (ty < 0 && pat.match === 'solid') continue;
+        const nbProto = inLocal(tx, ty, tz) ? WFC_PROTOS[chosen[idxOf(tx, ty, tz)]] : WFC_PROTOS[PROTO_AIR];
+        if (!matchesPatternKind(nbProto, pat.match)) { stillLegal = false; break; }
+      }
+    }
+    if (stillLegal) {
+      for (const wIdx of patternWatchers[id]) {
+        const wp = chosen[wIdx];
+        if (wp === PROTO_AIR) continue;
+        const wProto = WFC_PROTOS[wp];
+        const wn = neighbors[wIdx];
+        for (const pat of wProto.pattern) {
+          if (wn.lx + pat.dx === lx && wn.y + pat.dy === y && wn.lz + pat.dz === lz) {
+            if (!matchesPatternKind(proto, pat.match)) { stillLegal = false; break; }
+          }
+        }
+        if (!stillLegal) break;
+      }
+    }
+    if (stillLegal) {
+      chosen[id] = stIdx;
+      placedStairs++;
     }
   }
 

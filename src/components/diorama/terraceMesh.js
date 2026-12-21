@@ -358,21 +358,35 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         dir = 2;
       } else if (mod === 'column') {
         // Open monumental colonnade shaft bay dictated downwards by an `arcade` (or another `column`) above!
-        // 4 slender stone corner shafts with completely open air through the center (NO walls, NO ceiling slab).
+        // Single 1-block columns use classic round fluted columns; multi-story long columns use clean
+        // continuous square/regular masonry piers (plinth only at bottom, capital only at top).
         const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
         const bodyH = Math.max(0.18, bodyTop - vBase);
-        const pierW = 0.20;
+        const hasColAbove = colVoxels.some((o) => o.y === v.y + 1 && (o.module === 'column' || o.kind === 'column'));
+        const hasColBelow = colVoxels.some((o) => o.y === v.y - 1 && (o.module === 'column' || o.kind === 'column'));
+        const isLongColumn = hasColAbove || hasColBelow;
+        const pierW = isLongColumn ? 0.22 : 0.20;
         const px = wall - pierW * 0.5;
         const pz = wall - pierW * 0.5;
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            // Slender corner stone column shaft (matching arcade pier alignment flush!)
-            column(sx * px, sz * pz, vBase + (v.y === 0 ? 0.10 : 0), bodyH - (v.y === 0 ? 0.10 : 0), pierW * 0.44);
-            if (v.y === 0) {
-              slab(sx * px, vBase, sz * pz, pierW + 0.08, 0.10, pierW + 0.08, course, 0.003);
+            if (isLongColumn) {
+              // Regular continuous square masonry pier (clean vertical shaft, no beaded rings per floor!)
+              slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.003);
+              if (!hasColBelow) {
+                slab(sx * px, vBase, sz * pz, pierW + 0.07, 0.11, pierW + 0.07, course, 0.003);
+              }
+              if (!hasColAbove) {
+                slab(sx * px, bodyTop - 0.07, sz * pz, pierW + 0.05, 0.07, pierW + 0.05, cap, 0.002);
+              }
+            } else {
+              // Single 1-block height: classic round fluted column with plinth & gold astragal!
+              column(sx * px, sz * pz, vBase + (v.y === 0 ? 0.10 : 0), bodyH - (v.y === 0 ? 0.10 : 0), pierW * 0.44);
+              if (v.y === 0) {
+                slab(sx * px, vBase, sz * pz, pierW + 0.08, 0.10, pierW + 0.08, course, 0.003);
+              }
+              slab(sx * px, bodyTop - 0.055, sz * pz, pierW + 0.03, 0.045, pierW + 0.03, trim, 0.002);
             }
-            // Carved stone astragal band at mid-shaft / top joint
-            slab(sx * px, bodyTop - 0.055, sz * pz, pierW + 0.03, 0.045, pierW + 0.03, trim, 0.002);
           }
         }
         dir = 2;
