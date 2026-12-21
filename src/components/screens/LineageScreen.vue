@@ -1,12 +1,15 @@
 <template>
   <section
     class="fixed inset-x-0 top-[48px] bottom-[54px] z-20 overflow-y-auto"
-    style="background: var(--ed-bg)"
+    style="background: var(--ed-bg-radial), var(--ed-bg)"
   >
     <div class="mx-auto max-w-3xl p-4 sm:p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h1 class="ed-title">Lineage</h1>
-        <button v-if="tab === 'specimens'" class="ed-btn" :aria-expanded="importOpen" @click="importOpen = !importOpen">
+        <div>
+          <div class="ed-kicker">Botanical Ledger // Ancestry</div>
+          <h1 class="ed-title">Lineage</h1>
+        </div>
+        <button v-if="tab === 'specimens'" class="ed-btn ed-btn-gold" :aria-expanded="importOpen" @click="importOpen = !importOpen">
           {{ importOpen ? 'Cancel' : 'Import seed' }}
         </button>
       </div>

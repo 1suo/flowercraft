@@ -1,49 +1,76 @@
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   EDENICA — Neo-Mesopotamian Design System
+   Light: Solar Alabaster & Brushed Champagne Gold
+   Dark:  Obsidian Emerald & Antique Gold Filigree
+   ========================================================================== */
+
 :root,
 [data-theme='light'] {
-  --ed-bg: #f5efe4;
-  --ed-surface: rgba(252, 249, 243, 0.94);
-  --ed-surface-solid: #fcf9f3;
-  --ed-card: #fffdf8;
-  --ed-card-muted: #f4ede0;
-  --ed-border: rgba(168, 142, 107, 0.28);
-  --ed-border-strong: rgba(154, 122, 82, 0.55);
-  --ed-text: #242e28;
-  --ed-text-muted: #655d50;
-  --ed-lapis: #19584f;
-  --ed-action: #19584f;
-  --ed-lapis-soft: #123f39;
-  --ed-terracotta: #984b35;
-  --ed-gold: #c69244;
-  --ed-emerald: #3a874c;
+  --ed-bg: #f3ecde;
+  --ed-bg-radial: radial-gradient(circle at 50% 18%, rgba(255, 250, 238, 0.85) 0%, rgba(235, 224, 202, 0.55) 100%);
+  --ed-surface: rgba(251, 247, 238, 0.92);
+  --ed-surface-solid: #faf5ea;
+  --ed-card: linear-gradient(180deg, #fdfaf2 0%, #f5eee0 100%);
+  --ed-card-solid: #faf5ea;
+  --ed-card-muted: #ede4d1;
+  --ed-border: rgba(182, 146, 86, 0.34);
+  --ed-border-strong: rgba(172, 130, 62, 0.68);
+  --ed-text: #2c2419;
+  --ed-text-muted: #766753;
+  --ed-lapis: #1f7a54;
+  --ed-action: #238c57;
+  --ed-lapis-soft: #1a6d43;
+  --ed-terracotta: #c96a49;
+  --ed-water: #2c8cb5;
+  --ed-gold: #c49b54;
+  --ed-gold-bright: #e5ca8c;
+  --ed-gold-deep: #8c672b;
+  --ed-emerald: #269b60;
+  --ed-emerald-glow: rgba(38, 155, 96, 0.22);
+  --ed-gem: #d46d42;
+  --ed-gem-ring: #f2be8c;
   --ed-danger: #c53629;
-  --ed-shadow: 0 3px 12px rgba(53, 46, 34, 0.055);
-  --ed-shadow-lg: 0 18px 42px rgba(72, 52, 28, 0.14);
+  --ed-title-grad: linear-gradient(180deg, #9a7432 0%, #c69d52 48%, #805c22 100%);
+  --ed-gold-btn-bg: linear-gradient(180deg, #e7cd91 0%, #cfa860 55%, #be9448 100%);
+  --ed-gold-btn-text: #2a2012;
+  --ed-shadow: 0 4px 16px rgba(68, 52, 26, 0.08);
+  --ed-shadow-lg: 0 18px 42px rgba(68, 50, 22, 0.16);
 }
 
 [data-theme='dark'] {
-  --ed-bg: #101318;
-  --ed-surface: rgba(23, 26, 32, 0.93);
-  --ed-surface-solid: #171a20;
-  --ed-card: #1f232b;
-  --ed-card-muted: #161920;
-  --ed-border: rgba(216, 174, 104, 0.26);
-  --ed-border-strong: rgba(226, 184, 110, 0.68);
-  --ed-text: #f3ecde;
-  --ed-text-muted: #a69882;
-  --ed-lapis: #92d7c6;
-  --ed-action: #29675e;
-  --ed-lapis-soft: #327c71;
-  --ed-terracotta: #ed977c;
-  --ed-gold: #daa44c;
-  --ed-emerald: #48a860;
+  --ed-bg: #0a100f;
+  --ed-bg-radial: radial-gradient(circle at 50% 18%, rgba(22, 42, 36, 0.58) 0%, rgba(9, 14, 13, 0.92) 100%);
+  --ed-surface: rgba(13, 20, 18, 0.93);
+  --ed-surface-solid: #0f1715;
+  --ed-card: linear-gradient(180deg, rgba(20, 31, 28, 0.96) 0%, rgba(13, 21, 19, 0.98) 100%);
+  --ed-card-solid: #121c1a;
+  --ed-card-muted: #0b1210;
+  --ed-border: rgba(196, 166, 108, 0.26);
+  --ed-border-strong: rgba(222, 190, 126, 0.62);
+  --ed-text: #f2ece0;
+  --ed-text-muted: #8fa199;
+  --ed-lapis: #2be07a;
+  --ed-action: #22c56a;
+  --ed-lapis-soft: #1ba859;
+  --ed-terracotta: #e1426f;
+  --ed-water: #3bb4e5;
+  --ed-gold: #d5b36e;
+  --ed-gold-bright: #f2dca3;
+  --ed-gold-deep: #8f6f36;
+  --ed-emerald: #2be07a;
+  --ed-emerald-glow: rgba(43, 224, 122, 0.28);
+  --ed-gem: #e13c6c;
+  --ed-gem-ring: #f792b0;
   --ed-danger: #f06458;
-  --ed-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
-  --ed-shadow-lg: 0 22px 50px rgba(0, 0, 0, 0.65);
+  --ed-title-grad: linear-gradient(180deg, #f6e4b6 0%, #d5b36e 55%, #9f7c3d 100%);
+  --ed-gold-btn-bg: linear-gradient(180deg, rgba(44, 38, 26, 0.95) 0%, rgba(24, 21, 16, 0.98) 100%);
+  --ed-gold-btn-text: #f0d9a0;
+  --ed-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  --ed-shadow-lg: 0 22px 52px rgba(0, 0, 0, 0.72);
 }
 
 @layer base {
@@ -74,86 +101,129 @@
   }
 
   select option {
-    background: var(--ed-card);
+    background: var(--ed-card-solid);
     color: var(--ed-text);
   }
 
   button:disabled {
     cursor: not-allowed;
-    opacity: 0.45;
+    opacity: 0.42;
   }
 
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(150, 124, 90, 0.32);
+    background: color-mix(in srgb, var(--ed-gold) 38%, transparent);
     border-radius: 999px;
   }
 }
 
 .font-display {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+  letter-spacing: 0.04em;
 }
 
 .font-mono-num {
   font-variant-numeric: tabular-nums;
 }
 
-/* Solar Lithic Editorial Surfaces */
+/* Neo-Mesopotamian Frosted Surfaces & Stepped Gold Filigree */
 .ed-surface {
   background: var(--ed-surface);
   border: 1px solid var(--ed-border);
   box-shadow: var(--ed-shadow);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
 }
 
 .ed-card {
   background: var(--ed-card);
   border: 1px solid var(--ed-border);
-  border-radius: 9px;
-  box-shadow: var(--ed-shadow);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ed-gold-bright) 18%, transparent),
+    var(--ed-shadow);
 }
 
 .ed-card-muted {
   background: var(--ed-card-muted);
   border: 1px solid var(--ed-border);
-  border-radius: 7px;
+  border-radius: 8px;
+}
+
+/* Stepped Ziggurat Art-Deco Cornice Frame (Build Drawer / Layout Preview / Hero) */
+.ed-ziggurat-top {
+  position: relative;
+  border-top: 1px solid var(--ed-border-strong);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ed-gold-bright) 22%, transparent),
+    0 -10px 30px rgba(0, 0, 0, 0.18);
+}
+
+.ed-ziggurat-top::before,
+.ed-ziggurat-top::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  width: 14px;
+  height: 10px;
+  border-top: 1.5px solid var(--ed-gold);
+  pointer-events: none;
+}
+
+.ed-ziggurat-top::before {
+  left: 10px;
+  border-left: 1.5px solid var(--ed-gold);
+}
+
+.ed-ziggurat-top::after {
+  right: 10px;
+  border-right: 1.5px solid var(--ed-gold);
+}
+
+/* Stepped Gold Filigree Ornamental Label */
+.ed-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ed-gold);
 }
 
 .ed-pill-lapis {
   background: var(--ed-action);
-  color: #fffdf8;
-  border-radius: 5px;
-  font-weight: 600;
+  color: #06150c;
+  border-radius: 6px;
+  font-weight: 700;
+}
 
+[data-theme='light'] .ed-pill-lapis {
+  color: #fdfaf2;
 }
 
 .ed-pill-water {
-  background: var(--ed-lapis-soft);
-  color: #fffdf8;
-  border-radius: 5px;
+  background: var(--ed-water);
+  color: #fdfaf2;
+  border-radius: 6px;
   font-weight: 600;
-
 }
 
 .ed-pill-flora {
   background: var(--ed-terracotta);
-  color: #fffdf8;
-  border-radius: 5px;
+  color: #fdfaf2;
+  border-radius: 6px;
   font-weight: 600;
-
 }
 
 .ed-pill-stone {
   background: var(--ed-card-muted);
   color: var(--ed-text);
   border: 1px solid var(--ed-border-strong);
-  border-radius: 5px;
+  border-radius: 6px;
   font-weight: 600;
 }
 
@@ -162,61 +232,93 @@
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  padding: 0.5rem 0.88rem;
+  padding: 0.48rem 0.9rem;
   font-size: 13px;
-  font-weight: 600;
-  border-radius: 6px;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+  border-radius: 7px;
   border: 1px solid var(--ed-border);
   background: var(--ed-card);
   color: var(--ed-text);
   min-height: 36px;
-  transition: transform 140ms ease, border-color 140ms ease;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ed-gold-bright) 14%, transparent);
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
   cursor: pointer;
 }
 
 .ed-btn:hover:not(:disabled) {
   border-color: var(--ed-border-strong);
   transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ed-gold-bright) 24%, transparent),
+    0 4px 14px rgba(0, 0, 0, 0.14);
 }
 
+/* Primary Botanical Emerald Action (Matches EVOLVE NODE / Primary CTAs) */
 .ed-btn-lapis {
-  background: var(--ed-action);
-  border-color: var(--ed-action);
+  background: linear-gradient(180deg, var(--ed-emerald) 0%, var(--ed-action) 100%);
+  border-color: color-mix(in srgb, var(--ed-emerald) 80%, #fff);
   color: #fffdf8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 4px 16px var(--ed-emerald-glow);
+}
+
+[data-theme='dark'] .ed-btn-lapis {
+  color: #05160c;
+  font-weight: 750;
 }
 
 .ed-btn-lapis:hover:not(:disabled) {
-  background: var(--ed-lapis-soft);
-  border-color: var(--ed-lapis-soft);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ed-emerald) 92%, #fff) 0%, var(--ed-emerald) 100%);
+  border-color: var(--ed-emerald);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 20px var(--ed-emerald-glow);
 }
 
 .ed-btn-terracotta {
-  background: var(--ed-terracotta);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ed-terracotta) 90%, #fff) 0%, var(--ed-terracotta) 100%);
   border-color: var(--ed-terracotta);
   color: #fffdf8;
 }
 
+/* Signature Brushed Champagne Gold CTA (Matches TAP TO ENTER THE GARDEN) */
 .ed-btn-gold {
-  background: #85521d;
-  border-color: #b57c2d;
-  color: #fffdf8;
+  background: var(--ed-gold-btn-bg);
+  border: 1.5px solid var(--ed-gold);
+  color: var(--ed-gold-btn-text);
+  letter-spacing: 0.06em;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ed-gold-bright) 32%, transparent),
+    0 4px 16px color-mix(in srgb, var(--ed-gold) 24%, transparent);
+}
+
+.ed-btn-gold:hover:not(:disabled) {
+  border-color: var(--ed-gold-bright);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ed-gold-bright) 52%, transparent),
+    0 6px 22px color-mix(in srgb, var(--ed-gold) 36%, transparent);
 }
 
 .ed-btn-danger {
   color: var(--ed-danger);
-  border-color: color-mix(in srgb, var(--ed-danger) 35%, var(--ed-border));
+  border-color: color-mix(in srgb, var(--ed-danger) 38%, var(--ed-border));
 }
 
 .ed-btn-danger:hover:not(:disabled) {
   border-color: var(--ed-danger);
 }
 
+/* Build Architecture Catalog Tiles (Matches Image 2 PILLAR / AQUEDUCT / SLUICE cards) */
 .ed-build-card {
   background: var(--ed-card);
   border: 1.5px solid var(--ed-border);
-  border-radius: 9px;
-  box-shadow: var(--ed-shadow);
-  transition: all 150ms ease;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ed-gold-bright) 12%, transparent),
+    var(--ed-shadow);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
   cursor: pointer;
 }
 
@@ -226,46 +328,133 @@
 }
 
 .ed-build-card-active {
-  border-color: var(--ed-action);
+  border-color: var(--ed-emerald);
   box-shadow:
-    0 0 0 2px rgba(38, 75, 130, 0.18),
-    var(--ed-shadow);
+    0 0 0 1.5px var(--ed-emerald),
+    0 0 18px var(--ed-emerald-glow),
+    inset 0 0 14px color-mix(in srgb, var(--ed-emerald) 14%, transparent);
 }
 
+/* Engraved Serif Metallic Gold Display Title */
 .ed-title {
-  font: normal clamp(23px, 3vw, 32px)/1.15 Georgia, 'Times New Roman', serif;
-  letter-spacing: -.025em;
+  font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+  font-size: clamp(22px, 3vw, 30px);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--ed-title-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
+/* Hairline Neo-Mesopotamian Sub-Tabs */
 .ed-tabs {
   display: flex;
   gap: 1.4rem;
-  border-bottom: 1px solid var(--ed-border-strong);
+  border-bottom: 1px solid var(--ed-border);
 }
+
 .ed-tabs button {
-  padding: .65rem 0;
+  padding: 0.58rem 0.1rem;
   color: var(--ed-text-muted);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   border-bottom: 2px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
 }
-.ed-tabs button[aria-pressed=true] {
-  border-color: currentColor;
+
+.ed-tabs button[aria-pressed='true'] {
+  border-color: var(--ed-emerald);
   color: var(--ed-text);
 }
 
-.ed-btn:focus-visible, main :focus-visible {
-  outline: 2px solid var(--ed-terracotta);
+/* Custom Neo-Mesopotamian Range Slider */
+input[type='range'].ed-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ed-card-muted);
+  border: 1px solid var(--ed-border);
+  outline: none;
+}
+
+input[type='range'].ed-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--ed-gold-btn-bg);
+  border: 1.5px solid var(--ed-gold-bright);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+input[type='range'].ed-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--ed-gold);
+  border: 1.5px solid var(--ed-gold-bright);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+/* Resource Pill Chips */
+.ed-res-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ed-card-muted);
+  border: 1px solid var(--ed-border);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ed-text);
+  transition: border-color 140ms ease;
+}
+
+.ed-res-pill:hover {
+  border-color: var(--ed-border-strong);
+}
+
+.ed-btn:focus-visible,
+main :focus-visible {
+  outline: 2px solid var(--ed-gold);
   outline-offset: 2px;
 }
-main .text-xs { font-size: 13px; line-height: 1.4; }
-main .font-extrabold { font-weight: 650; }
-main .font-display { font-weight: 500; }
-main .font-display.text-sm { font-size: 19px; line-height: 1.22; }
-main .ed-btn { font-size: 13px !important; }
-main select { min-height: 34px; }
-main[data-theme=dark] { color-scheme: dark; }
-[data-theme=dark] .ed-btn-terracotta, [data-theme=dark] .ed-pill-flora { background: #a64e34; }
+
+main .text-xs {
+  font-size: 13px;
+  line-height: 1.4;
+}
+main .font-extrabold {
+  font-weight: 650;
+}
+main .font-display {
+  font-weight: 600;
+}
+main .font-display.text-sm {
+  font-size: 18px;
+  line-height: 1.22;
+}
+main .ed-btn {
+  font-size: 13px !important;
+}
+main select {
+  min-height: 34px;
+}
+main[data-theme='dark'] {
+  color-scheme: dark;
+}
 @media (max-width: 375px) {
-  main .ed-btn { padding-inline: .5rem !important; }
+  main .ed-btn {
+    padding-inline: 0.5rem !important;
+  }
 }

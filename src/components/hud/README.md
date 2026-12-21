@@ -1,6 +1,6 @@
 # Garden controls
 
-[GardenOverlay.vue](GardenOverlay.vue) reads the [Pinia store](../../store/README.md) for the active build tool, tile inspector, costs and layout preview. [TopSanctuaryBar.vue](TopSanctuaryBar.vue) also opens layouts. The [diorama](../diorama/README.md) owns picking and displays either the active ecosystem or the temporary preview. PlantCare and ShrineChemistry take over the overlay during focused interactions.
+[GardenOverlay.vue](GardenOverlay.vue) reads the [Pinia store](../../store/README.md) for the active build tool, tile inspector, costs and layout preview. [TopSanctuaryBar.vue](TopSanctuaryBar.vue) displays the Neo-Mesopotamian medallion ([EdenicaEmblem.vue](EdenicaEmblem.vue)), resource pills and settings/layouts menu. The [diorama](../diorama/README.md) owns picking and displays either the active ecosystem or the temporary preview. PlantCare and ShrineChemistry take over the overlay during focused interactions.
 
 Build cards come from [block definitions](../../world/blocks.js). Unlocking, building and applying layouts go through store actions so resource accounting, chapter progress and saves stay together.
 

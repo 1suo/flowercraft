@@ -2,10 +2,10 @@
   <PlantCare v-if="store.caring" />
   <ShrineChemistry v-else-if="store.controllingShrine" />
   <template v-else-if="store.layoutPreview">
-    <div class="fixed top-[54px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3">
+    <div class="fixed top-[56px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card ed-ziggurat-top p-3">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
         <label class="flex items-center gap-1.5">
-          <span style="color: var(--ed-text-muted)">Seed</span>
+          <span class="ed-kicker">Seed</span>
           <input
             aria-label="Layout seed"
             class="ed-card-muted rounded-lg w-[112px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
@@ -20,11 +20,11 @@
         <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <label class="mt-2.5 flex items-center gap-2 text-xs font-semibold">
-        <span class="shrink-0" style="color: var(--ed-text-muted)">Relief</span>
-        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Broad</span>
+        <span class="ed-kicker shrink-0">Relief</span>
+        <span class="text-[10px] font-medium uppercase tracking-wider" style="color: var(--ed-text-muted)">Broad</span>
         <input
           aria-label="Terrain relief scale"
-          class="flex-1 accent-[var(--ed-lapis)] cursor-pointer"
+          class="ed-slider flex-1 cursor-pointer"
           type="range"
           min="0"
           max="100"
@@ -32,13 +32,13 @@
           :value="Math.round(store.layoutScale * 100)"
           @input="changeScale"
         />
-        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Intricate</span>
+        <span class="text-[10px] font-medium uppercase tracking-wider" style="color: var(--ed-text-muted)">Intricate</span>
       </label>
       <p class="mt-2 text-[11px] font-mono-num" style="color: var(--ed-text-muted)">
         {{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles
       </p>
     </div>
-    <div class="fixed bottom-[60px] left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3 z-30">
+    <div class="fixed bottom-[62px] left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card ed-ziggurat-top p-3 z-30">
       <p class="text-xs mb-2" :style="{ color: previewStats.groveCount < store.worldStats.plantedCount ? 'var(--ed-danger)' : 'var(--ed-text-muted)' }">
         {{ previewStats.groveCount < store.worldStats.plantedCount
           ? 'Too few beds for your plants. Shuffle to try another layout.'
@@ -46,7 +46,7 @@
       </p>
       <div class="flex justify-between gap-2">
         <button type="button" class="ed-btn" @click="store.layoutPreview = null">Cancel</button>
-        <button type="button" class="ed-btn ed-btn-lapis" :disabled="previewStats.groveCount < store.worldStats.plantedCount" @click="store.generateNewProceduralWorld()">Use this layout</button>
+        <button type="button" class="ed-btn ed-btn-gold uppercase" :disabled="previewStats.groveCount < store.worldStats.plantedCount" @click="store.generateNewProceduralWorld()">Use this layout</button>
       </div>
     </div>
   </template>
@@ -233,16 +233,16 @@
       <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
     </div>
   </div>
-  <!-- Build palette -->
-  <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[60px] left-0 right-0 z-30 px-3 sm:px-5 pb-1">
-    <div class="mx-auto max-w-4xl">
-      <div class="pointer-events-auto mb-2 flex flex-wrap items-center justify-between text-xs gap-1.5">
+  <!-- Build Architecture Drawer (Neo-Mesopotamian Ziggurat Cornice) -->
+  <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[54px] left-0 right-0 z-30">
+    <div class="pointer-events-auto mx-auto max-w-4xl ed-surface ed-ziggurat-top border-x-0 border-b-0 sm:border-x sm:rounded-t-xl px-3 sm:px-5 pt-2.5 pb-2.5">
+      <div class="mb-2 flex items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn" @click="store.exitGardenSubmode()">Done</button>
-          <button type="button" class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
+          <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" @click="store.exitGardenSubmode()">Done</button>
+          <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" @click="store.previewLayout()">Layouts ↻</button>
           <button
             type="button"
-            class="ed-btn"
+            class="ed-btn !py-1 !px-2.5 !min-h-[30px]"
             :aria-pressed="store.activeBuildTool === 'expand'"
             :class="store.activeBuildTool === 'expand' ? 'ed-btn-lapis' : ''"
             @click="store.selectBuildTool('expand')"
@@ -250,8 +250,9 @@
             Expand
           </button>
         </div>
+        <span class="hidden sm:inline ed-kicker">Build Architecture</span>
         <div class="flex items-center gap-1.5">
-          <button v-if="!store.simSpeed" type="button" class="ed-btn" aria-label="Advance one season" @click="store.stepSeason(1)">+1<span class="hidden min-[360px]:inline"> season</span></button>
+          <button v-if="!store.simSpeed" type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" aria-label="Advance one season" @click="store.stepSeason(1)">+1<span class="hidden min-[360px]:inline"> season</span></button>
         </div>
       </div>
       <div class="mb-1.5 flex items-center justify-between px-1">
