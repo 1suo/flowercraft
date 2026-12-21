@@ -278,7 +278,7 @@ function rebuildModularArchitecture() {
   const showPlots = store.layoutPreview || store.activeBuildTool || store.cjmState.activeChapter?.step === 5;
   const batch = store.activeBuildTool === 'expand' ? store.expansionPlan.indices : [];
   const lockedMat = new THREE.MeshLambertMaterial({
-    color: isDark ? 0x6a777d : 0xb5a98f, transparent: true, opacity: 0.32, depthWrite: false,
+    color: isDark ? 0x6a777d : 0xb5a98f, transparent: true, opacity: store.layoutPreview ? 0.14 : 0.32, depthWrite: false,
   });
   const batchMat = new THREE.MeshLambertMaterial({
     color: isDark ? 0x6ec4b5 : 0x428e80, transparent: true, opacity: 0.72, depthWrite: false,
@@ -299,7 +299,7 @@ function rebuildModularArchitecture() {
     // Locked Outer Expansion Parcel
     if (!tile.unlocked) {
       if (!showPlots) continue;
-      const height = store.layoutPreview || store.activeBuildTool ? topY : 0.12;
+      const height = store.activeBuildTool ? topY : 0.12;
       const plate = new THREE.Mesh(
         new THREE.BoxGeometry(TILE_SIZE * 0.92, height, TILE_SIZE * 0.92),
         batch.includes(tile.index) ? batchMat : lockedMat,

@@ -492,6 +492,7 @@ export function generate3DWfcStructure({
   let basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
   let basinZ = crownZ;
   let wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
+  let crossing;
   if (parcels) {
     // Keep the entire spring, plunge basin and distribution wing on purchased land.
     const anchors = [];
@@ -502,7 +503,27 @@ export function generate3DWfcStructure({
       }
     }
     if (!anchors.length) throw new RangeError('The spring needs three adjoining parcels forming a corner.');
-    [crownX, crownZ, basinX, basinZ, wingZ] = rng.pick(anchors);
+    // Route a straight or corner gallery from the spring to a second pier.
+    // Prefer a crossing with a lower court visible from the initial camera.
+    const crossings = [];
+    for (const anchor of anchors) {
+      const [x, z, bx, bz] = anchor;
+      for (const from of DIRS_3D.slice(0, 4)) {
+        const mx = x + from.dx, mz = z + from.dz;
+        if (!owned(mx, mz) || (mx === bx && mz === bz)) continue;
+        for (const to of DIRS_3D.slice(0, 4)) {
+          const px = mx + to.dx, pz = mz + to.dz;
+          if (to.dir === from.opp || !owned(px, pz)) continue;
+          const mask = DIRS_3D[from.opp].bit | to.bit;
+          const deck = WFC_PROTOS.findIndex(p => p.module === 'platform' && p.mountMask === mask);
+          crossings.push({ anchor, mx, mz, px, pz, deck, portal: to.opp });
+        }
+      }
+    }
+    const front = crossings.filter(c => !owned(c.mx + 1, c.mz) || !owned(c.mx, c.mz + 1));
+    const unobstructed = front.filter(({ anchor, mx, mz }) => anchor[0] + anchor[1] < mx + mz);
+    if (crossings.length) crossing = rng.pick(unobstructed.length ? unobstructed : front.length ? front : crossings);
+    [crownX, crownZ, basinX, basinZ, wingZ] = crossing?.anchor ?? rng.pick(anchors);
   }
 
   // 1b. Two-pass 3D Cellular Automata macro-shaping (`B456/S23456`).
@@ -578,7 +599,7 @@ export function generate3DWfcStructure({
 
   const initDomains = neighbors.map(({ lx, y, lz }) => {
     if (parcels && !owned(lx, lz)) {
-      const height = plannedHeights?.[lz + start]?.[lx + start] ?? 0;
+      const height = Math.min(2, plannedHeights?.[lz + start]?.[lx + start] ?? 0);
       return [y <= height ? PROTO_WALL : PROTO_AIR];
     }
     const dom = parcels && y === 0 ? [PROTO_WALL] : [PROTO_AIR, PROTO_WALL];
@@ -669,6 +690,19 @@ export function generate3DWfcStructure({
   // Ensure the summit pier always connects into the main body via its perpendicular ground wing.
   initDomains[idxOf(crownX, 0, wingZ)] = [PROTO_WALL];
   initDomains[idxOf(crownX, 1, wingZ)] = [PROTO_WALL];
+
+  if (crossing) {
+    // Constrain the wave before collapse. The gallery must have a playable
+    // floor beneath it, clear headroom and an arch opening into the lower court.
+    const { mx, mz, px, pz, deck, portal } = crossing;
+    const height = rng.int(3, Math.max(3, levels - 2));
+    for (let y = 0; y < levels; y++) {
+      initDomains[idxOf(mx, y, mz)] = [y === 0 ? PROTO_WALL : y === height ? deck : PROTO_AIR];
+      if (y < height - 1) initDomains[idxOf(px, y, pz)] = [PROTO_COLUMN];
+      else if (y === height - 1) initDomains[idxOf(px, y, pz)] = [PROTO_ARCADES[portal]];
+      else if (y === height) initDomains[idxOf(px, y, pz)] = [PROTO_WALL];
+    }
+  }
 
   // On 5x5 courts, seed a second colonnaded pier: an arcade header at y = p2h dictating
   // open `column` shafts straight down to y = 0!
@@ -939,6 +973,7 @@ export function generate3DWfcStructure({
   for (let y = 0; y <= levels - 2; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
       for (let lx = 0; lx < spanX; lx++) {
+        if (lx === crossing?.mx && lz === crossing.mz) continue;
         if (!owned(lx, lz) || (lx === basinX && lz === basinZ)) continue; // never block the open basin waterfall chute!
         const id = idxOf(lx, y, lz);
         if (chosen[id] !== PROTO_AIR) continue;

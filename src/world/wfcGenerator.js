@@ -127,13 +127,16 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     tile.facing = mirror ? [3, 2, 1, 0][facing] : facing;
   };
 
-  // Both shuffle heights use the full board. Explicit vertical presets also use WFC.
+  // Shuffles share one relief range. Standalone presets retain their original height for old saves.
   // 3D fBm noise + 6-neighbor 3D WFC produces stacked playable terraces where
   // multiple real blocks (groves, canals, aqueduct bridges, shrines) can occupy
   // different `y` layers in the same `(x, z)` column with open air between them.
   if (vertical || parcels) {
-    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels: vertical ? MAX_ELEVATION + 1 : 4 });
+    const levels = parcels ? new DeterministicRng(`relief:${seed}`).int(4, MAX_ELEVATION + 1) : MAX_ELEVATION + 1;
+    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels });
     if (parcels) {
+      // Keep the legacy framing flag as output only. Ownership changes never reroll the height.
+      world.vertical = levels > 4;
       // Solve every parcel. Hide unpurchased foundations until their purchase.
       for (const tile of tiles) tile.elevation = wfc3d.topElevation[tile.index];
       wfc3d.voxels = sync3DVoxelsWithTiles(wfc3d.voxels.filter(v => parcels.has(v.z * size + v.x)), []);
@@ -201,7 +204,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       if (downT) stairLandingIndices.add(downT.index);
     }
 
-    // 1. Select the WFC-converged summit (elevation === MAX_ELEVATION) as the Shrine.
+    // 1. Select the WFC-converged summit as the Shrine.
     //    NEVER teleport tile elevations after WFC!
     const summitCandidates = unlocked3D
       .filter((t) => t.voxelKind !== 'buttress' && t.blockType !== 'stair' && !stairLandingIndices.has(t.index))
@@ -210,7 +213,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       && t.elevation === wfc3d.levels - 1)) || summitCandidates[0] || unlocked3D[0];
     summit.blockType = 'shrine';
 
-    // 2. Find a rich, connected 3D descending watercourse from summit (y=7) to a converged
+    // 2. Find a rich, connected 3D descending watercourse from summit to a converged
     //    basin (y=0) via physically unobstructed 3D gravity: water pouring off `cur` in
     //    cardinal direction `d` can ONLY land on the HIGHEST tile in `(nx, nz)` at `<= cur.elevation`
     //    (never teleporting through solid floors or same-column slabs, and never blocking stair landings!).
@@ -267,7 +270,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       }
     }
 
-    // Backtracking DFS from summit (y=7) to a converged basin (y=0):
+    // Backtracking DFS from summit to a converged basin (y=0):
     // prefers scenic 1-2 level cascade steps across bridges & balconies and NEVER
     // paints itself into a visited dead-end!
     const compact = parcels ? parcels.size <= 12 : initialUnlockedRadius === 1;

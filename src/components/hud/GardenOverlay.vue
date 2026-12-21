@@ -5,10 +5,10 @@
     <div class="fixed top-[54px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
         <label class="flex items-center gap-1.5">
-          <span class="hidden min-[360px]:inline" style="color: var(--ed-text-muted)">Seed</span>
+          <span style="color: var(--ed-text-muted)">Seed</span>
           <input
             aria-label="Layout seed"
-            class="ed-card-muted rounded-lg w-[86px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
+            class="ed-card-muted rounded-lg w-[112px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
             style="color: var(--ed-text)"
             type="number"
             min="0"
@@ -17,16 +17,6 @@
             @change="changeSeed"
           />
         </label>
-        <select
-          aria-label="Garden height"
-          class="ed-card-muted rounded-lg px-2 py-1 text-xs font-bold outline-none"
-          style="color: var(--ed-text)"
-          :value="store.layoutPreview.world.vertical ? 'tall' : 'low'"
-          @change="store.previewLayout(store.layoutPreview.seed, $event.target.value === 'tall')"
-        >
-          <option value="low">Low</option>
-          <option value="tall">Vertical</option>
-        </select>
         <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <p class="mt-2 text-[11px] font-mono-num" style="color: var(--ed-text-muted)">

@@ -1292,11 +1292,11 @@ export const useStore = defineStore('edenica', () => {
     }
   }
 
-  function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
+  function previewLayout(seed = Math.floor(Math.random() * 1000000)) {
     const current = ecosystemRef.value;
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
     const preview = new EdenicaModularEcosystem({
-      seed, vertical, parcels: current.ownedParcels(), minimumGroves: living.length,
+      seed, parcels: current.ownedParcels(), minimumGroves: living.length,
       aqueductContext: current.aqueductContext,
     });
     const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));

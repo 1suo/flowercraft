@@ -288,7 +288,7 @@ it('preserves planted terraces when raised and applies the vertical preview exac
   expect(copy.hydrateFromSnapshot(garden.toSnapshot())).toBe(true);
   expect(copy.tiles[tile.index].elevation).toBe(7);
   expect(copy.getSpecimenSlot(tile.index)?.flower.id).toBe(first.flower.id);
-  store.previewLayout(2026,true);
+  store.previewLayout(2026);
   const expected=store.layoutPreview!.tiles.map(t=>[t.elevation,t.blockType]);
   store.generateNewProceduralWorld();
   expect(garden.tiles.map(t=>[t.elevation,t.blockType])).toEqual(expected);
@@ -783,7 +783,7 @@ it('keeps end-to-end CJM hooks, popover hygiene, Lab mode preservation, and plan
 });
 
 describe('Shared layout and parcel purchases', () => {
-  it.each([false, true])('preserves irregular ownership through preview, expansion and reload (vertical %s)', (vertical) => {
+  it.each([[2, 4], [51, 6], [2026, 8]])('preserves irregular ownership through preview, expansion and reload (seed %i, %i tiers)', (seed, tiers) => {
     setActivePinia(createPinia());
     const store = useStore();
     const garden = store.ecosystemRef;
@@ -791,13 +791,20 @@ describe('Shared layout and parcel purchases', () => {
     for (const index of [0, 15, 14, 48]) expect(garden.unlockTileParcel(index)).toBe(true);
     const before = garden.toSnapshot();
     const owned = garden.ownedParcels();
-    store.previewLayout(42, vertical);
-    store.previewLayout(51);
+    store.previewLayout(seed === 2 ? 2026 : 2);
+    store.previewLayout(seed);
     expect(garden.toSnapshot()).toEqual(before);
     const preview = store.layoutPreview;
-    expect(preview.world.vertical).toBe(vertical);
+    expect(preview.world.vertical).toBe(tiers > 4);
     expect(preview.ownedParcels()).toEqual(owned);
-    expect(Math.max(...preview.world.voxels.map(v => v.y))).toBe(vertical ? 7 : 3);
+    const deck = preview.tiles.find(t => t.isUpperLayer && t.voxelKind === 'platform');
+    expect(deck).toBeDefined();
+    const lower = preview.tiles[deck.z * 7 + deck.x];
+    expect(lower.hasCeilingAbove).toBe(true);
+    expect(deck.elevation - lower.elevation).toBeGreaterThanOrEqual(3);
+    expect(preview.world.voxels.some(v => v.x === deck.x && v.z === deck.z &&
+      v.y > lower.elevation && v.y < deck.elevation)).toBe(false);
+    expect(Math.max(...preview.world.voxels.map(v => v.y))).toBe(tiers - 1);
     expect(preview.world.voxels.every(v => owned.has(v.z * 7 + v.x))).toBe(true);
     expect(preview.tiles.some(t => !t.unlocked && t.elevation > 0)).toBe(true);
     expect(store.autoExpand()).toBe(false);
@@ -812,6 +819,8 @@ describe('Shared layout and parcel purchases', () => {
     const copy = new EdenicaModularEcosystem();
     expect(copy.hydrateFromSnapshot(JSON.parse(JSON.stringify(garden.toSnapshot())))).toBe(true);
     expect(copy.ownedParcels()).toEqual(garden.ownedParcels());
+    expect(copy.tiles[deck.index]).toMatchObject({ isUpperLayer: true, voxelKind: 'platform', elevation: deck.elevation });
+    expect(copy.tiles[lower.index]).toMatchObject({ hasCeilingAbove: true, elevation: lower.elevation });
     expect(copy.world.voxels).toEqual(garden.world.voxels);
   });
 
@@ -837,7 +846,7 @@ describe('Shared layout and parcel purchases', () => {
     while (store.expansionPlan.indices.length) expect(store.autoExpand()).toBe(true);
     expect(store.worldStats.unlockedCount).toBe(49);
     expect(store.expansionPlan.nextCost).toBeNull();
-    store.previewLayout(7, true);
+    store.previewLayout(7);
     expect(store.layoutPreview.ownedParcels().size).toBe(49);
   });
 });
