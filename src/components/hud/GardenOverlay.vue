@@ -20,19 +20,19 @@
         <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <label class="mt-2.5 flex items-center gap-2 text-xs font-semibold">
-        <span class="shrink-0" style="color: var(--ed-text-muted)">Terracing</span>
-        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Open</span>
+        <span class="shrink-0" style="color: var(--ed-text-muted)">Relief</span>
+        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Broad</span>
         <input
-          aria-label="Terracing fullness"
+          aria-label="Terrain relief scale"
           class="flex-1 accent-[var(--ed-lapis)] cursor-pointer"
           type="range"
           min="0"
           max="100"
           step="5"
-          :value="Math.round(store.layoutDensity * 100)"
-          @input="changeDensity"
+          :value="Math.round(store.layoutScale * 100)"
+          @input="changeScale"
         />
-        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Dense</span>
+        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Intricate</span>
       </label>
       <p class="mt-2 text-[11px] font-mono-num" style="color: var(--ed-text-muted)">
         {{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles
@@ -345,7 +345,7 @@ function changeSeed(event) {
   if (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295) store.previewLayout(seed);
   else event.target.value = store.layoutPreview.seed;
 }
-function changeDensity(event) {
+function changeScale(event) {
   const pct = event.target.valueAsNumber;
   if (Number.isFinite(pct) && store.layoutPreview) {
     store.previewLayout(store.layoutPreview.seed, pct / 100);

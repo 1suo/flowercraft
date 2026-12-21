@@ -208,7 +208,7 @@ export const useStore = defineStore('edenica', () => {
   // --- Modular World & Garden State ---
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const layoutPreview = shallowRef(null);
-  const layoutDensity = ref(0.5);
+  const layoutScale = ref(0.5);
   const simRevision = ref(0);
   const simSpeed = ref(1); // speed preset (see contracts/simSpeed.js)
   let lastActiveSpeed = 1;
@@ -1293,14 +1293,14 @@ export const useStore = defineStore('edenica', () => {
     }
   }
 
-  function previewLayout(seed = Math.floor(Math.random() * 1000000), density = layoutDensity.value) {
-    const nextDensity = Math.max(0, Math.min(1, Number.isFinite(density) ? density : 0.5));
-    layoutDensity.value = nextDensity;
+  function previewLayout(seed = Math.floor(Math.random() * 1000000), scale = layoutScale.value) {
+    const nextScale = Math.max(0, Math.min(1, Number.isFinite(scale) ? scale : 0.5));
+    layoutScale.value = nextScale;
     const current = ecosystemRef.value;
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
     const preview = new EdenicaModularEcosystem({
       seed, parcels: current.ownedParcels(), minimumGroves: living.length,
-      layoutDensity: nextDensity,
+      noiseScale: nextScale,
       aqueductContext: current.aqueductContext,
     });
     const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
@@ -2043,7 +2043,7 @@ export const useStore = defineStore('edenica', () => {
 
     ecosystemRef,
     layoutPreview,
-    layoutDensity,
+    layoutScale,
     previewLayout,
     simRevision,
     simSpeed,
