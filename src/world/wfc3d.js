@@ -460,8 +460,8 @@ export function generate3DWfcStructure({
   const idxOf = (lx, y, lz) => (y * spanZ + lz) * spanX + lx;
   const inLocal = (lx, y, lz) => lx >= 0 && lx < spanX && y >= 0 && y < levels && lz >= 0 && lz < spanZ;
 
-  // 1. Multi-octave 3D fBm density field sculpted with 360° architectural massing archetypes
-  //    (designed to read cleanly from all orbit angles with zero blank back-wall bias).
+  // 1. Multi-octave 3D fBm density field sculpted with 360° architectural height envelopes
+  //    (designed to read cleanly from all orbit angles with real negative space & zero blank back-wall).
   const density = new Float32Array(count);
   const ox = rng.range(2.0, 24.0);
   const oy = rng.range(2.0, 24.0);
@@ -470,53 +470,56 @@ export function generate3DWfcStructure({
   const freqV = 0.19;
   const cx = (spanX - 1) * 0.5;
   const cz = (spanZ - 1) * 0.5;
-  const cy = (levels - 1) * 0.44;
+  const maxH = Math.max(1, levels - 1);
   const archetypes = ['citadel', 'twin_peaks', 'cloister', 'cascade_ridge'];
   const archetype = rng.pick(archetypes);
   const canyonAxisX = rng.next() < 0.5;
   const canyonSlot = spanX >= 4 ? rng.int(1, spanX - 2) : -1;
   const ridgeDiag = rng.next() < 0.5 ? 1 : -1;
-  const peakOffX = rng.range(-0.35, 0.35);
-  const peakOffZ = rng.range(-0.35, 0.35);
+  const peakOffX = rng.range(-0.32, 0.32);
+  const peakOffZ = rng.range(-0.32, 0.32);
 
-  for (let y = 0; y < levels; y++) {
-    for (let lz = 0; lz < spanZ; lz++) {
-      for (let lx = 0; lx < spanX; lx++) {
-        const rawN = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 2, 2.0, 0.42);
-        const n = Math.max(0, Math.min(1, 0.5 + (rawN - 0.5) * 1.45));
-        const rx = (lx - cx) / Math.max(1, spanX * 0.56);
-        const rz = (lz - cz) / Math.max(1, spanZ * 0.56);
-        const ry = (y - cy) / Math.max(1, levels * 0.56);
-        const rHoriz = Math.hypot(rx, rz);
-        const yNorm = y / Math.max(1, levels - 1);
-        let val = n;
+  for (let lz = 0; lz < spanZ; lz++) {
+    for (let lx = 0; lx < spanX; lx++) {
+      const rx = (lx - cx) / Math.max(1, spanX * 0.52);
+      const rz = (lz - cz) / Math.max(1, spanZ * 0.52);
+      const rHoriz = Math.hypot(rx, rz);
+      const macroM = fbm3D(seed, ox + lx * freqH, oy + 1.7, oz + lz * freqH, 2, 2.0, 0.45);
+      const mOff = (macroM - 0.5) * 2.4;
 
-        if (archetype === 'citadel') {
-          // 360° stepped ziggurat: off-center peak stepping down on all four facades
-          const rPeak = Math.hypot(rx - peakOffX, rz - peakOffZ);
-          const terraceShelf = Math.abs(yNorm - 0.45) < 0.14 ? 0.06 : 0;
-          val += 0.12 - rPeak * 0.24 - yNorm * 0.18 + terraceShelf;
-        } else if (archetype === 'twin_peaks') {
-          // Two opposing sculptural piers split by an open through-view canyon
-          const p1 = Math.hypot(rx - 0.52, rz - 0.42);
-          const p2 = Math.hypot(rx + 0.52, rz + 0.42);
-          const minPeak = Math.min(p1, p2);
-          val += 0.10 - minPeak * 0.26 - Math.abs(ry) * 0.12;
-          if (canyonSlot >= 0 && y >= 1) {
-            const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
-            if (inCanyon) val -= 0.24;
-          }
-        } else if (archetype === 'cloister') {
-          // Ringed perimeter galleries framing a sunlit central sunken court
-          const ringDist = Math.abs(rHoriz - 0.72);
-          val += 0.10 - ringDist * 0.22 - Math.abs(ry) * 0.14;
-          if (rHoriz < 0.42 && y >= 1) val -= 0.22;
-        } else {
-          // Diagonal stepped ridge descending gracefully on both opposing flanks
-          const perp = Math.abs((rx + ridgeDiag * rz) * 0.707);
-          val += 0.12 - perp * 0.28 - yNorm * 0.16;
+      let targetY;
+      if (archetype === 'citadel') {
+        // 360° stepped ziggurat: off-center peak descending cleanly on all four facades
+        const rPeak = Math.hypot(rx - peakOffX, rz - peakOffZ);
+        targetY = maxH * (1.06 - rPeak * 0.66) + mOff;
+      } else if (archetype === 'twin_peaks') {
+        // Two opposing sculptural piers split by a deep open through-view canyon
+        const p1 = Math.hypot(rx - 0.62, rz - 0.48);
+        const p2 = Math.hypot(rx + 0.62, rz + 0.48);
+        targetY = maxH * (1.02 - Math.min(p1, p2) * 0.72) + mOff;
+        if (canyonSlot >= 0) {
+          const inCanyon = canyonAxisX ? lx === canyonSlot : lz === canyonSlot;
+          if (inCanyon) targetY = Math.min(targetY, 0.4);
         }
+      } else if (archetype === 'cloister') {
+        // Ringed perimeter galleries framing a sunlit open central court
+        const ringDist = Math.abs(rHoriz - 0.84);
+        targetY = maxH * (0.92 - ringDist * 0.68) + mOff;
+        if (rHoriz < 0.46) targetY = Math.min(targetY, 0.5);
+      } else {
+        // Diagonal stepped ridge descending on both opposing flanks
+        const perp = Math.abs((rx + ridgeDiag * rz) * 0.707);
+        targetY = maxH * (1.00 - perp * 0.80) + mOff;
+      }
+      targetY = Math.max(0.2, Math.min(maxH + 0.4, targetY));
 
+      for (let y = 0; y < levels; y++) {
+        const rawN = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 2, 2.0, 0.42);
+        const n3 = Math.max(0, Math.min(1, 0.5 + (rawN - 0.5) * 1.45));
+        const delta = y - targetY;
+        const val = delta <= 0
+          ? 0.55 + (n3 - 0.5) * 0.34 + Math.min(0.18, -delta * 0.05)
+          : 0.44 - delta * 0.26 + (n3 - 0.5) * 0.20;
         density[idxOf(lx, y, lz)] = val;
       }
     }
@@ -764,7 +767,9 @@ export function generate3DWfcStructure({
     const proto = WFC_PROTOS[pIdx];
     const mod = proto.module;
     const isExterior = lx === 0 || lx === spanX - 1 || lz === 0 || lz === spanZ - 1;
-    if (mod === 'air') return (1.00 - d) * 1.16;
+    if (mod === 'air') {
+      return d < 0.34 ? (3.4 + (0.34 - d) * 4.0) : (1.00 - d) * 1.35;
+    }
     if (mod === 'wall') {
       let w = y === 0 ? (0.34 + d * 0.80) : d * (y === 1 ? 1.00 : 0.88);
       if (wave && y > 0) {
@@ -775,7 +780,7 @@ export function generate3DWfcStructure({
     }
     if (mod === 'column') return d * 0.58 + (y > 0 ? 0.14 : 0);
     if (mod === 'arcade') {
-      if (!(d > 0.34 && y >= 1 && y <= levels - 2)) return 0.12;
+      if (!(d > 0.36 && y >= 1 && y <= levels - 2)) return 0.12;
       let cloisterBonus = 0;
       if (wave) {
         for (const { nb, dir } of list) {
@@ -785,17 +790,17 @@ export function generate3DWfcStructure({
           }
         }
       }
-      return 0.34 + d * 0.44 + (isExterior ? 0.12 : 0) + cloisterBonus;
+      return 0.36 + d * 0.48 + (isExterior ? 0.12 : 0) + cloisterBonus;
     }
-    if (mod === 'bridge') return (y >= 1 && y <= levels - 2) ? (2.10 + d * 0.72) : 0.28;
-    if (mod === 'platform') return (y >= 1 && y <= levels - 2) ? (2.15 + d * 0.75) : 0.28;
-    if (mod === 'stair') return (d > 0.10 && y <= levels - 2) ? (4.4 + d * 0.72 + (isExterior ? 0.85 : 0)) : 0.55;
-    if (mod === 'loggia') return (d > 0.18 && y >= 1) ? (2.35 + d * 0.75 + (isExterior ? 0.45 : 0)) : 0.25;
+    if (mod === 'bridge') return (d > 0.34 && y >= 1 && y <= levels - 2) ? (2.05 + d * 0.72) : 0.20;
+    if (mod === 'platform') return (d > 0.34 && y >= 1 && y <= levels - 2) ? (2.10 + d * 0.75) : 0.20;
+    if (mod === 'stair') return (d > 0.28 && y <= levels - 2) ? (4.0 + d * 0.72 + (isExterior ? 0.85 : 0)) : 0.35;
+    if (mod === 'loggia') return (d > 0.34 && y >= 1) ? (2.35 + d * 0.75 + (isExterior ? 0.45 : 0)) : 0.20;
     if (mod === 'balcony') {
       const cornerBonus = proto.id.startsWith('balcony_corner') ? 0.22 : 0;
-      return d > 0.22 ? (1.75 + d * 0.68 + cornerBonus) : 0.30;
+      return d > 0.32 ? (1.75 + d * 0.68 + cornerBonus) : 0.22;
     }
-    if (mod === 'buttress') return (d > 0.14 && y <= 4) ? (2.85 + d * 0.72 + (isExterior ? 0.55 : 0)) : 0.32;
+    if (mod === 'buttress') return (d > 0.28 && y <= 4) ? (2.85 + d * 0.72 + (isExterior ? 0.55 : 0)) : 0.24;
     return 0.1;
   }
 
