@@ -65,6 +65,7 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     }
     expect(checked).toBe(n * n * 6);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.ARCH_PASS)).toBe(false);
+    expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.ARCH_PASS)).toBe(false);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.SOLID_WALL)).toBe(true);
     expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.SOLID_WALL)).toBe(false);
     expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.EMPTY)).toBe(true);
@@ -215,8 +216,8 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
           const d1 = DIRS_3D[v.facing + 2];
           const end0: any = byKey.get(`${v.x + d0.dx},${v.y},${v.z + d0.dz}`);
           const end1: any = byKey.get(`${v.x + d1.dx},${v.y},${v.z + d1.dz}`);
-          expect(end0 && ['wall', 'bridge', 'platform', 'arcade'].includes(end0.module)).toBe(true);
-          expect(end1 && ['wall', 'bridge', 'platform', 'arcade'].includes(end1.module)).toBe(true);
+          expect(end0 && ['wall', 'bridge', 'platform'].includes(end0.module)).toBe(true);
+          expect(end1 && ['wall', 'bridge', 'platform'].includes(end1.module)).toBe(true);
           expect(byKey.get(`${v.x},${v.y - 1},${v.z}`)).toBeUndefined();
         }
       }
