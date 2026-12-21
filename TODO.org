@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Review WFC, cellular shaping and terrace connections
+*** Agent Notes
+    [2026-12-21] Verify structural rules, deck seams, caps and saved geometry
+    Files changed: src/world/{wfc3d,modularEcosystem}.js, src/components/diorama/terraceMesh.js, tests/mvp/wfc3d.spec.ts
+    Docs updated: world, diorama and MVP READMEs
+    Notes: 34 targeted tests passed. Checked 150 seeds per court size and rendered seed 42 locally. Old saves recover geometry only when the generated surfaces match.
+
 ** WAITING Full Hanging Gardens of Babylon project rework: lean chemistry/GeneVM/manifold engine, hybrid terrace selection, pixel-dither 3D diorama, and diegetic HUD [WAITING]
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 
