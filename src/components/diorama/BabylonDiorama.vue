@@ -268,14 +268,21 @@ function rebuildModularArchitecture() {
   flowerMeshByTile.clear();
 
   disposeWorld();
+  updateOrthographicFrustum();
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
   pickableMeshes = [];
 
   const surface = terraceMaterial(seasonTime, eco.seed);
-  const lockedMat = new THREE.MeshBasicMaterial({ color: pal.lockedPlate, transparent: true,
-    opacity: store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter ? 0.6 : 0, depthWrite: false });
+  const showPlots = store.layoutPreview || store.activeBuildTool || store.cjmState.activeChapter?.step === 5;
+  const batch = store.activeBuildTool === 'expand' ? store.expansionPlan.indices : [];
+  const lockedMat = new THREE.MeshLambertMaterial({
+    color: isDark ? 0x6a777d : 0xb5a98f, transparent: true, opacity: store.layoutPreview ? 0.14 : 0.32, depthWrite: false,
+  });
+  const batchMat = new THREE.MeshLambertMaterial({
+    color: isDark ? 0x6ec4b5 : 0x428e80, transparent: true, opacity: 0.72, depthWrite: false,
+  });
 
   const size = eco.size;
   const halfOffset = ((size - 1) * TILE_SIZE) * 0.5;
@@ -291,12 +298,13 @@ function rebuildModularArchitecture() {
 
     // Locked Outer Expansion Parcel
     if (!tile.unlocked) {
-      if (!lockedMat.opacity) continue;
+      if (!showPlots) continue;
+      const height = store.activeBuildTool ? topY : 0.12;
       const plate = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE_SIZE * 0.92, 0.12, TILE_SIZE * 0.92),
-        lockedMat,
+        new THREE.BoxGeometry(TILE_SIZE * 0.92, height, TILE_SIZE * 0.92),
+        batch.includes(tile.index) ? batchMat : lockedMat,
       );
-      plate.position.y = 0.06;
+      plate.position.y = height / 2;
       plate.receiveShadow = true;
       plate.userData = { tileIndex: tile.index };
       tileGroup.add(plate);
@@ -429,8 +437,9 @@ const architectureSignature = computed(() => {
       return `${t.blockType}:${t.elevation}:${t.facing}:${t.unlocked ? 1 : 0}:${t.waterFlow > 0 ? 1 : 0}:${t.waterConnections.join('')}:${hasFlw}`;
     })
     .join('|');
-  const showOuter = store.activeBuildTool === 'expand' || store.cjmState.activeChapter?.step === 5 || !store.cjmState.activeChapter;
-  return `${showOuter}::${uiStore.theme}::${eco.seed}::${tileSig}`;
+  const showOuter = Boolean(store.layoutPreview || store.activeBuildTool || store.cjmState.activeChapter?.step === 5);
+  const batch = store.activeBuildTool === 'expand' ? store.expansionPlan.indices.join(',') : '';
+  return `${showOuter}:${batch}:${!!store.layoutPreview}:${!!store.activeBuildTool}::${uiStore.theme}::${eco.seed}::${tileSig}`;
 });
 
 /**
@@ -791,8 +800,16 @@ function updateOrthographicFrustum() {
   renderer.setSize(w, h, false);
 
   const aspect = w / h;
-  const coreWidth = TILE_SIZE * 5 * Math.SQRT2;
-  const frustumHalfHeight = Math.max(5.3, coreWidth * 0.515 / aspect);
+  const garden = store.layoutPreview || store.ecosystemRef;
+  const outer = store.layoutPreview || store.activeBuildTool || store.cjmState.activeChapter?.step === 5
+    || garden?.tiles.some(t => t.unlocked && (t.x === 0 || t.z === 0 || t.x === 6 || t.z === 6));
+  const compact = !outer && garden?.tiles.every(t => !t.unlocked ||
+    (Math.abs(t.x - 3) <= 1 && Math.abs(t.z - 3) <= 1));
+  const coreWidth = TILE_SIZE * (outer ? 7 : compact ? 3.45 : 5) * Math.SQRT2;
+  const isVert = Boolean((store.layoutPreview || store.ecosystemRef)?.world?.vertical);
+  const frustumHalfHeight = isVert
+    ? Math.max(6.4, coreWidth * 0.56 / aspect)
+    : Math.max(compact ? 4.25 : 5.3, coreWidth * 0.515 / aspect);
   if (store.caring || store.controllingShrine) focusKey = undefined;
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;

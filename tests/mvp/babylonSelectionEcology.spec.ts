@@ -1,3 +1,4 @@
+import { verify3DWfcConvergence } from '../../src/world/wfc3d.js';
 import { createPinia, setActivePinia } from 'pinia';
 import { useStore } from '../../src/store/index.js';
 import { describe, expect, it } from 'vitest';
@@ -287,7 +288,7 @@ it('preserves planted terraces when raised and applies the vertical preview exac
   expect(copy.hydrateFromSnapshot(garden.toSnapshot())).toBe(true);
   expect(copy.tiles[tile.index].elevation).toBe(7);
   expect(copy.getSpecimenSlot(tile.index)?.flower.id).toBe(first.flower.id);
-  store.previewLayout(2026,true);
+  store.previewLayout(2026);
   const expected=store.layoutPreview!.tiles.map(t=>[t.elevation,t.blockType]);
   store.generateNewProceduralWorld();
   expect(garden.tiles.map(t=>[t.elevation,t.blockType])).toEqual(expected);
@@ -779,4 +780,73 @@ it('keeps end-to-end CJM hooks, popover hygiene, Lab mode preservation, and plan
   expect(store.worldStats.season).toBe(seasonBefore + 60);
   expect(store.resources.pollen).toBeGreaterThan(pollenBefore);
   expect(elapsedMs).toBeLessThan(1000);
+});
+
+describe('Shared layout and parcel purchases', () => {
+  it.each([[2, 4], [51, 6], [2026, 8]])('preserves irregular ownership through preview, expansion and reload (seed %i, %i tiers)', (seed, tiers) => {
+    setActivePinia(createPinia());
+    const store = useStore();
+    const garden = store.ecosystemRef;
+    garden.populateFounderGroves({ initialAge: 2 });
+    for (const index of [0, 15, 14, 48]) expect(garden.unlockTileParcel(index)).toBe(true);
+    const before = garden.toSnapshot();
+    const owned = garden.ownedParcels();
+    store.previewLayout(seed === 2 ? 2026 : 2);
+    store.previewLayout(seed);
+    expect(garden.toSnapshot()).toEqual(before);
+    const preview = store.layoutPreview;
+    expect(preview.world.vertical).toBe(tiers > 4);
+    expect(preview.ownedParcels()).toEqual(owned);
+    const deck = preview.tiles.find(t => t.isUpperLayer && t.voxelKind === 'platform');
+    expect(deck).toBeDefined();
+    const lower = preview.tiles[deck.z * 7 + deck.x];
+    expect(lower.hasCeilingAbove).toBe(true);
+    expect(deck.elevation - lower.elevation).toBeGreaterThanOrEqual(3);
+    expect(preview.world.voxels.some(v => v.x === deck.x && v.z === deck.z &&
+      v.y > lower.elevation && v.y < deck.elevation)).toBe(false);
+    expect(Math.max(...preview.world.voxels.map(v => v.y))).toBe(tiers - 1);
+    expect(preview.world.voxels.every(v => owned.has(v.z * 7 + v.x))).toBe(true);
+    expect(preview.tiles.some(t => !t.unlocked && t.elevation > 0)).toBe(true);
+    expect(store.autoExpand()).toBe(false);
+    store.generateNewProceduralWorld();
+    expect(garden.tiles).toEqual(preview.tiles);
+    expect(garden.ownedParcels()).toEqual(owned);
+    expect(garden.getStats().plantedCount).toBe(before.specimens.length);
+    const batch = garden.expansionPlan({ stone: 10000, pollen: 10000 });
+    expect(garden.unlockParcels(batch.indices)).toBe(true);
+    expect(verify3DWfcConvergence(garden.world.voxels)).toEqual([]);
+    for (const index of batch.indices) expect(garden.tiles[index].voxelKind).toBe('wall');
+    const copy = new EdenicaModularEcosystem();
+    expect(copy.hydrateFromSnapshot(JSON.parse(JSON.stringify(garden.toSnapshot())))).toBe(true);
+    expect(copy.ownedParcels()).toEqual(garden.ownedParcels());
+    expect(copy.tiles[deck.index]).toMatchObject({ isUpperLayer: true, voxelKind: 'platform', elevation: deck.elevation });
+    expect(copy.tiles[lower.index]).toMatchObject({ hasCeilingAbove: true, elevation: lower.elevation });
+    expect(copy.world.voxels).toEqual(garden.world.voxels);
+  });
+
+  it('quotes one affordable boundary at sequential prices and applies it once', () => {
+    setActivePinia(createPinia());
+    const store = useStore();
+    const garden = store.ecosystemRef;
+    store.resources.stone = 112;
+    store.resources.pollen = 10;
+    const batch = store.expansionPlan;
+    expect(batch.cost).toEqual({ stone: 112, pollen: 10 });
+    expect(batch.indices).toEqual([10, 22]);
+    expect(garden.unlockParcels([10, 10])).toBe(false);
+    expect(garden.unlockParcels([10, 24])).toBe(false);
+    expect(garden.ownedParcels().size).toBe(9);
+    expect(store.autoExpand()).toBe(true);
+    expect(store.cjmProgress.parcelsUnlocked).toBe(2);
+    expect(store.worldStats.unlockedCount).toBe(11);
+    expect(store.resources).toMatchObject({ stone: 0, pollen: 0 });
+    expect(store.autoExpand()).toBe(false);
+    store.resources.stone = 100000;
+    store.resources.pollen = 100000;
+    while (store.expansionPlan.indices.length) expect(store.autoExpand()).toBe(true);
+    expect(store.worldStats.unlockedCount).toBe(49);
+    expect(store.expansionPlan.nextCost).toBeNull();
+    store.previewLayout(7);
+    expect(store.layoutPreview.ownedParcels().size).toBe(49);
+  });
 });

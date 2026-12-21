@@ -1,5 +1,26 @@
 * Edenica Project TODO
 
+** WAITING Merge layout controls and restore stacked courts
+*** Agent Notes
+    [2026-12-21] Remove the relief selector and solve galleries above playable lower courts
+    Files changed: src/components/{hud/GardenOverlay,diorama/BabylonDiorama}.vue, src/store/index.js, src/world/{wfc3d,wfcGenerator}.js, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: system, components, HUD, diorama, store, world and MVP READMEs
+    Notes: Seed selects the tier range. Preserve legacy saves, purchased coordinates and both surfaces after expansion. Checked isolated renders and release tests.
+
+** WAITING Unify layout shuffles, batch expansion and screen workflows
+*** Agent Notes
+    [2026-12-21] Preserve purchased land across both heights and simplify chapter actions across Garden, Lab and Lineage
+    Files changed: index.html, src/App.vue, src/assets/base.css, src/components/{diorama/BabylonDiorama,hud/{BottomCjmNav,GardenOverlay,PlantCare,ShrineChemistry,TopSanctuaryBar},screens/{LineageScreen,PhytoLabScreen}}.vue, src/store/index.js, src/world/{modularEcosystem,wfc3d,wfcGenerator}.js, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: system, assets, components, diorama, HUD, screens, store, world and MVP READMEs
+    Notes: The starter court stays compact. Shuffles solve all 49 base plots. Auto-expand quotes one affordable boundary batch. Verified 102 MVP tests, 120 generated layouts, type checks and isolated phone and desktop renders with test data.
+
+** WAITING Review WFC, cellular shaping and terrace connections
+*** Agent Notes
+    [2026-12-21] Verify structural rules, deck seams, caps and saved geometry
+    Files changed: src/world/{wfc3d,modularEcosystem}.js, src/components/diorama/terraceMesh.js, tests/mvp/wfc3d.spec.ts
+    Docs updated: world, diorama and MVP READMEs
+    Notes: 34 targeted tests passed. Checked 150 seeds per court size and rendered seed 42 locally. Old saves recover geometry only when the generated surfaces match.
+
 ** WAITING Full Hanging Gardens of Babylon project rework: lean chemistry/GeneVM/manifold engine, hybrid terrace selection, pixel-dither 3D diorama, and diegetic HUD [WAITING]
    Rework the simulation engine, selection model, backend/store boundaries, and Three.js interface around the Hanging Gardens of Babylon and @dmitri_builds pixel-shader diorama + telemetry HUD aesthetic while preserving procedural molecular chemistry, cis-regulated genotype/GeneVM, closed 2-manifold mesh hypergraph expression, Telegram/Supabase persistence, and TON DNA Store v5.
 

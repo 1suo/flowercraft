@@ -11,7 +11,7 @@
           type="button"
           class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Previous plant"
-          :disabled="plants.length < 2"
+          v-if="plants.length > 1"
           @click="cycle(-1)"
         >
           ‹
@@ -24,14 +24,14 @@
             </span>
           </div>
           <div class="text-[11px] font-mono-num truncate" style="color: var(--ed-text-muted)">
-            Age {{ stats.age }} · {{ verts }}v · Energy {{ percent(stats.energy) }} · Pollen {{ percent(stats.fitness?.pollenExport || 0) }}
+            Age {{ stats.age }} · Energy {{ percent(stats.energy) }}
           </div>
         </div>
         <button
           type="button"
           class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Next plant"
-          :disabled="plants.length < 2"
+          v-if="plants.length > 1"
           @click="cycle(1)"
         >
           ›
@@ -76,8 +76,8 @@
       <!-- Action Strip -->
       <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t" style="border-color: var(--ed-border)">
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn ed-btn-lapis !py-1 !px-2.5 !text-[11px]" @click="store.openTileInLab(tile.index)">
-            Lab
+          <button type="button" class="ed-btn" @click="store.openTileInLab(tile.index, {mode: 'ontogenesis'})">
+            Open in lab
           </button>
           <button
             v-if="feedingShrineIndex !== null"
@@ -87,8 +87,13 @@
           >
             Shrine
           </button>
+        </div>
+        <button class="ed-btn" :aria-expanded="more" @click="more = !more">{{ more ? 'Less' : 'Manage' }}</button>
+      </div>
+      <div v-if="more" class="flex flex-wrap gap-2">
+        <div class="flex gap-2">
           <button type="button" class="ed-btn !py-1 !px-2 !text-[11px]" @click="saveToLib">
-            {{ inLibrary ? '✓ Lib' : '+ Lib' }}
+            {{ inLibrary ? 'Saved' : 'Save seed' }}
           </button>
           <button
             type="button"
@@ -96,7 +101,7 @@
             :aria-pressed="tile.pinned"
             @click="store.togglePinTile(tile.index)"
           >
-            {{ tile.pinned ? '★ Kept' : '☆ Keep' }}
+            {{ tile.pinned ? 'Unpin' : 'Pin' }}
           </button>
         </div>
         <button
@@ -118,7 +123,6 @@ import { useStore } from '../../store/index.js';
 const store = useStore();
 const tile = computed(() => store.selectedTile);
 const stats = computed(() => tile.value?.flowerSummary || null);
-const verts = computed(() => store.selectedSpecimenSlot?.flower?.physics?.count || 0);
 const feedingShrineIndex = computed(() => {
   const idx = tile.value?.shrineSources?.[0]?.tileIndex;
   return Number.isInteger(idx) ? idx : null;
@@ -127,6 +131,7 @@ const inLibrary = computed(() => {
   const hex = store.selectedSpecimenSlot?.flower?.genotype?.toHexString?.();
   return Boolean(hex && store.lineages.some((l) => l.genotypeHex === hex));
 });
+const more = ref(false);
 const confirmRemove = ref(false);
 const plants = computed(() => store.tilesView.filter((t) => t.hasFlower));
 const current = computed(() => Math.max(0, plants.value.findIndex((t) => t.index === tile.value?.index)));
@@ -153,6 +158,7 @@ watch(
   (flower) => {
     if (!flower) return;
     response.value = '';
+    more.value = false;
     confirmRemove.value = false;
     choice.value = [...menu.value].sort((a, b) => b.traits.photosynthetic - a.traits.photosynthetic)[0]?.id || '';
   },

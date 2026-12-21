@@ -29,3 +29,7 @@ Tests also compare growth across mixtures, patch topology, rendered vertices aga
 - [`../../src/world/README.md`](../../src/world/README.md)
 - [`../../src/flower/README.md`](../../src/flower/README.md)
 - [`../../src/contracts/README.md`](../../src/contracts/README.md)
+
+`wfc3d.spec.ts` checks the [world solver](../../src/world/README.md) against all directed prototype pairs, generated masks, landing clearance, snapshot restoration and stacked surface ownership. It builds [terrace meshes](../../src/components/diorama/README.md) for all 64 face masks and raycasts paving, parapets and stair entries in four directions.
+
+The shared layout cases in `babylonSelectionEcology.spec.ts` exercise seed-selected heights, stacked decks and lower courts, irregular parcel purchases, voxel masks after expansion and reload, affordable adjacent batches, chapter credit and full-board exhaustion.

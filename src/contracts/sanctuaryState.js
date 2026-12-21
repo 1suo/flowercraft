@@ -3,6 +3,7 @@ import { normalizeSimSpeed } from './simSpeed.js';
 
 export const SANCTUARY_STATE_VERSION = 'edenica-modular-1';
 export const SANCTUARY_TILE_COUNT = WORLD_GRID_SIZE * WORLD_GRID_SIZE;
+export const MAX_SANCTUARY_TILES = 160;
 
 export function normalizeSanctuaryRecord(raw = {}) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -31,15 +32,16 @@ export function normalizeSanctuaryRecord(raw = {}) {
     aqueductContext: source.aqueductContext && typeof source.aqueductContext === 'object'
       ? source.aqueductContext
       : null,
+    vertical: source.vertical === true,
     shrines: Array.isArray(source.shrines)
       ? source.shrines
-          .filter((s) => Number.isInteger(Number(s?.tileIndex)) && Number(s.tileIndex) >= 0 && Number(s.tileIndex) < SANCTUARY_TILE_COUNT && s?.context && typeof s.context === 'object')
-          .slice(0, SANCTUARY_TILE_COUNT)
+          .filter((s) => Number.isInteger(Number(s?.tileIndex)) && Number(s.tileIndex) >= 0 && Number(s.tileIndex) < MAX_SANCTUARY_TILES && s?.context && typeof s.context === 'object')
+          .slice(0, MAX_SANCTUARY_TILES)
           .map((s) => ({ tileIndex: Math.trunc(Number(s.tileIndex)), context: s.context }))
       : [],
-    hives: Array.isArray(source.hives) ? source.hives.slice(0, SANCTUARY_TILE_COUNT) : [],
-    tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, SANCTUARY_TILE_COUNT) : [],
-    specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, SANCTUARY_TILE_COUNT) : [],
+    hives: Array.isArray(source.hives) ? source.hives.slice(0, MAX_SANCTUARY_TILES) : [],
+    tiles: Array.isArray(source.tiles) ? source.tiles.slice(0, MAX_SANCTUARY_TILES) : [],
+    specimens: Array.isArray(source.specimens) ? source.specimens.slice(0, MAX_SANCTUARY_TILES) : [],
     purchasedStoneApplied: Math.max(0, Math.floor(Number(source.purchasedStoneApplied) || 0)),
     simSpeed: Number.isFinite(Number(source.simSpeed)) ? normalizeSimSpeed(source.simSpeed) : undefined,
     savedAt: Number.isFinite(Number(source.savedAt)) ? Math.max(0, Math.floor(Number(source.savedAt))) : undefined,

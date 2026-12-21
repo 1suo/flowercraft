@@ -3,12 +3,12 @@
   <ShrineChemistry v-else-if="store.controllingShrine" />
   <template v-else-if="store.layoutPreview">
     <div class="fixed top-[54px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3">
-      <div class="flex items-center justify-between gap-2 text-xs font-bold">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
         <label class="flex items-center gap-1.5">
           <span style="color: var(--ed-text-muted)">Seed</span>
           <input
             aria-label="Layout seed"
-            class="ed-card-muted rounded-lg w-24 px-2 py-1 text-xs font-mono-num font-bold outline-none"
+            class="ed-card-muted rounded-lg w-[112px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
             style="color: var(--ed-text)"
             type="number"
             min="0"
@@ -17,16 +17,6 @@
             @change="changeSeed"
           />
         </label>
-        <select
-          aria-label="Garden height"
-          class="ed-card-muted rounded-lg px-2 py-1 text-xs font-bold outline-none"
-          style="color: var(--ed-text)"
-          :value="store.layoutPreview.world.vertical ? 'tall' : 'low'"
-          @change="store.previewLayout(store.layoutPreview.seed, $event.target.value === 'tall')"
-        >
-          <option value="low">Low</option>
-          <option value="tall">Vertical</option>
-        </select>
         <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <p class="mt-2 text-[11px] font-mono-num" style="color: var(--ed-text-muted)">
@@ -34,10 +24,10 @@
       </p>
     </div>
     <div class="fixed bottom-[60px] left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3 z-30">
-      <p class="text-xs mb-3" :style="{ color: previewStats.groveCount < store.worldStats.plantedCount ? 'var(--ed-danger)' : 'var(--ed-text-muted)' }">
+      <p class="text-xs mb-2" :style="{ color: previewStats.groveCount < store.worldStats.plantedCount ? 'var(--ed-danger)' : 'var(--ed-text-muted)' }">
         {{ previewStats.groveCount < store.worldStats.plantedCount
           ? 'Too few beds for your plants. Shuffle to try another layout.'
-          : 'Replaces buildings and resets parcel unlocks. Your plants, resources and lineages stay.' }}
+          : 'Keep your plants and parcels. Buildings will be replaced. Shaded plots stay locked.' }}
       </p>
       <div class="flex justify-between gap-2">
         <button type="button" class="ed-btn" @click="store.layoutPreview = null">Cancel</button>
@@ -47,17 +37,17 @@
   </template>
   <template v-else>
   <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[54px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-3 z-30 w-[min(22rem,94vw)]">
-    <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2">
+    <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2 overflow-auto max-h-[50dvh]">
       <div class="flex items-center justify-between gap-2">
-        <div class="text-xs font-extrabold uppercase tracking-wider">
+        <div class="text-xs font-semibold">
           TERRACE {{ romanTier(tile.elevation) }}
         </div>
         <span
           v-if="tile.unlocked"
-          class="text-[11px] font-bold font-mono-num"
+          class="text-xs font-semibold"
           :style="{ color: tile.irrigation >= 0.45 ? 'var(--ed-lapis)' : 'var(--ed-terracotta)' }"
         >
-          💧 {{ Math.round(tile.irrigation * 100) }}%
+          Water {{ Math.round(tile.irrigation * 100) }}%
         </span>
         <button type="button" class="ed-btn !py-1" aria-label="Close inspector" @click="store.inspectorOpen = false">×</button>
       </div>
@@ -183,10 +173,10 @@
       class="pointer-events-auto ed-card px-3 py-2 w-full flex items-center justify-between gap-2.5"
     >
       <div class="min-w-0">
-        <div class="truncate text-xs font-extrabold" style="color: var(--ed-lapis)">
-          {{ activeChapter.step }}/{{ store.cjmState.totalChapters }} · {{ activeChapter.title }}
+        <div class="font-display text-[18px] leading-tight">
+          {{ activeChapter.title }}
         </div>
-        <div class="truncate text-[11px]" style="color: var(--ed-text-muted)">
+        <div class="text-xs mt-1" style="color: var(--ed-text-muted)">
           {{ activeChapter.statusHint || activeChapter.subtitle }}
         </div>
       </div>
@@ -195,7 +185,7 @@
         class="ed-btn ed-btn-lapis shrink-0 !py-1 !px-2.5 !text-[11px]"
         @click="store.followChapter(activeChapter)"
       >
-        {{ chapterCtaLabel }} →
+        {{ chapterCtaLabel }}
       </button>
     </div>
   </div>
@@ -222,39 +212,40 @@
   </div>
 
   <div v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'" class="pointer-events-none fixed z-30 bottom-[60px] inset-x-0 px-2 flex justify-center">
-    <div class="pointer-events-auto flex items-center justify-center gap-1.5 max-w-full overflow-x-auto py-0.5">
-      <button v-if="store.worldStats.plantedCount" type="button" class="ed-btn ed-btn-lapis !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.showCare()">My plants</button>
+    <div class="pointer-events-auto flex items-center justify-center gap-2 max-w-full py-1">
+      <button v-if="store.worldStats.plantedCount" type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.showCare()">My plants</button>
       <button v-if="store.unlockedShrines.length" type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.showShrine()">Shrine</button>
-      <button
-        type="button"
-        class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0"
-        :class="!store.worldStats.plantedCount ? 'ed-btn-lapis' : ''"
-        @click="store.createRandomSeed()"
-      >
-        New seed
-      </button>
       <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
     </div>
   </div>
   <!-- Build palette -->
   <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[60px] left-0 right-0 z-30 px-3 sm:px-5 pb-1">
     <div class="mx-auto max-w-4xl">
-      <div v-if="!store.activeBuildTool" class="pointer-events-auto mb-2.5 flex flex-wrap items-center justify-between text-xs gap-1.5">
+      <div class="pointer-events-auto mb-2 flex flex-wrap items-center justify-between text-xs gap-1.5">
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn" @click="store.gardenView = 'garden'; store.inspectorOpen = false">Done</button>
+          <button type="button" class="ed-btn" @click="store.exitGardenSubmode()">Done</button>
           <button type="button" class="ed-btn" @click="store.previewLayout()">Layouts ↻</button>
-          <button type="button" class="ed-btn" @click="store.selectBuildTool('expand')">Expand</button>
+          <button
+            type="button"
+            class="ed-btn"
+            :aria-pressed="store.activeBuildTool === 'expand'"
+            :class="store.activeBuildTool === 'expand' ? 'ed-btn-lapis' : ''"
+            @click="store.selectBuildTool('expand')"
+          >
+            Expand
+          </button>
         </div>
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn ed-btn-lapis" @click="store.togglePause()">
-            {{ store.simSpeed ? 'Pause' : 'Resume' }}
-          </button>
-          <button v-if="!store.simSpeed" type="button" class="ed-btn" @click="store.stepSeason(1)">+1 season</button>
+          <button v-if="!store.simSpeed" type="button" class="ed-btn" aria-label="Advance one season" @click="store.stepSeason(1)">+1<span class="hidden min-[360px]:inline"> season</span></button>
         </div>
       </div>
       <div class="mb-1.5 flex items-center justify-between px-1">
-        <span class="pointer-events-auto text-[11px] font-extrabold uppercase tracking-wide" style="color: var(--ed-text)">
-          {{ store.activeBuildTool === 'expand' ? 'Tap an outer parcel' : store.activeBuildTool ? 'Tap an outlined terrace' : 'Build' }}
+        <span class="pointer-events-auto text-xs font-semibold" style="color: var(--ed-text)">
+          {{ store.activeBuildTool === 'expand'
+            ? 'Tap one plot or buy a batch'
+            : store.activeBuildTool
+              ? `Place ${store.activeBuildTool} · locked plots cost extra`
+              : 'Select a plot or a block' }}
         </span>
         <button v-if="!store.activeBuildTool" class="pointer-events-auto text-[11px] font-bold"
           @click="uiStore.menuOpen = true">
@@ -268,11 +259,23 @@
           style="color: var(--ed-lapis)"
           @click="store.selectBuildTool(null)"
         >
-          Cancel
+          Inspect
         </button>
       </div>
 
-      <div class="pointer-events-auto flex items-stretch gap-2 overflow-x-auto pb-1">
+      <div v-if="store.activeBuildTool === 'expand'" class="pointer-events-auto ed-card flex items-center justify-between gap-3 p-3">
+        <div class="text-sm">
+          <strong>{{ store.worldStats.unlockedCount }} / 49 parcels</strong>
+          <p class="text-xs" style="color: var(--ed-text-muted)">
+            {{ plan.indices.length ? 'Highlighted plots' : plan.nextCost ? 'Next plot · ' + formatCost(plan.nextCost) : 'All plots unlocked' }}
+          </p>
+        </div>
+        <button type="button" class="ed-btn ed-btn-lapis flex-col !gap-0 shrink-0" :disabled="!plan.indices.length" @click="store.autoExpand()">
+          Auto-expand{{ plan.indices.length ? ' +' + plan.indices.length : '' }}
+          <span v-if="plan.indices.length" class="text-xs font-normal">{{ plan.cost.stone }} stone · {{ plan.cost.pollen }} pollen</span>
+        </button>
+      </div>
+      <div v-else class="pointer-events-auto flex items-stretch gap-2 overflow-x-auto pb-1">
         <!-- Modular Blocks Catalog -->
         <button
           v-for="block in buildCards"
@@ -280,7 +283,7 @@
           :disabled="block.locked"
           :aria-pressed="store.activeBuildTool === block.id"
           type="button"
-          class="ed-build-card relative shrink-0 w-[82px] py-2 px-2 flex flex-col items-center justify-between text-center"
+          class="ed-build-card relative shrink-0 w-[88px] py-2 px-2 flex flex-col items-center justify-between text-center"
           :class="[
             store.activeBuildTool === block.id ? 'ed-build-card-active' : '',
             block.locked ? 'opacity-65' : '',
@@ -295,10 +298,10 @@
             LVL 0{{ block.unlockLevel }}
           </span>
           <BlockIsoIcon :type="block.id" />
-          <div class="text-[10px] font-extrabold uppercase tracking-wider mt-1 truncate w-full">
-            {{ block.id === 'grove' ? 'GROVE' : block.shortLabel }}
+          <div class="text-xs font-semibold mt-1 w-full">
+            {{ block.shortLabel[0] + block.shortLabel.slice(1).toLowerCase() }}
           </div>
-          <div class="text-[9.5px] font-semibold font-mono-num" style="color: var(--ed-text-muted)">
+          <div class="text-xs font-semibold font-mono-num" style="color: var(--ed-text-muted)">
             {{ formatCost(block.cost) }}
           </div>
         </button>
@@ -312,7 +315,7 @@
 import { computed } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
-import { BUILDABLE_BLOCK_LIST, MAX_ELEVATION, parcelUnlockCost } from '../../world/blocks.js';
+import { BUILDABLE_BLOCK_LIST, MAX_ELEVATION } from '../../world/blocks.js';
 import PlantCare from './PlantCare.vue';
 import ShrineChemistry from './ShrineChemistry.vue';
 import BlockIsoIcon from './BlockIsoIcon.vue';
@@ -320,6 +323,7 @@ import BlockIsoIcon from './BlockIsoIcon.vue';
 const store = useStore();
 const uiStore = useUiStore();
 
+const plan = computed(() => store.expansionPlan);
 const previewStats = computed(() => store.layoutPreview?.getStats());
 function changeSeed(event) {
   const seed = event.target.valueAsNumber;
@@ -352,9 +356,7 @@ const buildCards = computed(() =>
 const unlockCost = computed(() => {
   const t = tile.value;
   if (!t) return { stone: 60, pollen: 0 };
-  const center = Math.floor(store.ecosystemRef.size / 2);
-  const dist = Math.abs(t.x - center) + Math.abs(t.z - center);
-  return parcelUnlockCost(dist, store.worldStats.unlockedCount);
+  return store.ecosystemRef.parcelCost(t.index, store.worldStats.unlockedCount);
 });
 
 function romanTier(elev) {
