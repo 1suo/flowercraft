@@ -19,6 +19,21 @@
         </label>
         <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
+      <label class="mt-2.5 flex items-center gap-2 text-xs font-semibold">
+        <span class="shrink-0" style="color: var(--ed-text-muted)">Terracing</span>
+        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Open</span>
+        <input
+          aria-label="Terracing fullness"
+          class="flex-1 accent-[var(--ed-lapis)] cursor-pointer"
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          :value="Math.round(store.layoutDensity * 100)"
+          @input="changeDensity"
+        />
+        <span class="text-[10px] font-medium" style="color: var(--ed-text-muted)">Dense</span>
+      </label>
       <p class="mt-2 text-[11px] font-mono-num" style="color: var(--ed-text-muted)">
         {{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles
       </p>
@@ -329,6 +344,12 @@ function changeSeed(event) {
   const seed = event.target.valueAsNumber;
   if (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295) store.previewLayout(seed);
   else event.target.value = store.layoutPreview.seed;
+}
+function changeDensity(event) {
+  const pct = event.target.valueAsNumber;
+  if (Number.isFinite(pct) && store.layoutPreview) {
+    store.previewLayout(store.layoutPreview.seed, pct / 100);
+  }
 }
 
 const tile = computed(() => store.selectedTile);

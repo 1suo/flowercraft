@@ -115,7 +115,7 @@ function blendShrineContexts(weightedEntries) {
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
 export class EdenicaModularEcosystem {
-  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, parcels, minimumGroves, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
+  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, parcels, minimumGroves, layoutDensity = 0.5, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
     this.aqueductContext = normalizeContext(aqueductContext);
     this.shrineContexts = new Map(); // shrine tileIndex -> normalizedContext
@@ -129,6 +129,7 @@ export class EdenicaModularEcosystem {
       vertical,
       parcels,
       minimumGroves,
+      layoutDensity,
       size: WORLD_GRID_SIZE,
       ...(initialUnlockedRadius ? { initialUnlockedRadius } : {}),
     });

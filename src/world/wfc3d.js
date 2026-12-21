@@ -448,6 +448,7 @@ export function generate3DWfcStructure({
   levels = MAX_ELEVATION + 1,
   parcels,
   plannedHeights,
+  layoutDensity = 0.5,
 } = {}) {
   if (![size, start, end, levels].every(Number.isInteger) || start < 0 || end >= size || end <= start || levels < 2 || levels > MAX_ELEVATION + 1) {
     throw new RangeError('WFC requires an in-bounds court with at least two cells per axis and supported elevations.');
@@ -478,6 +479,10 @@ export function generate3DWfcStructure({
   const ridgeDiag = rng.next() < 0.5 ? 1 : -1;
   const peakOffX = rng.range(-0.32, 0.32);
   const peakOffZ = rng.range(-0.32, 0.32);
+
+  const ld = Math.max(0, Math.min(1, Number.isFinite(layoutDensity) ? layoutDensity : 0.5));
+  const heightScale = 0.55 + ld * 0.90;
+  const densityShift = (ld - 0.5) * 0.36;
 
   for (let lz = 0; lz < spanZ; lz++) {
     for (let lx = 0; lx < spanX; lx++) {
@@ -511,15 +516,15 @@ export function generate3DWfcStructure({
         const perp = Math.abs((rx + ridgeDiag * rz) * 0.707);
         targetY = maxH * (1.00 - perp * 0.80) + mOff;
       }
-      targetY = Math.max(0.2, Math.min(maxH + 0.4, targetY));
+      targetY = Math.max(0.2, Math.min(maxH + 0.4, targetY * heightScale));
 
       for (let y = 0; y < levels; y++) {
         const rawN = fbm3D(seed, ox + lx * freqH, oy + y * freqV, oz + lz * freqH, 2, 2.0, 0.42);
         const n3 = Math.max(0, Math.min(1, 0.5 + (rawN - 0.5) * 1.45));
         const delta = y - targetY;
-        const val = delta <= 0
+        const val = (delta <= 0
           ? 0.55 + (n3 - 0.5) * 0.34 + Math.min(0.18, -delta * 0.05)
-          : 0.44 - delta * 0.26 + (n3 - 0.5) * 0.20;
+          : 0.44 - delta * 0.26 + (n3 - 0.5) * 0.20) + densityShift;
         density[idxOf(lx, y, lz)] = val;
       }
     }
