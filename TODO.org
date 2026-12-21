@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Unify layout shuffles, batch expansion and screen workflows
+*** Agent Notes
+    [2026-12-21] Preserve purchased land across both heights and simplify chapter actions across Garden, Lab and Lineage
+    Files changed: index.html, src/App.vue, src/assets/base.css, src/components/{diorama/BabylonDiorama,hud/{BottomCjmNav,GardenOverlay,PlantCare,ShrineChemistry,TopSanctuaryBar},screens/{LineageScreen,PhytoLabScreen}}.vue, src/store/index.js, src/world/{modularEcosystem,wfc3d,wfcGenerator}.js, tests/mvp/babylonSelectionEcology.spec.ts
+    Docs updated: system, assets, components, diorama, HUD, screens, store, world and MVP READMEs
+    Notes: The starter court stays compact. Shuffles solve all 49 base plots. Auto-expand quotes one affordable boundary batch. Verified 102 MVP tests, 120 generated layouts, type checks and isolated phone and desktop renders with test data.
+
 ** WAITING Review WFC, cellular shaping and terrace connections
 *** Agent Notes
     [2026-12-21] Verify structural rules, deck seams, caps and saved geometry

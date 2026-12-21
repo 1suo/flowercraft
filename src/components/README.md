@@ -2,7 +2,7 @@
 
 Lab displays the selected cell’s turgor. Lab and the garden own their [idle compute workers](../flower/README.md).
 
-GardenOverlay shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. Build leaves planted beds available for height edits. Layouts previews low and vertical relief.
+[GardenOverlay](hud/README.md) shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. Build leaves planted beds available for height edits. Layouts previews low and vertical relief.
 
 ## Garden
 
@@ -14,12 +14,12 @@ GardenOverlay shows a compact PlantCare toolbar when the garden camera focuses o
 
 [The diorama](diorama/README.md) emits one colored architecture mesh per parcel. Build targets reuse the selection outline geometry. Selecting another ordinary tool updates markers without rebuilding the court. The mode control opens the sanctuary menu and displays the projected stone bonus or eligible seed beds.
 
-## Workbench
+## [Workbench](screens/README.md)
 
 The garden and lab have separate pause controls. The garden advances only on its own screen outside layout previews. In Growth, create a random seed beside the specimen chooser. Inspection and breeding suspend automatic growth while tissue motion continues.
 
 
-`screens/PhytoLabScreen.vue` prioritizes a large 3D specimen studio (`52dvh` mobile / `lg:col-span-7` desktop) with floating corner controls, a primary `Run / Stop` toggle (replacing `+1 Step`), `Restart`, `Shrine`, and `Plant` action bar, and a `Breed` / `Stats & Genes` workbench defaulting to breeding interactions. It preserves the orbit camera and reuses geometry attributes (clearing stale `normal` buffers on resize) and bloom point materials across growth and specimen changes. Inspection resolves a raycast hit to the nearest cell on that triangle and tracks the displayed vertex through growth interpolation. Comparison cards and portraits use a fixed frame so the same physical span occupies the same space across specimens. Restart recreates the initial mesh with the current genotype and context. `LineageScreen.vue` organizes saved specimens (with 2-tap delete confirmation), quick `EDENICA1:` seed import, interactive SVG ancestry tree, and enriched milestones (with subtitles, rewards, and completion banner) + TON wallet into mobile-first tabs (`Specimens`, `Tree`, `Goals & TON`). `ToastTicker.vue` anchors at the top-center below `TopSanctuaryBar.vue` and displays up to 2 stacked toasts with milestone priority so milestone rewards are never hidden by simultaneous action toasts.
+The Lab places Grow and Breed above the specimen. Grow once pauses automatic growth. Breed compares four seedlings. Lineage separates specimens, ancestry, goals and account actions. See the [screen guide](screens/README.md) and [shared styles](../assets/README.md).
 
 ## Related Components
 - [`../world/README.md`](../world/README.md)

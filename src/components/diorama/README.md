@@ -17,3 +17,5 @@ Garden meshes and bloom points use one fixed scale, advance automatic seasons on
 See [component ownership](../README.md) and [mesh regressions](../../../tests/mvp/README.md).
 
 For vertical courts, each playable tile renders the voxels above the previous playable height through its own height. The highest tile owns any remainder. The surface voxel selects sculpted stairs and buttresses. Platform plazas own their paving and parapets, so the common curb skips them. A downhill stair entry opens only at the adjacent flight one level above facing away from the landing. Exposed deck and vaulted ceiling slabs include underside faces.
+
+Layout previews and build tools frame the full board and show locked plots at their seeded heights. Expand highlights the [store](../../store/README.md) batch. The architecture signature includes the batch indices so changing balances refresh the highlight. The camera fits compact gardens more closely. App reserves space for the active dock.
