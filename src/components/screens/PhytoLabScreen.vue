@@ -89,6 +89,14 @@
         <div v-if="!breeding" class="flex flex-wrap gap-2 p-2 items-center">
           <button class="ed-btn ed-btn-lapis" @click="inspect = false; autoGrow = false; store.growLabSpecimen(1)">Grow once</button>
           <button class="ed-btn" :aria-pressed="isRunning" @click="toggleRun">{{ isRunning ? 'Pause' : 'Auto' }}</button>
+          <button
+            class="ed-btn font-mono-num"
+            :class="labSpeed > 1 ? 'ed-btn-lapis' : ''"
+            title="Cycle Lab auto-growth speed (1×, 4×, 24×)"
+            @click="cycleLabSpeed"
+          >
+            {{ labSpeed }}×
+          </button>
           <button class="ed-btn" @click="store.regrowLabSpecimen()">Restart</button>
           <button class="ed-btn ml-auto" @click="store.beginPlantingLineageInGarden()">Plant</button>
         </div>
@@ -331,8 +339,19 @@ const telemetry = computed(() => store.labTelemetry);
 const inspect = ref(false);
 const breeding = computed(() => store.labMode === 'breed');
 const autoGrow = ref(true);
+const LAB_SPEEDS = [1, 4, 24];
+const labSpeed = ref(1);
 const isRunning = computed(() => autoGrow.value && !inspect.value && !breeding.value);
 const cellId = ref(1);
+
+function cycleLabSpeed() {
+  const idx = LAB_SPEEDS.indexOf(labSpeed.value);
+  labSpeed.value = LAB_SPEEDS[(idx + 1) % LAB_SPEEDS.length];
+  if (!isRunning.value) {
+    inspect.value = false;
+    autoGrow.value = true;
+  }
+}
 
 function toggleRun() {
   if (isRunning.value) {
@@ -501,8 +520,8 @@ function syncStudioSpecimen(now, dt = 0) {
   const flw = store.labFlowerRef;
   if (!flw) return;
 
-  // Auto-growth fires every 2.2 s: unfold over nearly that whole interval.
-  const lerp = growthProgress(flw, now, 2090);
+  // Auto-growth fires every (2.2 / labSpeed) s: unfold over nearly that whole interval.
+  const lerp = growthProgress(flw, now, (2200 / labSpeed.value) * 0.95);
   const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}:${flw._stateMutationRev}`;
   const moved = flw.physics.relax(dt, compute);
   if (sig === lastSignature && flowerMesh) {
@@ -685,9 +704,10 @@ onMounted(() => {
       elapsed = 0;
     }
     if (isRunning.value && store.labFlowerRef) {
+      const interval = 2.2 / labSpeed.value;
       elapsed += dt;
-      if (elapsed >= 2.2) {
-        elapsed = 0;
+      if (elapsed >= interval) {
+        elapsed = Math.min(elapsed - interval, interval);
         store.growLabSpecimen(1);
       }
     } else elapsed = 0;

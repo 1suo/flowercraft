@@ -99,7 +99,7 @@
             <div class="ed-kicker">Settings</div>
 
             <div class="text-[11px]" style="color: var(--ed-text-muted)">Growth speed</div>
-            <div class="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Growth speed">
+            <div class="grid grid-cols-6 gap-1" role="radiogroup" aria-label="Growth speed">
               <button
                 v-for="preset in SPEED_PRESETS"
                 :key="preset"

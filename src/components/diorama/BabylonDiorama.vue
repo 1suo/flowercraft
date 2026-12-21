@@ -928,7 +928,7 @@ onMounted(() => {
         const interval = secondsPerSeason(store.simSpeed);
         simAccumulator += dt;
         if (simAccumulator >= interval) {
-          simAccumulator = 0;
+          simAccumulator = Math.min(simAccumulator - interval, interval);
           store.stepAutoSeasonFrame();
         }
       }
