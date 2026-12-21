@@ -228,3 +228,39 @@ it('keeps repressed tissue quiet regardless of age or generation', () => {
     expect(intent.reactionMode).toBe('none');
   }
 });
+
+it('decouples promoter/repressor/receptor profiles, supports catalyst-selective reactions, and upgrades pseudo-atom pi bonds', () => {
+  const genome = Genotype.createArchetype('star-lotus', 42);
+  const contracts = genome.getCompiledContracts();
+  // Promoters and repressors must not be locked to repressor[(c+3)&7] === 1 - promoter[c]
+  let decoupled = 0;
+  for (const c of contracts) {
+    expect(c.receptor).toHaveLength(8);
+    for (let i = 0; i < 8; i++) {
+      if (Math.abs(c.repressor[(i + 3) & 7] - (1 - c.promoter[i])) > 0.05) decoupled++;
+    }
+  }
+  expect(decoupled).toBeGreaterThan(contracts.length * 4);
+
+  // Adjacent open-valence pseudo-atoms can upgrade single -> double bonds via cyclize
+  const dimer = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  expect(dimer.fingerprint).toHaveLength(8);
+  const upgraded = ChemicalRegistry.react(dimer, null, 'cyclize', 1);
+  expect(upgraded?.products).toHaveLength(1);
+  expect(upgraded!.products[0].edges[0].order).toBe(2);
+  expect(atomBag(upgraded!.products)).toEqual(atomBag([dimer]));
+
+  // Catalyst bias selects distinct bridges/sites while strictly conserving stoichiometry
+  const chain = new Chemical({
+    nodes: [{ type: 259 }, { type: 319 }, { type: 263 }, { type: 303 }, { type: 271 }],
+    edges: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1]],
+  });
+  const cleaveKeys = new Set<string>();
+  for (let bias = 0; bias < 4; bias++) {
+    const res = ChemicalRegistry.react(chain, null, 'cleave', bias);
+    expect(res?.products).toHaveLength(2);
+    expect(atomBag(res!.products)).toEqual(atomBag([chain]));
+    cleaveKeys.add(res!.products.map(p => p.getStructuralKey()).sort().join('+'));
+  }
+  expect(cleaveKeys.size).toBeGreaterThan(1);
+});

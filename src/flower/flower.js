@@ -194,13 +194,15 @@ export class Flower {
         const state8 = cell.updateStateVector(apexSignal, degree);
         const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
-        if (intent.primaryGene >= 0) this.expressedGenes.add(intent.primaryGene);
-        if (intent.secondaryGene >= 0) this.expressedGenes.add(intent.secondaryGene);
+        for (let g = 0; g < (intent.activeGeneCount || 0); g++) {
+          this.expressedGenes.add(this.vm._topIdx[g]);
+        }
 
         cell.metabolize(intent, this.exudateBuffer);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
-          const priority = intent.rewriteWeight * (0.18 + apexSignal ** 2)
+          const apicalFactor = 0.18 + apexSignal ** 2 + Math.max(0, -cell.polarPump) * (1 - apexSignal) * 0.45;
+          const priority = intent.rewriteWeight * apicalFactor
             * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
           if (priority > 0.14) {
             rewriteRequests.push({
@@ -294,32 +296,29 @@ export class Flower {
     return this;
   }
 
-  _transferDominantSolute(source, sink) {
-    let mobile = null;
-    let flux = 0;
+  _transferSolutes(source, sink) {
     const sinkChemicals = sink.chemicals;
+    let moved = 0;
+    let changed = false;
     for (const [key, entry] of source.chemicals) {
-      if (entry.amount <= 0.05) continue;
+      if (entry.amount <= 0.04) continue;
       const sinkEntry = sinkChemicals.get(key);
       const delta = entry.amount - (sinkEntry ? sinkEntry.amount : 0);
-      if (delta <= 0.05) continue;
-      const rate = delta * entry.chemical.traits.mobility;
-      if (rate > flux) {
-        mobile = entry;
-        flux = rate;
-      }
-    }
-    if (flux > 0.05 && mobile) {
-      const accepted = sink.importChemical(mobile.chemical, flux * 0.12);
+      if (delta <= 0.03) continue;
+      const flux = delta * entry.chemical.traits.mobility;
+      if (flux <= 0.025) continue;
+      const accepted = sink.importChemical(entry.chemical, flux * 0.12);
       if (accepted > 0) {
-        mobile.amount -= accepted;
-        source._chemRevision++;
+        entry.amount -= accepted;
+        changed = true;
+        if (++moved >= 4) break;
       }
     }
+    if (changed) source._chemRevision++;
   }
 
   _transportAcrossTissue(hopArr) {
-    // Deterministic acropetal water/nutrient transport + down-gradient metabolite sharing
+    // Deterministic acropetal water/nutrient transport + multi-solute down-gradient sharing
     for (const [v, cell] of this.cells.entries()) {
       const nbrs = this.hypergraph.neighborsByVertex.get(v);
       if (!nbrs || nbrs.size === 0) continue;
@@ -341,8 +340,8 @@ export class Flower {
 
         // Transport follows the chemical gradient in either direction. A cell
         // number only determines which end visits an edge first.
-        this._transferDominantSolute(cell, nb);
-        this._transferDominantSolute(nb, cell);
+        this._transferSolutes(cell, nb);
+        this._transferSolutes(nb, cell);
       }
     }
   }

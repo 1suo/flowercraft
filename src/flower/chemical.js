@@ -255,9 +255,23 @@ export class Chemical {
     this.bondOrderSum = bondOrderSum;
     this.optics = computeMolecularOptics(this.nodes, this.edges, adj, ringCount);
 
-    // Normalized physical axes for membrane binding, independent of graph IDs.
-    const meanAffinity = affinitySum / Math.max(1,n);
-    this.binding = [meanAffinity/3.75, (enMax-enMin)/3.75, freeValence/Math.max(1,freeValence+this.edges.length), n/(n+4)];
+    // Normalized physical axes for membrane binding & gene sensing, independent of graph IDs.
+    const meanAffinity = affinitySum / Math.max(1, n);
+    let multiBonds = 0;
+    for (const e of this.edges) {
+      if (e.order > 1) multiBonds += e.order - 1;
+    }
+    this.binding = [meanAffinity / 3.75, (enMax - enMin) / 3.75, freeValence / Math.max(1, freeValence + this.edges.length), n / (n + 4)];
+    this.fingerprint = new Float32Array([
+      this.binding[0],
+      this.binding[1],
+      this.binding[2],
+      this.binding[3],
+      clamp01((ringCount + multiBonds * 0.5) / Math.max(1, n)),
+      this.optics.chromophore,
+      this.optics.photosynthetic,
+      rigidity,
+    ]);
     this._traits = {
       mass,
       polarity,
@@ -343,28 +357,30 @@ class Registry {
   /**
    * Executes a cached, atom-conserving reaction step.
    * Modes: 'condense' | 'cyclize' | 'chelate' | 'cleave'
+   * catalystBias (0..3) selects catalyst-dependent regioselectivity / reaction sites.
    * Returns null if no valid stoichiometry-preserving reaction applies, or:
    * { products: Chemical[], energyDelta: number }
    */
-  react(chemA, chemB, mode = 'condense') {
+  react(chemA, chemB, mode = 'condense', catalystBias = 0) {
     if (!chemA) return null;
     const isUnary = mode === 'cyclize' || mode === 'cleave' || !chemB;
+    const bias = (Number(catalystBias) | 0) & 3;
     const keyA = chemA.getStructuralKey();
     const keyB = isUnary ? '_' : chemB.getStructuralKey();
-    const cacheKey = `${mode}|${keyA}|${keyB}`;
+    const cacheKey = `${mode}|${bias}|${keyA}|${keyB}`;
     if (this.transitionCache.has(cacheKey)) {
       return this.transitionCache.get(cacheKey);
     }
 
     let result = null;
     if (mode === 'cyclize') {
-      result = this._tryCyclizeOrDesaturate(chemA);
+      result = this._tryCyclizeOrDesaturate(chemA, bias);
     } else if (mode === 'cleave') {
-      result = this._tryCleave(chemA);
+      result = this._tryCleave(chemA, bias);
     } else if (mode === 'chelate' && chemB) {
-      result = this._tryChelateOrCondense(chemA, chemB, true);
+      result = this._tryChelateOrCondense(chemA, chemB, true, bias);
     } else if (chemB) {
-      result = this._tryChelateOrCondense(chemA, chemB, false);
+      result = this._tryChelateOrCondense(chemA, chemB, false, bias);
     }
 
     if (result) {
@@ -384,37 +400,82 @@ class Registry {
   /**
    * Photochemical cyclization or conjugated bond upgrade:
    * Either closes an open ring between two sites with free valence (distance >= 2),
+   * upgrades an existing bond between two adjacent open-valence heavy atoms (conjugated pi-bond),
    * or upgrades a C-C / C-N / C-O single bond into a double bond by eliminating H2 (conserving all atoms!).
    */
-  _tryCyclizeOrDesaturate(chem) {
+  _tryCyclizeOrDesaturate(chem, bias = 0) {
     const n = chem.nodes.length;
-    if (n < 3) return null;
+    if (n < 2) return null;
 
     const edgeLookup = new Map();
-    for (const e of chem.edges) {
-      edgeLookup.set(`${e.a}:${e.b}`, e.order);
+    for (let idx = 0; idx < chem.edges.length; idx++) {
+      const e = chem.edges[idx];
+      edgeLookup.set(`${e.a}:${e.b}`, idx);
     }
 
-    // 1. Direct ring closure between two non-adjacent open-valence atoms
-    if (chem.freeSites.length >= 2) {
+    // 1. Direct ring closure between two non-adjacent open-valence atoms (regioselective by catalyst bias)
+    if (n >= 3 && chem.freeSites.length >= 2) {
+      const ringCandidates = [];
       for (let i = 0; i < chem.freeSites.length; i++) {
         for (let j = i + 1; j < chem.freeSites.length; j++) {
           const u = chem.freeSites[i];
           const v = chem.freeSites[j];
           if (chem.nodes[u].type === 1 || chem.nodes[v].type === 1) continue;
-          const pair = `${Math.min(u, v)}:${Math.max(u, v)}`;
-          if (!edgeLookup.has(pair)) {
-            const product = this.register(new Chemical({
-              nodes: chem.nodes,
-              edges: [...chem.edges, { a: Math.min(u, v), b: Math.max(u, v), order: 1 }],
-            }));
-            return { products: [product] };
+          const lo = Math.min(u, v);
+          const hi = Math.max(u, v);
+          if (!edgeLookup.has(`${lo}:${hi}`)) {
+            const contrast = Math.abs(elementInfo(chem.nodes[lo].type).en - elementInfo(chem.nodes[hi].type).en);
+            ringCandidates.push({ lo, hi, contrast, span: hi - lo });
           }
         }
       }
+      if (ringCandidates.length > 0) {
+        let pick = ringCandidates[0];
+        if (bias === 1) {
+          pick = ringCandidates.reduce((best, c) => (c.contrast > best.contrast ? c : best));
+        } else if (bias === 2) {
+          pick = ringCandidates.reduce((best, c) => (c.contrast < best.contrast ? c : best));
+        } else if (bias === 3) {
+          pick = ringCandidates.reduce((best, c) => (c.span > best.span ? c : best));
+        }
+        const product = this.register(new Chemical({
+          nodes: chem.nodes,
+          edges: [...chem.edges, { a: pick.lo, b: pick.hi, order: 1 }],
+        }));
+        return { products: [product] };
+      }
     }
 
-    // 2. Dehydrogenative conjugation: upgrade heavy-atom single bond -> double bond + release H2
+    // 2. Direct pi-bond order upgrade between two adjacent open-valence heavy atoms (pseudo-atom conjugation)
+    if (chem.freeSites.length >= 2) {
+      const openSet = new Set(chem.freeSites);
+      const upgradeCandidates = [];
+      for (let idx = 0; idx < chem.edges.length; idx++) {
+        const e = chem.edges[idx];
+        if (e.order >= 3) continue;
+        if (chem.nodes[e.a].type === 1 || chem.nodes[e.b].type === 1) continue;
+        if (openSet.has(e.a) && openSet.has(e.b)) {
+          const contrast = Math.abs(elementInfo(chem.nodes[e.a].type).en - elementInfo(chem.nodes[e.b].type).en);
+          upgradeCandidates.push({ idx, contrast, order: e.order });
+        }
+      }
+      if (upgradeCandidates.length > 0) {
+        let pick = upgradeCandidates[0];
+        if (bias === 1) {
+          pick = upgradeCandidates.reduce((best, c) => (c.contrast > best.contrast ? c : best));
+        } else if (bias === 2) {
+          pick = upgradeCandidates.reduce((best, c) => (c.contrast < best.contrast ? c : best));
+        } else if (bias === 3) {
+          pick = upgradeCandidates[upgradeCandidates.length - 1];
+        }
+        const nextEdges = chem.edges.map((e, i) => (i === pick.idx ? { ...e, order: e.order + 1 } : e));
+        const product = this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }));
+        return { products: [product] };
+      }
+    }
+
+    // 3. Dehydrogenative conjugation: upgrade heavy-atom single bond -> double bond + release H2
+    if (n < 3) return null;
     const hNeighborOf = new Int16Array(n).fill(-1);
     for (const e of chem.edges) {
       if (e.order !== 1) continue;
@@ -461,7 +522,7 @@ class Registry {
    * Joins chemA and chemB within maxMoleculeAtoms, either via direct free-valence addition
    * or by substituting two terminal H atoms (eliminating H2) to conserve every atom and charge.
    */
-  _tryChelateOrCondense(chemA, chemB, preferMetal) {
+  _tryChelateOrCondense(chemA, chemB, preferMetal, bias = 0) {
     // Exchange terminal groups when neither molecule has an open site.
     // Swapping endpoints of equal bond order keeps both valence budgets intact.
     if (preferMetal && !chemA.freeValence && !chemB.freeValence) {
@@ -478,15 +539,29 @@ class Registry {
         edges: chem.edges,
       });
       const original = [chemA, chemB].map(c => c.getStructuralKey()).sort();
+      const sitesA = terminals(chemA);
       const sitesB = terminals(chemB);
-      for (const a of terminals(chemA)) {
+      const validSwaps = [];
+      for (const a of sitesA) {
         for (const b of sitesB) {
+          if (chemA.nodes[a].type === chemB.nodes[b].type && chemA.nodes[a].charge === chemB.nodes[b].charge) continue;
           const products = [substitute(chemA, a, chemB.nodes[b]), substitute(chemB, b, chemA.nodes[a])];
           const keys = products.map(c => c.getStructuralKey()).sort();
           if (keys.some((key, i) => key !== original[i])) {
-            return { products: products.map(c => this.register(c)) };
+            const contrast = Math.abs(elementInfo(chemA.nodes[a].type).en - elementInfo(chemB.nodes[b].type).en);
+            validSwaps.push({ products, contrast });
+            if (bias === 0) {
+              return { products: products.map(c => this.register(c)) };
+            }
           }
         }
+      }
+      if (validSwaps.length > 0) {
+        let pick = validSwaps[0];
+        if (bias === 1) pick = validSwaps.reduce((best, s) => (s.contrast > best.contrast ? s : best));
+        else if (bias === 2) pick = validSwaps.reduce((best, s) => (s.contrast < best.contrast ? s : best));
+        else pick = validSwaps[validSwaps.length - 1];
+        return { products: pick.products.map(c => this.register(c)) };
       }
       return null;
     }
@@ -494,10 +569,16 @@ class Registry {
     if (totalAtoms > config.chemistry.maxMoleculeAtoms) return null;
 
     const pickSite = (chem, other) => {
-      if (preferMetal && chem.nodes.some(n => n.type >= 256) && chem.freeSites.length) {
-        const mean = other.nodes.reduce((sum,n) => sum + elementInfo(n.type).en, 0) / other.nodes.length;
-        const affinity = i => Math.abs(elementInfo(chem.nodes[i].type).en - mean);
-        const site = chem.freeSites.reduce((best,i) => affinity(i) > affinity(best) ? i : best);
+      if (chem.freeSites.length && (preferMetal || bias > 0) && chem.nodes.some(n => n.type >= 256)) {
+        const mean = other.nodes.reduce((sum, n) => sum + elementInfo(n.type).en, 0) / other.nodes.length;
+        const score = (i) => {
+          const info = elementInfo(chem.nodes[i].type);
+          const diff = Math.abs(info.en - mean);
+          if (bias === 2) return -diff; // homophilic coupling
+          if (bias === 3) return (info.radius ?? 1) + info.valence * 0.25; // bulky / high-valence anchor
+          return diff; // heterophilic / polar coupling (default for chelate & bias 1)
+        };
+        const site = chem.freeSites.reduce((best, i) => (score(i) > score(best) ? i : best));
         return { site, dropH: -1 };
       }
       if (preferMetal) {
@@ -571,9 +652,9 @@ class Registry {
   }
 
   /**
-   * Exothermic cleavage of a non-ring heavy-atom single bridge, releasing stored metabolic energy.
+   * Cleavage of a non-ring heavy-atom single bridge, selectable by catalyst bias.
    */
-  _tryCleave(chem) {
+  _tryCleave(chem, bias = 0) {
     const n = chem.nodes.length;
     if (n < 4) return null;
 
@@ -584,7 +665,8 @@ class Registry {
       adj[e.b].push({ to: e.a, edgeIdx: idx });
     }
 
-    // Search for a single-bond bridge separating two heavy subgraphs of size >= 2
+    // Collect single-bond bridges separating two heavy subgraphs of size >= 2
+    const bridges = [];
     for (let idx = 0; idx < chem.edges.length; idx++) {
       const e = chem.edges[idx];
       if (e.order !== 1) continue;
@@ -614,36 +696,48 @@ class Registry {
       const sizeB = n - sizeA;
       if (sizeA < 2 || sizeB < 2) continue;
 
-      const buildFragment = (includeSet) => {
-        const nodes = [];
-        const remap = new Map();
-        for (let i = 0; i < n; i++) {
-          if (!includeSet.has(i)) continue;
-          remap.set(i, nodes.length);
-          nodes.push({ id: nodes.length, type: chem.nodes[i].type, charge: chem.nodes[i].charge });
-        }
-        const edges = [];
-        for (let k = 0; k < chem.edges.length; k++) {
-          if (k === idx) continue;
-          const ce = chem.edges[k];
-          if (remap.has(ce.a) && remap.has(ce.b)) {
-            edges.push({ a: remap.get(ce.a), b: remap.get(ce.b), order: ce.order });
-          }
-        }
-        return this.register(new Chemical({ nodes, edges }));
-      };
-
-      const compB = new Set();
-      for (let i = 0; i < n; i++) {
-        if (!compA.has(i)) compB.add(i);
-      }
-
-      return {
-        products: [buildFragment(compA), buildFragment(compB)],
-      };
+      const left = elementInfo(chem.nodes[e.a].type);
+      const right = elementInfo(chem.nodes[e.b].type);
+      const strength = (1 + Math.abs(left.en - right.en)) / ((left.radius ?? 1) + (right.radius ?? 1));
+      const balance = Math.abs(sizeA - sizeB);
+      bridges.push({ idx, compA, strength, balance });
+      if (bias === 0) break;
     }
 
-    return null;
+    if (!bridges.length) return null;
+    let chosen = bridges[0];
+    if (bias === 1) chosen = bridges.reduce((best, b) => (b.strength < best.strength ? b : best));
+    else if (bias === 2) chosen = bridges.reduce((best, b) => (b.strength > best.strength ? b : best));
+    else if (bias === 3) chosen = bridges.reduce((best, b) => (b.balance < best.balance ? b : best));
+
+    const { idx, compA } = chosen;
+    const buildFragment = (includeSet) => {
+      const nodes = [];
+      const remap = new Map();
+      for (let i = 0; i < n; i++) {
+        if (!includeSet.has(i)) continue;
+        remap.set(i, nodes.length);
+        nodes.push({ id: nodes.length, type: chem.nodes[i].type, charge: chem.nodes[i].charge });
+      }
+      const edges = [];
+      for (let k = 0; k < chem.edges.length; k++) {
+        if (k === idx) continue;
+        const ce = chem.edges[k];
+        if (remap.has(ce.a) && remap.has(ce.b)) {
+          edges.push({ a: remap.get(ce.a), b: remap.get(ce.b), order: ce.order });
+        }
+      }
+      return this.register(new Chemical({ nodes, edges }));
+    };
+
+    const compB = new Set();
+    for (let i = 0; i < n; i++) {
+      if (!compA.has(i)) compB.add(i);
+    }
+
+    return {
+      products: [buildFragment(compA), buildFragment(compB)],
+    };
   }
 }
 

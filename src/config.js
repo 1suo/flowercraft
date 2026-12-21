@@ -14,7 +14,7 @@ export const config = {
   },
   vm: {
     registers: 8,
-    activeGenesPerTick: 2,
+    activeGenesPerTick: 4,
     opcodes: {
       sense: ['AA', 'AT', 'AC', 'AG'],
       compute: ['TA', 'TT', 'TC', 'TG'],
@@ -45,7 +45,7 @@ export const config = {
     maxCellSpecies: 10,
     maxMoleculeAtoms: 24,
     defaultInfusionRate: 0.28,
-    transitionCacheLimit: 2048,
+    transitionCacheLimit: 12288,
   },
   hypergraph: {
     maxVertices: 30000,
