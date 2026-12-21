@@ -101,7 +101,7 @@ function collapseChannels(world, route, rng) {
 export const INITIAL_UNLOCKED_RADIUS = 1;
 export const INITIAL_UNLOCKED_COUNT = (INITIAL_UNLOCKED_RADIUS * 2 + 1) ** 2;
 
-export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS, parcels, minimumGroves = 0 } = {}) {
+export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS, parcels, minimumGroves = 0, layoutDensity = 0.5 } = {}) {
   const rng = new DeterministicRng(seed);
   if (size !== WORLD_GRID_SIZE || (initialUnlockedRadius !== 1 && initialUnlockedRadius !== 2)) {
     throw new RangeError('The sanctuary requires a 3 by 3 or 5 by 5 court in a 7 by 7 world.');
@@ -133,7 +133,7 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // different `y` layers in the same `(x, z)` column with open air between them.
   if (vertical || parcels) {
     const levels = parcels ? new DeterministicRng(`relief:${seed}`).int(4, MAX_ELEVATION + 1) : MAX_ELEVATION + 1;
-    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels });
+    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels, layoutDensity });
     if (parcels) {
       // Keep the legacy framing flag as output only. Ownership changes never reroll the height.
       world.vertical = levels > 4;

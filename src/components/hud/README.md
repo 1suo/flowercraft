@@ -4,4 +4,4 @@
 
 Build cards come from [block definitions](../../world/blocks.js). Unlocking, building and applying layouts go through store actions so resource accounting, chapter progress and saves stay together.
 
-Expand displays a single affordable batch and its total price alongside manual selection. Layouts shows the seed and capacity before the [store](../../store/README.md) adopts the preview. Care keeps feeding and Lab access visible, with saving, pinning and removal under Manage. Shrine chemistry opens reactions on demand.
+Expand displays a single affordable batch and its total price alongside manual selection. Layouts shows the seed, a `Terracing` (`Open`–`Dense`) fullness slider, and capacity before the [store](../../store/README.md) adopts the preview. Care keeps feeding and Lab access visible, with saving, pinning and removal under Manage. Shrine chemistry opens reactions on demand.

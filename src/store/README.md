@@ -40,6 +40,6 @@ Opening a garden tile copies a Flower snapshot into the lab. Growth there leaves
 
 ## Layout ownership
 
-`previewLayout` builds an isolated 7×7 [world](../world/README.md) using the current base parcel indices, minimum bed count and seed. Cancel discards it. `generateNewProceduralWorld` adopts the exact preview after checking plant capacity. Regeneration replaces buildings and retains parcel ownership.
+`previewLayout` builds an isolated 7×7 [world](../world/README.md) using the current base parcel indices, minimum bed count, seed, and `layoutDensity` (`0..1`, default `0.5`). Cancel discards it. `generateNewProceduralWorld` adopts the exact preview after checking plant capacity. Regeneration replaces buildings and retains parcel ownership.
 
 `expansionPlan` reacts to balance and simulation changes. The [build overlay](../components/hud/README.md) displays its count and combined price. `autoExpand` buys one affordable boundary batch, increments chapter progress per parcel, and saves once. Manual unlocking remains available. A combined unlock and build checks both costs before spending.
