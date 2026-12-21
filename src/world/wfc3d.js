@@ -442,6 +442,8 @@ export function generate3DWfcStructure({
   start = 1,
   end = 5,
   levels = MAX_ELEVATION + 1,
+  parcels,
+  plannedHeights,
 } = {}) {
   if (![size, start, end, levels].every(Number.isInteger) || start < 0 || end >= size || end <= start || levels < 2 || levels > MAX_ELEVATION + 1) {
     throw new RangeError('WFC requires an in-bounds court with at least two cells per axis and supported elevations.');
@@ -484,10 +486,24 @@ export function generate3DWfcStructure({
     }
   }
 
-  const crownX = rng.int(0, Math.min(1, spanX - 1));
-  const crownZ = rng.int(0, Math.min(1, spanZ - 1));
-  const basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
-  const basinZ = crownZ;
+  const owned = (x, z) => inLocal(x, 0, z) && (!parcels || parcels.has((z + start) * size + x + start));
+  let crownX = rng.int(0, Math.min(1, spanX - 1));
+  let crownZ = rng.int(0, Math.min(1, spanZ - 1));
+  let basinX = crownX + 1 < spanX ? crownX + 1 : crownX - 1;
+  let basinZ = crownZ;
+  let wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
+  if (parcels) {
+    // Keep the entire spring, plunge basin and distribution wing on purchased land.
+    const anchors = [];
+    for (let z = 0; z < spanZ; z++) for (let x = 0; x < spanX; x++) {
+      if (!owned(x, z)) continue;
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+        if (owned(x + dx, z) && owned(x, z + dz)) anchors.push([x, z, x + dx, z, z + dz]);
+      }
+    }
+    if (!anchors.length) throw new RangeError('The spring needs three adjoining parcels forming a corner.');
+    [crownX, crownZ, basinX, basinZ, wingZ] = rng.pick(anchors);
+  }
 
   // 1b. Two-pass 3D Cellular Automata macro-shaping (`B456/S23456`).
   const sortedDensity = Float32Array.from(density).sort();
@@ -551,10 +567,24 @@ export function generate3DWfcStructure({
     return { lx, y, lz, list };
   });
 
+  // Locked columns solve as solid foundations. Every boundary must also work
+  // with that column absent, including diagonal landing and brace requirements.
+  function independentOfLockedLand(proto, lx, lz) {
+    if (!parcels) return true;
+    return DIRS_3D.slice(0, 4).every(d => owned(lx + d.dx, lz + d.dz)
+      || socketsCompatible(proto.sockets[d.dir], PROFILE.EMPTY))
+      && proto.pattern.every(p => p.match === 'air' || owned(lx + p.dx, lz + p.dz));
+  }
+
   const initDomains = neighbors.map(({ lx, y, lz }) => {
-    const dom = [PROTO_AIR, PROTO_WALL];
+    if (parcels && !owned(lx, lz)) {
+      const height = plannedHeights?.[lz + start]?.[lx + start] ?? 0;
+      return [y <= height ? PROTO_WALL : PROTO_AIR];
+    }
+    const dom = parcels && y === 0 ? [PROTO_WALL] : [PROTO_AIR, PROTO_WALL];
     const checkProtoBounds = (pIdx) => {
       const proto = WFC_PROTOS[pIdx];
+      if (!independentOfLockedLand(proto, lx, lz)) return false;
       for (const d of DIRS_3D) {
         const nx = lx + d.dx;
         const ny = y + d.dy;
@@ -596,7 +626,6 @@ export function generate3DWfcStructure({
           const opp = DIRS_3D[d.opp];
           // Never let a stair land on the summit shrine (crown, y=levels-1), the y=0 plunge basin,
           // or the summit's primary water-distribution wing (crownX, wingZ)!
-          const wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
           const hitsCrownUp = (lx + d.dx === crownX && lz + d.dz === crownZ && y === levels - 1);
           const hitsBasinDown = (lx + opp.dx === basinX && lz + opp.dz === basinZ && y - 1 === 0);
           const hitsBasinUp = (lx + d.dx === basinX && lz + d.dz === basinZ && y === 0);
@@ -638,13 +667,12 @@ export function generate3DWfcStructure({
     initDomains[idxOf(basinX, y, basinZ)] = [PROTO_AIR];
   }
   // Ensure the summit pier always connects into the main body via its perpendicular ground wing.
-  const wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
   initDomains[idxOf(crownX, 0, wingZ)] = [PROTO_WALL];
   initDomains[idxOf(crownX, 1, wingZ)] = [PROTO_WALL];
 
   // On 5x5 courts, seed a second colonnaded pier: an arcade header at y = p2h dictating
   // open `column` shafts straight down to y = 0!
-  if (spanX >= 4 && levels >= 6) {
+  if (!parcels && spanX >= 4 && levels >= 6) {
     const p2x = spanX - 1 - crownX;
     const p2z = Math.min(spanZ - 1, crownZ + rng.int(0, 1));
     if (p2x !== basinX || p2z !== basinZ) {
@@ -790,6 +818,7 @@ export function generate3DWfcStructure({
       if (lx === crownX && lz === crownZ) return [PROTO_WALL];
       if (lx === basinX && lz === basinZ && y === 0) return [PROTO_WALL];
       if (lx === basinX && lz === basinZ && y >= 1) return [PROTO_AIR];
+      if (parcels) return !owned(lx, lz) || y === 0 ? initDomains[id] : [PROTO_AIR, PROTO_WALL];
       return initDomains[id].length === 1 ? [PROTO_AIR, PROTO_WALL] : initDomains[id];
     });
     backtracks = 0;
@@ -797,7 +826,7 @@ export function generate3DWfcStructure({
   }
   const chosen = collapsed
     ? collapsed.map((d) => d[0])
-    : initDomains.map((_, id) => (neighbors[id].lx === crownX && neighbors[id].lz === crownZ ? PROTO_WALL : PROTO_AIR));
+    : initDomains.map((_, id) => ((parcels && neighbors[id].y === 0) || (neighbors[id].lx === crownX && neighbors[id].lz === crownZ) ? PROTO_WALL : PROTO_AIR));
 
   // 4. Converge to the single largest 6-connected component AND iteratively verify
   //    BOTH 6-face Profile Contracts AND 3D diagonal pattern constraints!
@@ -910,7 +939,7 @@ export function generate3DWfcStructure({
   for (let y = 0; y <= levels - 2; y++) {
     for (let lz = 0; lz < spanZ; lz++) {
       for (let lx = 0; lx < spanX; lx++) {
-        if (lx === basinX && lz === basinZ) continue; // never block the open basin waterfall chute!
+        if (!owned(lx, lz) || (lx === basinX && lz === basinZ)) continue; // never block the open basin waterfall chute!
         const id = idxOf(lx, y, lz);
         if (chosen[id] !== PROTO_AIR) continue;
         // Must have open AIR above (+Y)
@@ -918,6 +947,7 @@ export function generate3DWfcStructure({
         // Check each of the 4 stair prototypes
         for (const stIdx of PROTO_STAIRS) {
           const proto = WFC_PROTOS[stIdx];
+          if (!independentOfLockedLand(proto, lx, lz)) continue;
           const upD = DIRS_3D[proto.facing];
           const dnD = DIRS_3D[upD.opp];
           if (
@@ -1098,6 +1128,7 @@ export function generate3DWfcStructure({
   return {
     voxels,
     playableSurfaces,
+    summit: { x: start + crownX, z: start + crownZ },
     topElevation,
     spanX,
     spanZ,

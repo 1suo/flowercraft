@@ -2,14 +2,16 @@
   <TonConnectUIProvider :options="tonOptions">
     <main
       :data-theme="uiStore.theme"
-      class="relative h-[100dvh] w-full overflow-hidden transition-colors duration-200"
+      class="relative h-[100dvh] w-full overflow-hidden"
       style="background: var(--ed-bg); color: var(--ed-text)"
     >
       <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
       <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
-      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full pt-[48px] pb-[54px]">
+      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full"
+        :style="{ paddingTop: store.layoutPreview ? '138px' : '48px',
+          paddingBottom: store.layoutPreview ? '178px' : store.gardenView === 'build' ? '226px' : '54px' }">
         <BabylonDiorama ref="dioramaRef" />
       </div>
       <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />
@@ -40,7 +42,7 @@
         >
           <div class="ed-spinner" aria-hidden="true" />
           <div class="text-center">
-            <div class="font-display text-xl tracking-[0.18em] uppercase" style="color: var(--ed-text)">
+            <div class="ed-title" style="color: var(--ed-text)">
               Edenica
             </div>
             <div class="mt-1 text-xs font-medium" style="color: var(--ed-text-muted)">

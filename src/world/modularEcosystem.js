@@ -11,7 +11,7 @@ import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { extractPhenotypeVector, phenotypeDistance } from '../flower/phenotypeSelection.js';
-import { getBlockDef, MAX_ELEVATION } from './blocks.js';
+import { getBlockDef, MAX_ELEVATION, parcelUnlockCost } from './blocks.js';
 import { buildGroveEnvironmentColliders } from './environmentColliders.js';
 import { hydrateHives, serializeHives, stepPollinators, syncHives } from './pollinators.js';
 import { sync3DVoxelsWithTiles, verify3DWfcConvergence, WFC_PROTOS } from './wfc3d.js';
@@ -26,7 +26,7 @@ function restoreArchitecture(world, savedTiles) {
     delete tile.conn6;
     delete tile.cap6;
   }
-  if (!world.vertical) return;
+  if (!world.vertical && !savedTiles.some(t => Array.isArray(t?.voxelColumn))) return;
 
   const voxels = [];
   for (const tile of world.tiles.slice(0, world.size ** 2)) {
@@ -57,6 +57,10 @@ function restoreArchitecture(world, savedTiles) {
       break;
     }
   }
+  syncSurfaceMasks(world);
+}
+
+function syncSurfaceMasks(world) {
   for (const tile of world.tiles) {
     if (!tile.unlocked) continue;
     const v = world.voxels?.find(v => v.x === tile.x && v.z === tile.z && v.y === tile.elevation);
@@ -111,7 +115,7 @@ function blendShrineContexts(weightedEntries) {
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
 export class EdenicaModularEcosystem {
-  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
+  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, parcels, minimumGroves, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
     this.aqueductContext = normalizeContext(aqueductContext);
     this.shrineContexts = new Map(); // shrine tileIndex -> normalizedContext
@@ -123,6 +127,8 @@ export class EdenicaModularEcosystem {
     this.world = generateModularWorld({
       seed,
       vertical,
+      parcels,
+      minimumGroves,
       size: WORLD_GRID_SIZE,
       ...(initialUnlockedRadius ? { initialUnlockedRadius } : {}),
     });
@@ -377,15 +383,18 @@ export class EdenicaModularEcosystem {
    * Regenerates a brand-new seeded Hanging Gardens layout while optionally
    * replanting existing living flowers onto the new world's Grove beds!
    */
-  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical, initialUnlockedRadius } = {}) {
+  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical, initialUnlockedRadius, previewWorld } = {}) {
     this._flushPendingSeason();
     const preserved = keepExistingFlora
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
     const prevOrderedContexts = this.getUnlockedShrines().map((s) => this.getShrineContext(s.index));
-    const radius = initialUnlockedRadius ?? (preserved.length > 2 || this.tiles.filter((t) => t.unlocked).length > 9 ? 2 : 1);
-    const nextWorld = generateModularWorld({ seed: newSeed, vertical, size: WORLD_GRID_SIZE, initialUnlockedRadius: radius });
+    const nextWorld = previewWorld ?? generateModularWorld({
+      seed: newSeed, vertical, initialUnlockedRadius,
+      minimumGroves: preserved.length,
+      parcels: initialUnlockedRadius ? undefined : this.ownedParcels(),
+    });
     if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
     this._rng = new DeterministicRng(newSeed);
@@ -537,16 +546,61 @@ export class EdenicaModularEcosystem {
     return true;
   }
 
+  ownedParcels() {
+    return new Set(this.tiles.slice(0, this.size ** 2).filter(t => t.unlocked).map(t => t.index));
+  }
+
+  parcelCost(index, count = this.ownedParcels().size) {
+    const { x, z } = this.tiles[index];
+    const center = Math.floor(this.size / 2);
+    return parcelUnlockCost(Math.abs(x - center) + Math.abs(z - center), count);
+  }
+
+  expansionPlan(resources) {
+    const owned = this.ownedParcels();
+    const frontier = this.tiles.slice(0, this.size ** 2)
+      .filter(t => !t.unlocked && this.tiles.some(n => owned.has(n.index)
+        && Math.abs(n.x - t.x) + Math.abs(n.z - t.z) === 1))
+      .sort((a, b) => this.parcelCost(a.index, owned.size).stone - this.parcelCost(b.index, owned.size).stone
+        || a.index - b.index);
+    const indices = [];
+    const cost = { stone: 0, pollen: 0 };
+    for (const tile of frontier) {
+      const price = this.parcelCost(tile.index, owned.size + indices.length);
+      if (cost.stone + price.stone > resources.stone || cost.pollen + price.pollen > resources.pollen) break;
+      cost.stone += price.stone;
+      cost.pollen += price.pollen;
+      indices.push(tile.index);
+    }
+    return { indices, cost, nextCost: frontier.length ? this.parcelCost(frontier[0].index, owned.size) : null };
+  }
+
   unlockTileParcel(tileIndex) {
+    return this.unlockParcels([tileIndex]);
+  }
+
+  unlockParcels(indices) {
+    if (!indices.length || new Set(indices).size !== indices.length
+      || indices.some(i => !Number.isInteger(i) || i >= this.size ** 2 || !this.tiles[i] || this.tiles[i].unlocked)) return false;
     this._flushPendingSeason();
-    const tile = this.tiles[tileIndex];
-    if (!tile || tile.unlocked) return false;
-    tile.unlocked = true;
+    for (const index of indices) this.tiles[index].unlocked = true;
+    if (this.world.voxels) {
+      const additions = indices.flatMap(i => {
+        const { x, z, elevation } = this.tiles[i];
+        return Array.from({ length: elevation + 1 }, (_, y) => ({ x, z, y, module: 'wall', protoId: 'wall' }));
+      });
+      const joined = sync3DVoxelsWithTiles([...this.world.voxels, ...additions], []);
+      // Legacy courts may require open air beside a purchased parcel.
+      if (!verify3DWfcConvergence(joined).length) {
+        this.world.voxels = joined;
+        syncSurfaceMasks(this.world);
+      }
+    }
     recomputeWorldHydrology(this.world);
     this._ensureShrineContexts();
     this._syncSpecimenContexts();
     this._syncAllEnvironmentColliders();
-    this._logEvent(`Unlocked outer terrace parcel (${tile.x + 1}, ${tile.z + 1})`);
+    this._logEvent(`Unlocked ${indices.length} terrace parcel(s)`);
     return true;
   }
 
@@ -870,8 +924,8 @@ export class EdenicaModularEcosystem {
     const maxGardenVertices = config.hypergraph.maxGardenVertices || 100000;
     return {
       season: this.season,
-      unlockedCount: unlockedTiles.length,
-      totalTiles: this.tiles.length,
+      unlockedCount: this.ownedParcels().size,
+      totalTiles: this.size ** 2,
       groveCount: groves.length,
       irrigatedGroveCount: irrigatedGroves.length,
       plantedCount: livingSlots.length,

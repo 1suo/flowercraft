@@ -121,7 +121,7 @@
           type="button"
           class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Previous shrine"
-          :disabled="shrines.length < 2"
+          v-if="shrines.length > 1"
           @click="cycle(-1)"
         >
           ‹
@@ -142,7 +142,7 @@
           type="button"
           class="ed-btn !p-0 h-8 w-8 text-base leading-none shrink-0"
           aria-label="Next shrine"
-          :disabled="shrines.length < 2"
+          v-if="shrines.length > 1"
           @click="cycle(1)"
         >
           ›
@@ -186,7 +186,7 @@
       </div>
 
       <!-- Mixture Presets, Procedural Brew, Drift & Crucible Toggle -->
-      <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t" style="border-color: var(--ed-border)">
+      <div class="grid grid-cols-2 gap-2 pt-2 border-t" style="border-color: var(--ed-border)">
         <select
           :value="activePresetKey"
           aria-label="Sample spring mixture"
@@ -218,7 +218,7 @@
 
         <button
           type="button"
-          class="ed-btn ed-btn-terracotta !py-1.5 !px-2.5 !text-xs"
+          class="ed-btn !py-1.5 !px-2.5 !text-xs"
           :aria-pressed="crucibleOpen"
           @click="crucibleOpen = !crucibleOpen"
         >

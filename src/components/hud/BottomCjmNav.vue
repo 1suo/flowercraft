@@ -1,22 +1,23 @@
 <template>
   <nav class="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 ed-surface border-x-0 border-b-0">
-    <div class="mx-auto max-w-2xl grid grid-cols-3 px-2 py-1.5 gap-1">
+    <div class="mx-auto max-w-lg grid grid-cols-3 h-[53px]">
       <button
         v-for="tab in navTabs"
         :key="tab.id"
         type="button"
-        class="relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 rounded-xl py-1.5 px-2 text-xs font-bold transition-all"
-        :class="uiStore.activeScreen === tab.id ? 'ed-pill-lapis' : 'hover:opacity-80'"
-        :style="uiStore.activeScreen !== tab.id ? { color: 'var(--ed-text-muted)' } : {}"
+        class="relative flex items-center justify-center gap-1.5 border-t-2 text-[13px] font-semibold"
+        :aria-current="uiStore.activeScreen === tab.id ? 'page' : undefined"
+        :style="{ borderColor: uiStore.activeScreen === tab.id ? 'currentColor' : 'transparent',
+          color: uiStore.activeScreen === tab.id ? 'var(--ed-text)' : 'var(--ed-text-muted)' }"
         @click="onSelectTab(tab.id)"
       >
         <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path :d="tab.icon" />
         </svg>
-        <span class="text-[10.5px] sm:text-xs tracking-wide">{{ tab.label }}</span>
+        <span>{{ tab.label }}</span>
         <span
           v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
-          class="absolute top-1.5 right-3 sm:static h-2 w-2 rounded-full"
+          class="absolute top-2 right-2 sm:static h-1.5 w-1.5 rounded-full"
           style="background: var(--ed-terracotta)"
           aria-hidden="true"
         />

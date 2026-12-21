@@ -3,34 +3,26 @@
     class="fixed inset-x-0 top-[48px] bottom-[54px] z-20 overflow-y-auto"
     style="background: var(--ed-bg)"
   >
-    <div class="mx-auto max-w-6xl p-2.5 sm:p-4 space-y-2.5">
-      <!-- Mobile-Only Organized 3-Tab Sub-Navigation (Interactions First!) -->
-      <div class="ed-card p-1 grid grid-cols-3 gap-1 lg:hidden">
-        <button
-          v-for="tab in mobileTabs"
-          :key="tab.id"
-          type="button"
-          class="rounded-xl py-1.5 px-2 text-xs font-extrabold transition-all"
-          :class="mobileTab === tab.id ? 'ed-pill-lapis' : ''"
-          :style="mobileTab !== tab.id ? { color: 'var(--ed-text-muted)' } : {}"
-          @click="mobileTab = tab.id"
-        >
-          {{ tab.label }}
+    <div class="mx-auto max-w-3xl p-4 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h1 class="ed-title">Lineage</h1>
+        <button v-if="tab === 'specimens'" class="ed-btn" :aria-expanded="importOpen" @click="importOpen = !importOpen">
+          {{ importOpen ? 'Cancel' : 'Import seed' }}
         </button>
       </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-        <!-- Left Column: Saved Specimens + Quick Seed Import (Always First on Mobile) -->
-        <div
-          class="lg:col-span-7 flex flex-col gap-2.5"
-          :class="mobileTab === 'specimens' ? 'flex' : 'hidden lg:flex'"
-        >
+      <div class="ed-tabs">
+        <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="tab = item.id">
+          {{ item.label }}
+        </button>
+      </div>
+      <div>
+        <div v-if="tab === 'specimens'" class="space-y-3">
           <!-- Compact Quick Seed Import Bar -->
-          <div class="ed-card p-2.5 flex items-center gap-1.5">
+          <div v-if="importOpen" class="ed-card p-2.5 flex items-center gap-1.5">
             <input
               v-model="seedInput"
               type="text"
-              placeholder="Paste EDENICA1:... seed code to import"
+              aria-label="Seed code" placeholder="Paste seed code"
               class="flex-1 min-w-0 rounded-xl px-2.5 py-1.5 text-xs font-mono-num outline-none"
               style="background: var(--ed-card-muted); color: var(--ed-text); border: 1px solid var(--ed-border)"
             />
@@ -44,55 +36,32 @@
             </button>
           </div>
 
-          <!-- Saved Lineage Specimen Cards (Immediate 1-Tap Interactions) -->
-          <div class="space-y-2 pb-2">
-            <div
-              v-for="item in store.lineages"
-              :key="item.nodeId"
-              class="ed-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-all"
-              :style="selectedNodeId === item.nodeId ? { borderColor: 'var(--ed-lapis)' } : {}"
-              @click="selectedNodeId = item.nodeId"
-            >
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="ed-pill-lapis px-2 py-0.5 text-[10px] font-mono-num">
-                    G{{ item.generation }}
-                  </span>
-                  <span class="text-xs font-extrabold truncate">{{ item.name }}</span>
-                  <span
-                    v-if="item.tonDnaId !== null && item.tonDnaId !== undefined"
-                    class="rounded-full px-2 py-0.5 text-[10px] font-extrabold"
-                    style="background: rgba(198, 146, 68, 0.2); color: var(--ed-gold)"
-                  >
-                    ✦ TON #{{ item.tonDnaId }}
-                  </span>
+          <p v-if="!store.lineages.length" class="text-sm">Save a plant from the garden or import a seed to start your collection.</p>
+          <div class="divide-y" style="border-color:var(--ed-border)">
+            <div v-for="item in store.lineages" :key="item.nodeId" class="py-4 first:pt-1 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <h2 class="truncate text-xl font-display">{{ item.name }}</h2>
+                  <p class="text-xs" style="color:var(--ed-text-muted)">
+                    Generation {{ item.generation }} · {{ item.parentNodeIds?.length ? item.parentNodeIds.length === 1 ? '1 parent' : item.parentNodeIds.length + ' parents' : 'Founder' }}
+                    <span v-if="item.tonDnaId != null"> · TON #{{ item.tonDnaId }}</span>
+                  </p>
                 </div>
-                <div class="mt-0.5 text-[10.5px] font-mono-num truncate" style="color: var(--ed-text-muted)">
-                  {{ Math.floor((item.genotypeHex.length - 4) / 2) }}B DNA · {{ item.parentNodeIds?.length || 0 }} parent(s)
+                <div class="flex gap-1.5 shrink-0">
+                  <button class="ed-btn ed-btn-lapis" @click="store.openLineageInLab(item.nodeId, 18, {mode: 'ontogenesis'})">Lab</button>
+                  <button class="ed-btn" @click="store.beginPlantingLineageInGarden(item.nodeId)">Plant</button>
+                  <button class="ed-btn" :aria-label="'More actions for ' + item.name" :aria-expanded="more === item.nodeId"
+                    @click="selectedNodeId = item.nodeId; more = more === item.nodeId ? null : item.nodeId">•••</button>
                 </div>
               </div>
-
-              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  class="ed-btn ed-btn-lapis !py-1 !px-2.5 !text-[11px]"
-                  @click.stop="store.openLineageInLab(item.nodeId)"
-                >
-                  Lab
-                </button>
-                <button
-                  type="button"
-                  class="ed-btn ed-btn-terracotta !py-1 !px-2.5 !text-[11px]"
-                  @click.stop="store.beginPlantingLineageInGarden(item.nodeId)"
-                >
-                  Plant
-                </button>
+              <div v-if="more === item.nodeId" class="flex flex-wrap gap-1.5">
+                <button class="ed-btn" @click="tab = 'tree'">Ancestry</button>
                 <button
                   type="button"
                   class="ed-btn !py-1 !px-2 !text-[11px]"
                   @click.stop="copyLineageSeed(item.nodeId)"
                 >
-                  Seed
+                  Copy code
                 </button>
                 <button
                   type="button"
@@ -117,19 +86,18 @@
                   title="Remove lineage"
                   @click.stop="onDeleteLineage(item.nodeId)"
                 >
-                  {{ confirmDeleteId === item.nodeId ? 'Sure?' : '✕' }}
+                  {{ confirmDeleteId === item.nodeId ? 'Confirm removal' : 'Remove' }}
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Right Column (Desktop) / Dedicated Tree & Goals Tabs (Mobile) -->
-        <div class="lg:col-span-5 flex flex-col gap-3 pb-2">
+        <div v-else class="flex flex-col gap-3 pb-2">
           <!-- Interactive Phylogenetic Ancestry Tree -->
           <div
             class="ed-card p-3 space-y-2"
-            :class="mobileTab === 'tree' ? 'block' : 'hidden lg:block'"
+            v-if="tab === 'tree'"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
@@ -141,13 +109,13 @@
             </div>
 
             <div
-              class="w-full overflow-x-auto rounded-xl p-2"
+              class="w-full overflow-auto max-h-[50dvh] rounded p-2"
               style="background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
             >
               <svg
                 :viewBox="`0 0 ${treeGraph.width} ${treeGraph.height}`"
-                class="min-w-[380px] w-full"
-                :style="{ height: `${Math.min(220, Math.max(135, treeGraph.height))}px` }"
+                class="w-full"
+                :style="{ minWidth: `${treeGraph.width}px`, height: `${treeGraph.height}px` }"
               >
                 <path
                   v-for="(edge, eIdx) in treeGraph.edges"
@@ -167,17 +135,17 @@
                     :cx="node.x"
                     :cy="node.y"
                     :r="selectedNodeId === node.nodeId ? 13 : 10.5"
-                    :fill="node.tonDnaId !== null ? '#c69244' : selectedNodeId === node.nodeId ? '#264b82' : '#fcf9f3'"
-                    :stroke="node.tonDnaId !== null ? '#9d6e27' : '#264b82'"
+                    :fill="node.tonDnaId != null ? '#c69244' : selectedNodeId === node.nodeId ? '#19584f' : '#fcf9f3'"
+                    :stroke="node.tonDnaId != null ? '#9d6e27' : '#19584f'"
                     stroke-width="2.2"
                   />
                   <text
                     :x="node.x"
                     :y="node.y + 3.5"
                     text-anchor="middle"
-                    font-size="8.5"
+                    font-size="10"
                     font-weight="800"
-                    :fill="node.tonDnaId !== null || selectedNodeId === node.nodeId ? '#ffffff' : '#2c2319'"
+                    :fill="node.tonDnaId != null || selectedNodeId === node.nodeId ? '#ffffff' : '#2c2319'"
                   >
                     G{{ node.generation }}
                   </text>
@@ -185,7 +153,7 @@
                     :x="node.x"
                     :y="node.y + 23"
                     text-anchor="middle"
-                    font-size="8.5"
+                    font-size="10"
                     font-weight="700"
                     fill="currentColor"
                   >
@@ -209,7 +177,7 @@
           <!-- Goals & TON Wallet Section -->
           <div
             class="flex flex-col gap-3"
-            :class="mobileTab === 'goals' ? 'flex' : 'hidden lg:flex'"
+            v-if="tab === 'goals'"
           >
             <!-- Sanctuary Progression (5 CJM Chapters) -->
             <div class="ed-card p-3 space-y-2">
@@ -230,16 +198,16 @@
                   :style="store.cjmState.activeChapter?.id === ch.id ? { borderColor: 'var(--ed-lapis)' } : {}"
                 >
                   <div class="min-w-0">
-                    <div class="font-bold flex items-center gap-1.5">
+                    <div class="font-semibold flex items-center gap-1.5">
                       <span :style="{ color: ch.completed ? 'var(--ed-emerald)' : 'var(--ed-lapis)' }">
                         {{ ch.completed ? '✓' : '○' }}
                       </span>
-                      <span class="truncate">{{ ch.title }}</span>
+                      <span>{{ ch.title }}</span>
                     </div>
-                    <div class="mt-0.5 text-[11px] truncate" style="color: var(--ed-text-muted)">
+                    <div class="mt-1 text-xs" style="color: var(--ed-text-muted)">
                       {{ ch.completed ? 'Completed' : (ch.statusHint || ch.subtitle) }}
-                      <span class="font-mono-num">
-                        · +{{ ch.reward.pollen }}✿ +{{ ch.reward.stone }}◆
+                      <span class="font-mono-num block">
+                        +{{ ch.reward.pollen }}✿ +{{ ch.reward.stone }}◆
                       </span>
                     </div>
                   </div>
@@ -265,11 +233,12 @@
               </div>
             </div>
 
-            <!-- Invite & Earn Referral Card -->
+          </div>
+          <div v-if="tab === 'account'" class="space-y-4">
             <div class="ed-card p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-lapis)">
-                  Invite Friends
+                  Invite friends
                 </div>
                 <span class="ed-pill-stone px-2 py-0.5 text-[10.5px] font-mono-num">
                   {{ store.profile?.invitedCount || 0 }} joined
@@ -299,7 +268,7 @@
             <!-- TON Blockchain DNA Store v5 Wallet & Inscription -->
             <div class="ed-card p-3 space-y-2">
               <div class="text-[11px] font-extrabold uppercase tracking-wider" style="color: var(--ed-gold)">
-                TON DNA Store v5
+                Wallet
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 ed-card-muted p-2.5">
                 <div class="text-xs">
@@ -354,11 +323,14 @@ function onDeleteLineage(nodeId) {
     selectedNodeId.value = store.lineages[0]?.nodeId || null;
   }
 }
-const mobileTab = ref('specimens');
-const mobileTabs = [
+const tab = ref('specimens');
+const importOpen = ref(false);
+const more = ref(null);
+const tabs = [
   { id: 'specimens', label: 'Specimens' },
   { id: 'tree', label: 'Tree' },
-  { id: 'goals', label: 'Goals & TON' },
+  { id: 'goals', label: 'Goals' },
+  { id: 'account', label: 'Account' },
 ];
 const selectedLineage = computed(() =>
   store.lineages.find((item) => item.nodeId === selectedNodeId.value) || store.lineages[0] || null,
@@ -384,14 +356,14 @@ const treeGraph = computed(() => {
     if (list.length > maxRows) maxRows = list.length;
   }
 
-  const width = Math.max(460, (maxGen + 1) * colSpacing + 70);
+  const width = Math.max(240, (maxGen + 1) * colSpacing + 20);
   const height = Math.max(140, maxRows * rowSpacing + 42);
 
   const nodes = [];
   const posById = new Map();
 
   for (const [gen, list] of [...byGen.entries()].sort((a, b) => a[0] - b[0])) {
-    const x = 48 + gen * colSpacing;
+    const x = (width - maxGen * colSpacing) / 2 + gen * colSpacing;
     list.forEach((item, idx) => {
       const y = (height / (list.length + 1)) * (idx + 1);
       const node = {

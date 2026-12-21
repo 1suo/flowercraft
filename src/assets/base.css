@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -9,19 +8,20 @@
   --ed-bg: #f5efe4;
   --ed-surface: rgba(252, 249, 243, 0.94);
   --ed-surface-solid: #fcf9f3;
-  --ed-card: #ffffff;
+  --ed-card: #fffdf8;
   --ed-card-muted: #f4ede0;
   --ed-border: rgba(168, 142, 107, 0.28);
   --ed-border-strong: rgba(154, 122, 82, 0.55);
-  --ed-text: #2c2319;
-  --ed-text-muted: #76644e;
-  --ed-lapis: #264b82;
-  --ed-lapis-soft: #355f9c;
-  --ed-terracotta: #c46d52;
+  --ed-text: #242e28;
+  --ed-text-muted: #655d50;
+  --ed-lapis: #19584f;
+  --ed-action: #19584f;
+  --ed-lapis-soft: #123f39;
+  --ed-terracotta: #984b35;
   --ed-gold: #c69244;
   --ed-emerald: #3a874c;
   --ed-danger: #c53629;
-  --ed-shadow: 0 8px 24px rgba(84, 62, 36, 0.09);
+  --ed-shadow: 0 3px 12px rgba(53, 46, 34, 0.055);
   --ed-shadow-lg: 0 18px 42px rgba(72, 52, 28, 0.14);
 }
 
@@ -35,9 +35,10 @@
   --ed-border-strong: rgba(226, 184, 110, 0.68);
   --ed-text: #f3ecde;
   --ed-text-muted: #a69882;
-  --ed-lapis: #3463a6;
-  --ed-lapis-soft: #4678bf;
-  --ed-terracotta: #cf765a;
+  --ed-lapis: #92d7c6;
+  --ed-action: #29675e;
+  --ed-lapis-soft: #327c71;
+  --ed-terracotta: #ed977c;
   --ed-gold: #daa44c;
   --ed-emerald: #48a860;
   --ed-danger: #f06458;
@@ -60,7 +61,7 @@
     overflow: hidden;
     background: var(--ed-bg);
     color: var(--ed-text);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
     user-select: none;
     -webkit-font-smoothing: antialiased;
   }
@@ -96,11 +97,11 @@
 }
 
 .font-display {
-  font-family: 'Cinzel', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
 }
 
 .font-mono-num {
-  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Solar Lithic Editorial Surfaces */
@@ -114,46 +115,46 @@
 .ed-card {
   background: var(--ed-card);
   border: 1px solid var(--ed-border);
-  border-radius: 14px;
+  border-radius: 9px;
   box-shadow: var(--ed-shadow);
 }
 
 .ed-card-muted {
   background: var(--ed-card-muted);
   border: 1px solid var(--ed-border);
-  border-radius: 12px;
+  border-radius: 7px;
 }
 
 .ed-pill-lapis {
-  background: var(--ed-lapis);
-  color: #ffffff;
-  border-radius: 9999px;
-  font-weight: 700;
-  box-shadow: 0 3px 10px rgba(38, 75, 130, 0.22);
+  background: var(--ed-action);
+  color: #fffdf8;
+  border-radius: 5px;
+  font-weight: 600;
+
 }
 
 .ed-pill-water {
   background: var(--ed-lapis-soft);
-  color: #ffffff;
-  border-radius: 9999px;
-  font-weight: 700;
-  box-shadow: 0 3px 10px rgba(53, 95, 156, 0.18);
+  color: #fffdf8;
+  border-radius: 5px;
+  font-weight: 600;
+
 }
 
 .ed-pill-flora {
   background: var(--ed-terracotta);
-  color: #ffffff;
-  border-radius: 9999px;
-  font-weight: 700;
-  box-shadow: 0 3px 10px rgba(196, 109, 82, 0.22);
+  color: #fffdf8;
+  border-radius: 5px;
+  font-weight: 600;
+
 }
 
 .ed-pill-stone {
   background: var(--ed-card-muted);
   color: var(--ed-text);
   border: 1px solid var(--ed-border-strong);
-  border-radius: 9999px;
-  font-weight: 700;
+  border-radius: 5px;
+  font-weight: 600;
 }
 
 .ed-btn {
@@ -162,14 +163,14 @@
   justify-content: center;
   gap: 0.4rem;
   padding: 0.5rem 0.88rem;
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
   border: 1px solid var(--ed-border);
   background: var(--ed-card);
   color: var(--ed-text);
-  box-shadow: 0 2px 6px rgba(84, 62, 36, 0.06);
-  transition: all 140ms ease;
+  min-height: 36px;
+  transition: transform 140ms ease, border-color 140ms ease;
   cursor: pointer;
 }
 
@@ -179,9 +180,9 @@
 }
 
 .ed-btn-lapis {
-  background: var(--ed-lapis);
-  border-color: var(--ed-lapis);
-  color: #ffffff;
+  background: var(--ed-action);
+  border-color: var(--ed-action);
+  color: #fffdf8;
 }
 
 .ed-btn-lapis:hover:not(:disabled) {
@@ -192,13 +193,13 @@
 .ed-btn-terracotta {
   background: var(--ed-terracotta);
   border-color: var(--ed-terracotta);
-  color: #ffffff;
+  color: #fffdf8;
 }
 
 .ed-btn-gold {
-  background: linear-gradient(180deg, #d7a354 0%, #bd8434 100%);
+  background: #85521d;
   border-color: #b57c2d;
-  color: #ffffff;
+  color: #fffdf8;
 }
 
 .ed-btn-danger {
@@ -213,7 +214,7 @@
 .ed-build-card {
   background: var(--ed-card);
   border: 1.5px solid var(--ed-border);
-  border-radius: 14px;
+  border-radius: 9px;
   box-shadow: var(--ed-shadow);
   transition: all 150ms ease;
   cursor: pointer;
@@ -225,8 +226,46 @@
 }
 
 .ed-build-card-active {
-  border-color: var(--ed-lapis);
+  border-color: var(--ed-action);
   box-shadow:
     0 0 0 2px rgba(38, 75, 130, 0.18),
     var(--ed-shadow);
+}
+
+.ed-title {
+  font: normal clamp(23px, 3vw, 32px)/1.15 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.025em;
+}
+
+.ed-tabs {
+  display: flex;
+  gap: 1.4rem;
+  border-bottom: 1px solid var(--ed-border-strong);
+}
+.ed-tabs button {
+  padding: .65rem 0;
+  color: var(--ed-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  border-bottom: 2px solid transparent;
+}
+.ed-tabs button[aria-pressed=true] {
+  border-color: currentColor;
+  color: var(--ed-text);
+}
+
+.ed-btn:focus-visible, main :focus-visible {
+  outline: 2px solid var(--ed-terracotta);
+  outline-offset: 2px;
+}
+main .text-xs { font-size: 13px; line-height: 1.4; }
+main .font-extrabold { font-weight: 650; }
+main .font-display { font-weight: 500; }
+main .font-display.text-sm { font-size: 19px; line-height: 1.22; }
+main .ed-btn { font-size: 13px !important; }
+main select { min-height: 34px; }
+main[data-theme=dark] { color-scheme: dark; }
+[data-theme=dark] .ed-btn-terracotta, [data-theme=dark] .ed-pill-flora { background: #a64e34; }
+@media (max-width: 375px) {
+  main .ed-btn { padding-inline: .5rem !important; }
 }

@@ -29,7 +29,7 @@ import {
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
-import { getBlockDef, parcelUnlockCost } from '../world/blocks.js';
+import { getBlockDef } from '../world/blocks.js';
 import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
 import {
   LOCAL_LINEAGES_KEY,
@@ -227,7 +227,7 @@ export const useStore = defineStore('edenica', () => {
   const labFlowerRef = shallowRef(null);
   const labActiveNodeId = ref(null);
   const labMateNodeId = ref(null);
-  const labMode = ref('breed'); // 'breed' | 'ontogenesis'
+  const labMode = ref('ontogenesis'); // 'breed' | 'ontogenesis'
   const breeding = ref({
     stride: 'explore', // 'refine' | 'explore' | 'wild'
     lockShape: false,
@@ -1114,6 +1114,15 @@ export const useStore = defineStore('edenica', () => {
       }
       if (gardenView.value === 'build' && activeBuildTool.value) {
         inspectorOpen.value = false;
+        const price = ecosystemRef.value.parcelCost(tileIndex);
+        const block = getBlockDef(activeBuildTool.value);
+        if (block.unlockLevel > sanctuaryLevel.value || !canAfford({
+          stone: price.stone + (block.cost.stone || 0), pollen: price.pollen + (block.cost.pollen || 0),
+        })) {
+          uiStore.addToast({ type: 'info', title: 'Cannot unlock and build',
+            message: 'Check the block level and combined parcel and building cost.' });
+          return;
+        }
         if (unlockSelectedParcel(tileIndex)) {
           buildBlockOnTile(tileIndex, activeBuildTool.value);
         }
@@ -1220,12 +1229,28 @@ export const useStore = defineStore('edenica', () => {
     return true;
   }
 
+  const expansionPlan = computed(() => {
+    void simRevision.value;
+    return ecosystemRef.value.expansionPlan(resources.value);
+  });
+
+  function autoExpand() {
+    if (layoutPreview.value) return false;
+    const { indices, cost } = expansionPlan.value;
+    if (!indices.length || !canAfford(cost) || !ecosystemRef.value.unlockParcels(indices)) return false;
+    spendCost(cost);
+    cjmProgress.value.parcelsUnlocked += indices.length;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({ type: 'success', title: 'Garden expanded',
+      message: `${indices.length} new ${indices.length === 1 ? 'parcel' : 'parcels'} ready to build on.` });
+    return true;
+  }
+
   function unlockSelectedParcel(tileIndex = selectedTileIndex.value) {
     const tile = ecosystemRef.value.tiles[tileIndex];
-    if (!tile || tile.unlocked) return false;
-    const center = Math.floor(ecosystemRef.value.size / 2);
-    const ringDist = Math.abs(tile.x - center) + Math.abs(tile.z - center);
-    const cost = parcelUnlockCost(ringDist, worldStats.value.unlockedCount);
+    if (!tile || tile.unlocked || layoutPreview.value) return false;
+    const cost = ecosystemRef.value.parcelCost(tileIndex);
     if (!canAfford(cost)) {
       uiStore.addToast({
         type: 'error',
@@ -1234,8 +1259,8 @@ export const useStore = defineStore('edenica', () => {
       });
       return false;
     }
+    if (!ecosystemRef.value.unlockTileParcel(tileIndex)) return false;
     spendCost(cost);
-    ecosystemRef.value.unlockTileParcel(tileIndex);
     cjmProgress.value.parcelsUnlocked += 1;
     bumpSim();
     scheduleSave();
@@ -1270,9 +1295,10 @@ export const useStore = defineStore('edenica', () => {
   function previewLayout(seed = Math.floor(Math.random() * 1000000), vertical = layoutPreview.value?.world.vertical ?? ecosystemRef.value.world.vertical) {
     const current = ecosystemRef.value;
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
-    const unlockedCount = current.tiles.filter((t) => t.unlocked).length;
-    const initialUnlockedRadius = (living.length > 2 || unlockedCount > 9) ? 2 : 1;
-    const preview = new EdenicaModularEcosystem({ seed, vertical, initialUnlockedRadius, aqueductContext: current.aqueductContext });
+    const preview = new EdenicaModularEcosystem({
+      seed, vertical, parcels: current.ownedParcels(), minimumGroves: living.length,
+      aqueductContext: current.aqueductContext,
+    });
     const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
     preview.getUnlockedShrines().forEach((s, idx) => {
       if (orderedContexts[idx]) preview.shrineContexts.set(s.index, orderedContexts[idx]);
@@ -1289,13 +1315,14 @@ export const useStore = defineStore('edenica', () => {
 
   function generateNewProceduralWorld() {
     const seed = layoutPreview.value?.seed ?? Date.now();
-    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, vertical: layoutPreview.value?.world.vertical })) {
+    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, previewWorld: layoutPreview.value?.world })) {
       uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
       return;
     }
     layoutPreview.value = null;
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
-    if (firstGrove) selectedTileIndex.value = firstGrove.tileIndex;
+    selectedTileIndex.value = firstGrove?.tileIndex ?? ecosystemRef.value.getUnlockedShrines()[0]?.index ?? 0;
+    selectedShrineIndex.value = ecosystemRef.value.getUnlockedShrines()[0]?.index ?? null;
     bumpSim();
     scheduleSave();
     uiStore.addToast({
@@ -2061,6 +2088,8 @@ export const useStore = defineStore('edenica', () => {
     selectBuildTool,
     buildBlockOnTile,
     unlockSelectedParcel,
+    expansionPlan,
+    autoExpand,
     rotateSelectedBlock,
     sculptSelectedElevation,
     generateNewProceduralWorld,

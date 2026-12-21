@@ -3,11 +3,20 @@
     class="fixed inset-x-0 top-[48px] bottom-[54px] z-20 overflow-y-auto lg:overflow-hidden"
     style="background: var(--ed-bg)"
   >
-    <div class="mx-auto flex lg:h-full max-w-6xl flex-col lg:grid lg:grid-cols-12 gap-2.5 sm:gap-4 p-2 sm:p-4">
+    <div class="mx-auto max-w-6xl lg:h-full flex flex-col gap-3 p-3 sm:p-5">
+      <div class="flex items-center justify-between gap-3">
+        <h1 class="ed-title">Plant lab</h1>
+        <div class="ed-tabs">
+          <button :aria-pressed="!breeding" @click="store.labMode = 'ontogenesis'">Grow</button>
+          <button :aria-pressed="breeding" @click="switchToBreedingMode">Breed</button>
+        </div>
+      </div>
+      <div class="flex min-h-0 flex-col lg:grid lg:grid-cols-12 lg:flex-1 gap-3 sm:gap-5">
       <!-- Primary Hero: Dedicated 3D Specimen Studio + Immediate Action Bar -->
       <div class="ed-card relative flex flex-col overflow-hidden shrink-0 lg:col-span-7 lg:h-full">
         <!-- Big Live Three.js Specimen Canvas with Floating Minimal Controls -->
-        <div ref="studioContainerRef" class="relative lg:flex-1 h-[52dvh] min-h-[300px] w-full cursor-grab active:cursor-grabbing">
+        <div ref="studioContainerRef" class="relative lg:flex-1 min-h-[180px] w-full cursor-grab active:cursor-grabbing"
+          :class="breeding ? 'h-[28dvh]' : 'h-[44dvh]'">
           <canvas ref="studioCanvasRef" class="block h-full w-full" @click="pickCell" />
 
           <!-- Top-Left Floating Specimen Picker + New Seed -->
@@ -17,7 +26,7 @@
                 v-if="store.lineages.length"
                 :value="store.labActiveNodeId"
                 aria-label="Select Active Specimen"
-                class="ed-surface rounded-xl px-2 py-1 text-xs font-bold outline-none cursor-pointer max-w-[150px] sm:max-w-[200px] truncate"
+                class="ed-surface rounded-xl px-2 py-1 text-xs font-bold outline-none cursor-pointer max-w-[34vw] sm:max-w-[200px] truncate"
                 style="color: var(--ed-text)"
                 @change="onSwitchSpecimen($event)"
               >
@@ -37,13 +46,6 @@
 
             <!-- Top-Right Compact Telemetry Pill + Inspect Toggle -->
             <div class="pointer-events-auto flex items-center gap-1 shrink-0">
-              <span
-                v-if="telemetry"
-                class="ed-surface rounded-xl px-2 py-1 text-[10.5px] font-bold font-mono-num"
-                style="color: var(--ed-text-muted)"
-              >
-                Age {{ telemetry.age }} · {{ telemetry.cellCount }}c
-              </span>
               <button
                 type="button"
                 class="ed-btn !py-1 !px-2 !text-[11px]"
@@ -56,6 +58,9 @@
             </div>
           </div>
 
+          <span v-if="telemetry && !inspect" class="absolute bottom-3 left-3 text-xs ed-surface px-2 py-1 rounded">
+            Age {{ telemetry.age }} · {{ telemetry.cellCount }} cells
+          </span>
           <span
             v-if="inspect"
             class="pointer-events-none absolute bottom-2 left-2 text-[11px] font-semibold ed-surface rounded-lg px-2 py-1"
@@ -81,92 +86,39 @@
           </div>
         </div>
 
-        <!-- Primary Thumb-Reachable Action Bar (Run/Stop, Restart, Plant, Shrine) -->
-        <div
-          class="flex items-center justify-between gap-1.5 px-2.5 py-2 border-t"
-          style="background: var(--ed-surface-solid); border-color: var(--ed-border)"
-        >
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              class="ed-btn !py-1.5 !px-3.5 !text-xs font-extrabold"
-              :class="isRunning ? 'ed-btn-terracotta' : 'ed-btn-lapis'"
-              :aria-pressed="isRunning"
-              @click="toggleRun"
-            >
-              {{ isRunning ? '■ Stop' : '▶ Run' }}
-            </button>
-            <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs" @click="store.regrowLabSpecimen()">
-              Restart
-            </button>
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              class="ed-btn !py-1.5 !px-2.5 !text-xs"
-              @click="store.showShrine()"
-            >
-              Shrine
-            </button>
-            <button
-              type="button"
-              class="ed-btn ed-btn-terracotta !py-1.5 !px-3 !text-xs"
-              @click="store.beginPlantingLineageInGarden()"
-            >
-              Plant
-            </button>
-          </div>
+        <div v-if="!breeding" class="flex flex-wrap gap-2 p-2 items-center">
+          <button class="ed-btn ed-btn-lapis" @click="inspect = false; autoGrow = false; store.growLabSpecimen(1)">Grow once</button>
+          <button class="ed-btn" :aria-pressed="isRunning" @click="toggleRun">{{ isRunning ? 'Pause' : 'Auto' }}</button>
+          <button class="ed-btn" @click="store.regrowLabSpecimen()">Restart</button>
+          <button class="ed-btn ml-auto" @click="store.beginPlantingLineageInGarden()">Plant</button>
         </div>
       </div>
-
-      <!-- Secondary Panel: Interactions (Breed) First, Passive Stats Tucked Cleanly in Stats -->
-      <div class="flex flex-col gap-2.5 lg:col-span-5 lg:h-full lg:overflow-y-auto pr-0.5 pb-2">
-        <!-- Compact 2-Tab Workbench Switch -->
-        <div class="ed-card p-1 grid grid-cols-2 gap-1 shrink-0">
-          <button
-            type="button"
-            class="rounded-xl py-1.5 px-3 text-xs font-extrabold transition-all"
-            :class="store.labMode === 'breed' ? 'ed-pill-lapis' : ''"
-            :style="store.labMode !== 'breed' ? { color: 'var(--ed-text-muted)' } : {}"
-            @click="switchToBreedingMode"
-          >
-            Breed
+      <div class="flex flex-col gap-3 lg:col-span-5 lg:h-full lg:overflow-y-auto pb-2">
+        <template v-if="breeding">
+          <button v-if="store.breedingCandidates.length && !editParents" class="ed-btn self-start" @click="editParents = true">
+            Edit parents and traits
           </button>
-          <button
-            type="button"
-            class="rounded-xl py-1.5 px-3 text-xs font-extrabold transition-all"
-            :class="store.labMode === 'ontogenesis' ? 'ed-pill-lapis' : ''"
-            :style="store.labMode !== 'ontogenesis' ? { color: 'var(--ed-text-muted)' } : {}"
-            @click="store.labMode = 'ontogenesis'"
-          >
-            Stats &amp; Genes
-          </button>
-        </div>
-
-        <!-- TAB 1: Artificial Selection & Homologous Crossover Workbench (Interactions First) -->
-        <template v-if="store.labMode === 'breed'">
-          <div class="ed-card p-3 space-y-2.5">
+          <div v-else class="ed-card p-3 space-y-2.5 shrink-0">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-xs font-extrabold">Cross &amp; Mutate</div>
+                <div class="font-display text-xl">Parent selection</div>
                 <div class="text-[11px]" style="color: var(--ed-text-muted)">
-                  Grow 4 seedlings to keep or plant
+                  Keep one or plant it directly
                 </div>
               </div>
               <button
                 type="button"
                 class="ed-btn ed-btn-lapis !py-1.5 !px-3 !text-xs shrink-0"
-                @click="store.generateLabBreedingBatch()"
+                @click="screenSeedlings"
               >
                 Grow 4 seedlings
               </button>
             </div>
 
             <!-- Co-Parent & Stride Controls -->
-            <div class="grid grid-cols-2 gap-2">
-              <label class="ed-card-muted p-2 flex flex-col gap-1 text-xs">
-                <span class="text-[10px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
+            <div class="grid gap-3">
+              <label class="flex flex-col gap-1 text-xs">
+                <span class="text-xs font-semibold" style="color: var(--ed-text-muted)">
                   Second parent
                 </span>
                 <select
@@ -185,16 +137,16 @@
                 </select>
               </label>
 
-              <div class="ed-card-muted p-2 flex flex-col gap-1 text-xs">
-                <span class="text-[10px] font-bold uppercase tracking-wider" style="color: var(--ed-text-muted)">
-                  Stride
+              <div class="flex flex-col gap-1 text-xs">
+                <span class="text-xs font-semibold" style="color: var(--ed-text-muted)">
+                  Variation
                 </span>
                 <div class="grid grid-cols-3 gap-1">
                   <button
                     v-for="opt in strideOptions"
                     :key="opt.id"
                     type="button"
-                    class="rounded-lg py-1 text-[10.5px] font-bold transition-all"
+                    class="rounded py-2 text-xs font-semibold"
                     :class="store.breeding.stride === opt.id ? 'ed-pill-lapis' : ''"
                     :style="store.breeding.stride !== opt.id ? { background: 'var(--ed-card)', color: 'var(--ed-text)' } : {}"
                     @click="store.breeding.stride = opt.id"
@@ -223,7 +175,8 @@
           </div>
 
           <!-- 2x2 Diverse Offspring Screening Grid -->
-          <div v-if="store.breedingCandidates.length" class="grid grid-cols-2 gap-2 pb-2">
+          <div v-if="store.breedingCandidates.length" ref="results" class="grid grid-cols-2 gap-2 pb-2 scroll-mt-3">
+            <h2 class="col-span-2 font-display text-xl">Choose a seedling</h2>
             <div
               v-for="(cand, idx) in store.breedingCandidates"
               :key="cand.genotypeHex.slice(0, 24) + idx"
@@ -233,7 +186,7 @@
                 <div class="min-w-0">
                   <div class="truncate text-xs font-extrabold">{{ cand.flower.name }}</div>
                   <div class="text-[10px] truncate" style="color: var(--ed-text-muted)">
-                    G{{ cand.generation }} · {{ cand.summary.formLabel }}
+                    Generation {{ cand.generation }}
                   </div>
                 </div>
                 <span
@@ -245,7 +198,7 @@
               </div>
 
               <div class="h-28 w-full">
-                <SpecimenMiniPreview :flower="cand.flower" :revision="idx" />
+                <SpecimenMiniPreview class="h-full w-full" :flower="cand.flower" :revision="idx" />
               </div>
 
               <div class="grid grid-cols-2 gap-1">
@@ -267,39 +220,22 @@
             </div>
           </div>
 
-          <!-- Empty State Prompt Before First Breeding Batch -->
-          <div v-else class="ed-card-muted p-4 text-center space-y-2.5">
-            <div class="text-xs font-extrabold">Ready to screen 4 seedlings</div>
-            <p class="text-[11.5px] leading-relaxed" style="color: var(--ed-text-muted)">
-              Cross with a second parent or self-mutate, lock traits you want to keep, and compare four viable offspring side by side.
-            </p>
-            <button
-              type="button"
-              class="ed-btn ed-btn-lapis !py-1.5 !px-3.5 !text-xs"
-              @click="store.generateLabBreedingBatch()"
-            >
-              Grow 4 seedlings
-            </button>
-          </div>
         </template>
 
         <!-- TAB 2: Secondary Passive Telemetry (Compact Health, Pigments & Genes) -->
         <template v-else-if="telemetry">
-          <div class="ed-card p-3 space-y-2.5">
+          <div class="ed-card p-3 space-y-2.5 shrink-0">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <div class="text-xs font-extrabold">{{ telemetry.formLabel }}</div>
+                <div class="font-display text-xl">{{ telemetry.formLabel }}</div>
                 <div class="text-[11px]" style="color: var(--ed-text-muted)">
                   Fit {{ Math.round((telemetry.fitness.score || 0) * 100) }}% · {{ Math.round(telemetry.expressionRatio * 100) }}% genes active
                 </div>
               </div>
-              <button type="button" class="ed-btn ed-btn-lapis !py-1 !px-2.5 !text-[11px]" @click="switchToBreedingMode">
-                Breed →
-              </button>
             </div>
 
             <div class="grid grid-cols-2 gap-2">
-              <div v-for="bar in fitnessBars" :key="bar.label" class="ed-card-muted p-2">
+              <div v-for="bar in fitnessBars" :key="bar.label" class="py-1">
                 <div class="flex items-center justify-between text-[11px] font-bold mb-1">
                   <span>{{ bar.label }}</span>
                   <span class="font-mono-num">{{ Math.round(bar.value * 100) }}%</span>
@@ -317,9 +253,9 @@
           <!-- Synthesized Tissue Chromophores -->
           <div class="ed-card p-3 space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-extrabold uppercase tracking-wider">Tissue pigments</span>
+              <span class="text-xs font-semibold">Tissue pigments</span>
               <button type="button" class="text-[11px] font-bold underline" style="color: var(--ed-lapis)" @click="store.showShrine()">
-                Tune Shrine →
+                Open shrine
               </button>
             </div>
             <div class="flex flex-wrap gap-1.5">
@@ -369,6 +305,7 @@
           </details>
         </template>
       </div>
+      </div>
     </div>
   </section>
 </template>
@@ -376,7 +313,7 @@
 <script setup>
 import { createIdleCompute } from "../../flower/idleCompute.js";
 const compute = createIdleCompute();
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -392,8 +329,9 @@ const studioCanvasRef = ref(null);
 
 const telemetry = computed(() => store.labTelemetry);
 const inspect = ref(false);
+const breeding = computed(() => store.labMode === 'breed');
 const autoGrow = ref(true);
-const isRunning = computed(() => autoGrow.value && !inspect.value);
+const isRunning = computed(() => autoGrow.value && !inspect.value && !breeding.value);
 const cellId = ref(1);
 
 function toggleRun() {
@@ -472,6 +410,15 @@ const geneCards = computed(() => {
   }));
 });
 
+const editParents = ref(false);
+const results = ref(null);
+async function screenSeedlings() {
+  store.generateLabBreedingBatch();
+  editParents.value = false;
+  await nextTick();
+  results.value?.scrollIntoView({ block: 'nearest' });
+}
+
 function switchToBreedingMode() {
   store.labMode = 'breed';
 }
@@ -513,11 +460,11 @@ function rebuildPedestalScene() {
     roughness: 0.78,
   });
   const friezeMat = new THREE.MeshStandardMaterial({
-    color: dark ? 0xd59f48 : 0xc56f53,
+    color: dark ? 0xd59f48 : 0x977647,
     roughness: 0.62,
   });
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x4eb1bc,
+    color: 0x54897e,
     roughness: 0.18,
     transparent: true,
     opacity: 0.85,
@@ -545,6 +492,7 @@ function rebuildPedestalScene() {
   soilCore.receiveShadow = true;
   plinth.add(soilCore);
 
+  plinth.scale.set(.55, 1, .55);
   scene.add(plinth);
 }
 
@@ -692,10 +640,10 @@ onMounted(() => {
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
-  camera.position.set(2.1, 1.55, 2.25);
+  camera.position.set(1.35, 1.04, 1.45);
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, .38, 0);
+  controls.target.set(0, .29, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 1.1;
@@ -731,7 +679,7 @@ onMounted(() => {
       growing = store.labFlowerRef;
       elapsed = 0;
     }
-    if (autoGrow.value && !inspect.value && store.labFlowerRef) {
+    if (isRunning.value && store.labFlowerRef) {
       elapsed += dt;
       if (elapsed >= 2.2) {
         elapsed = 0;

@@ -101,14 +101,14 @@ function collapseChannels(world, route, rng) {
 export const INITIAL_UNLOCKED_RADIUS = 1;
 export const INITIAL_UNLOCKED_COUNT = (INITIAL_UNLOCKED_RADIUS * 2 + 1) ** 2;
 
-export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS } = {}) {
+export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS, parcels, minimumGroves = 0 } = {}) {
   const rng = new DeterministicRng(seed);
   if (size !== WORLD_GRID_SIZE || (initialUnlockedRadius !== 1 && initialUnlockedRadius !== 2)) {
     throw new RangeError('The sanctuary requires a 3 by 3 or 5 by 5 court in a 7 by 7 world.');
   }
   const center = Math.floor(size / 2);
-  const start = center - initialUnlockedRadius;
-  const end = center + initialUnlockedRadius;
+  const start = parcels ? 0 : center - initialUnlockedRadius;
+  const end = parcels ? size - 1 : center + initialUnlockedRadius;
   const relief = generateSteppedElevationGrid(size, seed).grid;
   const tiles = Array.from({ length: size * size }, (_, index) => {
     const x = index % size;
@@ -127,12 +127,19 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     tile.facing = mirror ? [3, 2, 1, 0][facing] : facing;
   };
 
-  // Build a true 3D multi-layer playable sanctuary when `vertical === true`:
+  // Both shuffle heights use the full board. Explicit vertical presets also use WFC.
   // 3D fBm noise + 6-neighbor 3D WFC produces stacked playable terraces where
   // multiple real blocks (groves, canals, aqueduct bridges, shrines) can occupy
   // different `y` layers in the same `(x, z)` column with open air between them.
-  if (vertical) {
-    const wfc3d = generate3DWfcStructure({ seed, size, start, end });
+  if (vertical || parcels) {
+    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels: vertical ? MAX_ELEVATION + 1 : 4 });
+    if (parcels) {
+      // Solve every parcel. Hide unpurchased foundations until their purchase.
+      for (const tile of tiles) tile.elevation = wfc3d.topElevation[tile.index];
+      wfc3d.voxels = sync3DVoxelsWithTiles(wfc3d.voxels.filter(v => parcels.has(v.z * size + v.x)), []);
+      const visible = new Map(wfc3d.voxels.map(v => [v.y * size * size + v.z * size + v.x, v]));
+      wfc3d.playableSurfaces = wfc3d.playableSurfaces.map(v => visible.get(v.y * size * size + v.z * size + v.x)).filter(Boolean);
+    }
     // Start all base tiles locked so empty 3D columns stay real open air void (NO forced flat y=0 floor!).
     for (const t of tiles) t.unlocked = false;
 
@@ -199,7 +206,8 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     const summitCandidates = unlocked3D
       .filter((t) => t.voxelKind !== 'buttress' && t.blockType !== 'stair' && !stairLandingIndices.has(t.index))
       .sort((a, b) => (b.elevation - a.elevation) || (a.x + a.z) - (b.x + b.z));
-    const summit = summitCandidates[0] || unlocked3D[0];
+    const summit = (parcels && summitCandidates.find(t => t.x === wfc3d.summit.x && t.z === wfc3d.summit.z
+      && t.elevation === wfc3d.levels - 1)) || summitCandidates[0] || unlocked3D[0];
     summit.blockType = 'shrine';
 
     // 2. Find a rich, connected 3D descending watercourse from summit (y=7) to a converged
@@ -262,8 +270,13 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     // Backtracking DFS from summit (y=7) to a converged basin (y=0):
     // prefers scenic 1-2 level cascade steps across bridges & balconies and NEVER
     // paints itself into a visited dead-end!
-    const maxRoute = initialUnlockedRadius === 1 ? 5 : 9;
-    const desiredMin = initialUnlockedRadius === 1 ? 3 : 4;
+    const compact = parcels ? parcels.size <= 12 : initialUnlockedRadius === 1;
+    const available = unlocked3D.filter(t => t.blockType === 'plaza' && t.voxelKind !== 'buttress'
+      && !stairLandingIndices.has(t.index)).length;
+    // The spring is already reserved. Leave enough dry land for the living collection.
+    const wetLimit = parcels ? Math.max(2, 1 + available - Math.max(2, minimumGroves)) : Infinity;
+    const maxRoute = Math.min(wetLimit, compact ? 5 : 9);
+    const desiredMin = compact ? 3 : 4;
     let bestPath = null;
     let dfsNodes = 0;
 
@@ -318,8 +331,8 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       }
     });
 
-    if (initialUnlockedRadius >= 2) {
-      const targetWet = rng.int(6, 8);
+    if (!compact) {
+      const targetWet = Math.min(wetLimit, rng.int(6, 8));
       while (wetList.length < targetWet) {
         let bestCand = null;
         let bestScore = -1;
@@ -361,17 +374,17 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       return (b.irrigation + rng.next() * 0.06) - (a.irrigation + rng.next() * 0.06);
     });
     const irrigatedPlazas = plazas.filter((t) => t.irrigation >= 0.45);
-    const desiredGroves = initialUnlockedRadius === 1
+    const desiredGroves = compact
       ? Math.min(plazas.length, 3)
-      : Math.min(plazas.length - 1, Math.max(Math.min(plazas.length, 5), Math.min(irrigatedPlazas.length + 1, rng.int(7, 9))));
-    const pickedGroves = plazas.slice(0, desiredGroves);
+      : Math.min(parcels ? plazas.length : plazas.length - 1, Math.max(Math.min(plazas.length, 5), Math.min(irrigatedPlazas.length + 1, rng.int(7, 9))));
+    const pickedGroves = plazas.slice(0, Math.max(minimumGroves, desiredGroves));
     for (const g of pickedGroves) g.blockType = 'grove';
 
     // Optional pavilions on open upper/mid decks (skip protected stair landings!).
     const rest = unlocked3D.filter((t) => t.blockType === 'plaza' && t.voxelKind !== 'buttress' && t.voxelKind !== 'bridge' && t.voxelKind !== 'platform' && !t.hasCeilingAbove && !stairLandingIndices.has(t.index));
     if (rest.length > 1) {
       rest[0].blockType = 'pavilion';
-      if (initialUnlockedRadius >= 2 && rest.length > 4) {
+      if (!compact && rest.length > 4) {
         const second = rest.find((t, idx) => idx > 0 && Math.abs(t.x - rest[0].x) + Math.abs(t.z - rest[0].z) >= 2);
         if (second) second.blockType = 'pavilion';
       }
@@ -417,18 +430,13 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   const lane = rng.int(start + 1, end - 1);
   const landing = rng.int(start + 1, end - 2);
   const bank = rng.int(start, landing - 1);
-  const wfc3d = vertical ? generate3DWfcStructure({ seed, size, start, end }) : null;
   for (let u = start; u <= end; u++) {
     const setback = rng.int(-1, 1);
     for (let v = start; v <= end; v++) {
       const t = at(u, v);
-      if (wfc3d) {
-        t.elevation = wfc3d.topElevation[(t.z - start) * wfc3d.spanX + (t.x - start)];
-      } else {
-        const westSlope = end - v + setback;
-        const eastSlope = end - u + relief[t.z][t.x] - 2;
-        t.elevation = Math.max(0, Math.min(3, westSlope, eastSlope));
-      }
+      const westSlope = end - v + setback;
+      const eastSlope = end - u + relief[t.z][t.x] - 2;
+      t.elevation = Math.max(0, Math.min(3, westSlope, eastSlope));
     }
   }
   set(lane, landing, 'pavilion');
@@ -449,14 +457,13 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
   }
   const drops = new Set();
-  while (!vertical && drops.size < 3) drops.add(rng.int(0,route.length - 2));
-  let level = vertical ? MAX_ELEVATION : 3;
+  while (drops.size < 3) drops.add(rng.int(0,route.length - 2));
+  let level = 3;
   route.forEach((t,i) => {
     // Keep the summit and basin fixed. Distribute the extra drop along
     // the actual race before solving branch elevations and reciprocal ports.
-    if (vertical) level = Math.round(MAX_ELEVATION*(1-i/(route.length-1)));
     t.elevation = level;
-    t.blockType = !i ? 'shrine' : !level ? 'canal' : (vertical || drops.has(i)) ? 'sluice' : 'aqueduct';
+    t.blockType = !i ? 'shrine' : !level ? 'canal' : drops.has(i) ? 'sluice' : 'aqueduct';
     if (drops.has(i)) level--;
     const next = route[i+1];
     if (next) t.facing = next.x > t.x ? 1 : 2;
@@ -484,9 +491,6 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     rng.pick(space.filter(t => t.blockType === 'plaza')).blockType = 'pillar';
   }
   // Keep the remaining forecourt clear for construction.
-  if (wfc3d) {
-    world.voxels = sync3DVoxelsWithTiles(wfc3d.voxels, tiles, size);
-  }
   recomputeWorldHydrology(world);
   return world;
 }
