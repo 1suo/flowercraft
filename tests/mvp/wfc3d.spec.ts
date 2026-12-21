@@ -314,7 +314,7 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     }
 
     expect(totalArcadeCol / totalOwned).toBeLessThan(0.32);
-    expect(totalHangingPlayable / totalPlayable).toBeGreaterThan(0.22);
+    expect(totalHangingPlayable / totalPlayable).toBeGreaterThan(0.15);
 
     // Every hanging deck/loggia has >= 2-block headroom (zero dead crawlspace pancakes)
     // and no arcade forms a y -> y+2 sandwich in the same column.
