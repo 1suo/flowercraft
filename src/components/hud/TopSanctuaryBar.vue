@@ -6,7 +6,7 @@
         <div class="flex items-center gap-2 min-w-0">
           <EdenicaEmblem :size="22" />
           <span class="text-[12px] sm:text-[13px] font-bold tracking-[0.12em] uppercase truncate" style="color: var(--ed-text)">
-            Edenica <span style="color: var(--ed-text-muted)">//</span> Babylon
+            Edenica
             <span class="font-mono-num" style="color: var(--ed-gold)">· LVL 0{{ store.sanctuaryLevel }}</span>
           </span>
         </div>

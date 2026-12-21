@@ -63,7 +63,7 @@
               class="ed-btn-gold px-5 py-2 text-[11px] tracking-[0.14em] uppercase rounded-[4px]"
               style="box-shadow: inset 0 0 0 2px var(--ed-surface-solid), inset 0 0 0 3px var(--ed-border-strong)"
             >
-              Babylon Terrace // Level 0{{ store.sanctuaryLevel }}
+              Terrace // Level 0{{ store.sanctuaryLevel }}
             </div>
             <div class="h-px flex-1" style="background: var(--ed-border-strong)" />
           </div>
