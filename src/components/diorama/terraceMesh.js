@@ -313,10 +313,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004);
         slab(cX * 0.85, deckBot - 0.11, cZ * 0.85, Math.min(wX, TILE_SIZE * 0.84), 0.11, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004);
         slab(cX * 0.65, deckBot - 0.21, cZ * 0.65, Math.min(wX, TILE_SIZE * 0.62), 0.10, Math.min(wZ, TILE_SIZE * 0.62), shade(course, 0.66), 0.004);
-        // Diagonal stone corbel brackets seated into the mounting wall face (`v.facing`).
-        const mountDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
-        if (v.conn6 & (1 << mountDir)) {
-          dir = mountDir;
+        // Diagonal stone corbel brackets seated into EVERY connected horizontal mounting wall face
+        // (supports both 1-wall cantilevered balconies and 2-wall corner hanging balconies!).
+        for (let d = 0; d < 4; d++) {
+          if (!(v.conn6 & (1 << d))) continue;
+          dir = d;
           const bDrop = Math.min(TIER_HEIGHT * 0.72, Math.max(0.30, deckBot - vBase + 0.22));
           for (const bx of [-0.34, 0, 0.34]) {
             const yTop = deckBot - 0.02;
@@ -329,8 +330,8 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.82));
           }
           slab(0, deckBot - bDrop, half - 0.07, 2 * wall, bDrop, 0.12, course, 0.003);
-          dir = 2;
         }
+        dir = 2;
       } else if (mod === 'bridge') {
         // True arched stone bridge spanning open air (-Y AIR) between opposite horizontal abutments!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;

@@ -4,7 +4,7 @@ import {
   COMPAT_TABLE,
   DIRS_3D,
   generate3DWfcStructure,
-  SOCK,
+  PROFILE,
   socketsCompatible,
   verify3DWfcConvergence,
   WFC_PROTOS,
@@ -18,9 +18,9 @@ const palette = Object.fromEntries(
 );
 
 describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
-  it('verifies strict symmetry and architectural safety laws across all 21x21x6 (2,646) directed prototype pairs', () => {
+  it('verifies strict Profile Contract symmetry, OPEN_AIR enforcement, and 3D diagonal pattern laws across all 28x28x6 (4,704) directed pairs', () => {
     const n = WFC_PROTOS.length;
-    expect(n).toBe(21);
+    expect(n).toBe(28);
     let checked = 0;
 
     for (let a = 0; a < n; a++) {
@@ -35,19 +35,23 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
           expect(ab).toBe(ba);
           if (ab) {
             expect(socketsCompatible(pa.sockets[d.dir], pb.sockets[d.opp])).toBe(true);
-            // 2. Balcony mount face can ONLY connect to solid wall (never arcade/air/bridge/etc.).
-            if (pa.module === 'balcony' && d.dir === pa.facing) {
+            // 2. OPEN_AIR face can ONLY face EMPTY air (never silently touch a wall/arcade/block!).
+            if (pa.sockets[d.dir] === PROFILE.OPEN_AIR) {
+              expect(pb.module).toBe('air');
+            }
+            // 3. WALL_MOUNT face (balcony, corner balcony, bridge) can ONLY connect to solid wall (never arcade/air).
+            if (pa.sockets[d.dir] === PROFILE.WALL_MOUNT) {
               expect(pb.module).toBe('wall');
             }
-            // 3. No arcade-on-arcade vertical stacks.
+            // 4. No arcade-on-arcade vertical stacks.
             if ((d.dir === 4 || d.dir === 5) && pa.module === 'arcade') {
               expect(pb.module).not.toBe('arcade');
             }
-            // 4. Safety zone: stair downhill entry face MUST be empty AIR.
+            // 5. Safety zone: stair downhill entry face MUST be empty AIR.
             if (pa.module === 'stair' && d.dir === ((pa.facing + 2) & 3)) {
               expect(pb.module).toBe('air');
             }
-            // 5. Safety zone: balcony, bridge, stair, buttress, loggia MUST have empty AIR above (+Y).
+            // 6. Safety zone: balcony, bridge, stair, buttress, loggia MUST have empty AIR above (+Y).
             if (d.dir === 4 && ['balcony', 'bridge', 'stair', 'buttress', 'loggia'].includes(pa.module)) {
               expect(pb.module).toBe('air');
             }
@@ -56,8 +60,19 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       }
     }
     expect(checked).toBe(n * n * 6);
-    expect(socketsCompatible(SOCK.BALCONY_MNT, SOCK.ARCADE)).toBe(false);
-    expect(socketsCompatible(SOCK.BALCONY_MNT, SOCK.WALL)).toBe(true);
+    expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.ARCH_PASS)).toBe(false);
+    expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.SOLID_WALL)).toBe(true);
+    expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.SOLID_WALL)).toBe(false);
+    expect(socketsCompatible(PROFILE.OPEN_AIR, PROFILE.EMPTY)).toBe(true);
+
+    // 7. Verify 3D diagonal pattern checker rejects a stair whose uphill landing (dx, +1, dz) is blocked by a wall.
+    const blockedStair = [
+      { x: 2, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 }, // blocks uphill landing of stair at (2,0,3)!
+      { x: 2, y: 0, z: 3, protoId: 'stair_0', module: 'stair', facing: 0 },
+    ];
+    const diagViolations = verify3DWfcConvergence(blockedStair);
+    expect(diagViolations.some((v) => v.reason === 'diagonal_pattern_violation' && v.rule === 'uphill_landing_clear')).toBe(true);
   });
 
   it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 7 modules (448) and all 8 playable blockTypes (56) in 3D geometry', () => {
