@@ -332,12 +332,13 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       }
     }
 
-    // Adjusting layoutDensity on the same seed smoothly scales mass from open to dense with zero violations.
-    const openWorld = generateModularWorld({ seed: 51, parcels: parcels5x5, layoutDensity: 0.05 });
-    const denseWorld = generateModularWorld({ seed: 51, parcels: parcels5x5, layoutDensity: 0.95 });
-    expect(verify3DWfcConvergence(openWorld.voxels)).toEqual([]);
-    expect(verify3DWfcConvergence(denseWorld.voxels)).toEqual([]);
-    expect(denseWorld.voxels.length).toBeGreaterThan(openWorld.voxels.length + 10);
+    // Adjusting noiseScale on the same seed changes 3D fBm frequency cleanly with zero violations.
+    const broadWorld = generateModularWorld({ seed: 51, parcels: parcels5x5, noiseScale: 0 });
+    const intricateWorld = generateModularWorld({ seed: 51, parcels: parcels5x5, noiseScale: 1 });
+    expect(verify3DWfcConvergence(broadWorld.voxels)).toEqual([]);
+    expect(verify3DWfcConvergence(intricateWorld.voxels)).toEqual([]);
+    const sig = (w: any) => w.voxels.map((v: any) => `${v.x},${v.y},${v.z}:${v.module}`).join('|');
+    expect(sig(broadWorld)).not.toBe(sig(intricateWorld));
   });
 
   it('builds finite, in-bounds 3D geometry, preserves pure 3D WFC convergence, and connects summit-to-basin hydrology', () => {
