@@ -2,7 +2,7 @@
   <PlantCare v-if="store.caring" />
   <ShrineChemistry v-else-if="store.controllingShrine" />
   <template v-else-if="store.layoutPreview">
-    <div class="fixed top-[56px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card ed-ziggurat-top p-3">
+    <div class="fixed top-[52px] z-30 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
         <label class="flex items-center gap-1.5">
           <span class="ed-kicker">Seed</span>
@@ -17,7 +17,7 @@
             @change="changeSeed"
           />
         </label>
-        <button type="button" class="ed-btn !py-1 !px-2.5 !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
+        <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px] !text-xs" @click="store.previewLayout()">Shuffle ↻</button>
       </div>
       <label class="mt-2.5 flex items-center gap-2 text-xs font-semibold">
         <span class="ed-kicker shrink-0">Relief</span>
@@ -38,7 +38,7 @@
         {{ previewStats.groveCount }} groves · {{ previewStats.irrigatedGroveCount }} irrigated · {{ previewStats.flowingWaterTiles }} water tiles
       </p>
     </div>
-    <div class="fixed bottom-[62px] left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card ed-ziggurat-top p-3 z-30">
+    <div class="fixed bottom-[62px] left-1/2 -translate-x-1/2 w-[min(94vw,420px)] ed-card p-3 z-30">
       <p class="text-xs mb-2" :style="{ color: previewStats.groveCount < store.worldStats.plantedCount ? 'var(--ed-danger)' : 'var(--ed-text-muted)' }">
         {{ previewStats.groveCount < store.worldStats.plantedCount
           ? 'Too few beds for your plants. Shuffle to try another layout.'
@@ -46,25 +46,26 @@
       </p>
       <div class="flex justify-between gap-2">
         <button type="button" class="ed-btn" @click="store.layoutPreview = null">Cancel</button>
-        <button type="button" class="ed-btn ed-btn-gold uppercase" :disabled="previewStats.groveCount < store.worldStats.plantedCount" @click="store.generateNewProceduralWorld()">Use this layout</button>
+        <button type="button" class="ed-btn ed-btn-lapis uppercase tracking-wider" :disabled="previewStats.groveCount < store.worldStats.plantedCount" @click="store.generateNewProceduralWorld()">Use this layout</button>
       </div>
     </div>
   </template>
   <template v-else>
-  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[54px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-3 z-30 w-[min(22rem,94vw)]">
-    <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2 space-y-2 overflow-auto max-h-[50dvh]">
+  <div v-if="!store.pendingPlantNodeId" class="pointer-events-none fixed top-[102px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-3 z-30 w-[min(20rem,92vw)]">
+    <div v-if="tile && store.inspectorOpen" class="pointer-events-auto ed-card px-3 py-2.5 space-y-2 overflow-auto max-h-[46dvh]">
       <div class="flex items-center justify-between gap-2">
-        <div class="text-xs font-semibold">
-          TERRACE {{ romanTier(tile.elevation) }}
+        <div class="text-xs font-bold tracking-[0.06em]">
+          Terrace {{ romanTier(tile.elevation) }}
+          <span class="font-mono-num font-semibold" style="color: var(--ed-text-muted)">// +{{ tile.elevation * 6 }}m</span>
         </div>
         <span
           v-if="tile.unlocked"
-          class="text-xs font-semibold"
-          :style="{ color: tile.irrigation >= 0.45 ? 'var(--ed-lapis)' : 'var(--ed-terracotta)' }"
+          class="text-[11px] font-bold font-mono-num"
+          :style="{ color: tile.irrigation >= 0.45 ? 'var(--ed-emerald)' : 'var(--ed-terracotta)' }"
         >
-          Water {{ Math.round(tile.irrigation * 100) }}%
+          {{ Math.round(tile.irrigation * 100) }}%
         </span>
-        <button type="button" class="ed-btn !py-1" aria-label="Close inspector" @click="store.inspectorOpen = false">×</button>
+        <button type="button" class="ed-btn !py-0 !px-2 !min-h-[26px]" aria-label="Close inspector" @click="store.inspectorOpen = false">×</button>
       </div>
 
       <div v-if="tile.unlocked" class="h-1 w-full rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
@@ -233,16 +234,39 @@
       <button type="button" class="ed-btn !py-1.5 !px-2.5 !text-xs shrink-0" @click="store.gardenView = 'build'; store.inspectorOpen = false">Build</button>
     </div>
   </div>
-  <!-- Build Architecture Drawer (Neo-Mesopotamian Ziggurat Cornice) -->
-  <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[54px] left-0 right-0 z-30">
-    <div class="pointer-events-auto mx-auto max-w-4xl ed-surface ed-ziggurat-top border-x-0 border-b-0 sm:border-x sm:rounded-t-xl px-3 sm:px-5 pt-2.5 pb-2.5">
-      <div class="mb-2 flex items-center justify-between gap-2 text-xs">
+  <!-- Build Architecture Drawer (Stepped Mesopotamian SVG Cornice — matches Ref 2) -->
+  <section v-if="!store.pendingPlantNodeId && store.gardenView === 'build'" class="pointer-events-none fixed bottom-[56px] left-0 right-0 z-30">
+    <div class="pointer-events-auto relative mx-auto max-w-4xl ed-surface border-x-0 border-b-0 sm:border-x px-3 sm:px-5 pt-3 pb-2.5">
+      <!-- Crisp Stepped Mesopotamian Gold Top Cornice SVG -->
+      <svg
+        viewBox="0 0 400 14"
+        preserveAspectRatio="none"
+        class="pointer-events-none absolute -top-[1px] inset-x-0 w-full h-[14px]"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M0 12 H10 V7 H18 V2 H382 V7 H390 V12 H400"
+          stroke="var(--ed-gold)"
+          stroke-opacity="0.65"
+          stroke-width="1.2"
+          vector-effect="non-scaling-stroke"
+        />
+      </svg>
+
+      <div class="text-center mb-1.5">
+        <div class="text-[11px] font-bold tracking-[0.16em] uppercase" style="color: var(--ed-text)">
+          Build Architecture
+        </div>
+      </div>
+
+      <div class="mb-2 flex items-center justify-between gap-2 text-xs border-b pb-2" style="border-color: var(--ed-border)">
         <div class="flex items-center gap-1.5">
-          <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" @click="store.exitGardenSubmode()">Done</button>
-          <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" @click="store.previewLayout()">Layouts ↻</button>
+          <button type="button" class="ed-btn !py-0.5 !px-2.5 !min-h-[28px] !text-[11px]" @click="store.exitGardenSubmode()">Done</button>
+          <button type="button" class="ed-btn !py-0.5 !px-2.5 !min-h-[28px] !text-[11px]" @click="store.previewLayout()">Layouts ↻</button>
           <button
             type="button"
-            class="ed-btn !py-1 !px-2.5 !min-h-[30px]"
+            class="ed-btn !py-0.5 !px-2.5 !min-h-[28px] !text-[11px]"
             :aria-pressed="store.activeBuildTool === 'expand'"
             :class="store.activeBuildTool === 'expand' ? 'ed-btn-lapis' : ''"
             @click="store.selectBuildTool('expand')"
@@ -250,9 +274,8 @@
             Expand
           </button>
         </div>
-        <span class="hidden sm:inline ed-kicker">Build Architecture</span>
         <div class="flex items-center gap-1.5">
-          <button v-if="!store.simSpeed" type="button" class="ed-btn !py-1 !px-2.5 !min-h-[30px]" aria-label="Advance one season" @click="store.stepSeason(1)">+1<span class="hidden min-[360px]:inline"> season</span></button>
+          <button v-if="!store.simSpeed" type="button" class="ed-btn !py-0.5 !px-2.5 !min-h-[28px] !text-[11px]" aria-label="Advance one season" @click="store.stepSeason(1)">+1<span class="hidden min-[360px]:inline"> season</span></button>
         </div>
       </div>
       <div class="mb-1.5 flex items-center justify-between px-1">
@@ -308,16 +331,22 @@
         >
           <span
             v-if="block.locked"
-            class="absolute top-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[8.5px] font-extrabold"
-            style="background: var(--ed-card-muted); color: var(--ed-lapis)"
+            class="absolute top-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[8.5px] font-bold"
+            style="background: var(--ed-card-muted); color: var(--ed-text-muted)"
           >
             LVL 0{{ block.unlockLevel }}
           </span>
+          <span
+            v-else-if="store.activeBuildTool === block.id"
+            class="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full"
+            style="background: var(--ed-gem); border: 1.5px solid var(--ed-surface-solid)"
+            aria-hidden="true"
+          />
           <BlockIsoIcon :type="block.id" />
-          <div class="text-xs font-semibold mt-1 w-full">
-            {{ block.shortLabel[0] + block.shortLabel.slice(1).toLowerCase() }}
+          <div class="text-[10px] font-bold uppercase tracking-[0.07em] mt-1 w-full truncate">
+            {{ block.shortLabel }}
           </div>
-          <div class="text-xs font-semibold font-mono-num" style="color: var(--ed-text-muted)">
+          <div class="text-[10px] font-semibold font-mono-num" style="color: var(--ed-text-muted)">
             {{ formatCost(block.cost) }}
           </div>
         </button>

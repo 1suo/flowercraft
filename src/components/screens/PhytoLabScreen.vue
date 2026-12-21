@@ -1,14 +1,11 @@
 <template>
   <section
-    class="fixed inset-x-0 top-[48px] bottom-[54px] z-20 overflow-y-auto lg:overflow-hidden"
-    style="background: var(--ed-bg-radial), var(--ed-bg)"
+    class="fixed inset-x-0 top-[44px] bottom-[56px] z-20 overflow-y-auto lg:overflow-hidden"
+    style="background: var(--ed-bg)"
   >
     <div class="mx-auto max-w-6xl lg:h-full flex flex-col gap-3 p-3 sm:p-5">
       <div class="flex items-center justify-between gap-3">
-        <div>
-          <div class="ed-kicker">Mesh Ontogenesis // Bio-Lab</div>
-          <h1 class="ed-title">Plant lab</h1>
-        </div>
+        <h1 class="ed-title">Mesh Ontogenesis <span style="color: var(--ed-text-muted)">//</span> Plant Lab</h1>
         <div class="ed-tabs">
           <button :aria-pressed="!breeding" @click="store.labMode = 'ontogenesis'">Grow</button>
           <button :aria-pressed="breeding" @click="switchToBreedingMode">Breed</button>

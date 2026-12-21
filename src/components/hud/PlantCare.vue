@@ -4,7 +4,7 @@
       {{ response }}
     </div>
 
-    <div class="ed-card ed-ziggurat-top px-3 py-2.5 space-y-2">
+    <div class="ed-card px-3 py-2.5 space-y-2">
       <!-- Header: Plant switcher + Telemetry + Close -->
       <div class="flex items-center gap-1.5">
         <button

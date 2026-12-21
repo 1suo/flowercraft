@@ -1,22 +1,20 @@
 <template>
   <nav class="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 ed-surface border-x-0 border-b-0">
-    <div class="mx-auto max-w-lg grid grid-cols-3 h-[54px]">
+    <div class="mx-auto max-w-lg grid grid-cols-3 h-[56px]">
       <button
         v-for="tab in navTabs"
         :key="tab.id"
         type="button"
-        class="relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 border-t-2 text-[11px] sm:text-[12px] font-bold uppercase tracking-[0.08em] transition-colors"
+        class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold tracking-[0.04em] transition-colors"
         :aria-current="uiStore.activeScreen === tab.id ? 'page' : undefined"
         :style="{
-          borderColor: uiStore.activeScreen === tab.id ? 'var(--ed-emerald)' : 'transparent',
           color: uiStore.activeScreen === tab.id ? 'var(--ed-emerald)' : 'var(--ed-text-muted)',
         }"
         @click="onSelectTab(tab.id)"
       >
         <svg
           viewBox="0 0 24 24"
-          class="w-[19px] h-[19px]"
-          :style="uiStore.activeScreen === tab.id ? { filter: 'drop-shadow(0 0 6px var(--ed-emerald-glow))' } : undefined"
+          class="w-[20px] h-[20px]"
           fill="none"
           stroke="currentColor"
           stroke-width="1.75"
@@ -29,7 +27,7 @@
         <span>{{ tab.label }}</span>
         <span
           v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
-          class="absolute top-2 right-5 sm:static h-1.5 w-1.5 rounded-full"
+          class="absolute top-2 right-[30%] h-1.5 w-1.5 rounded-full"
           style="background: var(--ed-gem)"
           aria-hidden="true"
         />
