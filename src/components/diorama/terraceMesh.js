@@ -43,7 +43,31 @@ function neighbor(world, tile, { dx, dz }) {
   return best;
 }
 
-// A bridge and both approaches must agree even when built in separate meshes.
+// Exact unobstructed 3D water neighbor matching `recomputeWorldHydrology`:
+// returns the highest unlocked conductive tile in `(x + dx, z + dz)` at `<= tile.elevation`,
+// or if none (upstream incoming waterfall), the lowest conductive tile above `tile.elevation`.
+function waterNeighbor(world, tile, { dx, dz }) {
+  const x = tile.x + dx;
+  const z = tile.z + dz;
+  if (x < 0 || z < 0 || x >= world.size || z >= world.size) return null;
+  const conductive = (t) => t && t.unlocked && ['shrine', 'aqueduct', 'sluice', 'canal'].includes(t.blockType);
+  if (world.tiles.length <= world.size * world.size) {
+    const n = world.tiles[z * world.size + x];
+    return conductive(n) ? n : null;
+  }
+  let bestAtOrBelow = null;
+  let bestAbove = null;
+  for (const cand of world.tiles) {
+    if (!cand?.unlocked || cand.x !== x || cand.z !== z) continue;
+    if (cand.elevation <= tile.elevation) {
+      if (!bestAtOrBelow || cand.elevation > bestAtOrBelow.elevation) bestAtOrBelow = cand;
+    } else if (conductive(cand)) {
+      if (!bestAbove || cand.elevation < bestAbove.elevation) bestAbove = cand;
+    }
+  }
+  if (conductive(bestAtOrBelow)) return bestAtOrBelow;
+  return bestAbove;
+}
 function hasBridge(world,tile) {
   if (!tile?.waterFlow || !['aqueduct','sluice'].includes(tile.blockType)) return false;
   const ports = tile.waterConnections;
@@ -966,13 +990,14 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         }
         continue;
       }
-      if(channel) waterPlane(w,w,half,y,neighbors[dir]);
-      if (pool && neighbors[dir].blockType !== 'canal') {
-        const length = half-channelRadius;
-        for (const side of [-1,1]) slab(side*(half-length/2),floor-.028,half-curb/2,
-          length,top+.12-floor+.028,curb,cap,.004);
+      const target = waterNeighbor(world, tile, CARDINAL_DIRS[dir]) || neighbors[dir];
+      if (!target) continue;
+      if (channel) waterPlane(w, w, half, y, target);
+      if (pool && target.blockType !== 'canal') {
+        const length = half - channelRadius;
+        for (const side of [-1, 1]) slab(side * (half - length / 2), floor - .028, half - curb / 2,
+          length, top + .12 - floor + .028, curb, cap, .004);
       }
-      const target = neighbors[dir];
       const drop = y - waterHeight(target);
       if (!tile.waterFlow || drop < .001) continue;
       const width = Math.min(w,target.blockType === 'shrine' ? springRadius : channelRadius);

@@ -191,23 +191,25 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     summit.blockType = 'shrine';
 
     // 2. Find a rich, connected 3D descending watercourse from summit (y=7) to a converged
-    //    basin (y=0) via 3D reachability: prefer gentle 1-2 level cascading steps across
-    //    skybridges, balconies & ledges so waterfalls are prominent and irrigate many beds!
+    //    basin (y=0) via physically unobstructed 3D gravity: water pouring off `cur` in
+    //    cardinal direction `d` can ONLY land on the HIGHEST tile in `(nx, nz)` at `<= cur.elevation`
+    //    (never teleporting through solid floors or same-column slabs!).
     const stepNeighbors = (cur) => {
       const out = [];
       for (const d of CARDINAL_DIRS) {
         const nx = cur.x + d.dx;
         const nz = cur.z + d.dz;
         if (!inBounds(nx, nz, size)) continue;
+        let highestAtOrBelow = null;
         for (const nb of colMap.get(nz * size + nx) || []) {
-          if (nb.elevation <= cur.elevation && nb.voxelKind !== 'buttress' && nb.blockType !== 'stair') {
-            out.push({ tile: nb, dir: d.dir });
+          if (nb.elevation <= cur.elevation) {
+            if (!highestAtOrBelow || nb.elevation > highestAtOrBelow.elevation) {
+              highestAtOrBelow = nb;
+            }
           }
         }
-      }
-      for (const below of colMap.get(cur.z * size + cur.x) || []) {
-        if (below.index !== cur.index && below.elevation < cur.elevation && below.voxelKind !== 'buttress' && below.blockType !== 'stair') {
-          out.push({ tile: below, dir: 2 });
+        if (highestAtOrBelow && highestAtOrBelow.voxelKind !== 'buttress' && highestAtOrBelow.blockType !== 'stair') {
+          out.push({ tile: highestAtOrBelow, dir: d.dir });
         }
       }
       return out;
@@ -500,41 +502,38 @@ export function recomputeWorldHydrology(world) {
     }
   }
 
+  // Helper: physically highest unlocked tile at `(x, z)` with `elevation <= maxElev`.
+  // Water pouring into `(x, z)` hits THIS tile first and can NEVER pass through it!
+  const firstTileAtOrBelow = (x, z, maxElev) => {
+    let best = null;
+    for (const nb of tilesAt(x, z)) {
+      if (!nb.unlocked || nb.elevation > maxElev) continue;
+      if (!best || nb.elevation > best.elevation) best = nb;
+    }
+    return best;
+  };
+
   while (queue.length) {
     const cur = queue.shift();
-    // 1a. Horizontal / diagonal-drop flow to adjacent columns
+    // 1a. Physically unobstructed horizontal / waterfall flow to adjacent columns
     for (const d of CARDINAL_DIRS) {
-      for (const nb of tilesAt(cur.x + d.dx, cur.z + d.dz)) {
-        if (!nb.unlocked) continue;
-        if (!getBlockDef(nb.blockType).waterConductive) continue;
-        if (nb.elevation <= cur.elevation) {
-          cur.waterConnections[d.dir] = true;
-          nb.waterConnections[d.opp] = true;
-          if (cur.elevation - nb.elevation > cur.waterfallDrop) {
-            cur.waterfallDrop = cur.elevation - nb.elevation;
-            cur.facing = d.dir;
-          }
-          const nextFlow = Math.max(0.35, cur.waterFlow * 0.94);
-          if (nextFlow > nb.waterFlow + 0.02) {
-            nb.waterFlow = nextFlow;
-            queue.push(nb);
-          }
-        }
+      const nb = firstTileAtOrBelow(cur.x + d.dx, cur.z + d.dz, cur.elevation);
+      if (!nb || !getBlockDef(nb.blockType).waterConductive) continue;
+      cur.waterConnections[d.dir] = true;
+      nb.waterConnections[d.opp] = true;
+      if (cur.elevation - nb.elevation > cur.waterfallDrop) {
+        cur.waterfallDrop = cur.elevation - nb.elevation;
+        cur.facing = d.dir;
       }
-    }
-    // 1b. Vertical waterfall drop to lower stacked conductive tiles in the SAME (x, z) column
-    for (const below of tilesAt(cur.x, cur.z)) {
-      if (below.index === cur.index || !below.unlocked || below.elevation >= cur.elevation) continue;
-      if (!getBlockDef(below.blockType).waterConductive) continue;
       const nextFlow = Math.max(0.35, cur.waterFlow * 0.94);
-      if (nextFlow > below.waterFlow + 0.02) {
-        below.waterFlow = nextFlow;
-        queue.push(below);
+      if (nextFlow > nb.waterFlow + 0.02) {
+        nb.waterFlow = nextFlow;
+        queue.push(nb);
       }
     }
   }
 
-  // 1c. Per-shrine hydraulic reach across 3D layers
+  // 1c. Per-shrine hydraulic reach across unobstructed 3D gravity paths
   const reachByShrine = new Map();
   for (const shrine of sources) {
     const flow = new Float32Array(tiles.length);
@@ -543,24 +542,12 @@ export function recomputeWorldHydrology(world) {
     while (sq.length) {
       const cur = sq.shift();
       for (const d of CARDINAL_DIRS) {
-        for (const nb of tilesAt(cur.x + d.dx, cur.z + d.dz)) {
-          if (!nb.unlocked || !getBlockDef(nb.blockType).waterConductive) continue;
-          if (nb.elevation <= cur.elevation) {
-            const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
-            if (nextFlow > flow[nb.index] + 0.02) {
-              flow[nb.index] = nextFlow;
-              sq.push(nb);
-            }
-          }
-        }
-      }
-      for (const below of tilesAt(cur.x, cur.z)) {
-        if (below.index === cur.index || !below.unlocked || below.elevation >= cur.elevation) continue;
-        if (!getBlockDef(below.blockType).waterConductive) continue;
+        const nb = firstTileAtOrBelow(cur.x + d.dx, cur.z + d.dz, cur.elevation);
+        if (!nb || !getBlockDef(nb.blockType).waterConductive) continue;
         const nextFlow = Math.max(0.35, flow[cur.index] * 0.94);
-        if (nextFlow > flow[below.index] + 0.02) {
-          flow[below.index] = nextFlow;
-          sq.push(below);
+        if (nextFlow > flow[nb.index] + 0.02) {
+          flow[nb.index] = nextFlow;
+          sq.push(nb);
         }
       }
     }

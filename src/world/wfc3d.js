@@ -502,7 +502,8 @@ export function generate3DWfcStructure({
       for (let lx = 0; lx < spanX; lx++) {
         const id = idxOf(lx, y, lz);
         const distCrown = Math.abs(lx - crownX) + Math.abs(lz - crownZ);
-        const anchorBoost = distCrown === 1 && y <= 3 ? 0.08 : 0;
+        const isBasinCol = lx === basinX && lz === basinZ;
+        const anchorBoost = !isBasinCol && distCrown === 1 && y <= 4 ? 0.14 : 0;
         density[id] = Math.max(0.05, Math.min(0.98, density[id] + (caSolid[id] ? 0.07 : -0.06) + anchorBoost));
       }
     }
@@ -594,9 +595,16 @@ export function generate3DWfcStructure({
   for (let y = 0; y < levels; y++) {
     initDomains[idxOf(crownX, y, crownZ)] = [PROTO_WALL];
   }
+  // Seed grounded basin at y = 0 with a completely open sky-well above (y = 1..levels-1)
+  // so 3D waterfalls ALWAYS have an unobstructed physical plunge path to y = 0 (never piercing roofs!).
   initDomains[idxOf(basinX, 0, basinZ)] = [PROTO_WALL];
-  initDomains[idxOf(basinX, 1, basinZ)] = [PROTO_AIR];
-  if (levels > 2) initDomains[idxOf(basinX, 2, basinZ)] = [PROTO_AIR];
+  for (let y = 1; y < levels; y++) {
+    initDomains[idxOf(basinX, y, basinZ)] = [PROTO_AIR];
+  }
+  // Ensure the summit pier always connects into the main body via its perpendicular ground wing.
+  const wingZ = crownZ + 1 < spanZ ? crownZ + 1 : crownZ - 1;
+  initDomains[idxOf(crownX, 0, wingZ)] = [PROTO_WALL];
+  initDomains[idxOf(crownX, 1, wingZ)] = [PROTO_WALL];
 
   // On 5x5 courts, seed a second colonnaded pier: an arcade header at y = p2h dictating
   // open `column` shafts straight down to y = 0!
@@ -745,7 +753,7 @@ export function generate3DWfcStructure({
     const fallbackDomains = neighbors.map(({ lx, y, lz }, id) => {
       if (lx === crownX && lz === crownZ) return [PROTO_WALL];
       if (lx === basinX && lz === basinZ && y === 0) return [PROTO_WALL];
-      if (lx === basinX && lz === basinZ && (y === 1 || y === 2)) return [PROTO_AIR];
+      if (lx === basinX && lz === basinZ && y >= 1) return [PROTO_AIR];
       return initDomains[id].length === 1 ? [PROTO_AIR, PROTO_WALL] : initDomains[id];
     });
     backtracks = 0;
