@@ -54,6 +54,7 @@ export const PROFILE = Object.freeze({
   COLUMN_TOP: 'column_top',       // -Y of arcade: dictates column (or wall/ground) below!
   COLUMN_SHAFT: 'column_shaft',   // +Y of column: accepts ONLY arcade or another column above!
   COLUMN_BASE: 'column_base',     // -Y of column: rests on another column, wall, or y=0 ground!
+  STAIR_BASE: 'stair_base',       // -Y of stair: can rest on ground/wall/arcade OR span open EMPTY air!
   UNDERSIDE_OPEN: 'underside_open',
 });
 
@@ -73,6 +74,7 @@ export const PROFILE_CONTRACTS = Object.freeze({
     PROFILE.ROOF_WALL,
     PROFILE.ROOF_ARCADE,
     PROFILE.ROOF_OPEN,
+    PROFILE.STAIR_BASE,
     PROFILE.UNDERSIDE_OPEN,
   ]),
   [PROFILE.OPEN_AIR]: new Set([PROFILE.EMPTY]),
@@ -103,14 +105,15 @@ export const PROFILE_CONTRACTS = Object.freeze({
   [PROFILE.BUTTRESS_BACK]: new Set([PROFILE.SOLID_WALL]),
   [PROFILE.LOGGIA_BACK]: new Set([PROFILE.SOLID_WALL]),
   // Vertical contracts
-  [PROFILE.ROOF_WALL]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL, PROFILE.FLOOR_WALL_ONLY, PROFILE.COLUMN_TOP, PROFILE.COLUMN_BASE]),
-  [PROFILE.ROOF_ARCADE]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL]),
+  [PROFILE.ROOF_WALL]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL, PROFILE.FLOOR_WALL_ONLY, PROFILE.COLUMN_TOP, PROFILE.COLUMN_BASE, PROFILE.STAIR_BASE]),
+  [PROFILE.ROOF_ARCADE]: new Set([PROFILE.EMPTY, PROFILE.FLOOR_WALL, PROFILE.STAIR_BASE]),
   [PROFILE.ROOF_OPEN]: new Set([PROFILE.EMPTY]),
   [PROFILE.FLOOR_WALL]: new Set([PROFILE.ROOF_WALL, PROFILE.ROOF_ARCADE]),
   [PROFILE.FLOOR_WALL_ONLY]: new Set([PROFILE.ROOF_WALL]),
   [PROFILE.COLUMN_TOP]: new Set([PROFILE.COLUMN_SHAFT, PROFILE.ROOF_WALL]),
   [PROFILE.COLUMN_SHAFT]: new Set([PROFILE.COLUMN_TOP, PROFILE.COLUMN_BASE]),
   [PROFILE.COLUMN_BASE]: new Set([PROFILE.COLUMN_SHAFT, PROFILE.ROOF_WALL]),
+  [PROFILE.STAIR_BASE]: new Set([PROFILE.EMPTY, PROFILE.ROOF_WALL, PROFILE.ROOF_ARCADE]),
   [PROFILE.UNDERSIDE_OPEN]: new Set([PROFILE.EMPTY]),
 });
 
@@ -312,7 +315,7 @@ function buildPrototypes() {
       blockClass: 'stair',
       facing: dir,
       mountMask: 1 << dir,
-      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.FLOOR_WALL],
+      sockets: [...h, PROFILE.ROOF_OPEN, PROFILE.STAIR_BASE],
       pattern: [
         { dx: d.dx, dy: 1, dz: d.dz, match: 'air', label: 'uphill_landing_clear' },
         { dx: opp.dx, dy: -1, dz: opp.dz, match: 'solid', label: 'downhill_entry_floor' },
@@ -336,7 +339,7 @@ const PROTO_BUTTRESSES = [25, 26, 27, 28];
 const PROTO_LOGGIAS = [29, 30, 31, 32];
 const PROTO_STAIRS = [33, 34, 35, 36];
 
-const NEEDS_SOLID_BELOW = new Set(['wall', 'column', 'arcade', 'buttress', 'loggia', 'stair']);
+const NEEDS_SOLID_BELOW = new Set(['wall', 'column', 'arcade', 'buttress', 'loggia']);
 
 export const COMPAT_TABLE = WFC_PROTOS.map((pa) =>
   DIRS_3D.map((d) => {

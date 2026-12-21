@@ -408,47 +408,104 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             slab(0, deckBot - 0.075, half - 0.05, 2 * wall * 0.78, 0.07, 0.10, trim, 0.002);
             slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003);
           } else {
-            // Open exterior side: sleek trim fascia + carved stone parapet railing
+            // Open exterior side: sleek trim fascia + consistent carved stone parapet railing
             slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002);
-            if (isTopPlayable && kind === 'plaza') {
-              slab(0, top - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
-              slab(0, top + 0.12, wall - 0.04, 2 * wall * 0.96, 0.032, 0.09, ivory, 0.002);
+            if (openUp && (!isTopPlayable || kind === 'plaza')) {
+              const pTop = isTopPlayable ? top : vTop;
+              slab(0, pTop - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
+              slab(0, pTop + 0.12, wall - 0.04, 2 * wall * 0.96, 0.032, 0.09, ivory, 0.002);
               for (const px of [-wall + 0.08, 0, wall - 0.08]) {
-                slab(px, top - 0.01, wall - 0.04, 0.095, 0.18, 0.095, cap, 0.002);
+                slab(px, pTop - 0.01, wall - 0.04, 0.095, 0.18, 0.095, cap, 0.002);
               }
             }
           }
         }
-        // Clean flagstone paving on top of floating platforms & bridges (no repetitive sunburst stars)
-        if (isTopPlayable && kind === 'plaza') {
+        // Consistent clean flagstone paving on every open floating platform (no flat vs striped mismatch!)
+        if (openUp && (!isTopPlayable || kind === 'plaza')) {
+          const pTop = isTopPlayable ? top : vTop;
           dir = (v.facing & 1);
           for (let p = -2; p <= 2; p++) {
-            slab(0, top - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
+            slab(0, pTop - 0.032, p * 0.24, 2 * wall * 0.92, 0.022, 0.19, p % 2 ? cap : stone, 0.003);
           }
         }
         dir = 2;
       } else if (mod === 'stair') {
-        // True 3D stepped stone staircase rising cleanly toward its uphill wall (`v.facing`).
+        // Crafted edge-to-edge 3D architectural stone staircase rising from `vBase` (y-1 deck)
+        // to `vTop` (y deck) toward its uphill terrace (`v.facing`).
+        // Supports BOTH grounded stairs (solid masonry spandrel) AND floating stairs over open air
+        // (sleek sloped diagonal stone carriage + bronze/terracotta side stringer fascia)!
         const upDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
         dir = upDir;
-        const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
-        const bodyH = Math.max(0.24, bodyTop - vBase);
-        const steps = 5;
-        const run = (2 * wall) / steps;
+        const yStart = vBase;
+        const yEnd = isTopPlayable ? top : vTop;
+        const rise = Math.max(0.24, yEnd - yStart);
+        const grounded = v.y === 0 || Boolean(v.conn6 & 32);
+        const stairW = TILE_SIZE - 0.24; // clean clearance inside the two sloped side balustrades
+        const steps = 7;
+        const spanZ = TILE_SIZE - 0.016;
+        const run = spanZ / steps;
+        const carriageThick = 0.20;
+
         for (let s = 0; s < steps; s++) {
-          const sh = bodyH * ((s + 1) / steps);
-          const zStep = -wall + (s + 0.5) * run;
-          slab(0, vBase, zStep, 2 * wall - 0.14, sh, run + 0.008, s % 2 ? stone : shade(stone, 0.92), 0.003);
-          slab(0, vBase + sh, zStep, 2 * wall - 0.12, 0.032, run + 0.012, cap, 0.002);
+          const frac = (s + 1) / steps;
+          const stepTop = yStart + rise * frac;
+          const zStep = -spanZ * 0.5 + (s + 0.5) * run;
+          const stepBot = grounded ? yStart : Math.max(yStart - 0.14, yStart + rise * (s / steps) - carriageThick);
+          const stepH = Math.max(0.06, stepTop - stepBot - 0.032);
+          // Recessed riser / carriage body
+          slab(0, stepBot, zStep, stairW, stepH, run + 0.004, s % 2 ? stone : shade(course, 0.88), 0.002);
+          // Crisp overhanging stone bullnose tread
+          slab(0, stepTop - 0.032, zStep, stairW + 0.02, 0.034, run + 0.008, s % 2 ? cap : ivory, 0.002);
         }
-        // Stepped stone side stringers / balustrades flanking the stair run.
+
+        // Sleek sloped underside soffit + warm fascia beam when spanning open air!
+        if (!grounded) {
+          const halfStairW = stairW * 0.5 + 0.07;
+          const z0 = -half;
+          const z1 = half;
+          const y0 = yStart - carriageThick;
+          const y1 = yEnd - carriageThick;
+          // Sloped stone soffit underside
+          quad([-halfStairW, y0, z0], [halfStairW, y0, z0], [halfStairW, y1, z1], [-halfStairW, y1, z1], shade(course, 0.62));
+          // Sloped side stringer fascia beams
+          for (const sx of [-1, 1]) {
+            const xOut = sx * (half - 0.015);
+            const xIn = sx * (stairW * 0.5);
+            const p0b = [xOut, y0, z0];
+            const p1b = [xOut, y1, z1];
+            const p1t = [xOut, y1 + 0.07, z1];
+            const p0t = [xOut, y0 + 0.07, z0];
+            if (sx > 0) {
+              quad(p0b, p1b, p1t, p0t, trim);
+              quad([xIn, y0, z0], [xOut, y0, z0], [xOut, y1, z1], [xIn, y1, z1], shade(course, 0.72));
+            } else {
+              quad(p1b, p0b, p0t, p1t, trim);
+              quad([xOut, y0, z0], [xIn, y0, z0], [xIn, y1, z1], [xOut, y1, z1], shade(course, 0.72));
+            }
+          }
+        }
+
+        // True sloped diagonal stone balustrades + ivory handrails + bottom/top newel posts!
+        const balW = 0.09;
+        const railH = 0.19;
         for (const sx of [-1, 1]) {
-          slab(sx * (wall - 0.05), vBase, 0, 0.10, bodyH * 0.72, 2 * wall, course, 0.003);
-        }
-        // Architectural landing threshold collar where the stair joins its uphill wall.
-        if (v.conn6 & (1 << upDir)) {
-          slab(0, vBase, half - 0.06, 2 * wall, bodyH, 0.11, course, 0.003);
-          slab(0, bodyTop - 0.04, half - 0.07, 2 * wall, 0.055, 0.13, cap, 0.002);
+          const cx = sx * (half - balW * 0.5 - 0.018);
+          const z0 = -half + 0.06;
+          const z1 = half - 0.06;
+          const yBot0 = grounded ? yStart : Math.max(yStart - 0.14, yStart - carriageThick);
+          const yBot1 = grounded ? yStart : yEnd - carriageThick;
+          const yTop0 = yStart + railH;
+          const yTop1 = yEnd + railH;
+          const xL = cx - balW * 0.5;
+          const xR = cx + balW * 0.5;
+          // Outer & inner sloped balustrade walls
+          quad([xR, yBot0, z0], [xR, yBot1, z1], [xR, yTop1, z1], [xR, yTop0, z0], stone);
+          quad([xL, yBot1, z1], [xL, yBot0, z0], [xL, yTop0, z0], [xL, yTop1, z1], shade(stone, 0.88));
+          // Sloped warm ivory handrail cap
+          quad([xL - 0.01, yTop0, z0], [xR + 0.01, yTop0, z0], [xR + 0.01, yTop1, z1], [xL - 0.01, yTop1, z1], ivory);
+          // Crisp square stone newel posts at downhill entry and uphill landing
+          slab(cx, yBot0, z0, balW + 0.02, yTop0 - yBot0 + 0.05, balW + 0.02, cap, 0.002);
+          slab(cx, yBot1, z1, balW + 0.02, yTop1 - yBot1 + 0.05, balW + 0.02, cap, 0.002);
         }
         dir = 2;
       } else if (mod === 'buttress') {
