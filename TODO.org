@@ -2,6 +2,11 @@
 
 ** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
 *** Agent Notes
+    [2026-12-22] Add live Start/Stop heterogeneous multi-worker Evolution engine with per-worker settings and randomization to /beauty-evolution.html
+    Files changed: src/flower/selectionCriteriaConfig.js, src/flower/aestheticFitness.js, src/dev/beautyBreedWorker.js, src/dev/beautyEvolution.js, beauty-evolution.html
+    Docs updated: src/dev/README.md (COMPONENT level), TODO.org
+    Notes: Added `randomizeSelectionConfig(baseConfig, seed)` (randomizing objective group/leaf weights, sub-group aggregation modes, and leaf toggles while preserving the foundation anti-cabbage gate) and upgraded `beautyBreedWorker.js` with a continuous `'evolve'` mode accepting per-worker `selectionConfig`, `parentSource`, `stride`, `traitLock`, `climaxAge`, and `chemMutRate`. Added `Start/Stop Evolve`, `+W / -W` (`1..8` workers, 4 heterogeneous defaults), per-worker setting dropdowns and single-worker `🎲` randomizer, `Randomize` (all workers), `Auto-focus best`, live `⚡ Live Evolved Elites` dropdown updates preserving active selection, and `Export JSON` in `/beauty-evolution.html`. Verified `node --check`, `npm run test:core`, and randomized config evaluation smoke test. No build or dev server run.
+
     [2026-12-22] Build declarative expandable Nested Selection Criteria Tree covering all 5 higher-order frontiers, live Breed 8 studio configurator, and 1670-cell 4-stage climax archive (Gen 155)
     Files changed: src/flower/selectionCriteriaConfig.js, src/flower/aestheticFitness.js, scripts/evolve-beauty.mjs, beauty-evolution.html, src/dev/beautyEvolution.js, src/dev/beautyBreedWorker.js, public/evolution/beauty-archive.json
     Docs updated: src/flower/README.md (COMPONENT level), src/dev/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
