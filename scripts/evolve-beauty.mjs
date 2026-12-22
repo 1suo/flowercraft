@@ -1,192 +1,399 @@
 import { writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { buildFounderLineages } from '../src/data/babylonSeeds.js';
 import {
-  buildIntrinsicGraphEmbedding,
+  buildRegulatorySeedGenotype,
   evaluateGenotypeOntogenyGraph,
-  runMeshAestheticEvolution,
 } from '../src/flower/aestheticFitness.js';
-import { BABYLON_AQUEDUCT_PRESETS, toCanonicalContextObject } from '../src/flower/contextChemistry.js';
+import {
+  BABYLON_AQUEDUCT_PRESETS,
+  mutateContextChemistry,
+  normalizeContext,
+  toCanonicalContextObject,
+} from '../src/flower/contextChemistry.js';
+import { DeterministicRng } from '../src/flower/determinism.js';
 import { Genotype } from '../src/flower/genotype.js';
 
-const args = process.argv.slice(2);
-function readArg(flag, fallback) {
-  const idx = args.indexOf(flag);
-  if (idx >= 0 && idx + 1 < args.length) return Number(args[idx + 1]);
-  return fallback;
-}
-const outIdx = args.indexOf('--out');
-const outPath = outIdx >= 0 && outIdx + 1 < args.length ? args[outIdx + 1] : null;
+// ---------------------------------------------------------------------------
+// Worker Thread Execution Path
+// ---------------------------------------------------------------------------
+if (!isMainThread) {
+  parentPort.on('message', (task) => {
+    const t0 = performance.now();
+    const genotype = Genotype.fromHexString(task.genotypeHex);
+    const context = normalizeContext(task.context);
+    const res = evaluateGenotypeOntogenyGraph({
+      genotype,
+      context,
+      juvenileAge: task.juvenileAge,
+      matureAge: task.matureAge,
+      maxVertices: task.maxVertices,
+      physicsStepsPerGrow: task.physicsStepsPerGrow,
+      earlyReject: Boolean(task.earlyReject),
+    });
 
-const generations = readArg('--generations', 32);
-const batchPerGeneration = readArg('--batch', 52);
-const initialPopulation = readArg('--init', 96);
-const matureAge = readArg('--age', 32);
-const seed = readArg('--seed', 20261222);
-
-const t0 = performance.now();
-
-// 1. Evaluate current random ATCG-distribution founder seeds as baseline on identical mesh-graph criteria
-const rawFounders = buildFounderLineages(2026);
-const founderBaseline = rawFounders.map((f, idx) => {
-  const genotype = Genotype.fromHexString(f.genotypeHex);
-  const ctx = BABYLON_AQUEDUCT_PRESETS[idx % BABYLON_AQUEDUCT_PRESETS.length];
-  const res = evaluateGenotypeOntogenyGraph({
-    genotype,
-    context: ctx,
-    juvenileAge: 14,
-    matureAge,
-    maxVertices: 170,
+    parentPort.postMessage({
+      jobId: task.jobId,
+      durationMs: performance.now() - t0,
+      earlyRejected: res.earlyRejected,
+      score: res.score,
+      unfoldingBonus: res.unfoldingBonus,
+      mature: res.mature,
+    });
   });
-  return {
+} else {
+  // -------------------------------------------------------------------------
+  // Main Coordinator: Multi-Worker Parallel MAP-Elites at Mature Scale (500-700V)
+  // -------------------------------------------------------------------------
+  const args = process.argv.slice(2);
+  const readArg = (flag, fallback) => {
+    const idx = args.indexOf(flag);
+    return idx >= 0 && idx + 1 < args.length ? Number(args[idx + 1]) : fallback;
+  };
+  const outIdx = args.indexOf('--out');
+  const outPath = outIdx >= 0 && outIdx + 1 < args.length ? args[outIdx + 1] : null;
+
+  const workerCount = Math.max(2, Math.min(14, readArg('--workers', Math.max(2, os.cpus().length - 2))));
+  const initialPopulation = readArg('--init', 168);
+  const generations = readArg('--generations', 28);
+  const batchPerGeneration = readArg('--batch', 56);
+  const juvenileAge = readArg('--juvenile-age', 85);
+  const matureAge = readArg('--age', 185);
+  const maxVertices = readArg('--max-vertices', 680);
+  const seed = readArg('--seed', 20261222);
+
+  const selfPath = fileURLToPath(import.meta.url);
+  const workers = Array.from({ length: workerCount }, () => new Worker(selfPath));
+
+  let nextJobId = 1;
+  const pending = new Map();
+  const idleWorkers = [...workers];
+  const jobQueue = [];
+
+  function dispatchNext() {
+    while (idleWorkers.length > 0 && jobQueue.length > 0) {
+      const w = idleWorkers.pop();
+      const job = jobQueue.shift();
+      pending.set(job.payload.jobId, { resolve: job.resolve, worker: w, meta: job.meta });
+      w.postMessage(job.payload);
+    }
+  }
+
+  for (const w of workers) {
+    w.on('message', (msg) => {
+      const entry = pending.get(msg.jobId);
+      if (entry) {
+        pending.delete(msg.jobId);
+        idleWorkers.push(entry.worker);
+        entry.resolve({ ...msg, meta: entry.meta });
+      }
+      dispatchNext();
+    });
+  }
+
+  function evaluateBatchParallel(items) {
+    return Promise.all(items.map((item) => new Promise((resolve) => {
+      const jobId = nextJobId++;
+      jobQueue.push({
+        resolve,
+        meta: item,
+        payload: {
+          jobId,
+          genotypeHex: item.genotypeHex,
+          context: item.contextObj,
+          juvenileAge,
+          matureAge,
+          maxVertices,
+          physicsStepsPerGrow: 1,
+          earlyReject: item.earlyReject,
+        },
+      });
+      dispatchNext();
+    })));
+  }
+
+  const t0 = performance.now();
+  const rng = new DeterministicRng(`parallel-mature-evo:${seed}`);
+  const canonicalContexts = BABYLON_AQUEDUCT_PRESETS.map((c) => ({
+    runtime: c,
+    canonical: toCanonicalContextObject(c),
+  }));
+
+  // 1. Evaluate the 6 Random ATCG Founder Baselines at full mature age (no early reject)
+  const rawFounders = buildFounderLineages(2026);
+  const founderTasks = rawFounders.map((f, idx) => ({
     name: f.name,
     seedKey: f.seedKey,
     genotypeHex: f.genotypeHex,
-    context: toCanonicalContextObject(ctx),
-    score: res.score,
-    niche: res.mature.niche.label,
-    cleanlinessGate: res.mature.cleanlinessGate,
-    architectureScore: res.mature.architectureScore,
-    symmetryScore: res.mature.symmetryScore,
-    regularityScore: res.mature.regularityScore,
-    chromaticScore: res.mature.chromaticScore,
-    pollinatorScore: res.mature.pollinatorScore,
-    ontogenyVitalityScore: res.mature.ontogenyVitalityScore,
-    diagnostics: res.mature.diagnostics,
-    embedding: buildIntrinsicGraphEmbedding(res.flower),
-  };
-});
+    contextObj: canonicalContexts[idx % canonicalContexts.length].canonical,
+    earlyReject: false,
+  }));
+  const founderResults = await evaluateBatchParallel(founderTasks);
+  const founderBaseline = founderResults.map((r) => ({
+    name: r.meta.name,
+    seedKey: r.meta.seedKey,
+    genotypeHex: r.meta.genotypeHex,
+    context: r.meta.contextObj,
+    score: r.score,
+    niche: r.mature.niche.label,
+    cleanlinessGate: r.mature.cleanlinessGate,
+    euclideanGate: r.mature.euclideanGate,
+    architectureScore: r.mature.architectureScore,
+    symmetryScore: r.mature.symmetryScore,
+    regularityScore: r.mature.regularityScore,
+    chromaticScore: r.mature.chromaticScore,
+    pollinatorScore: r.mature.pollinatorScore,
+    ontogenyVitalityScore: r.mature.ontogenyVitalityScore,
+    diagnostics: r.mature.diagnostics,
+  }));
 
-// 2. Run automated pure Mesh-Graph Quality-Diversity (MAP-Elites) evolution
-const evo = runMeshAestheticEvolution({
-  seed,
-  initialPopulation,
-  generations,
-  batchPerGeneration,
-  juvenileAge: 14,
-  matureAge,
-  maxVertices: 170,
-  coEvolveChemistry: true,
-  seedGenotypes: rawFounders.map((f) => f.genotypeHex),
-  contexts: BABYLON_AQUEDUCT_PRESETS,
-});
+  // 2. Seed initial regulatory-differentiated MAP-Elites population
+  const archive = new Map();
+  const history = [];
+  let totalEvaluations = 0;
+  let earlyRejectedCount = 0;
 
-const elapsedMs = performance.now() - t0;
-
-// Select top diverse champions spanning distinct morphological habits & palettes
-const topOverall = evo.elites.slice(0, 12);
-const diverseChampions = [];
-const seenHabits = new Set();
-for (const elite of evo.elites) {
-  const hKey = `${elite.metrics.niche.habitBin}:${elite.metrics.niche.symmetryBin}`;
-  if (!seenHabits.has(hKey) || diverseChampions.length < 8) {
-    if (!diverseChampions.includes(elite)) {
-      diverseChampions.push(elite);
-      seenHabits.add(hKey);
+  function ingestBatchResults(results, gen) {
+    let upgrades = 0;
+    for (const r of results) {
+      totalEvaluations++;
+      if (r.earlyRejected) {
+        earlyRejectedCount++;
+        continue;
+      }
+      const nicheKey = r.mature.niche.key;
+      const prev = archive.get(nicheKey);
+      if (!prev || r.score > prev.score) {
+        upgrades++;
+        archive.set(nicheKey, {
+          id: `elite_${nicheKey}_g${gen}_${totalEvaluations}`,
+          generation: gen,
+          origin: r.meta.origin,
+          score: r.score,
+          unfoldingBonus: r.unfoldingBonus,
+          nicheKey,
+          nicheLabel: r.mature.niche.label,
+          cleanlinessGate: r.mature.cleanlinessGate,
+          euclideanGate: r.mature.euclideanGate,
+          architectureScore: r.mature.architectureScore,
+          symmetryScore: r.mature.symmetryScore,
+          regularityScore: r.mature.regularityScore,
+          chromaticScore: r.mature.chromaticScore,
+          pollinatorScore: r.mature.pollinatorScore,
+          ontogenyVitalityScore: r.mature.ontogenyVitalityScore,
+          bestSymmetryOrder: r.mature.bestSymmetryOrder,
+          diagnostics: r.mature.diagnostics,
+          geneCount: r.meta.geneCount,
+          genotypeHex: r.meta.genotypeHex,
+          contextTitle: r.meta.contextObj.title,
+          context: r.meta.contextObj,
+        });
+      }
     }
+    const elites = [...archive.values()].sort((a, b) => b.score - a.score);
+    const mean = elites.length ? elites.reduce((s, e) => s + e.score, 0) / elites.length : 0;
+    history.push({
+      generation: gen,
+      evaluations: totalEvaluations,
+      earlyRejected: earlyRejectedCount,
+      occupiedNiches: elites.length,
+      upgrades,
+      bestScore: elites[0]?.score ?? 0,
+      meanArchiveScore: Number(mean.toFixed(4)),
+      topNiche: elites[0]?.nicheLabel ?? '',
+    });
   }
-  if (diverseChampions.length >= 8) break;
-}
 
-function serializeElite(e, includeMesh = true) {
-  const manifoldCheck = e.flower.hypergraph.validateManifold();
-  return {
-    id: e.id,
-    generation: e.generation,
-    origin: e.origin,
-    score: e.score,
-    unfoldingBonus: e.unfoldingBonus,
-    nicheKey: e.metrics.niche.key,
-    nicheLabel: e.metrics.niche.label,
-    cleanlinessGate: e.metrics.cleanlinessGate,
-    architectureScore: e.metrics.architectureScore,
-    symmetryScore: e.metrics.symmetryScore,
-    regularityScore: e.metrics.regularityScore,
-    chromaticScore: e.metrics.chromaticScore,
-    pollinatorScore: e.metrics.pollinatorScore,
-    ontogenyVitalityScore: e.metrics.ontogenyVitalityScore,
-    bestSymmetryOrder: e.metrics.bestSymmetryOrder,
-    manifoldValid: manifoldCheck.valid && manifoldCheck.euler === 2,
-    diagnostics: e.metrics.diagnostics,
-    geneCount: e.genotype.genes.length,
-    linearOpcodes: e.genotype.getLinearLength(),
-    genotypeHex: e.genotypeHex,
-    contextTitle: e.context.title,
-    context: toCanonicalContextObject(e.context),
-    embedding: includeMesh ? buildIntrinsicGraphEmbedding(e.flower) : undefined,
+  const initTasks = [];
+  for (let i = 0; i < initialPopulation; i++) {
+    const br = rng.fork(`init:${i}`);
+    const geno = buildRegulatorySeedGenotype(br);
+    const baseCtx = canonicalContexts[i % canonicalContexts.length].runtime;
+    const ctx = br.chance(0.4)
+      ? mutateContextChemistry(baseCtx, br.int(1, 0x7fffffff), 0.20)
+      : baseCtx;
+    initTasks.push({
+      origin: 'regulatory-init',
+      geneCount: geno.genes.length,
+      genotypeHex: geno.toHexString(),
+      contextObj: toCanonicalContextObject(ctx),
+      earlyReject: true,
+    });
+  }
+  ingestBatchResults(await evaluateBatchParallel(initTasks), 0);
+
+  // 3. Parallel Generational MAP-Elites + Homologous Crossover + Trait-Locked Polishing
+  for (let gen = 1; gen <= generations; gen++) {
+    const progress = gen / Math.max(1, generations);
+    const elites = [...archive.values()];
+    const genTasks = [];
+
+    for (let b = 0; b < batchPerGeneration; b++) {
+      const br = rng.fork(`g:${gen}:b:${b}`);
+      if (elites.length === 0 || br.chance(0.10 * (1 - progress * 0.65))) {
+        const geno = buildRegulatorySeedGenotype(br);
+        const baseCtx = br.pick(canonicalContexts).runtime;
+        const ctx = br.chance(0.35)
+          ? mutateContextChemistry(baseCtx, br.int(1, 0x7fffffff), 0.20)
+          : baseCtx;
+        genTasks.push({
+          origin: 'immigrant',
+          geneCount: geno.genes.length,
+          genotypeHex: geno.toHexString(),
+          contextObj: toCanonicalContextObject(ctx),
+          earlyReject: true,
+        });
+        continue;
+      }
+
+      const pickParent = () => {
+        if (br.chance(0.38)) return br.pick(elites);
+        const a = br.pick(elites);
+        const c = br.pick(elites);
+        const d = br.pick(elites);
+        return a.score >= c.score && a.score >= d.score ? a : c.score >= d.score ? c : d;
+      };
+
+      const pA = pickParent();
+      let childGeno = Genotype.fromHexString(pA.genotypeHex);
+      let origin = 'mutate';
+
+      if (elites.length >= 3 && br.chance(0.48)) {
+        let pB = pickParent();
+        if (pB === pA) pB = br.pick(elites);
+        childGeno = Genotype.crossover(childGeno, Genotype.fromHexString(pB.genotypeHex), br);
+        origin = 'crossover';
+      }
+
+      const rStride = br.next();
+      const stride = rStride < (0.28 + progress * 0.36)
+        ? 'refine'
+        : rStride < 0.84
+          ? 'explore'
+          : 'wild';
+
+      const lockShape = stride === 'refine' && pA.architectureScore >= 0.58 && br.chance(0.22);
+      const lockColor = !lockShape && stride === 'refine' && pA.chromaticScore >= 0.72 && br.chance(0.18);
+
+      childGeno = childGeno.mutate({ stride, lockShape, lockColor, rng: br });
+      if (lockShape) origin += '+color-polish';
+      else if (lockColor) origin += '+morph-polish';
+
+      let ctxRuntime = normalizeContext(pA.context);
+      if (br.chance(stride === 'wild' ? 0.26 : 0.14)) {
+        ctxRuntime = mutateContextChemistry(
+          ctxRuntime,
+          br.int(1, 0x7fffffff),
+          stride === 'refine' ? 0.10 : 0.22,
+        );
+      }
+
+      genTasks.push({
+        origin,
+        geneCount: childGeno.genes.length,
+        genotypeHex: childGeno.toHexString(),
+        contextObj: toCanonicalContextObject(ctxRuntime),
+        earlyReject: true,
+      });
+    }
+
+    ingestBatchResults(await evaluateBatchParallel(genTasks), gen);
+  }
+
+  await Promise.all(workers.map((w) => w.terminate()));
+  const elapsedMs = performance.now() - t0;
+
+  const sortedElites = [...archive.values()].sort((a, b) => b.score - a.score);
+  const diverseChampions = [];
+  const seenHabitSym = new Set();
+  for (const e of sortedElites) {
+    const hs = e.nicheKey.slice(0, 3);
+    if (!seenHabitSym.has(hs)) {
+      diverseChampions.push(e);
+      seenHabitSym.add(hs);
+    }
+    if (diverseChampions.length >= 10) break;
+  }
+  for (const e of sortedElites) {
+    if (diverseChampions.length >= 10) break;
+    if (!diverseChampions.includes(e)) diverseChampions.push(e);
+  }
+
+  const baselineMean = founderBaseline.reduce((s, f) => s + f.score, 0) / Math.max(1, founderBaseline.length);
+  const baselineBest = Math.max(...founderBaseline.map((f) => f.score));
+  const top8Mean = diverseChampions.slice(0, 8).reduce((s, e) => s + e.score, 0) / Math.max(1, Math.min(8, diverseChampions.length));
+
+  const report = {
+    benchmark: {
+      mode: `multi-worker-mature-contour-tree-map-elites (${workerCount} workers, age ${matureAge})`,
+      seed,
+      workers: workerCount,
+      matureAge,
+      juvenileAge,
+      maxVertices,
+      generations,
+      totalEvaluations,
+      earlyRejectedCount,
+      promotedToMaturity: totalEvaluations - earlyRejectedCount,
+      elapsedMs: Number(elapsedMs.toFixed(1)),
+      evaluationsPerSecond: Number(((totalEvaluations * 1000) / Math.max(1, elapsedMs)).toFixed(1)),
+      occupiedNiches: sortedElites.length,
+      totalNiches: 64,
+      archiveCoveragePercent: Number(((sortedElites.length / 64) * 100).toFixed(1)),
+    },
+    comparison: {
+      randomAtcgFounderMeanScore: Number(baselineMean.toFixed(4)),
+      randomAtcgFounderBestScore: Number(baselineBest.toFixed(4)),
+      evolvedTopChampionScore: sortedElites[0]?.score ?? 0,
+      evolvedTop8MeanScore: Number(top8Mean.toFixed(4)),
+      foldImprovementOverFounders: Number((top8Mean / Math.max(1e-4, baselineMean)).toFixed(2)),
+    },
+    founderBaseline,
+    history,
+    diverseChampions,
+    archiveElites: sortedElites,
   };
+
+  if (outPath) {
+    writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+  }
+
+  console.log(JSON.stringify({
+    benchmark: report.benchmark,
+    comparison: report.comparison,
+    founderBaselineScores: founderBaseline.map((f) => ({
+      name: f.name,
+      score: f.score,
+      euclidGate: f.euclideanGate,
+      V: f.diagnostics.vertexCount,
+      maxHop: f.diagnostics.maxHop,
+      packing: f.diagnostics.ballPackingDensity,
+      organs: f.diagnostics.lobeCount,
+    })),
+    topChampions: diverseChampions.slice(0, 8).map((c) => ({
+      id: c.id,
+      gen: c.generation,
+      origin: c.origin,
+      score: c.score,
+      niche: c.nicheLabel,
+      V: c.diagnostics.vertexCount,
+      maxHop: c.diagnostics.maxHop,
+      packing: c.diagnostics.ballPackingDensity,
+      stalkHops: c.diagnostics.basalStalkHops,
+      neckProm: c.diagnostics.serialNeckProminence,
+      organs: c.diagnostics.lobeCount,
+      organIso: c.diagnostics.meanOrganIsoperimetric,
+      euclid: c.euclideanGate,
+      clean: c.cleanlinessGate,
+      arch: c.architectureScore,
+      sym: c.symmetryScore,
+      chroma: c.chromaticScore,
+      poll: c.pollinatorScore,
+      levels: c.diagnostics.levelCounts.join(','),
+    })),
+    historyTail: history.filter((_, i) => i === 0 || i % 7 === 0 || i === history.length - 1),
+  }, null, 2));
 }
-
-const baselineMean = founderBaseline.reduce((s, f) => s + f.score, 0) / Math.max(1, founderBaseline.length);
-const baselineBest = Math.max(...founderBaseline.map((f) => f.score));
-const topMean8 = diverseChampions.reduce((s, e) => s + e.score, 0) / Math.max(1, diverseChampions.length);
-
-const report = {
-  benchmark: {
-    mode: 'pure-mesh-graph-map-elites (zero PhysicsXPBD)',
-    seed,
-    generations,
-    totalEvaluations: evo.totalEvaluations,
-    elapsedMs: Number(elapsedMs.toFixed(1)),
-    msPerEvaluation: Number((elapsedMs / Math.max(1, evo.totalEvaluations)).toFixed(3)),
-    evaluationsPerSecond: Number(((evo.totalEvaluations * 1000) / Math.max(1, elapsedMs)).toFixed(1)),
-    occupiedNiches: evo.occupiedNiches,
-    totalNiches: evo.totalNiches,
-    archiveCoveragePercent: Number(((evo.occupiedNiches / evo.totalNiches) * 100).toFixed(1)),
-  },
-  comparison: {
-    randomAtcgFounderMeanScore: Number(baselineMean.toFixed(4)),
-    randomAtcgFounderBestScore: Number(baselineBest.toFixed(4)),
-    evolvedTopChampionScore: evo.elites[0]?.score ?? 0,
-    evolvedTop8MeanScore: Number(topMean8.toFixed(4)),
-    relativeGainVsFounderMean: Number(((topMean8 / Math.max(1e-4, baselineMean) - 1) * 100).toFixed(1)),
-  },
-  founderBaseline,
-  history: evo.history,
-  diverseChampions: diverseChampions.map((e) => serializeElite(e, true)),
-  archiveElites: evo.elites.map((e) => serializeElite(e, false)),
-  archiveSummary: topOverall.map((e) => serializeElite(e, false)),
-};
-
-if (outPath) {
-  writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
-}
-
-console.log(JSON.stringify({
-  benchmark: report.benchmark,
-  comparison: report.comparison,
-  founderBaselineScores: founderBaseline.map((f) => ({
-    name: f.name,
-    score: f.score,
-    vertices: f.diagnostics.vertexCount,
-    maxHop: f.diagnostics.maxHop,
-    lobes: f.diagnostics.lobeCount,
-    deg3: f.diagnostics.deg3Count,
-    cleanliness: f.cleanlinessGate,
-    arch: f.architectureScore,
-    sym: f.symmetryScore,
-    chroma: f.chromaticScore,
-  })),
-  topChampions: report.diverseChampions.map((c) => ({
-    id: c.id,
-    gen: c.generation,
-    origin: c.origin,
-    score: c.score,
-    niche: c.nicheLabel,
-    vertices: c.diagnostics.vertexCount,
-    maxHop: c.diagnostics.maxHop,
-    flare: c.diagnostics.flareRatio,
-    lobes: c.diagnostics.lobeCount,
-    symOrder: c.bestSymmetryOrder,
-    clean: c.cleanlinessGate,
-    arch: c.architectureScore,
-    sym: c.symmetryScore,
-    reg: c.regularityScore,
-    chroma: c.chromaticScore,
-    poll: c.pollinatorScore,
-    deltaE: c.diagnostics.deltaEStemToCrown,
-    synthMols: c.diagnostics.synthesizedMolecules,
-    genesExpressed: `${c.diagnostics.expressedGenes}/${c.geneCount}`,
-  })),
-  historyTail: report.history.filter((_, i) => i === 0 || i % 8 === 0 || i === report.history.length - 1),
-}, null, 2));
