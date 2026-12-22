@@ -155,6 +155,73 @@
       border-color: var(--lapis);
       color: var(--lapis);
     }
+    .btn.running {
+      background: var(--green);
+      border-color: var(--green);
+      color: #0d1612;
+    }
+    .worker-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .worker-card {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 8px;
+      border-radius: 9px;
+      background: var(--card-muted);
+      border: 1px solid var(--border);
+    }
+    .worker-card.busy {
+      border-color: var(--lapis);
+    }
+    .worker-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .worker-stat {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .worker-controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .worker-sel {
+      width: 100%;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      outline: none;
+    }
+    .evo-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .evo-chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+    }
     .sidebar {
       display: flex;
       flex-direction: column;
@@ -475,6 +542,7 @@
         <button id="btn-mature" class="btn" type="button">Mature (560)</button>
         <button id="btn-cap" class="btn" type="button" title="Toggle maximum tissue cell ceiling">Cap 8k</button>
         <button id="btn-breed" class="btn" type="button" title="Breed 8 variants from current specimen using the configured nested selection tree">Breed 8</button>
+        <button id="btn-evolve-stage" class="btn" type="button" title="Start or stop continuous multi-worker evolution">Start Evolve</button>
         <button id="btn-copy-dna" class="btn" type="button" style="margin-left:auto;">Copy hg01</button>
       </div>
     </section>
@@ -520,6 +588,29 @@
           </div>
           <div id="hop-strip" class="hop-strip"></div>
         </div>
+      </section>
+
+      <section class="card panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">Evolution Workers</h2>
+            <div id="evo-status" class="panel-sub">Idle · 4 heterogeneous workers ready</div>
+          </div>
+          <div style="display:flex; gap:5px;">
+            <button id="btn-evolve-toggle" class="btn primary" type="button" style="padding:4px 10px; font-size:11.5px;">Start Evolve</button>
+            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize every worker's criteria preset/weights, mutation stride, source, lock, age, and chemistry rate">Randomize</button>
+          </div>
+        </div>
+        <div class="evo-toolbar">
+          <button id="btn-worker-del" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Remove worker">−W</button>
+          <button id="btn-worker-add" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Add worker">+W</button>
+          <label class="evo-chk" title="Automatically display new best evolved specimens on the pedestal">
+            <input id="chk-autofocus-best" type="checkbox" />
+            Auto-focus best
+          </label>
+          <button id="btn-export-live" class="btn" type="button" style="margin-left:auto; padding:3px 8px; font-size:11px;" title="Download live evolved archive JSON">Export JSON</button>
+        </div>
+        <div id="worker-list" class="worker-list"></div>
       </section>
 
       <section class="card panel" style="flex:1;">

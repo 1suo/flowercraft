@@ -13,6 +13,7 @@ import {
   evaluateMeshAestheticFitness,
   linearRgbToOklab,
   normalizeSelectionConfig,
+  randomizeSelectionConfig,
 } from '../flower/aestheticFitness.js';
 import { elementInfo } from '../flower/chemical.js';
 import {
@@ -44,6 +45,53 @@ const expandedGroupIds = new Set(['group_territories_and_blades', 'group_folding
 let breedWorkers = null;
 let breedingInFlight = false;
 let breedRound = 0;
+
+// Heterogeneous Multi-Worker Continuous Evolution State
+let evolutionRunning = false;
+let autoFocusBest = false;
+let evoTotalEvals = 0;
+let evoTotalUpgrades = 0;
+let evoBestScore = 0;
+let evoJobSeq = 1;
+const liveEvolvedByNiche = new Map(); // nicheKey -> catalog item
+const evolveWorkerHandles = new Map(); // workerId -> Worker
+let nextWorkerId = 1;
+
+function makeWorkerSpec(overrides = {}) {
+  const id = nextWorkerId++;
+  return {
+    id,
+    enabled: true,
+    busy: false,
+    preset: 'active-ui', // 'active-ui' | presetId | 'randomized'
+    customConfig: null,
+    parentSource: 'elites', // 'elites' | 'current' | 'crossover' | 'immigrant'
+    stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
+    traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
+    climaxAge: 330, // 185 | 330 | 560
+    chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
+    evals: 0,
+    upgrades: 0,
+    bestScore: 0,
+    lastMs: 0,
+    ...overrides,
+  };
+}
+
+const workerConfigs = [
+  makeWorkerSpec({ preset: 'active-ui', parentSource: 'current', stride: 'refine', traitLock: 'free', climaxAge: 330, chemMutRate: 0.25 }),
+  makeWorkerSpec({ preset: 'coiled-bonsai-gem', parentSource: 'crossover', stride: 'explore', traitLock: 'lock-color', climaxAge: 560, chemMutRate: 0.25 }),
+  makeWorkerSpec({ preset: 'orchid-venation-ribbon', parentSource: 'elites', stride: 'explore', traitLock: 'lock-shape', climaxAge: 330, chemMutRate: 0.5 }),
+  makeWorkerSpec({
+    preset: 'randomized',
+    customConfig: randomizeSelectionConfig(activeSelectionConfig, 20261222),
+    parentSource: 'immigrant',
+    stride: 'wild',
+    traitLock: 'free',
+    climaxAge: 185,
+    chemMutRate: 1.0,
+  }),
+];
 
 let catalog = []; // [{ group, label, record, isBaseline }]
 let activeIndex = 0;
@@ -1079,6 +1127,398 @@ document.getElementById('btn-breed').addEventListener('click', () => {
   breedVariantsFromCurrent();
 });
 
+// ---------------------------------------------------------------------------
+// Heterogeneous Multi-Worker Continuous Evolution Engine
+// ---------------------------------------------------------------------------
+const WORKER_PRESETS = [
+  ['active-ui', 'Active UI Config'],
+  ['balanced-climax-masterpiece', 'Balanced Climax'],
+  ['coiled-bonsai-gem', 'Coiled Bonsai & Gem'],
+  ['orchid-venation-ribbon', 'Veined Orchid'],
+  ['fenestrated-apoptotic-crown', 'Apoptotic Crown'],
+  ['randomized', 'Random Mix 🎲'],
+];
+
+const WORKER_SOURCES = [
+  ['elites', 'Src: Elites'],
+  ['current', 'Src: Current'],
+  ['crossover', 'Src: Crossover'],
+  ['immigrant', 'Src: Immigrant'],
+];
+
+const WORKER_STRIDES = [
+  ['refine', 'Mut: Refine'],
+  ['explore', 'Mut: Explore'],
+  ['wild', 'Mut: Wild'],
+  ['immigrant', 'Mut: Fresh Seed'],
+];
+
+const WORKER_LOCKS = [
+  ['free', 'Lock: Free'],
+  ['lock-shape', 'Color Polish'],
+  ['lock-color', 'Morph Polish'],
+];
+
+const WORKER_AGES = [
+  [185, 'Age 185 (Fast)'],
+  [330, 'Age 330 (Macro)'],
+  [560, 'Age 560 (Climax)'],
+];
+
+const WORKER_CHEMS = [
+  [0, 'Chem 0%'],
+  [0.25, 'Chem 25%'],
+  [0.5, 'Chem 50%'],
+  [1, 'Chem 100%'],
+];
+
+function randomizeSingleWorker(w) {
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)][0];
+  w.preset = pick(WORKER_PRESETS);
+  w.customConfig = w.preset === 'randomized'
+    ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
+    : null;
+  w.parentSource = pick(WORKER_SOURCES);
+  w.stride = w.parentSource === 'immigrant' ? 'wild' : pick(WORKER_STRIDES.slice(0, 3));
+  w.traitLock = pick(WORKER_LOCKS);
+  w.climaxAge = Number(pick(WORKER_AGES));
+  w.chemMutRate = Number(pick(WORKER_CHEMS));
+}
+
+function resolveWorkerSelectionConfig(w) {
+  if (w.preset === 'active-ui') return cloneSelectionConfig(activeSelectionConfig);
+  if (w.preset === 'randomized') {
+    if (!w.customConfig) {
+      w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
+    }
+    return cloneSelectionConfig(w.customConfig);
+  }
+  return buildPresetSelectionConfig(w.preset);
+}
+
+function pickEliteRecordForWorker(w) {
+  const pool = catalog.filter((c) => !c.isBaseline && c.record?.genotypeHex);
+  const currentItem = catalog[activeIndex];
+  if (w.parentSource === 'current' && currentItem?.record?.genotypeHex) {
+    return {
+      parentHex: currentItem.record.genotypeHex,
+      mateHex: pool.length ? pool[Math.floor(Math.random() * pool.length)].record.genotypeHex : null,
+      context: flower ? toCanonicalContextObject(flower.context) : currentItem.record.context,
+    };
+  }
+  if (!pool.length) {
+    return {
+      parentHex: null,
+      mateHex: null,
+      context: toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[Math.floor(Math.random() * BABYLON_AQUEDUCT_PRESETS.length)]),
+    };
+  }
+  // 3-way tournament pick from archive + live evolved elites
+  const pickOne = () => {
+    const a = pool[Math.floor(Math.random() * pool.length)];
+    const b = pool[Math.floor(Math.random() * pool.length)];
+    const c = pool[Math.floor(Math.random() * pool.length)];
+    const sa = a.record.score || 0;
+    const sb = b.record.score || 0;
+    const sc = c.record.score || 0;
+    return sa >= sb && sa >= sc ? a : sb >= sc ? b : c;
+  };
+  const pA = pickOne();
+  let pB = pickOne();
+  if (pB === pA && pool.length > 1) pB = pool[Math.floor(Math.random() * pool.length)];
+  return {
+    parentHex: pA.record.genotypeHex,
+    mateHex: pB.record.genotypeHex,
+    context: pA.record.context,
+  };
+}
+
+function updateEvolutionHeaderUi() {
+  const activeCnt = workerConfigs.filter((w) => w.enabled).length;
+  const stageBtn = document.getElementById('btn-evolve-stage');
+  const panelBtn = document.getElementById('btn-evolve-toggle');
+  const statusEl = document.getElementById('evo-status');
+  const label = evolutionRunning ? 'Stop Evolve' : 'Start Evolve';
+
+  if (stageBtn) {
+    stageBtn.textContent = label;
+    stageBtn.classList.toggle('running', evolutionRunning);
+  }
+  if (panelBtn) {
+    panelBtn.textContent = label;
+    panelBtn.classList.toggle('running', evolutionRunning);
+    panelBtn.classList.toggle('primary', !evolutionRunning);
+  }
+  if (statusEl) {
+    statusEl.textContent = evolutionRunning
+      ? `Running · ${activeCnt}W · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades · best F=${evoBestScore.toFixed(3)}`
+      : `Idle · ${activeCnt}/${workerConfigs.length} workers · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades`;
+  }
+}
+
+function renderOptionsHtml(pairs, selectedVal) {
+  return pairs.map(([val, lbl]) => (
+    `<option value="${val}" ${String(val) === String(selectedVal) ? 'selected' : ''}>${lbl}</option>`
+  )).join('');
+}
+
+function renderWorkerListUi() {
+  const listEl = document.getElementById('worker-list');
+  if (!listEl) return;
+  listEl.innerHTML = workerConfigs.map((w, idx) => `
+    <div class="worker-card ${w.busy ? 'busy' : ''}" data-wid="${w.id}">
+      <div class="worker-head">
+        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" data-w-field="enabled" data-wid="${w.id}" ${w.enabled ? 'checked' : ''} />
+          <span>W${idx + 1}${w.busy ? ' ●' : ''}</span>
+        </label>
+        <span class="worker-stat" data-w-stat="${w.id}">${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}</span>
+        <button class="btn" type="button" data-w-rand="${w.id}" style="padding:1px 6px; font-size:10.5px;" title="Randomize W${idx + 1} settings & criteria">🎲</button>
+      </div>
+      <div class="worker-controls">
+        <select class="worker-sel" data-w-field="preset" data-wid="${w.id}" title="Selection criteria for W${idx + 1}">${renderOptionsHtml(WORKER_PRESETS, w.preset)}</select>
+        <select class="worker-sel" data-w-field="parentSource" data-wid="${w.id}" title="Parent source for W${idx + 1}">${renderOptionsHtml(WORKER_SOURCES, w.parentSource)}</select>
+        <select class="worker-sel" data-w-field="stride" data-wid="${w.id}" title="Mutation stride for W${idx + 1}">${renderOptionsHtml(WORKER_STRIDES, w.stride)}</select>
+        <select class="worker-sel" data-w-field="traitLock" data-wid="${w.id}" title="Trait lock for W${idx + 1}">${renderOptionsHtml(WORKER_LOCKS, w.traitLock)}</select>
+        <select class="worker-sel" data-w-field="climaxAge" data-wid="${w.id}" title="Evaluation age for W${idx + 1}">${renderOptionsHtml(WORKER_AGES, w.climaxAge)}</select>
+        <select class="worker-sel" data-w-field="chemMutRate" data-wid="${w.id}" title="Spring chemistry mutation probability for W${idx + 1}">${renderOptionsHtml(WORKER_CHEMS, w.chemMutRate)}</select>
+      </div>
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('[data-w-field]').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const wid = Number(e.currentTarget.getAttribute('data-wid'));
+      const field = e.currentTarget.getAttribute('data-w-field');
+      const w = workerConfigs.find((x) => x.id === wid);
+      if (!w) return;
+      if (field === 'enabled') {
+        w.enabled = e.currentTarget.checked;
+        if (evolutionRunning && w.enabled && !w.busy) dispatchEvolutionJob(w);
+      } else if (field === 'climaxAge' || field === 'chemMutRate') {
+        w[field] = Number(e.currentTarget.value);
+      } else {
+        w[field] = e.currentTarget.value;
+        if (field === 'preset') {
+          w.customConfig = w.preset === 'randomized'
+            ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
+            : null;
+        }
+      }
+      updateEvolutionHeaderUi();
+    });
+  });
+
+  listEl.querySelectorAll('[data-w-rand]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const wid = Number(e.currentTarget.getAttribute('data-w-rand'));
+      const w = workerConfigs.find((x) => x.id === wid);
+      if (!w) return;
+      randomizeSingleWorker(w);
+      renderWorkerListUi();
+      updateEvolutionHeaderUi();
+    });
+  });
+}
+
+function updateWorkerStatDom(w) {
+  const stat = document.querySelector(`[data-w-stat="${w.id}"]`);
+  if (stat) {
+    stat.textContent = `${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}`;
+  }
+  const card = document.querySelector(`.worker-card[data-wid="${w.id}"]`);
+  if (card) card.classList.toggle('busy', w.busy);
+}
+
+function syncLiveEvolvedIntoCatalog(newestItem = null, isNewGlobalBest = false) {
+  const currentItem = catalog[activeIndex];
+  const baseCatalog = catalog.filter((c) => c.group !== '⚡ Live Evolved Elites');
+  const liveItems = [...liveEvolvedByNiche.values()]
+    .sort((a, b) => (b.record.score || 0) - (a.record.score || 0))
+    .slice(0, 24);
+  catalog = [...liveItems, ...baseCatalog];
+  rebuildSpecimenSelect();
+
+  if (autoFocusBest && isNewGlobalBest && newestItem) {
+    const targetIdx = catalog.indexOf(newestItem);
+    if (targetIdx >= 0) {
+      loadSpecimenAt(targetIdx, { startFromSeed: false });
+      return;
+    }
+  }
+
+  const preservedIdx = currentItem ? catalog.indexOf(currentItem) : 0;
+  activeIndex = preservedIdx >= 0 ? preservedIdx : 0;
+  document.getElementById('specimen-select').value = String(activeIndex);
+}
+
+function getOrCreateEvolveWorker(w) {
+  let handle = evolveWorkerHandles.get(w.id);
+  if (handle) return handle;
+  handle = new Worker(new URL('./beautyBreedWorker.js', import.meta.url), { type: 'module' });
+  handle.onmessage = (ev) => handleEvolutionWorkerMessage(w, ev.data);
+  evolveWorkerHandles.set(w.id, handle);
+  return handle;
+}
+
+function handleEvolutionWorkerMessage(w, msg) {
+  w.busy = false;
+  w.evals++;
+  w.lastMs = msg.durationMs || 0;
+  evoTotalEvals++;
+
+  if (!msg.earlyRejected && msg.mature) {
+    const score = Number(msg.score || 0);
+    if (score > w.bestScore) w.bestScore = score;
+    const nicheKey = msg.mature.niche?.key || '0-0-0';
+    const prevLive = liveEvolvedByNiche.get(nicheKey);
+    const isUpgrade = !prevLive || score > (prevLive.record.score || 0);
+
+    if (isUpgrade && score >= 0.15) {
+      w.upgrades++;
+      evoTotalUpgrades++;
+      const isNewGlobalBest = score > evoBestScore;
+      if (isNewGlobalBest) evoBestScore = score;
+
+      const wNum = workerConfigs.indexOf(w) + 1;
+      const d = msg.mature.diagnostics || {};
+      const rec = {
+        id: `live_w${wNum}_${nicheKey}_${evoTotalEvals}`,
+        generation: evoTotalEvals,
+        origin: `W${wNum}:${msg.origin}`,
+        score,
+        nicheKey,
+        nicheLabel: msg.mature.niche?.label || 'Live Evolved',
+        genotypeHex: msg.genotypeHex,
+        context: msg.context,
+        diagnostics: d,
+        ontogenyTrace: msg.ontogenyTrace,
+      };
+      const item = {
+        group: '⚡ Live Evolved Elites',
+        optionLabel: `⚡ W${wNum} [F=${score.toFixed(2)}] ${rec.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
+        title: `Live Evolved (W${wNum} · ${msg.origin} · Age ${msg.climaxAge})`,
+        subtitle: rec.nicheLabel,
+        record: rec,
+        isBaseline: false,
+      };
+      liveEvolvedByNiche.set(nicheKey, item);
+      syncLiveEvolvedIntoCatalog(item, isNewGlobalBest);
+    }
+  }
+
+  updateWorkerStatDom(w);
+  updateEvolutionHeaderUi();
+
+  if (evolutionRunning && w.enabled && workerConfigs.includes(w)) {
+    dispatchEvolutionJob(w);
+  }
+}
+
+function dispatchEvolutionJob(w) {
+  if (!evolutionRunning || !w.enabled || w.busy) return;
+  const handle = getOrCreateEvolveWorker(w);
+  const parents = pickEliteRecordForWorker(w);
+  const selCfg = resolveWorkerSelectionConfig(w);
+  w.busy = true;
+  updateWorkerStatDom(w);
+
+  handle.postMessage({
+    mode: 'evolve',
+    jobId: evoJobSeq++,
+    workerIndex: w.id,
+    parentHex: parents.parentHex,
+    mateHex: parents.mateHex,
+    context: parents.context,
+    selectionConfig: selCfg,
+    parentSource: w.parentSource,
+    stride: w.stride,
+    traitLock: w.traitLock,
+    climaxAge: w.climaxAge,
+    chemMutRate: w.chemMutRate,
+    earlyReject: true,
+    seed: Date.now() ^ (w.id * 2654435761) ^ (evoJobSeq * 1013904223),
+  });
+}
+
+function setEvolutionRunning(nextRunning) {
+  evolutionRunning = Boolean(nextRunning);
+  if (evolutionRunning) {
+    for (const w of workerConfigs) {
+      if (w.enabled && !w.busy) dispatchEvolutionJob(w);
+    }
+  } else {
+    for (const [wid, handle] of evolveWorkerHandles.entries()) {
+      handle.terminate();
+      evolveWorkerHandles.delete(wid);
+    }
+    for (const w of workerConfigs) {
+      w.busy = false;
+      updateWorkerStatDom(w);
+    }
+  }
+  updateEvolutionHeaderUi();
+}
+
+document.getElementById('btn-evolve-stage').addEventListener('click', () => {
+  setEvolutionRunning(!evolutionRunning);
+});
+document.getElementById('btn-evolve-toggle').addEventListener('click', () => {
+  setEvolutionRunning(!evolutionRunning);
+});
+
+document.getElementById('btn-rand-workers').addEventListener('click', () => {
+  for (const w of workerConfigs) randomizeSingleWorker(w);
+  renderWorkerListUi();
+  updateEvolutionHeaderUi();
+});
+
+document.getElementById('btn-worker-add').addEventListener('click', () => {
+  if (workerConfigs.length >= 8) return;
+  const w = makeWorkerSpec();
+  randomizeSingleWorker(w);
+  workerConfigs.push(w);
+  renderWorkerListUi();
+  updateEvolutionHeaderUi();
+  if (evolutionRunning && w.enabled) dispatchEvolutionJob(w);
+});
+
+document.getElementById('btn-worker-del').addEventListener('click', () => {
+  if (workerConfigs.length <= 1) return;
+  const removed = workerConfigs.pop();
+  const handle = evolveWorkerHandles.get(removed.id);
+  if (handle) {
+    handle.terminate();
+    evolveWorkerHandles.delete(removed.id);
+  }
+  renderWorkerListUi();
+  updateEvolutionHeaderUi();
+});
+
+document.getElementById('chk-autofocus-best').addEventListener('change', (e) => {
+  autoFocusBest = e.currentTarget.checked;
+});
+
+document.getElementById('btn-export-live').addEventListener('click', () => {
+  const elites = [...liveEvolvedByNiche.values()]
+    .map((x) => x.record)
+    .sort((a, b) => (b.score || 0) - (a.score || 0));
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    selectionConfig: activeSelectionConfig,
+    workerConfigs: workerConfigs.map(({ busy, ...rest }) => rest),
+    stats: { evoTotalEvals, evoTotalUpgrades, evoBestScore },
+    liveElites: elites,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `edenica-live-evolution-${Date.now()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 document.getElementById('preset-select').addEventListener('change', (e) => {
   activeSelectionConfig = buildPresetSelectionConfig(e.target.value);
   const cps = activeSelectionConfig.ontogeny?.checkpoints;
@@ -1221,6 +1661,8 @@ async function boot() {
 
   rebuildSpecimenSelect();
   syncJsonEditorText();
+  renderWorkerListUi();
+  updateEvolutionHeaderUi();
   loadSpecimenAt(0, { startFromSeed: false });
 }
 

@@ -17,6 +17,7 @@ import {
   indexEvaluatedTreeById,
   listRegisteredCriteria,
   normalizeSelectionConfig,
+  randomizeSelectionConfig,
   registerSelectionCriterion,
   SELECTION_PRESET_IDS,
 } from './selectionCriteriaConfig.js';
@@ -30,6 +31,7 @@ export {
   indexEvaluatedTreeById,
   listRegisteredCriteria,
   normalizeSelectionConfig,
+  randomizeSelectionConfig,
   registerSelectionCriterion,
   SELECTION_PRESET_IDS,
 };

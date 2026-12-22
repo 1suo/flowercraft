@@ -1,4 +1,4 @@
-import { clamp, clamp01 } from './determinism.js';
+import { clamp, clamp01, DeterministicRng } from './determinism.js';
 
 /**
  * Expandable Registry of Atomic Coordinate-Free Botanical Selection Criteria.
@@ -891,6 +891,41 @@ export const SELECTION_PRESET_IDS = Object.freeze([
   'orchid-venation-ribbon',
   'fenestrated-apoptotic-crown',
 ]);
+
+export function randomizeSelectionConfig(baseConfig = null, seed = Date.now()) {
+  const rng = new DeterministicRng(`rand-select-cfg:${seed}`);
+  const cfg = cloneSelectionConfig(normalizeSelectionConfig(baseConfig || DEFAULT_SELECTION_CONFIG));
+  cfg.id = 'randomized';
+  cfg.title = `Randomized Mix #${String(Math.abs(seed) % 10000).padStart(4, '0')}`;
+  cfg.description = 'Randomized nested criteria weights, sub-group modes, and enabled leaves with foundation gate preserved.';
+
+  const objectiveModes = ['weighted-mean', 'weighted-mean', 'weighted-mean', 'geometric-mean', 'harmonic-mean'];
+
+  function walk(node, depth) {
+    if (!node) return;
+    const isGate = node.role === 'gate' || node.id === 'group_foundation_gate';
+    if (!isGate && depth >= 1) {
+      node.weight = Number(rng.range(0.08, 1.0).toFixed(2));
+      if (!Array.isArray(node.children)) {
+        node.enabled = rng.chance(0.84);
+      } else {
+        node.enabled = rng.chance(0.92);
+        node.mode = rng.pick(objectiveModes);
+      }
+    }
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) walk(ch, depth + 1);
+      // Guarantee at least one non-gate child remains enabled in every active group
+      const nonGates = node.children.filter((c) => c.role !== 'gate');
+      if (nonGates.length > 0 && !nonGates.some((c) => c.enabled !== false)) {
+        rng.pick(nonGates).enabled = true;
+      }
+    }
+  }
+
+  walk(cfg.criteriaTree, 0);
+  return cfg;
+}
 
 export function normalizeSelectionConfig(input) {
   if (!input) return DEFAULT_SELECTION_CONFIG;
