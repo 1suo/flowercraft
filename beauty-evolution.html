@@ -192,10 +192,27 @@
       color: var(--muted);
       font-variant-numeric: tabular-nums;
     }
-    .worker-controls {
+    .shared-evo-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 4px;
+    }
+    @media (max-width: 1180px) {
+      .shared-evo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .worker-crit-row {
+      display: grid;
+      grid-template-columns: 146px 1fr;
+      align-items: center;
+      gap: 6px;
+    }
+    .worker-crit-summary {
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .worker-sel {
       width: 100%;
@@ -564,7 +581,9 @@
             <option value="coiled-bonsai-gem">Preset: Coiled Bonsai &amp; Gem Nodes</option>
             <option value="orchid-venation-ribbon">Preset: Veined Dual-Blade Orchid</option>
             <option value="fenestrated-apoptotic-crown">Preset: Apoptotic Sculpted Crown</option>
+            <option value="randomized">Preset: Randomized Criteria Mix</option>
           </select>
+          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize active nested criteria weights and modes">🎲</button>
           <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Config JSON</button>
         </div>
 
@@ -594,11 +613,11 @@
         <div class="panel-head">
           <div>
             <h2 class="panel-title">Evolution Workers</h2>
-            <div id="evo-status" class="panel-sub">Idle · 4 heterogeneous workers ready</div>
+            <div id="evo-status" class="panel-sub">Idle · 4 workers with independent criteria</div>
           </div>
           <div style="display:flex; gap:5px;">
             <button id="btn-evolve-toggle" class="btn primary" type="button" style="padding:4px 10px; font-size:11.5px;">Start Evolve</button>
-            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize every worker's criteria preset/weights, mutation stride, source, lock, age, and chemistry rate">Randomize</button>
+            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize each worker's nested selection criteria">Randomize Criteria</button>
           </div>
         </div>
         <div class="evo-toolbar">
@@ -609,6 +628,36 @@
             Auto-focus best
           </label>
           <button id="btn-export-live" class="btn" type="button" style="margin-left:auto; padding:3px 8px; font-size:11px;" title="Download live evolved archive JSON">Export JSON</button>
+        </div>
+        <div class="shared-evo-grid" title="Common evolution settings shared across all workers">
+          <select id="evo-shared-source" class="worker-sel" title="Parent source (common to all workers)">
+            <option value="elites" selected>Src: Elites</option>
+            <option value="current">Src: Current</option>
+            <option value="crossover">Src: Crossover</option>
+            <option value="immigrant">Src: Immigrant</option>
+          </select>
+          <select id="evo-shared-stride" class="worker-sel" title="Mutation stride (common to all workers)">
+            <option value="refine">Mut: Refine</option>
+            <option value="explore" selected>Mut: Explore</option>
+            <option value="wild">Mut: Wild</option>
+            <option value="immigrant">Mut: Fresh Seed</option>
+          </select>
+          <select id="evo-shared-lock" class="worker-sel" title="Trait lock (common to all workers)">
+            <option value="free" selected>Lock: Free</option>
+            <option value="lock-shape">Color Polish</option>
+            <option value="lock-color">Morph Polish</option>
+          </select>
+          <select id="evo-shared-age" class="worker-sel" title="Evaluation age (common to all workers)">
+            <option value="185">Age 185 (Fast)</option>
+            <option value="330" selected>Age 330 (Macro)</option>
+            <option value="560">Age 560 (Climax)</option>
+          </select>
+          <select id="evo-shared-chem" class="worker-sel" title="Spring chemistry mutation rate (common to all workers)">
+            <option value="0">Chem 0%</option>
+            <option value="0.25" selected>Chem 25%</option>
+            <option value="0.5">Chem 50%</option>
+            <option value="1">Chem 100%</option>
+          </select>
         </div>
         <div id="worker-list" class="worker-list"></div>
       </section>

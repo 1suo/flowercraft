@@ -57,6 +57,15 @@ const liveEvolvedByNiche = new Map(); // nicheKey -> catalog item
 const evolveWorkerHandles = new Map(); // workerId -> Worker
 let nextWorkerId = 1;
 
+// Common evolution settings shared across all workers
+const sharedEvoSettings = {
+  parentSource: 'elites', // 'elites' | 'current' | 'crossover' | 'immigrant'
+  stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
+  traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
+  climaxAge: 330, // 185 | 330 | 560
+  chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
+};
+
 function makeWorkerSpec(overrides = {}) {
   const id = nextWorkerId++;
   return {
@@ -65,11 +74,6 @@ function makeWorkerSpec(overrides = {}) {
     busy: false,
     preset: 'active-ui', // 'active-ui' | presetId | 'randomized'
     customConfig: null,
-    parentSource: 'elites', // 'elites' | 'current' | 'crossover' | 'immigrant'
-    stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
-    traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
-    climaxAge: 330, // 185 | 330 | 560
-    chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
     evals: 0,
     upgrades: 0,
     bestScore: 0,
@@ -79,17 +83,12 @@ function makeWorkerSpec(overrides = {}) {
 }
 
 const workerConfigs = [
-  makeWorkerSpec({ preset: 'active-ui', parentSource: 'current', stride: 'refine', traitLock: 'free', climaxAge: 330, chemMutRate: 0.25 }),
-  makeWorkerSpec({ preset: 'coiled-bonsai-gem', parentSource: 'crossover', stride: 'explore', traitLock: 'lock-color', climaxAge: 560, chemMutRate: 0.25 }),
-  makeWorkerSpec({ preset: 'orchid-venation-ribbon', parentSource: 'elites', stride: 'explore', traitLock: 'lock-shape', climaxAge: 330, chemMutRate: 0.5 }),
+  makeWorkerSpec({ preset: 'active-ui' }),
+  makeWorkerSpec({ preset: 'coiled-bonsai-gem' }),
+  makeWorkerSpec({ preset: 'orchid-venation-ribbon' }),
   makeWorkerSpec({
     preset: 'randomized',
     customConfig: randomizeSelectionConfig(activeSelectionConfig, 20261222),
-    parentSource: 'immigrant',
-    stride: 'wild',
-    traitLock: 'free',
-    climaxAge: 185,
-    chemMutRate: 1.0,
   }),
 ];
 
@@ -1139,50 +1138,50 @@ const WORKER_PRESETS = [
   ['randomized', 'Random Mix 🎲'],
 ];
 
-const WORKER_SOURCES = [
-  ['elites', 'Src: Elites'],
-  ['current', 'Src: Current'],
-  ['crossover', 'Src: Crossover'],
-  ['immigrant', 'Src: Immigrant'],
-];
+const SHORT_CRITERION_NAMES = {
+  'territories.gene_compartmentalization': 'Terr',
+  'territories.biomechanic_counterpoise': 'Arch',
+  'blades.dual_surface_anisotropy': 'Blades',
+  'blades.helical_chirality': 'Helix',
+  'architecture.multi_chamber_rhythm': 'Chamb',
+  'architecture.spatulate_hierarchy': 'Organs',
+  'patterning.gaussian_folding': 'Fold',
+  'patterning.vascular_venation': 'Veins',
+  'patterning.focal_gem_ocelli': 'Gems',
+  'patterning.motif_symmetry': 'Sym',
+  'patterning.multi_zone_chromatics': 'Chroma',
+  'patterning.pollinator_salience': 'Pollen',
+  'remodeling.apoptotic_and_t1_sculpting': 'Apopt',
+  'ontogeny.multi_stage_metamorphosis': 'Meta',
+  'ontogeny.climax_self_arrest': 'Arrest',
+};
 
-const WORKER_STRIDES = [
-  ['refine', 'Mut: Refine'],
-  ['explore', 'Mut: Explore'],
-  ['wild', 'Mut: Wild'],
-  ['immigrant', 'Mut: Fresh Seed'],
-];
+function summarizeWorkerCriteria(cfg) {
+  const leaves = [];
+  function walk(node, pathW) {
+    if (!node || node.enabled === false || node.role === 'gate' || node.id === 'group_foundation_gate') return;
+    if (!Array.isArray(node.children)) {
+      const cid = node.criterion || node.id;
+      const effW = pathW * (Number(node.weight) || 0);
+      if (effW > 0 && SHORT_CRITERION_NAMES[cid]) {
+        leaves.push([SHORT_CRITERION_NAMES[cid], effW]);
+      }
+      return;
+    }
+    const activeCh = node.children.filter((c) => c.enabled !== false && c.role !== 'gate' && (Number(c.weight) || 0) > 0);
+    const wSum = activeCh.reduce((s, c) => s + (Number(c.weight) || 0), 0) || 1;
+    for (const ch of activeCh) {
+      walk(ch, pathW * ((Number(ch.weight) || 0) / wSum));
+    }
+  }
+  walk(cfg?.criteriaTree, 1.0);
+  leaves.sort((a, b) => b[1] - a[1]);
+  return leaves.slice(0, 3).map(([name, w]) => `${name} ${Math.round(w * 100)}%`).join(' · ') || 'Custom criteria';
+}
 
-const WORKER_LOCKS = [
-  ['free', 'Lock: Free'],
-  ['lock-shape', 'Color Polish'],
-  ['lock-color', 'Morph Polish'],
-];
-
-const WORKER_AGES = [
-  [185, 'Age 185 (Fast)'],
-  [330, 'Age 330 (Macro)'],
-  [560, 'Age 560 (Climax)'],
-];
-
-const WORKER_CHEMS = [
-  [0, 'Chem 0%'],
-  [0.25, 'Chem 25%'],
-  [0.5, 'Chem 50%'],
-  [1, 'Chem 100%'],
-];
-
-function randomizeSingleWorker(w) {
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)][0];
-  w.preset = pick(WORKER_PRESETS);
-  w.customConfig = w.preset === 'randomized'
-    ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
-    : null;
-  w.parentSource = pick(WORKER_SOURCES);
-  w.stride = w.parentSource === 'immigrant' ? 'wild' : pick(WORKER_STRIDES.slice(0, 3));
-  w.traitLock = pick(WORKER_LOCKS);
-  w.climaxAge = Number(pick(WORKER_AGES));
-  w.chemMutRate = Number(pick(WORKER_CHEMS));
+function randomizeWorkerCriteria(w) {
+  w.preset = 'randomized';
+  w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
 }
 
 function resolveWorkerSelectionConfig(w) {
@@ -1196,10 +1195,10 @@ function resolveWorkerSelectionConfig(w) {
   return buildPresetSelectionConfig(w.preset);
 }
 
-function pickEliteRecordForWorker(w) {
+function pickEliteRecordForWorker() {
   const pool = catalog.filter((c) => !c.isBaseline && c.record?.genotypeHex);
   const currentItem = catalog[activeIndex];
-  if (w.parentSource === 'current' && currentItem?.record?.genotypeHex) {
+  if (sharedEvoSettings.parentSource === 'current' && currentItem?.record?.genotypeHex) {
     return {
       parentHex: currentItem.record.genotypeHex,
       mateHex: pool.length ? pool[Math.floor(Math.random() * pool.length)].record.genotypeHex : null,
@@ -1213,7 +1212,6 @@ function pickEliteRecordForWorker(w) {
       context: toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[Math.floor(Math.random() * BABYLON_AQUEDUCT_PRESETS.length)]),
     };
   }
-  // 3-way tournament pick from archive + live evolved elites
   const pickOne = () => {
     const a = pool[Math.floor(Math.random() * pool.length)];
     const b = pool[Math.floor(Math.random() * pool.length)];
@@ -1265,26 +1263,28 @@ function renderOptionsHtml(pairs, selectedVal) {
 function renderWorkerListUi() {
   const listEl = document.getElementById('worker-list');
   if (!listEl) return;
-  listEl.innerHTML = workerConfigs.map((w, idx) => `
-    <div class="worker-card ${w.busy ? 'busy' : ''}" data-wid="${w.id}">
-      <div class="worker-head">
-        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
-          <input type="checkbox" data-w-field="enabled" data-wid="${w.id}" ${w.enabled ? 'checked' : ''} />
-          <span>W${idx + 1}${w.busy ? ' ●' : ''}</span>
-        </label>
-        <span class="worker-stat" data-w-stat="${w.id}">${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}</span>
-        <button class="btn" type="button" data-w-rand="${w.id}" style="padding:1px 6px; font-size:10.5px;" title="Randomize W${idx + 1} settings & criteria">🎲</button>
+  listEl.innerHTML = workerConfigs.map((w, idx) => {
+    const summary = summarizeWorkerCriteria(resolveWorkerSelectionConfig(w));
+    return `
+      <div class="worker-card ${w.busy ? 'busy' : ''}" data-wid="${w.id}">
+        <div class="worker-head">
+          <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" data-w-field="enabled" data-wid="${w.id}" ${w.enabled ? 'checked' : ''} />
+            <span>W${idx + 1}${w.busy ? ' ●' : ''}</span>
+          </label>
+          <span class="worker-stat" data-w-stat="${w.id}">${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}</span>
+          <div style="display:flex; gap:4px;">
+            <button class="btn" type="button" data-w-inspect="${w.id}" style="padding:1px 6px; font-size:10px;" title="Load W${idx + 1}'s criteria into the editor above">View</button>
+            <button class="btn" type="button" data-w-rand="${w.id}" style="padding:1px 6px; font-size:10.5px;" title="Randomize W${idx + 1}'s nested criteria">🎲</button>
+          </div>
+        </div>
+        <div class="worker-crit-row">
+          <select class="worker-sel" data-w-field="preset" data-wid="${w.id}" title="Selection criteria for W${idx + 1}">${renderOptionsHtml(WORKER_PRESETS, w.preset)}</select>
+          <span class="worker-crit-summary" title="${summary}">${summary}</span>
+        </div>
       </div>
-      <div class="worker-controls">
-        <select class="worker-sel" data-w-field="preset" data-wid="${w.id}" title="Selection criteria for W${idx + 1}">${renderOptionsHtml(WORKER_PRESETS, w.preset)}</select>
-        <select class="worker-sel" data-w-field="parentSource" data-wid="${w.id}" title="Parent source for W${idx + 1}">${renderOptionsHtml(WORKER_SOURCES, w.parentSource)}</select>
-        <select class="worker-sel" data-w-field="stride" data-wid="${w.id}" title="Mutation stride for W${idx + 1}">${renderOptionsHtml(WORKER_STRIDES, w.stride)}</select>
-        <select class="worker-sel" data-w-field="traitLock" data-wid="${w.id}" title="Trait lock for W${idx + 1}">${renderOptionsHtml(WORKER_LOCKS, w.traitLock)}</select>
-        <select class="worker-sel" data-w-field="climaxAge" data-wid="${w.id}" title="Evaluation age for W${idx + 1}">${renderOptionsHtml(WORKER_AGES, w.climaxAge)}</select>
-        <select class="worker-sel" data-w-field="chemMutRate" data-wid="${w.id}" title="Spring chemistry mutation probability for W${idx + 1}">${renderOptionsHtml(WORKER_CHEMS, w.chemMutRate)}</select>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
   listEl.querySelectorAll('[data-w-field]').forEach((el) => {
     el.addEventListener('change', (e) => {
@@ -1295,15 +1295,12 @@ function renderWorkerListUi() {
       if (field === 'enabled') {
         w.enabled = e.currentTarget.checked;
         if (evolutionRunning && w.enabled && !w.busy) dispatchEvolutionJob(w);
-      } else if (field === 'climaxAge' || field === 'chemMutRate') {
-        w[field] = Number(e.currentTarget.value);
-      } else {
-        w[field] = e.currentTarget.value;
-        if (field === 'preset') {
-          w.customConfig = w.preset === 'randomized'
-            ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
-            : null;
-        }
+      } else if (field === 'preset') {
+        w.preset = e.currentTarget.value;
+        w.customConfig = w.preset === 'randomized'
+          ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
+          : null;
+        renderWorkerListUi();
       }
       updateEvolutionHeaderUi();
     });
@@ -1314,9 +1311,23 @@ function renderWorkerListUi() {
       const wid = Number(e.currentTarget.getAttribute('data-w-rand'));
       const w = workerConfigs.find((x) => x.id === wid);
       if (!w) return;
-      randomizeSingleWorker(w);
+      randomizeWorkerCriteria(w);
       renderWorkerListUi();
       updateEvolutionHeaderUi();
+    });
+  });
+
+  listEl.querySelectorAll('[data-w-inspect]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const wid = Number(e.currentTarget.getAttribute('data-w-inspect'));
+      const w = workerConfigs.find((x) => x.id === wid);
+      if (!w) return;
+      activeSelectionConfig = resolveWorkerSelectionConfig(w);
+      const presetSel = document.getElementById('preset-select');
+      if (presetSel) presetSel.value = activeSelectionConfig.id || 'randomized';
+      configRevision++;
+      syncJsonEditorText();
+      refreshSidebarTelemetry(true);
     });
   });
 }
@@ -1418,7 +1429,7 @@ function handleEvolutionWorkerMessage(w, msg) {
 function dispatchEvolutionJob(w) {
   if (!evolutionRunning || !w.enabled || w.busy) return;
   const handle = getOrCreateEvolveWorker(w);
-  const parents = pickEliteRecordForWorker(w);
+  const parents = pickEliteRecordForWorker();
   const selCfg = resolveWorkerSelectionConfig(w);
   w.busy = true;
   updateWorkerStatDom(w);
@@ -1431,11 +1442,11 @@ function dispatchEvolutionJob(w) {
     mateHex: parents.mateHex,
     context: parents.context,
     selectionConfig: selCfg,
-    parentSource: w.parentSource,
-    stride: w.stride,
-    traitLock: w.traitLock,
-    climaxAge: w.climaxAge,
-    chemMutRate: w.chemMutRate,
+    parentSource: sharedEvoSettings.parentSource,
+    stride: sharedEvoSettings.stride,
+    traitLock: sharedEvoSettings.traitLock,
+    climaxAge: sharedEvoSettings.climaxAge,
+    chemMutRate: sharedEvoSettings.chemMutRate,
     earlyReject: true,
     seed: Date.now() ^ (w.id * 2654435761) ^ (evoJobSeq * 1013904223),
   });
@@ -1468,7 +1479,7 @@ document.getElementById('btn-evolve-toggle').addEventListener('click', () => {
 });
 
 document.getElementById('btn-rand-workers').addEventListener('click', () => {
-  for (const w of workerConfigs) randomizeSingleWorker(w);
+  for (const w of workerConfigs) randomizeWorkerCriteria(w);
   renderWorkerListUi();
   updateEvolutionHeaderUi();
 });
@@ -1476,11 +1487,37 @@ document.getElementById('btn-rand-workers').addEventListener('click', () => {
 document.getElementById('btn-worker-add').addEventListener('click', () => {
   if (workerConfigs.length >= 8) return;
   const w = makeWorkerSpec();
-  randomizeSingleWorker(w);
+  randomizeWorkerCriteria(w);
   workerConfigs.push(w);
   renderWorkerListUi();
   updateEvolutionHeaderUi();
   if (evolutionRunning && w.enabled) dispatchEvolutionJob(w);
+});
+
+document.getElementById('evo-shared-source').addEventListener('change', (e) => {
+  sharedEvoSettings.parentSource = e.currentTarget.value;
+});
+document.getElementById('evo-shared-stride').addEventListener('change', (e) => {
+  sharedEvoSettings.stride = e.currentTarget.value;
+});
+document.getElementById('evo-shared-lock').addEventListener('change', (e) => {
+  sharedEvoSettings.traitLock = e.currentTarget.value;
+});
+document.getElementById('evo-shared-age').addEventListener('change', (e) => {
+  sharedEvoSettings.climaxAge = Number(e.currentTarget.value);
+});
+document.getElementById('evo-shared-chem').addEventListener('change', (e) => {
+  sharedEvoSettings.chemMutRate = Number(e.currentTarget.value);
+});
+
+document.getElementById('btn-rand-active-criteria').addEventListener('click', () => {
+  activeSelectionConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
+  const presetSel = document.getElementById('preset-select');
+  if (presetSel) presetSel.value = 'randomized';
+  configRevision++;
+  syncJsonEditorText();
+  refreshSidebarTelemetry(true);
+  renderWorkerListUi();
 });
 
 document.getElementById('btn-worker-del').addEventListener('click', () => {
@@ -1506,6 +1543,7 @@ document.getElementById('btn-export-live').addEventListener('click', () => {
   const payload = {
     exportedAt: new Date().toISOString(),
     selectionConfig: activeSelectionConfig,
+    sharedEvoSettings: { ...sharedEvoSettings },
     workerConfigs: workerConfigs.map(({ busy, ...rest }) => rest),
     stats: { evoTotalEvals, evoTotalUpgrades, evoBestScore },
     liveElites: elites,
@@ -1520,7 +1558,10 @@ document.getElementById('btn-export-live').addEventListener('click', () => {
 });
 
 document.getElementById('preset-select').addEventListener('change', (e) => {
-  activeSelectionConfig = buildPresetSelectionConfig(e.target.value);
+  const val = e.target.value;
+  activeSelectionConfig = val === 'randomized'
+    ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
+    : buildPresetSelectionConfig(val);
   const cps = activeSelectionConfig.ontogeny?.checkpoints;
   if (Array.isArray(cps) && cps.length) {
     matureAgeTarget = cps[cps.length - 1];
@@ -1529,6 +1570,7 @@ document.getElementById('preset-select').addEventListener('change', (e) => {
   configRevision++;
   syncJsonEditorText();
   refreshSidebarTelemetry(true);
+  renderWorkerListUi();
 });
 
 document.getElementById('btn-toggle-json').addEventListener('click', (e) => {
