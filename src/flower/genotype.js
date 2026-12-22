@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { clamp, DeterministicRng } from './determinism.js';
-import { codeToOpcode, compileGeneContract, OPCODE_TABLE, opcodeToCode } from './genevm.js';
+import { attachCompiledGeneTable, codeToOpcode, compileGeneContract, OPCODE_TABLE, opcodeToCode } from './genevm.js';
 
 export { compileGeneContract };
 
@@ -99,7 +99,9 @@ export class Genotype {
 
   getCompiledContracts() {
     if (!this._compiled) {
-      this._compiled = this.genes.map((gene, idx) => compileGeneContract(gene, idx));
+      this._compiled = attachCompiledGeneTable(
+        this.genes.map((gene, idx) => compileGeneContract(gene, idx)),
+      );
     }
     return this._compiled;
   }

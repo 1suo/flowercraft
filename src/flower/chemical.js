@@ -30,6 +30,16 @@ export const ELEMENTS = Object.freeze({
   29: { z: 29, symbol: 'Cu', valence: 4, en: 1.90, mass: 64, alpha: -0.55, beta: 0.88, metal: true  },
 });
 
+const MODE_TO_CODE = Object.freeze({
+  condense: 1,
+  cyclize: 2,
+  chelate: 3,
+  cleave: 4,
+  exchange: 5,
+  reduce: 6,
+  open_ring: 7,
+});
+
 const SYMBOL_TO_Z = Object.freeze(
   Object.fromEntries(Object.values(ELEMENTS).filter(el => el.z < 256).map((el) => [el.symbol, el.z])),
 );
@@ -333,6 +343,7 @@ class Registry {
     this.byStructuralKey = new Map();
     this.byId = new Map();
     this.transitionCache = new Map();
+    this.coupleCache = new Map();
     this._nextRegId = 1;
     this._finalizer = typeof FinalizationRegistry === 'function'
       ? new FinalizationRegistry(({ key, id, ref }) => {
@@ -406,12 +417,17 @@ class Registry {
     const enzyme = catalystBias && typeof catalystBias === 'object' && catalystBias.s1 ? catalystBias : null;
     const bias = enzyme ? 0 : ((Number(catalystBias) | 0) & 3);
     const isUnary = mode === 'cyclize' || mode === 'cleave' || mode === 'reduce' || mode === 'open_ring' || !chemB;
-    const idA = chemA._regId || chemA.getStructuralKey();
-    const idB = isUnary ? 0 : (chemB._regId || chemB.getStructuralKey());
-    const catKey = enzyme ? `E${enzyme.key}` : bias;
-    const cacheKey = `${mode}|${catKey}|${idA}|${idB}`;
-    if (this.transitionCache.has(cacheKey)) {
-      return this.transitionCache.get(cacheKey);
+    const idA = chemA._regId || (chemA._regId = this._nextRegId++);
+    const idB = isUnary ? 0 : (chemB._regId || (chemB._regId = this._nextRegId++));
+    const modeCode = MODE_TO_CODE[mode] || 1;
+    const catId = enzyme ? (enzyme.id || 0) : bias;
+    const useIntKey = idA < 262144 && idB < 262144 && (enzyme ? catId > 0 && catId < 16384 : true);
+    const cacheKey = useIntKey
+      ? (((modeCode * 16384 + catId) * 262144 + idA) * 262144 + idB)
+      : `${modeCode}|${enzyme ? (enzyme.cisSig ?? enzyme.key) : bias}|${idA}|${idB}`;
+    const cached = this.transitionCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
     }
 
     let result = null;
@@ -429,14 +445,24 @@ class Registry {
 
     if (result) {
       // A graph state function makes reverse edits cancel, regardless of catalyst.
-      const binding = molecule => molecule.edges.reduce((sum, { a, b, order }) => {
-        const left = elementInfo(molecule.nodes[a].type);
-        const right = elementInfo(molecule.nodes[b].type);
-        const separation = (left.radius ?? 1) + (right.radius ?? 1);
-        return sum + 0.1 * order * (1 + Math.abs(left.en - right.en)) / separation;
-      }, 0);
-      result.energyDelta = result.products.reduce((sum, p) => sum + binding(p), 0)
-        - binding(chemA) - (isUnary ? 0 : binding(chemB));
+      const binding = (molecule) => {
+        if (molecule._bindingEnergy !== undefined) return molecule._bindingEnergy;
+        let sum = 0;
+        const nodes = molecule.nodes;
+        const edges = molecule.edges;
+        for (let i = 0; i < edges.length; i++) {
+          const e = edges[i];
+          const left = elementInfo(nodes[e.a].type);
+          const right = elementInfo(nodes[e.b].type);
+          const separation = (left.radius ?? 1) + (right.radius ?? 1);
+          sum += 0.1 * e.order * (1 + Math.abs(left.en - right.en)) / separation;
+        }
+        molecule._bindingEnergy = sum;
+        return sum;
+      };
+      let prodEnergy = 0;
+      for (let i = 0; i < result.products.length; i++) prodEnergy += binding(result.products[i]);
+      result.energyDelta = prodEnergy - binding(chemA) - (isUnary ? 0 : binding(chemB));
     }
     return this._cacheTransition(cacheKey, result);
   }
@@ -449,38 +475,54 @@ class Registry {
     const n = chem.nodes.length;
     if (n < 2) return null;
 
-    const edgeLookup = new Map();
-    for (let idx = 0; idx < chem.edges.length; idx++) {
-      const e = chem.edges[idx];
-      edgeLookup.set(`${e.a}:${e.b}`, idx);
+    let edgeLookup = chem._edgeIdxByPair;
+    if (!edgeLookup) {
+      edgeLookup = new Map();
+      for (let idx = 0; idx < chem.edges.length; idx++) {
+        const e = chem.edges[idx];
+        edgeLookup.set((e.a << 8) | e.b, idx);
+      }
+      chem._edgeIdxByPair = edgeLookup;
     }
 
     // When an enzymatic active site is supplied, ring closures and pi-upgrades compete uniformly by (S1, S2) affinity!
     if (enzyme && chem.freeSites.length >= 2) {
       let bestScore = -Infinity;
-      let bestEdit = null;
+      let bestLo = -1;
+      let bestHi = -1;
+      let bestEIdx = undefined;
       for (let i = 0; i < chem.freeSites.length; i++) {
         for (let j = i + 1; j < chem.freeSites.length; j++) {
           const u = chem.freeSites[i];
           const v = chem.freeSites[j];
           if (chem.nodes[u].type === 1 || chem.nodes[v].type === 1) continue;
-          const lo = Math.min(u, v);
-          const hi = Math.max(u, v);
-          const eIdx = edgeLookup.get(`${lo}:${hi}`);
+          const lo = u < v ? u : v;
+          const hi = u < v ? v : u;
+          const eIdx = edgeLookup.get((lo << 8) | hi);
           if (eIdx !== undefined && chem.edges[eIdx].order >= 3) continue;
           if (eIdx === undefined && n < 3) continue;
           const score = this._pairAffinity(chem, lo, chem, hi, enzyme);
           if (score > bestScore) {
             bestScore = score;
-            bestEdit = { lo, hi, eIdx };
+            bestLo = lo;
+            bestHi = hi;
+            bestEIdx = eIdx;
           }
         }
       }
-      if (bestEdit) {
-        const nextEdges = bestEdit.eIdx === undefined
-          ? [...chem.edges, { a: bestEdit.lo, b: bestEdit.hi, order: 1 }]
-          : chem.edges.map((e, i) => (i === bestEdit.eIdx ? { ...e, order: e.order + 1 } : e));
-        return { products: [this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }))] };
+      if (bestLo >= 0) {
+        const pairCode = (bestLo << 8) | bestHi;
+        let cycCache = chem._cyclizeCache;
+        if (!cycCache) cycCache = chem._cyclizeCache = new Map();
+        let prod = cycCache.get(pairCode);
+        if (!prod) {
+          const nextEdges = bestEIdx === undefined
+            ? [...chem.edges, { a: bestLo, b: bestHi, order: 1 }]
+            : chem.edges.map((e, i) => (i === bestEIdx ? { ...e, order: e.order + 1 } : e));
+          prod = this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }));
+          cycCache.set(pairCode, prod);
+        }
+        return { products: [prod] };
       }
     }
 
@@ -494,7 +536,7 @@ class Registry {
           if (chem.nodes[u].type === 1 || chem.nodes[v].type === 1) continue;
           const lo = Math.min(u, v);
           const hi = Math.max(u, v);
-          if (!edgeLookup.has(`${lo}:${hi}`)) {
+          if (!edgeLookup.has((lo << 8) | hi)) {
             const contrast = Math.abs(elementInfo(chem.nodes[lo].type).en - elementInfo(chem.nodes[hi].type).en);
             ringCandidates.push({ lo, hi, contrast, span: hi - lo });
           }
@@ -603,20 +645,40 @@ class Registry {
 
     // Active-site (S1, S2) joint site selection across open sites of chemA and chemB
     if (enzyme && chemA.freeSites.length && chemB.freeSites.length) {
-      let bestPair = null;
+      let bestU = -1;
+      let bestV = -1;
       let bestScore = -Infinity;
-      for (const u of chemA.freeSites) {
-        if (chemA.nodes[u].type === 1 && chemA.freeSites.some(idx => chemA.nodes[idx].type !== 1)) continue;
-        for (const v of chemB.freeSites) {
-          if (chemB.nodes[v].type === 1 && chemB.freeSites.some(idx => chemB.nodes[idx].type !== 1)) continue;
+      let hasHeavyA = false;
+      for (let i = 0; i < chemA.freeSites.length; i++) {
+        if (chemA.nodes[chemA.freeSites[i]].type !== 1) { hasHeavyA = true; break; }
+      }
+      let hasHeavyB = false;
+      for (let i = 0; i < chemB.freeSites.length; i++) {
+        if (chemB.nodes[chemB.freeSites[i]].type !== 1) { hasHeavyB = true; break; }
+      }
+      for (let ia = 0; ia < chemA.freeSites.length; ia++) {
+        const u = chemA.freeSites[ia];
+        if (hasHeavyA && chemA.nodes[u].type === 1) continue;
+        for (let ib = 0; ib < chemB.freeSites.length; ib++) {
+          const v = chemB.freeSites[ib];
+          if (hasHeavyB && chemB.nodes[v].type === 1) continue;
           const score = this._pairAffinity(chemA, u, chemB, v, enzyme);
           if (score > bestScore) {
             bestScore = score;
-            bestPair = [u, v];
+            bestU = u;
+            bestV = v;
           }
         }
       }
-      if (bestPair) {
+      if (bestU >= 0) {
+        const idA = chemA._regId || 0;
+        const idB = chemB._regId || 0;
+        const canIntCoupleKey = idA > 0 && idA < 262144 && idB > 0 && idB < 262144 && bestU < 32 && bestV < 32;
+        const coupleKey = canIntCoupleKey ? ((idA * 262144 + idB) * 1024 + (bestU << 5) + bestV) : null;
+        if (coupleKey !== null) {
+          const hit = this.coupleCache.get(coupleKey);
+          if (hit !== undefined) return { products: [hit] };
+        }
         const mergedNodes = [];
         for (let i = 0; i < chemA.nodes.length; i++) {
           const node = chemA.nodes[i];
@@ -630,9 +692,16 @@ class Registry {
         const mergedEdges = [
           ...chemA.edges.map(e => ({ a: e.a, b: e.b, order: e.order })),
           ...chemB.edges.map(e => ({ a: e.a + offsetB, b: e.b + offsetB, order: e.order })),
-          { a: bestPair[0], b: bestPair[1] + offsetB, order: 1 },
+          { a: bestU, b: bestV + offsetB, order: 1 },
         ];
-        return { products: [this.register(new Chemical({ nodes: mergedNodes, edges: mergedEdges }))] };
+        const prod = this.register(new Chemical({ nodes: mergedNodes, edges: mergedEdges }));
+        if (coupleKey !== null) {
+          if (this.coupleCache.size >= 8192) {
+            this.coupleCache.delete(this.coupleCache.keys().next().value);
+          }
+          this.coupleCache.set(coupleKey, prod);
+        }
+        return { products: [prod] };
       }
     }
 
@@ -729,86 +798,158 @@ class Registry {
     if (chemB) {
       const terminals = (chem) => {
         const degree = new Uint8Array(chem.nodes.length);
-        for (const { a, b } of chem.edges) {
-          degree[a]++;
-          degree[b]++;
+        const edges = chem.edges;
+        for (let i = 0; i < edges.length; i++) {
+          degree[edges[i].a]++;
+          degree[edges[i].b]++;
         }
-        return chem.edges.filter(e => e.order === 1).flatMap(e => [e.a, e.b]).filter(i => degree[i] === 1);
+        const out = [];
+        for (let i = 0; i < edges.length; i++) {
+          const e = edges[i];
+          if (e.order !== 1) continue;
+          if (degree[e.a] === 1) out.push(e.a);
+          if (degree[e.b] === 1) out.push(e.b);
+        }
+        return out;
       };
+      const sitesA = terminals(chemA);
+      const sitesB = terminals(chemB);
+      if (!sitesA.length || !sitesB.length) return null;
+
       const substitute = (chem, index, donor) => new Chemical({
         nodes: chem.nodes.map((node, i) => (i === index ? { ...donor, id: i } : node)),
         edges: chem.edges,
       });
-      const original = [chemA, chemB].map(c => c.getStructuralKey()).sort();
-      const sitesA = terminals(chemA);
-      const sitesB = terminals(chemB);
-      const validSwaps = [];
-      for (const a of sitesA) {
-        for (const b of sitesB) {
-          if (chemA.nodes[a].type === chemB.nodes[b].type && chemA.nodes[a].charge === chemB.nodes[b].charge) continue;
-          const products = [substitute(chemA, a, chemB.nodes[b]), substitute(chemB, b, chemA.nodes[a])];
-          const keys = products.map(c => c.getStructuralKey()).sort();
-          if (keys.some((key, i) => key !== original[i])) {
-            const contrast = Math.abs(elementInfo(chemA.nodes[a].type).en - elementInfo(chemB.nodes[b].type).en);
-            const score = enzyme ? this._pairAffinity(chemA, a, chemB, b, enzyme) : contrast;
-            validSwaps.push({ products, contrast, score });
-            if (!enzyme && bias === 0) {
-              return { products: products.map(c => this.register(c)) };
+      const skA = chemA.getStructuralKey();
+      const skB = chemB.getStructuralKey();
+      const orig0 = skA <= skB ? skA : skB;
+      const orig1 = skA <= skB ? skB : skA;
+      const isNonTrivial = (p0, p1) => {
+        const k0 = p0.getStructuralKey();
+        const k1 = p1.getStructuralKey();
+        const lo = k0 <= k1 ? k0 : k1;
+        const hi = k0 <= k1 ? k1 : k0;
+        return lo !== orig0 || hi !== orig1;
+      };
+
+      if (!enzyme && bias === 3) {
+        for (let ia = sitesA.length - 1; ia >= 0; ia--) {
+          const a = sitesA[ia];
+          for (let ib = sitesB.length - 1; ib >= 0; ib--) {
+            const b = sitesB[ib];
+            if (chemA.nodes[a].type === chemB.nodes[b].type && chemA.nodes[a].charge === chemB.nodes[b].charge) continue;
+            const p0 = substitute(chemA, a, chemB.nodes[b]);
+            const p1 = substitute(chemB, b, chemA.nodes[a]);
+            if (isNonTrivial(p0, p1)) {
+              return { products: [this.register(p0), this.register(p1)] };
             }
           }
         }
+        return null;
       }
-      if (validSwaps.length > 0) {
-        let pick = validSwaps[0];
-        if (enzyme) pick = validSwaps.reduce((best, s) => (s.score > best.score ? s : best));
-        else if (bias === 1) pick = validSwaps.reduce((best, s) => (s.contrast > best.contrast ? s : best));
-        else if (bias === 2) pick = validSwaps.reduce((best, s) => (s.contrast < best.contrast ? s : best));
-        else pick = validSwaps[validSwaps.length - 1];
-        return { products: pick.products.map(c => this.register(c)) };
+
+      let bestProducts = null;
+      let bestMetric = -Infinity;
+      for (let ia = 0; ia < sitesA.length; ia++) {
+        const a = sitesA[ia];
+        for (let ib = 0; ib < sitesB.length; ib++) {
+          const b = sitesB[ib];
+          if (chemA.nodes[a].type === chemB.nodes[b].type && chemA.nodes[a].charge === chemB.nodes[b].charge) continue;
+          if (!enzyme && bias === 0) {
+            const p0 = substitute(chemA, a, chemB.nodes[b]);
+            const p1 = substitute(chemB, b, chemA.nodes[a]);
+            if (isNonTrivial(p0, p1)) {
+              return { products: [this.register(p0), this.register(p1)] };
+            }
+            continue;
+          }
+          const metric = enzyme
+            ? this._pairAffinity(chemA, a, chemB, b, enzyme)
+            : (bias === 1
+              ? Math.abs(elementInfo(chemA.nodes[a].type).en - elementInfo(chemB.nodes[b].type).en)
+              : -Math.abs(elementInfo(chemA.nodes[a].type).en - elementInfo(chemB.nodes[b].type).en));
+          if (metric <= bestMetric) continue;
+          const p0 = substitute(chemA, a, chemB.nodes[b]);
+          const p1 = substitute(chemB, b, chemA.nodes[a]);
+          if (isNonTrivial(p0, p1)) {
+            bestMetric = metric;
+            bestProducts = [p0, p1];
+          }
+        }
       }
-      return null;
+      return bestProducts ? { products: [this.register(bestProducts[0]), this.register(bestProducts[1])] } : null;
     }
 
     // Intramolecular 2-bond skeletal isomerization on chemA
     const n = chemA.nodes.length;
-    if (n < 4 || chemA.edges.length < 3) return null;
-    const edgeSet = new Set(chemA.edges.map(e => `${e.a}:${e.b}`));
+    const edges = chemA.edges;
+    const m = edges.length;
+    if (n < 4 || m < 3) return null;
+    const edgeBits = new Set();
+    for (let k = 0; k < m; k++) edgeBits.add((edges[k].a << 8) | edges[k].b);
     const origKey = chemA.getStructuralKey();
     let bestProduct = null;
     let bestScore = -Infinity;
 
-    for (let i = 0; i < chemA.edges.length; i++) {
-      const e1 = chemA.edges[i];
+    // Fast stack connectivity check without allocating adjacency object arrays per swap
+    const checkConnectedWithSwap = (skipI, skipJ, a1, b1, a2, b2) => {
+      let visitedMask = 1; // start at node 0 (n <= 24 fits in 31-bit SMI)
+      let count = 1;
+      const stack = [0];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        for (let k = 0; k < m; k++) {
+          let ea, eb;
+          if (k === skipI) { ea = a1; eb = b1; }
+          else if (k === skipJ) { ea = a2; eb = b2; }
+          else { ea = edges[k].a; eb = edges[k].b; }
+          let nb = -1;
+          if (ea === cur) nb = eb;
+          else if (eb === cur) nb = ea;
+          if (nb >= 0 && (visitedMask & (1 << nb)) === 0) {
+            visitedMask |= (1 << nb);
+            count++;
+            if (count === n) return true;
+            stack.push(nb);
+          }
+        }
+      }
+      return count === n;
+    };
+
+    for (let i = 0; i < m; i++) {
+      const e1 = edges[i];
       if (e1.order !== 1) continue;
-      for (let j = i + 1; j < chemA.edges.length; j++) {
-        const e2 = chemA.edges[j];
+      for (let j = i + 1; j < m; j++) {
+        const e2 = edges[j];
         if (e2.order !== 1) continue;
         const u = e1.a, v = e1.b, x = e2.a, y = e2.b;
         if (u === x || u === y || v === x || v === y) continue;
 
-        const swaps = [
-          [[Math.min(u, x), Math.max(u, x)], [Math.min(v, y), Math.max(v, y)]],
-          [[Math.min(u, y), Math.max(u, y)], [Math.min(v, x), Math.max(v, x)]],
-        ];
-        for (const [[a1, b1], [a2, b2]] of swaps) {
-          if (edgeSet.has(`${a1}:${b1}`) || edgeSet.has(`${a2}:${b2}`)) continue;
-          const nextEdges = chemA.edges.map((e, k) => {
+        for (let s = 0; s < 2; s++) {
+          const p1a = u, p1b = s === 0 ? x : y;
+          const p2a = v, p2b = s === 0 ? y : x;
+          const a1 = p1a < p1b ? p1a : p1b, b1 = p1a < p1b ? p1b : p1a;
+          const a2 = p2a < p2b ? p2a : p2b, b2 = p2a < p2b ? p2b : p2a;
+          if (edgeBits.has((a1 << 8) | b1) || edgeBits.has((a2 << 8) | b2)) continue;
+
+          let preScore = 0;
+          if (enzyme) {
+            preScore = this._pairAffinity(chemA, a1, chemA, b1, enzyme) + this._pairAffinity(chemA, a2, chemA, b2, enzyme);
+            if (preScore <= bestScore) continue;
+          }
+
+          if (!checkConnectedWithSwap(i, j, a1, b1, a2, b2)) continue;
+          const nextEdges = edges.map((e, k) => {
             if (k === i) return { a: a1, b: b1, order: 1 };
             if (k === j) return { a: a2, b: b2, order: 1 };
             return e;
           });
-          // Verify connectivity so isomerization remains one connected molecule
-          const adj = Array.from({ length: n }, () => []);
-          for (const e of nextEdges) {
-            adj[e.a].push({ to: e.b, order: e.order });
-            adj[e.b].push({ to: e.a, order: e.order });
-          }
-          if (countConnectedComponents(n, adj) !== 1) continue;
           const cand = new Chemical({ nodes: chemA.nodes, edges: nextEdges });
           if (cand.getStructuralKey() === origKey) continue;
           if (!enzyme && bias === 0) return { products: [this.register(cand)] };
           const score = enzyme
-            ? this._pairAffinity(chemA, a1, chemA, b1, enzyme) + this._pairAffinity(chemA, a2, chemA, b2, enzyme)
+            ? preScore
             : (bias === 1 ? cand.optics.chromophore : -cand.optics.chromophore);
           if (score > bestScore) {
             bestScore = score;
@@ -830,71 +971,138 @@ class Registry {
     const n = chem.nodes.length;
     if (n < 2 || chem.edges.length === 0) return null;
 
-    const adj = Array.from({ length: n }, () => []);
-    for (let idx = 0; idx < chem.edges.length; idx++) {
-      const e = chem.edges[idx];
-      adj[e.a].push({ to: e.b, edgeIdx: idx });
-      adj[e.b].push({ to: e.a, edgeIdx: idx });
-    }
-
-    const bridges = [];
-    const ringEdges = [];
-    const multiEdges = [];
-
-    for (let idx = 0; idx < chem.edges.length; idx++) {
-      const e = chem.edges[idx];
-      if (chem.nodes[e.a].type === 1 || chem.nodes[e.b].type === 1) continue;
-      const left = elementInfo(chem.nodes[e.a].type);
-      const right = elementInfo(chem.nodes[e.b].type);
-      const strength = (1 + Math.abs(left.en - right.en)) / ((left.radius ?? 1) + (right.radius ?? 1));
-      const affinity = enzyme ? this._pairAffinity(chem, e.a, chem, e.b, enzyme) : 0;
-
-      if (e.order > 1) {
-        multiEdges.push({ kind: 'reduce', idx, strength, affinity });
-        continue;
+    let info = chem._bondDownInfo;
+    if (!info) {
+      const adj = Array.from({ length: n }, () => []);
+      for (let idx = 0; idx < chem.edges.length; idx++) {
+        const e = chem.edges[idx];
+        adj[e.a].push({ to: e.b, edgeIdx: idx });
+        adj[e.b].push({ to: e.a, edgeIdx: idx });
       }
 
-      // Single heavy bond: test whether removing it disconnects the molecule (bridge) or opens a ring
-      const compA = new Set([e.a]);
-      const queue = [e.a];
-      let isBridge = true;
-      while (queue.length) {
-        const cur = queue.pop();
-        for (const nb of adj[cur]) {
-          if (nb.edgeIdx === idx) continue;
-          if (nb.to === e.b) {
-            isBridge = false;
-            break;
+      const bridges = [];
+      const ringEdges = [];
+      const multiEdges = [];
+
+      for (let idx = 0; idx < chem.edges.length; idx++) {
+        const e = chem.edges[idx];
+        if (chem.nodes[e.a].type === 1 || chem.nodes[e.b].type === 1) continue;
+        const left = elementInfo(chem.nodes[e.a].type);
+        const right = elementInfo(chem.nodes[e.b].type);
+        const strength = (1 + Math.abs(left.en - right.en)) / ((left.radius ?? 1) + (right.radius ?? 1));
+
+        if (e.order > 1) {
+          multiEdges.push({ kind: 'reduce', idx, a: e.a, b: e.b, strength });
+          continue;
+        }
+
+        // Single heavy bond: test whether removing it disconnects the molecule (bridge) or opens a ring
+        const compA = new Set([e.a]);
+        const queue = [e.a];
+        let isBridge = true;
+        while (queue.length) {
+          const cur = queue.pop();
+          for (const nb of adj[cur]) {
+            if (nb.edgeIdx === idx) continue;
+            if (nb.to === e.b) {
+              isBridge = false;
+              break;
+            }
+            if (!compA.has(nb.to)) {
+              compA.add(nb.to);
+              queue.push(nb.to);
+            }
           }
-          if (!compA.has(nb.to)) {
-            compA.add(nb.to);
-            queue.push(nb.to);
+          if (!isBridge) break;
+        }
+
+        if (!isBridge) {
+          ringEdges.push({ kind: 'open_ring', idx, a: e.a, b: e.b, strength });
+        } else if (n >= 4) {
+          const sizeA = compA.size;
+          const sizeB = n - sizeA;
+          if (sizeA >= 2 && sizeB >= 2) {
+            bridges.push({ kind: 'bridge', idx, a: e.a, b: e.b, compA, strength, balance: Math.abs(sizeA - sizeB) });
           }
         }
-        if (!isBridge) break;
       }
 
-      if (!isBridge) {
-        ringEdges.push({ kind: 'open_ring', idx, strength, affinity });
-      } else if (n >= 4) {
-        const sizeA = compA.size;
-        const sizeB = n - sizeA;
-        if (sizeA >= 2 && sizeB >= 2) {
-          bridges.push({ kind: 'bridge', idx, compA, strength, balance: Math.abs(sizeA - sizeB), affinity });
-        }
-      }
+      info = {
+        bridges,
+        ringEdges,
+        multiEdges,
+        all: [...bridges, ...ringEdges, ...multiEdges],
+        productsByIdx: new Array(chem.edges.length),
+      };
+      chem._bondDownInfo = info;
     }
 
-    const executeCandidate = (chosen) => {
-      if (!chosen) return null;
-      if (chosen.kind === 'reduce') {
-        const nextEdges = chem.edges.map((e, k) => (k === chosen.idx ? { ...e, order: e.order - 1 } : e));
-        return { products: [this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }))] };
+    const { bridges, ringEdges, multiEdges, all } = info;
+
+    if (mode === 'reduce') {
+      if (!multiEdges.length) return null;
+      return this._executeBondDown(chem, info, enzyme ? this._pickBondByEnzyme(chem, multiEdges, enzyme) : multiEdges[0]);
+    }
+    if (mode === 'open_ring') {
+      if (!ringEdges.length) return null;
+      return this._executeBondDown(chem, info, enzyme ? this._pickBondByEnzyme(chem, ringEdges, enzyme) : ringEdges[0]);
+    }
+
+    // Universal active-site Δb = -1: all heavy bonds (bridges, rings, multiple bonds) compete by (S1, S2) affinity!
+    if (enzyme) {
+      if (!all.length) return null;
+      return this._executeBondDown(chem, info, this._pickBondByEnzyme(chem, all, enzyme));
+    }
+
+    // Default / bias-driven cleave: bridges first, then reversible ring-opening or multiple-bond reduction
+    if (bridges.length) {
+      let chosen = bridges[0];
+      if (bias === 1) chosen = bridges.reduce((best, b) => (b.strength < best.strength ? b : best));
+      else if (bias === 2) chosen = bridges.reduce((best, b) => (b.strength > best.strength ? b : best));
+      else if (bias === 3) chosen = bridges.reduce((best, b) => (b.balance < best.balance ? b : best));
+      return this._executeBondDown(chem, info, chosen);
+    }
+    if (ringEdges.length) {
+      const chosen = bias === 1
+        ? ringEdges.reduce((best, b) => (b.strength < best.strength ? b : best))
+        : ringEdges[0];
+      return this._executeBondDown(chem, info, chosen);
+    }
+    if (multiEdges.length) {
+      return this._executeBondDown(chem, info, multiEdges[0]);
+    }
+    return null;
+  }
+
+  _pickBondByEnzyme(chem, list, enzyme) {
+    let best = list[0];
+    let bestAff = this._pairAffinity(chem, best.a, chem, best.b, enzyme);
+    for (let i = 1; i < list.length; i++) {
+      const item = list[i];
+      const aff = this._pairAffinity(chem, item.a, chem, item.b, enzyme);
+      if (aff > bestAff) {
+        bestAff = aff;
+        best = item;
       }
-      if (chosen.kind === 'open_ring') {
-        const nextEdges = chem.edges.filter((_, k) => k !== chosen.idx);
-        return { products: [this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }))] };
-      }
+    }
+    return best;
+  }
+
+  _executeBondDown(chem, info, chosen) {
+    if (!chosen) return null;
+    const productsByIdx = info.productsByIdx;
+    const cachedProds = productsByIdx[chosen.idx];
+    if (cachedProds !== undefined) return { products: cachedProds };
+
+    const n = chem.nodes.length;
+    let prods;
+    if (chosen.kind === 'reduce') {
+      const nextEdges = chem.edges.map((e, k) => (k === chosen.idx ? { ...e, order: e.order - 1 } : e));
+      prods = [this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }))];
+    } else if (chosen.kind === 'open_ring') {
+      const nextEdges = chem.edges.filter((_, k) => k !== chosen.idx);
+      prods = [this.register(new Chemical({ nodes: chem.nodes, edges: nextEdges }))];
+    } else {
       const { idx, compA } = chosen;
       const buildFragment = (includeSet) => {
         const nodes = [];
@@ -918,50 +1126,10 @@ class Registry {
       for (let i = 0; i < n; i++) {
         if (!compA.has(i)) compB.add(i);
       }
-      return { products: [buildFragment(compA), buildFragment(compB)] };
-    };
-
-    if (mode === 'reduce') {
-      if (!multiEdges.length) return null;
-      const pick = enzyme
-        ? multiEdges.reduce((best, c) => (c.affinity > best.affinity ? c : best))
-        : multiEdges[0];
-      return executeCandidate(pick);
+      prods = [buildFragment(compA), buildFragment(compB)];
     }
-    if (mode === 'open_ring') {
-      if (!ringEdges.length) return null;
-      const pick = enzyme
-        ? ringEdges.reduce((best, c) => (c.affinity > best.affinity ? c : best))
-        : ringEdges[0];
-      return executeCandidate(pick);
-    }
-
-    // Universal active-site Δb = -1: all heavy bonds (bridges, rings, multiple bonds) compete by (S1, S2) affinity!
-    if (enzyme) {
-      const all = [...bridges, ...ringEdges, ...multiEdges];
-      if (!all.length) return null;
-      const pick = all.reduce((best, c) => (c.affinity > best.affinity ? c : best));
-      return executeCandidate(pick);
-    }
-
-    // Default / bias-driven cleave: bridges first, then reversible ring-opening or multiple-bond reduction
-    if (bridges.length) {
-      let chosen = bridges[0];
-      if (bias === 1) chosen = bridges.reduce((best, b) => (b.strength < best.strength ? b : best));
-      else if (bias === 2) chosen = bridges.reduce((best, b) => (b.strength > best.strength ? b : best));
-      else if (bias === 3) chosen = bridges.reduce((best, b) => (b.balance < best.balance ? b : best));
-      return executeCandidate(chosen);
-    }
-    if (ringEdges.length) {
-      const chosen = bias === 1
-        ? ringEdges.reduce((best, b) => (b.strength < best.strength ? b : best))
-        : ringEdges[0];
-      return executeCandidate(chosen);
-    }
-    if (multiEdges.length) {
-      return executeCandidate(multiEdges[0]);
-    }
-    return null;
+    productsByIdx[chosen.idx] = prods;
+    return { products: prods };
   }
 }
 

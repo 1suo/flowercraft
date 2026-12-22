@@ -35,6 +35,11 @@ export class Hypergraph {
     this._cachedRootDistArrayRev = -1;
     this._cachedRootDistRev = -1;
     this._bfsQueue = new Int32Array(64);
+    this._cachedEdgePairs = new Int32Array(0);
+    this._cachedDegrees = new Uint16Array(0);
+    this._cachedEdgeCount = 0;
+    this._cachedEdgeTableRev = -1;
+    this._cachedEdgeTable = { edgePairs: this._cachedEdgePairs, edgeCount: 0, degrees: this._cachedDegrees };
     this.seedRootTetrahedron();
   }
 
@@ -604,6 +609,44 @@ export class Hypergraph {
       }
     }
     return false;
+  }
+
+  /**
+   * Revision-cached flat undirected edge table `[u0, v0, u1, v1, ...]` (`u < v`) and
+   * per-vertex `degrees` array for zero-alloc vascular tissue transport and degree reads.
+   */
+  getUndirectedEdgeTable() {
+    if (this._cachedEdgeTableRev === this.topologyRevision) {
+      return this._cachedEdgeTable;
+    }
+    const maxV = this.maxVertexId + 2;
+    if (this._cachedDegrees.length < maxV) {
+      this._cachedDegrees = new Uint16Array(Math.max(64, maxV * 2));
+    } else {
+      this._cachedDegrees.fill(0, 0, maxV);
+    }
+    const maxEdges = Math.max(16, (this.faces.length * 3) >> 1);
+    if (this._cachedEdgePairs.length < maxEdges * 2) {
+      this._cachedEdgePairs = new Int32Array(Math.max(128, maxEdges * 4));
+    }
+    const degrees = this._cachedDegrees;
+    const pairs = this._cachedEdgePairs;
+    let k = 0;
+    for (const [v, nbrs] of this.neighborsByVertex.entries()) {
+      degrees[v] = nbrs.size;
+      for (const nbId of nbrs) {
+        if (nbId > v) {
+          pairs[k++] = v;
+          pairs[k++] = nbId;
+        }
+      }
+    }
+    this._cachedEdgeCount = k >> 1;
+    this._cachedEdgeTable.edgePairs = pairs;
+    this._cachedEdgeTable.edgeCount = this._cachedEdgeCount;
+    this._cachedEdgeTable.degrees = degrees;
+    this._cachedEdgeTableRev = this.topologyRevision;
+    return this._cachedEdgeTable;
   }
 
   /**

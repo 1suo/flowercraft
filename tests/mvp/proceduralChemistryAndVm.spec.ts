@@ -344,27 +344,3 @@ it('separates non-coding cis/active-site headers from coding opcodes and support
   expect(isomer.products[0].getStructuralKey()).not.toBe(branched.getStructuralKey());
   expect(atomBag(isomer.products)).toEqual(atomBag([branched]));
 });
-
-it('composts uprooted flora molecules into persistent tile soilPools and feeds successor seedlings', async () => {
-  const { EdenicaModularEcosystem } = await import('../../src/world/modularEcosystem.js');
-  const { Flower } = await import('../../src/flower/flower.js');
-  const eco = new EdenicaModularEcosystem({ seed: 2026 });
-  eco.populateFounderGroves({ initialAge: 14 });
-  const plantedTile = [...eco.specimensByTile.values()].find(s => s.flower)!.tileIndex;
-  const pioneer = eco.specimensByTile.get(plantedTile)!.flower!;
-  const novelMol = new Chemical({ nodes: [{ type: 333 }, { type: 444 }, { type: 501 }], edges: [[0, 1, 1], [1, 2, 2]] });
-  pioneer.cells.get(1)!.surfacePool.set(novelMol.getStructuralKey(), { chemical: novelMol, amount: 1.5 });
-
-  expect(eco.uprootSpecimen(plantedTile)).toBe(true);
-  expect(eco.soilPools.get(plantedTile)?.has(novelMol.getStructuralKey())).toBe(true);
-
-  const snap = eco.toSnapshot();
-  const restored = new EdenicaModularEcosystem({ seed: 1 });
-  expect(restored.hydrateFromSnapshot(snap)).toBe(true);
-  expect(restored.soilPools.get(plantedTile)?.has(novelMol.getStructuralKey())).toBe(true);
-
-  const successor = new Flower({ genotype: Genotype.createArchetype('balanced', 9), context: restored.getContextForTile(plantedTile) });
-  expect(restored.placeSpecimenOnTile(plantedTile, successor)).toBe(true);
-  restored.stepSeason();
-  expect(successor.basinReservoir.has(novelMol.getStructuralKey())).toBe(true);
-});

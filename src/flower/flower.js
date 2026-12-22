@@ -58,6 +58,7 @@ export class Flower {
     this._vColScratch = new Float32Array(0);
     this._energySnap = new Float32Array(0);
     this._energyDelta = new Float32Array(0);
+    this._cellById = [];
 
     this.fitness = {
       solarCapture: 0.65,
@@ -149,20 +150,25 @@ export class Flower {
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
       const hopArr = this.hypergraph.computeRootDistanceArray();
+      const edgeTable = this.hypergraph.getUndirectedEdgeTable();
+      const degrees = edgeTable.degrees;
       let maxHop = 1;
-      for (const v of this.hypergraph.vertexSet) {
-        const d = hopArr[v];
-        if (d > maxHop) maxHop = d;
-      }
 
-      // Compute current vertical height span for canopy light shading
+      // Compute current vertical height span for canopy light shading & index cells by ID
       const px = this.physics.px;
       const py = this.physics.py;
       const pz = this.physics.pz;
       const idToIdx = this.physics._idToIdx;
+      const cellById = this._cellById;
+      if (cellById.length <= this.hypergraph.maxVertexId + 1) {
+        cellById.length = this.hypergraph.maxVertexId + 32;
+      }
       let minY = 0;
       let maxY = this.physics.baseEdgeLength;
-      for (const v of this.hypergraph.vertexSet) {
+      for (const [v, cell] of this.cells.entries()) {
+        cellById[v] = cell;
+        const d = hopArr[v];
+        if (d > maxHop) maxHop = d;
         const idx = idToIdx[v];
         const y = idx >= 0 ? py[idx] : 0.2;
         if (y < minY) minY = y;
@@ -191,7 +197,7 @@ export class Flower {
         const rootProximity = 1 / (1 + hop * 0.65);
         cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture, compiled[cell.lastGeneIndex] ?? null);
 
-        const degree = this.hypergraph.degree(v);
+        const degree = degrees[v];
         const state8 = cell.updateStateVector(apexSignal, degree);
         const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
@@ -236,18 +242,22 @@ export class Flower {
       }
 
       // 2. Vascular chemical & energy transport across hypergraph edges
-      this._transportAcrossTissue(hopArr);
+      this._transportAcrossTissue(hopArr, edgeTable);
 
       // 3. Apply top purely vertex-local closed-manifold hypergraph rewrites
+      let appliedRewrites = 0;
       if (rewriteRequests.length > 0) {
         // Compare peers at the same tick boundary. Earlier cells must not
         // compete with neighbors that have yet to absorb or metabolize.
         for (const request of rewriteRequests) {
           if (request.family === 'collapse' || request.family === 'edge-flip') continue;
-          const energy = this.cells.get(request.vertexId).energy;
+          const energy = cellById[request.vertexId].energy;
           let stronger = 0;
-          for (const id of this.hypergraph.getNeighbors(request.vertexId)) {
-            if (this.cells.get(id).energy > energy + 0.04) stronger++;
+          const nbrSet = this.hypergraph.neighborsByVertex.get(request.vertexId);
+          if (nbrSet) {
+            for (const id of nbrSet) {
+              if (cellById[id].energy > energy + 0.04) stronger++;
+            }
           }
           request.priority /= 1 + stronger * 0.65;
         }
@@ -268,10 +278,12 @@ export class Flower {
             if (!res.applied) continue;
             appliedCount++;
             usedNeighborhood.add(res.mergedInto);
-            for (const nb of this.hypergraph.getNeighbors(res.mergedInto)) usedNeighborhood.add(nb);
+            const mergedNbrs = this.hypergraph.neighborsByVertex.get(res.mergedInto);
+            if (mergedNbrs) for (const nb of mergedNbrs) usedNeighborhood.add(nb);
             const survivor = this.cells.get(res.mergedInto);
             if (survivor) parentCell.resorbInto(survivor, this.exudateBuffer);
             this.cells.delete(res.removedVertex);
+            cellById[res.removedVertex] = undefined;
             const removedIdx = this.physics.removeVertex(res.removedVertex);
             if (removedIdx >= 0 && removedIdx < settledCount) settledCount--;
             continue;
@@ -298,14 +310,16 @@ export class Flower {
 
           appliedCount++;
           usedNeighborhood.add(req.vertexId);
-          for (const nb of this.hypergraph.getNeighbors(req.vertexId)) {
-            usedNeighborhood.add(nb);
+          const reqNbrs = this.hypergraph.neighborsByVertex.get(req.vertexId);
+          if (reqNbrs) {
+            for (const nb of reqNbrs) usedNeighborhood.add(nb);
           }
 
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
             const daughter = parentCell.spawnDaughter(newId, res.newVertices.length - k, k === 0);
             this.cells.set(newId, daughter);
+            cellById[newId] = daughter;
             if (res.family === 'vertex-split' && res.splitAxis) {
               const [pId, ri, rj] = res.splitAxis;
               this.physics.seedSplitVertex(
@@ -331,15 +345,19 @@ export class Flower {
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }
         }
+        appliedRewrites = appliedCount;
       }
 
       // 4. Relax 3D manifold coordinates with SoA XPBD
       this.physics.syncFromFlower(this.hypergraph, this.cells);
       this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight, anchorCount: settledCount });
 
-      // 5. Evaluate natural ecological fitness & seed condensation
-      this.evaluateFitness(terraceLight, terraceMoisture);
-      this._tryCondenseSeed();
+      // 5. Evaluate natural ecological fitness & seed condensation (skip redundant intermediate scans)
+      const mayCondense = this.age >= config.selection.matureAge && this.age % 6 === 0 && this.seeds.length < 6;
+      if (s === steps - 1 || mayCondense) {
+        this.evaluateFitness(terraceLight, terraceMoisture);
+        if (mayCondense) this._tryCondenseSeed();
+      }
     }
 
     this._stateMutationRev++;
@@ -349,27 +367,41 @@ export class Flower {
 
   _transferSolutes(source, sink) {
     const sinkChemicals = sink.chemicals;
+    const importCap = config.chemistry.maxCellSpecies - 2;
     let moved = 0;
-    let changed = false;
+    let sourceChanged = false;
+    let sinkChanged = false;
     for (const [key, entry] of source.chemicals) {
-      if (entry.amount <= 0.04) continue;
+      const srcAmt = entry.amount;
+      if (srcAmt <= 0.04) continue;
       const sinkEntry = sinkChemicals.get(key);
-      const delta = entry.amount - (sinkEntry ? sinkEntry.amount : 0);
+      if (!sinkEntry && sinkChemicals.size >= importCap) continue;
+      const delta = srcAmt - (sinkEntry ? sinkEntry.amount : 0);
       if (delta <= 0.03) continue;
       const flux = delta * entry.chemical.traits.mobility;
       if (flux <= 0.025) continue;
-      const accepted = sink.importChemical(entry.chemical, flux * 0.12);
+      let accepted;
+      if (sinkEntry) {
+        accepted = Math.min(12 - sinkEntry.amount, flux * 0.12);
+        if (accepted > 0) {
+          sinkEntry.amount += accepted;
+          sinkChanged = true;
+        }
+      } else {
+        accepted = sink.importChemical(entry.chemical, flux * 0.12);
+      }
       if (accepted > 0) {
-        entry.amount -= accepted;
+        entry.amount = srcAmt - accepted;
         if (entry.amount <= 1e-4) source.chemicals.delete(key);
-        changed = true;
+        sourceChanged = true;
         if (++moved >= 4) break;
       }
     }
-    if (changed) source._chemRevision++;
+    if (sourceChanged) source._chemRevision++;
+    if (sinkChanged) sink._chemRevision++;
   }
 
-  _transportAcrossTissue(hopArr) {
+  _transportAcrossTissue(hopArr, edgeTable = this.hypergraph.getUndirectedEdgeTable()) {
     // Jacobi-buffered energy diffusion eliminates vertex-ID teleportation across hops in one tick.
     const cap = this.hypergraph.maxVertexId + 2;
     if (this._energySnap.length < cap) {
@@ -379,45 +411,48 @@ export class Flower {
     }
     const eSnap = this._energySnap;
     const eDelta = this._energyDelta;
+    const cellById = this._cellById;
+    const ensureLookup = cellById.length < cap;
+    if (ensureLookup) cellById.length = cap + 16;
     for (const [v, cell] of this.cells.entries()) {
       eSnap[v] = cell.energy;
       eDelta[v] = 0;
+      if (ensureLookup) cellById[v] = cell;
     }
 
+    const { edgePairs, edgeCount, degrees } = edgeTable;
     const reverseSoluteOrder = (this.age & 1) === 1;
-    for (const [v, cell] of this.cells.entries()) {
-      const nbrs = this.hypergraph.neighborsByVertex.get(v);
-      if (!nbrs || nbrs.size === 0) continue;
+    const pairEnd = edgeCount * 2;
+    for (let e = 0; e < pairEnd; e += 2) {
+      const v = edgePairs[e];
+      const nbId = edgePairs[e + 1];
+      const cell = cellById[v];
+      const nb = cellById[nbId];
+      if (!cell || !nb) continue;
       const hopV = hopArr[v] > 0 ? hopArr[v] : 0;
+      const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
 
-      for (const nbId of nbrs) {
-        if (nbId <= v) continue; // Process each undirected edge once
-        const nb = this.cells.get(nbId);
-        if (!nb) continue;
-        const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
+      // Vascular energy equilibration (biased upward from root -> tips),
+      // bounded by per-edge share so Jacobi accumulation strictly conserves energy in [0, 1].
+      const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
+      const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
+      const eV = eSnap[v];
+      const eNb = eSnap[nbId];
+      const degV = degrees[v] || 1;
+      const degNb = degrees[nbId] || 1;
+      const maxOut = Math.min(eV / degV, (1 - eNb) / degNb);
+      const maxIn = Math.min(eNb / degNb, (1 - eV) / degV);
+      const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.12 + pumpBias));
+      eDelta[v] -= eFlux;
+      eDelta[nbId] += eFlux;
 
-        // Vascular energy equilibration (biased upward from root -> tips),
-        // bounded by per-edge share so Jacobi accumulation strictly conserves energy in [0, 1].
-        const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
-        const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
-        const eV = eSnap[v];
-        const eNb = eSnap[nbId];
-        const degV = nbrs.size;
-        const degNb = this.hypergraph.neighborsByVertex.get(nbId)?.size || 1;
-        const maxOut = Math.min(eV / degV, (1 - eNb) / degNb);
-        const maxIn = Math.min(eNb / degNb, (1 - eV) / degV);
-        const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.12 + pumpBias));
-        eDelta[v] -= eFlux;
-        eDelta[nbId] += eFlux;
-
-        // Alternate solute direction order by tick parity so neither vertex ID end is favored.
-        if (reverseSoluteOrder) {
-          this._transferSolutes(nb, cell);
-          this._transferSolutes(cell, nb);
-        } else {
-          this._transferSolutes(cell, nb);
-          this._transferSolutes(nb, cell);
-        }
+      // Alternate solute direction order by tick parity so neither vertex ID end is favored.
+      if (reverseSoluteOrder) {
+        if (nb.chemicals.size > 0) this._transferSolutes(nb, cell);
+        if (cell.chemicals.size > 0) this._transferSolutes(cell, nb);
+      } else {
+        if (cell.chemicals.size > 0) this._transferSolutes(cell, nb);
+        if (nb.chemicals.size > 0) this._transferSolutes(nb, cell);
       }
     }
 
