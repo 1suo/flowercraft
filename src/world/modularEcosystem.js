@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
+import { Chemical } from '../flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
@@ -135,6 +136,7 @@ export class EdenicaModularEcosystem {
     });
     this._ensureShrineContexts(this.aqueductContext);
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
+    this.soilPools = new Map(); // tileIndex -> Map<structuralKey, { chemical, amount }> (composted molecular soil memory)
     this.history = [];
     this.recentEvents = [];
     this._pendingSeason = null;
@@ -326,6 +328,7 @@ export class EdenicaModularEcosystem {
   populateFounderGroves({ initialAge = 12, count: requestedCount = 1, seedApiary = false, onRegisterLineage = null } = {}) {
     this._pendingSeason = null;
     this.specimensByTile.clear();
+    this.soilPools.clear();
     const founders = buildFounderLineages();
     const unlockedGroves = this.tiles
       .filter((t) => t.unlocked && t.blockType === 'grove')
@@ -409,6 +412,7 @@ export class EdenicaModularEcosystem {
     });
     this._ensureShrineContexts(prevOrderedContexts[0] || this.aqueductContext);
     this.specimensByTile.clear();
+    this.soilPools.clear();
 
     if (preserved.length > 0) {
       const targetGroves = this.tiles
@@ -612,11 +616,60 @@ export class EdenicaModularEcosystem {
     return slot.pinned;
   }
 
+  _compostFlowerIntoTile(tileIndex, flower) {
+    if (!flower?.cells) return;
+    const springKeys = new Set(
+      (this.getContextForTile(tileIndex)?.molecules || []).map((m) => m.chemical.getStructuralKey()),
+    );
+    const harvested = new Map();
+    const cellScale = 0.35 / Math.max(1, Math.sqrt(flower.cells.size));
+    for (const cell of flower.cells.values()) {
+      for (const [sk, entry] of cell.chemicals.entries()) {
+        if (!(entry.amount > 0.01)) continue;
+        const cur = harvested.get(sk);
+        if (cur) cur.amount += entry.amount * cellScale;
+        else harvested.set(sk, { chemical: entry.chemical, amount: entry.amount * cellScale });
+      }
+      for (const [sk, entry] of cell.surfacePool.entries()) {
+        if (!(entry.amount > 0.01)) continue;
+        const cur = harvested.get(sk);
+        if (cur) cur.amount += entry.amount * 0.4;
+        else harvested.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.4 });
+      }
+    }
+    if (!harvested.size) return;
+
+    let pool = this.soilPools.get(tileIndex);
+    if (!pool) {
+      pool = new Map();
+      this.soilPools.set(tileIndex, pool);
+    }
+    // Prioritize novel plant-synthesized secondary metabolites over raw spring water compounds
+    const topSpecies = [...harvested.values()]
+      .sort((a, b) => {
+        const novelA = springKeys.has(a.chemical.getStructuralKey()) ? 1 : 3;
+        const novelB = springKeys.has(b.chemical.getStructuralKey()) ? 1 : 3;
+        return (b.amount * novelB) - (a.amount * novelA);
+      })
+      .slice(0, 12);
+    for (const { chemical, amount } of topSpecies) {
+      if (!(amount > 0.01)) continue;
+      const sk = chemical.getStructuralKey();
+      const existing = pool.get(sk);
+      if (existing) {
+        existing.amount = Math.min(4.0, existing.amount + amount);
+      } else if (pool.size < 12) {
+        pool.set(sk, { chemical, amount: Math.min(4.0, amount) });
+      }
+    }
+  }
+
   uprootSpecimen(tileIndex, reason = 'composted into grove soil') {
     this._flushPendingSeason();
     const slot = this.specimensByTile.get(tileIndex);
     if (!slot?.flower) return false;
     const oldName = slot.flower.name;
+    this._compostFlowerIntoTile(tileIndex, slot.flower);
     const nextEnrichment = clamp01((slot.soilEnrichment || 0) + 0.25);
     this.specimensByTile.set(tileIndex, {
       tileIndex,
@@ -713,6 +766,22 @@ export class EdenicaModularEcosystem {
             if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5 / job.outlets[upIdx]);
             else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 / job.outlets[upIdx] });
           }
+        }
+
+        // Leach composted molecules from previous pioneer flora directly into the bed's root reservoir!
+        const soilPool = this.soilPools.get(tile.index);
+        if (soilPool && soilPool.size > 0) {
+          for (const [sk, entry] of soilPool.entries()) {
+            const release = entry.amount * 0.22;
+            if (release > 0.005) {
+              const cur = cascade.get(sk);
+              if (cur) cur.amount = Math.min(5, cur.amount + release);
+              else cascade.set(sk, { chemical: entry.chemical, amount: release });
+            }
+            entry.amount -= release;
+            if (entry.amount <= 0.01) soilPool.delete(sk);
+          }
+          if (soilPool.size === 0) this.soilPools.delete(tile.index);
         }
 
         const effectiveMoisture = clamp01(tile.irrigation + (slot.soilEnrichment || 0) * 0.2 + tile.prestigeBonus * 0.25);
@@ -986,18 +1055,29 @@ export class EdenicaModularEcosystem {
         context: toCanonicalContextObject(this.getShrineContext(t.index)),
       })),
       hives: serializeHives(this),
-      tiles: this.tiles.map((t) => ({
-        index: t.index,
-        x: t.x,
-        z: t.z,
-        elevation: t.elevation,
-        blockType: t.blockType,
-        facing: t.facing,
-        unlocked: t.unlocked,
-        ...(columns.has(t.index) ? { voxelColumn: columns.get(t.index) } : {}),
-        ...(t.isUpperLayer ? { isUpperLayer: true } : {}),
-        ...(t.hasCeilingAbove ? { hasCeilingAbove: true } : {}),
-      })),
+      tiles: this.tiles.map((t) => {
+        const soil = this.soilPools.get(t.index);
+        return {
+          index: t.index,
+          x: t.x,
+          z: t.z,
+          elevation: t.elevation,
+          blockType: t.blockType,
+          facing: t.facing,
+          unlocked: t.unlocked,
+          ...(columns.has(t.index) ? { voxelColumn: columns.get(t.index) } : {}),
+          ...(t.isUpperLayer ? { isUpperLayer: true } : {}),
+          ...(t.hasCeilingAbove ? { hasCeilingAbove: true } : {}),
+          ...(soil && soil.size > 0
+            ? {
+              soilPool: [...soil.values()].map(({ chemical, amount }) => ({
+                molecule: chemical.serialize(),
+                amount: Number(amount.toFixed(4)),
+              })),
+            }
+            : {}),
+        };
+      }),
       specimens: [...this.specimensByTile.values()]
         .filter((s) => s.flower)
         .map((s) => ({
@@ -1027,9 +1107,21 @@ export class EdenicaModularEcosystem {
     }
 
     this.world.tiles.length = baseCount;
+    this.soilPools.clear();
     for (let i = 0; i < snap.tiles.length; i++) {
       const src = snap.tiles[i];
       if (!src) continue;
+      if (Array.isArray(src.soilPool) && src.soilPool.length > 0) {
+        const pool = new Map();
+        for (const entry of src.soilPool) {
+          const amt = Number(entry?.amount);
+          if (entry?.molecule && amt > 0.01 && pool.size < 12) {
+            const chem = Chemical.deserialize(entry.molecule);
+            pool.set(chem.getStructuralKey(), { chemical: chem, amount: Math.min(4.0, amt) });
+          }
+        }
+        if (pool.size > 0) this.soilPools.set(i, pool);
+      }
       if (i < baseCount) {
         const dst = this.tiles[i];
         dst.elevation = Math.max(0, Math.min(MAX_ELEVATION, Math.trunc(Number(src.elevation)) || 0));

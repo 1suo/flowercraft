@@ -669,11 +669,130 @@ export class PhysicsXPBD {
     this.prevPz[i] = pzParent;
   }
 
+  seedSplitVertex(newId, parentId, pivotA, pivotB, wNeighbors = [], tropismBias = 0.2, extrude = 0.08) {
+    // True tangent-plane cytokinesis: place daughter `newId` toward its half-ring arc
+    // and gently recoil `parentId` opposite across the (pivotA, pivotB) cleavage plane
+    // so both sealing triangles start flat and outward-oriented with zero fold/crease!
+    const wArc = wNeighbors.filter((id) => id !== parentId && id !== pivotA && id !== pivotB);
+    const anchor = wArc.length >= 2 ? [parentId, ...wArc] : (wNeighbors.length >= 3 ? wNeighbors : [parentId, pivotA, pivotB]);
+    this.seedNewVertex(newId, anchor, extrude, tropismBias);
+    const i = this._idToIdx[newId];
+    const p = this._idToIdx[parentId];
+    if (i >= 0 && p >= 0) {
+      const pxP = this.px[p], pyP = this.py[p], pzP = this.pz[p];
+      this.prevPx[i] = pxP;
+      this.prevPy[i] = pyP;
+      this.prevPz[i] = pzP;
+
+      // Compute tangent vector from parent toward w's arc interior
+      let ax = 0, ay = 0, az = 0, cnt = 0;
+      for (const nbId of wArc) {
+        const nbIdx = this._idToIdx[nbId];
+        if (nbIdx >= 0) {
+          ax += this.px[nbIdx] - pxP;
+          ay += this.py[nbIdx] - pyP;
+          az += this.pz[nbIdx] - pzP;
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        const len = Math.hypot(ax, ay, az);
+        if (len > 1e-5) {
+          const step = this.baseEdgeLength * 0.28 / len;
+          this._clampPointToEnvironment(pxP + ax * step, pyP + ay * step, pzP + az * step, pxP, pyP, pzP);
+          this.px[i] = this._clampedX;
+          this.py[i] = this._clampedY;
+          this.pz[i] = this._clampedZ;
+          if (parentId > 3) {
+            const pStep = step * 0.55;
+            this._clampPointToEnvironment(pxP - ax * pStep, pyP - ay * pStep, pzP - az * pStep, pxP, pyP, pzP);
+            this.px[p] = this._clampedX;
+            this.py[p] = this._clampedY;
+            this.pz[p] = this._clampedZ;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Swap-removes a resorbed/collapsed non-root vertex slot while preserving live
+   * and reference displacements for all surviving vertices. Returns removed slot index or -1.
+   */
+  removeVertex(id) {
+    if (!(id > 3) || id >= this._idToIdx.length) return -1;
+    const idx = this._idToIdx[id];
+    if (idx < 4 || idx >= this.count) return -1;
+
+    const last = this.count - 1;
+    if (idx !== last) {
+      this.px[idx] = this.px[last];
+      this.py[idx] = this.py[last];
+      this.pz[idx] = this.pz[last];
+      this.prevPx[idx] = this.prevPx[last];
+      this.prevPy[idx] = this.prevPy[last];
+      this.prevPz[idx] = this.prevPz[last];
+      this.invMass[idx] = this.invMass[last];
+      this.tropism[idx] = this.tropism[last];
+      this.turgor[idx] = this.turgor[last];
+
+      if (this.reference) {
+        const ref = this.reference;
+        ref.x[idx] = ref.x[last];
+        ref.y[idx] = ref.y[last];
+        ref.z[idx] = ref.z[last];
+        if (ref.lastX) {
+          ref.lastX[idx] = ref.lastX[last];
+          ref.lastY[idx] = ref.lastY[last];
+          ref.lastZ[idx] = ref.lastZ[last];
+        }
+      }
+      if (this.previousReference) {
+        const old = this.previousReference;
+        if (last < old.count) {
+          old.x[idx] = old.x[last];
+          old.y[idx] = old.y[last];
+          old.z[idx] = old.z[last];
+        } else if (idx < old.count) {
+          old.x[idx] = this.prevPx[idx];
+          old.y[idx] = this.prevPy[idx];
+          old.z[idx] = this.prevPz[idx];
+        }
+      }
+
+      const movedId = this.indexToId[last];
+      this.indexToId[idx] = movedId;
+      this._setIdIndex(movedId, idx);
+    }
+
+    if (this.previousReference && last < this.previousReference.count) {
+      this.previousReference.count = Math.min(this.previousReference.count - 1, last);
+    }
+    if (this.reference) {
+      this.reference.count = last;
+    }
+
+    this.indexToId.length = last;
+    this.idToIndex.delete(id);
+    this._idToIdx[id] = -1;
+    this.count = last;
+    this._cellsByIndex.length = last;
+    this._syncedRevision = -1;
+    this._pairTopology = -1;
+    this._poseRevision++;
+    this.wake();
+    return idx;
+  }
+
   /**
    * Synchronizes SoA constraint arrays with hypergraph topology & cell morphogenesis.
    */
   syncFromFlower(hypergraph, cellsById) {
     this.solveVersion = (this.solveVersion ?? 0) + 1;
+    for (let i = this.count - 1; i >= 4; i--) {
+      const id = this.indexToId[i];
+      if (!hypergraph.vertexSet.has(id)) this.removeVertex(id);
+    }
     for (const v of hypergraph.vertexSet) {
       if (!this.hasVertex(v)) this._seedFromRing(v, hypergraph);
     }
@@ -684,10 +803,10 @@ export class PhysicsXPBD {
       const id = this.indexToId[i];
       const cell = cellsById.get(id);
       this._cellsByIndex[i] = cell;
-      // Anchor root vertex 0 firmly; give basal frame 1..3 and lignified mature cells
-      // steadier mass so existing stems don't jitter when new shoot tips divide.
-      const ageMass = cell ? Math.min(1.6, cell.age * 0.035) : 0;
-      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.7 + ageMass);
+      // Anchor root vertex 0 firmly; derive tissue inertia purely from basal frame + chemistry-driven lignification.
+      const wallMass = cell ? cell.structuralMass : 0.3;
+      const lignMass = cell ? (cell.lignification ?? wallMass) : 0.3;
+      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + wallMass * 0.85 + lignMass * 1.15);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
       this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
@@ -816,8 +935,7 @@ export class PhysicsXPBD {
 
     // Root-distance gradients define a local growth axis. Anisotropy
     // lengthens longitudinal bonds at the expense of transverse bonds.
-    hypergraph.computeRootDistances();
-    const hopArr = hypergraph._cachedRootDistArray;
+    const hopArr = hypergraph.computeRootDistanceArray();
     const cellsByIdx = this._cellsByIndex;
     const turgor = this.turgor;
     const edgeA = this.edgeA;

@@ -141,33 +141,275 @@ export class Hypergraph {
   }
 
   /**
-   * Executes a manifold-preserving rewrite around `vertexId`.
-   * Families:
-   * - 'tip-extrude': 1 -> 3 face subdivision (stems, branches, hanging tendrils)
-   * - 'ridge-split': 2 -> 4 shared-edge split (broad leaves, fronds, valence-balanced pads)
-   * - 'petal-fan':   coordinated multi-lobe corolla flare around an apex vertex (star blossoms)
-   *
-   * Returns { applied: boolean, family: string, newVertices: number[], parentPairs: Array<[number, number]> }
+   * Walks the half-edge fan around vertex `v` in true cyclic angular order
+   * such that consecutive pairs [v, ring[m], ring[(m+1)%d]] form outward triangles.
+   */
+  getOrderedRing(v) {
+    const nbrs = this.neighborsByVertex.get(v);
+    if (!nbrs || nbrs.size === 0) return [];
+    let start = Infinity;
+    for (const nb of nbrs) if (nb < start) start = nb;
+    const d = nbrs.size;
+    const ring = [];
+    let cur = start;
+    for (let step = 0; step < d; step++) {
+      ring.push(cur);
+      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(v, cur));
+      if (fIdx === undefined) break;
+      const f = this.faces[fIdx];
+      const next = f[0] === v ? f[2] : f[1] === v ? f[0] : f[1];
+      if (next === start) break;
+      cur = next;
+    }
+    return ring.length === d ? ring : [...nbrs];
+  }
+
+  /**
+   * Executes a manifold-preserving vertex-local rewrite around `vertexId`.
+   * Complete local genus-0 move basis:
+   * - 'vertex-split': 1 -> 2 oriented cell cytokinesis across cyclic 1-ring (ΔV = +1)
+   * - 'edge-flip':    2 -> 2 T1 neighbor intercalation / shear relaxation (ΔV = 0)
+   * - 'collapse':     2 -> 1 link-safe apoptotic resorption into neighbor (ΔV = -1)
+   * Plus composite/subdivision modes ('tip-extrude', 'ridge-split', 'petal-fan').
    */
   applyRewrite(vertexId, family = 'tip-extrude', selectorBias = 0.5) {
     if (!this.vertexSet.has(vertexId)) return { applied: false, newVertices: [], parentPairs: [] };
+    const bias = Math.max(0, Math.min(0.999999, Number(selectorBias) || 0));
+
+    if (family === 'edge-flip') {
+      return this.applyEdgeFlip(vertexId, bias);
+    }
+    if (family === 'collapse') {
+      return this.applyEdgeCollapse(vertexId, bias);
+    }
+
     if (this.vertexCount >= this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
 
+    if (family === 'vertex-split') {
+      const splitRes = this.applyVertexSplit(vertexId, bias);
+      if (splitRes.applied) return splitRes;
+    }
+
     if (family === 'petal-fan') {
-      const petalRes = this._applyPetalFan(vertexId, selectorBias);
+      const petalRes = this._applyPetalFan(vertexId, bias);
       if (petalRes.applied) return petalRes;
     }
 
     if (family === 'ridge-split' || this.degree(vertexId) >= this.maxDegree - 1) {
-      const splitRes = this._applyRidgeSplit(vertexId, selectorBias);
+      const splitRes = this._applyRidgeSplit(vertexId, bias);
       if (splitRes.applied) return splitRes;
     }
 
-    const extrudeRes = this._applyTipExtrude(vertexId, selectorBias);
+    const extrudeRes = this._applyTipExtrude(vertexId, bias);
     if (extrudeRes.applied) return extrudeRes;
 
-    // Fallback to ridge-split when tip faces are degree-saturated
-    return this._applyRidgeSplit(vertexId, selectorBias);
+    // Fallback to vertex-split or ridge-split when tip faces are degree-saturated
+    const vSplit = this.applyVertexSplit(vertexId, bias);
+    if (vSplit.applied) return vSplit;
+    return this._applyRidgeSplit(vertexId, bias);
+  }
+
+  /**
+   * True 1 -> 2 vertex-local cytokinesis (ΔV = +1, ΔE = +3, ΔF = +2):
+   * Splits `vertexId` along an oriented cleavage plane (ring[i], ring[j]) across its
+   * cyclic 1-ring into two adjacent daughter cells sharing edge (vertexId, w),
+   * naturally keeping vertex degrees balanced around 5-6 without multi-cell polling.
+   */
+  applyVertexSplit(vertexId, selectorBias = 0.5) {
+    if (vertexId === 0 || this.vertexCount + 1 > this.maxVertices) {
+      return { applied: false, newVertices: [], parentPairs: [] };
+    }
+    const ring = this.getOrderedRing(vertexId);
+    const d = ring.length;
+    if (d < 5) {
+      return this._applyTipExtrude(vertexId, selectorBias);
+    }
+
+    const span = d >> 1; // >= 2, partitions ring into balanced halves
+    if (span + 2 > this.maxDegree || (d - span) + 2 > this.maxDegree) {
+      return { applied: false, newVertices: [], parentPairs: [] };
+    }
+
+    const axes = [];
+    for (let i = 0; i < d; i++) {
+      const j = (i + span) % d;
+      const ri = ring[i];
+      const rj = ring[j];
+      if (this.degree(ri) >= this.maxDegree || this.degree(rj) >= this.maxDegree) continue;
+      axes.push({ i, j, ri, rj });
+    }
+    if (!axes.length) return { applied: false, newVertices: [], parentPairs: [] };
+
+    const pick = axes[Math.min(axes.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * axes.length))];
+    const { i, j, ri, rj } = pick;
+
+    // Collect the d ordered face indices [vertexId, ring[m], ring[(m+1)%d]]
+    const ringFaces = new Array(d);
+    for (let m = 0; m < d; m++) {
+      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, ring[m]));
+      if (fIdx === undefined) return { applied: false, newVertices: [], parentPairs: [] };
+      ringFaces[m] = fIdx;
+    }
+
+    const w = ++this.maxVertexId;
+    for (let m = 0; m < d; m++) {
+      this._detachFace(ringFaces[m]);
+    }
+
+    // Arc from i -> j-1 stays on vertexId; complementary arc from j -> i-1 moves to w
+    for (let step = 0; step < d; step++) {
+      const m = (i + step) % d;
+      const fIdx = ringFaces[m];
+      const a = ring[m];
+      const b = ring[(m + 1) % d];
+      this.faces[fIdx] = step < span ? [vertexId, a, b] : [w, a, b];
+    }
+
+    const fNew1 = this.faces.length;
+    this.faces.push([vertexId, rj, w], [w, ri, vertexId]);
+
+    for (let m = 0; m < d; m++) {
+      this._attachFace(ringFaces[m]);
+    }
+    this._attachFace(fNew1);
+    this._attachFace(fNew1 + 1);
+    this.topologyRevision++;
+
+    return {
+      applied: true,
+      family: 'vertex-split',
+      newVertices: [w],
+      splitAxis: [vertexId, ri, rj],
+    };
+  }
+
+  /**
+   * Genome-driven 2 -> 2 T1 edge flip (ΔV = 0, ΔE = 0, ΔF = 0):
+   * Exchanges neighbors across an incident edge (vertexId, b) -> (c, d) for
+   * convergent extension and anisotropic shear relaxation without cell division.
+   */
+  applyEdgeFlip(vertexId, selectorBias = 0.5) {
+    if (vertexId === 0 || this.degree(vertexId) < 4) {
+      return { applied: false, newVertices: [] };
+    }
+    const ring = this.getOrderedRing(vertexId);
+    const candidates = [];
+    for (let k = 0; k < ring.length; k++) {
+      const b = ring[k];
+      if (b === 0 || this.degree(b) < 4) continue;
+      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, b));
+      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(b, vertexId));
+      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
+      const f1 = this.faces[f1Idx];
+      const f2 = this.faces[f2Idx];
+      const c = f1[0] !== vertexId && f1[0] !== b ? f1[0] : f1[1] !== vertexId && f1[1] !== b ? f1[1] : f1[2];
+      const d = f2[0] !== vertexId && f2[0] !== b ? f2[0] : f2[1] !== vertexId && f2[1] !== b ? f2[1] : f2[2];
+      if (c === undefined || d === undefined || c === d) continue;
+      if (this.hasEdge(c, d)) continue;
+      if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
+      candidates.push({ b, c, d, f1Idx, f2Idx });
+    }
+    if (!candidates.length) return { applied: false, newVertices: [] };
+
+    const pick = candidates[Math.min(candidates.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * candidates.length))];
+    const { b, c, d, f1Idx, f2Idx } = pick;
+    this._detachFace(f1Idx);
+    this._detachFace(f2Idx);
+    this.faces[f1Idx] = [c, vertexId, d];
+    this.faces[f2Idx] = [d, b, c];
+    this._attachFace(f1Idx);
+    this._attachFace(f2Idx);
+    this.topologyRevision++;
+
+    return {
+      applied: true,
+      family: 'edge-flip',
+      newVertices: [],
+      flippedEdge: [c, d],
+    };
+  }
+
+  /**
+   * Link-condition-verified 2 -> 1 apoptotic edge collapse (ΔV = -1, ΔE = -3, ΔF = -2):
+   * Resorbs non-root vertex `vertexId` (> 3) into an adjacent cell `u` when and only when
+   * |N(v) ∩ N(u)| === 2 and all resulting degrees stay within [3, maxDegree].
+   */
+  applyEdgeCollapse(vertexId, selectorBias = 0.5) {
+    if (vertexId <= 3 || this.vertexCount <= 5) {
+      return { applied: false, newVertices: [] };
+    }
+    const nbrsV = this.neighborsByVertex.get(vertexId);
+    if (!nbrsV || nbrsV.size < 3) return { applied: false, newVertices: [] };
+
+    const ring = this.getOrderedRing(vertexId);
+    const candidates = [];
+    for (let k = 0; k < ring.length; k++) {
+      const u = ring[k];
+      if (u === 0) continue;
+      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, u));
+      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(u, vertexId));
+      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
+      const f1 = this.faces[f1Idx];
+      const f2 = this.faces[f2Idx];
+      const c = f1[0] !== vertexId && f1[0] !== u ? f1[0] : f1[1] !== vertexId && f1[1] !== u ? f1[1] : f1[2];
+      const d = f2[0] !== vertexId && f2[0] !== u ? f2[0] : f2[1] !== vertexId && f2[1] !== u ? f2[1] : f2[2];
+      if (c === undefined || d === undefined || c === d) continue;
+      if (this.degree(c) - 1 < 3 || this.degree(d) - 1 < 3) continue;
+      if (this.degree(u) + nbrsV.size - 4 > this.maxDegree) continue;
+
+      // Strict PL-manifold link condition: common neighbors of (v, u) must be {c, d} only!
+      const nbrsU = this.neighborsByVertex.get(u);
+      if (!nbrsU) continue;
+      let shared = 0;
+      for (const x of nbrsV) {
+        if (nbrsU.has(x)) shared++;
+      }
+      if (shared !== 2) continue;
+      candidates.push({ u, f1Idx, f2Idx });
+    }
+    if (!candidates.length) return { applied: false, newVertices: [] };
+
+    const pick = candidates[Math.min(candidates.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * candidates.length))];
+    const { u, f1Idx, f2Idx } = pick;
+
+    const incident = this.getIncidentFaceIndices(vertexId);
+    for (const idx of incident) {
+      this._detachFace(idx);
+    }
+    for (const idx of incident) {
+      if (idx === f1Idx || idx === f2Idx) continue;
+      const f = this.faces[idx];
+      this.faces[idx] = [
+        f[0] === vertexId ? u : f[0],
+        f[1] === vertexId ? u : f[1],
+        f[2] === vertexId ? u : f[2],
+      ];
+      this._attachFace(idx);
+    }
+
+    const hi = Math.max(f1Idx, f2Idx);
+    const lo = Math.min(f1Idx, f2Idx);
+    for (const delIdx of [hi, lo]) {
+      const lastIdx = this.faces.length - 1;
+      if (delIdx !== lastIdx) {
+        this._detachFace(lastIdx);
+        this.faces[delIdx] = this.faces[lastIdx];
+        this._attachFace(delIdx);
+      }
+      this.faces.pop();
+    }
+
+    this.vertexSet.delete(vertexId);
+    this.neighborsByVertex.delete(vertexId);
+    this.topologyRevision++;
+
+    return {
+      applied: true,
+      family: 'collapse',
+      newVertices: [],
+      removedVertex: vertexId,
+      mergedInto: u,
+    };
   }
 
   // Replace one oriented face with its daughter face and three triangulated
@@ -222,7 +464,7 @@ export class Hypergraph {
 
     if (!candidates.length) return { applied: false, newVertices: [], parentPairs: [] };
     candidates.sort((x, y) => y.score - x.score);
-    const pickIdx = Math.min(candidates.length - 1, Math.floor(selectorBias * Math.min(3, candidates.length)));
+    const pickIdx = Math.min(candidates.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * candidates.length));
     const targetIdx = candidates[pickIdx].idx;
     const [a, b, c] = this.faces[targetIdx];
     const w = ++this.maxVertexId;
@@ -271,7 +513,7 @@ export class Hypergraph {
 
     if (!candidates.length) return { applied: false, newVertices: [], parentPairs: [] };
     candidates.sort((x, y) => y.score - x.score);
-    const pickIdx = Math.min(candidates.length - 1, Math.floor(selectorBias * Math.min(3, candidates.length)));
+    const pickIdx = Math.min(candidates.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * candidates.length));
     const { a, b, c, d, f1Idx, f2Idx } = candidates[pickIdx];
     const w = ++this.maxVertexId;
 
@@ -332,7 +574,7 @@ export class Hypergraph {
    * Strictly preserves Euler characteristic, manifoldness, and outward orientation.
    */
   _regularizeAround(centerVertex) {
-    const nbrs = this.getNeighbors(centerVertex);
+    const nbrs = this.getOrderedRing(centerVertex);
     for (let i = 0; i < nbrs.length; i++) {
       const a = nbrs[i];
       const b = nbrs[(i + 1) % nbrs.length];

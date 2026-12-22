@@ -143,7 +143,7 @@ export class Flower {
     for (let s = 0; s < steps; s++) {
       // Vertices present before this step's divisions keep their growth pose
       // anchored during the solve (see PhysicsXPBD.step anchorCount).
-      const settledCount = this.physics.count;
+      let settledCount = this.physics.count;
       this.age++;
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
@@ -210,20 +210,40 @@ export class Flower {
               vertexId: v,
               family: intent.rewriteFamily,
               priority,
-              selectorBias: clamp01(cell.epigenetic[1] * 0.5 + 0.5),
+              selectorBias: intent.cleavageAngle ?? clamp01(cell.epigenetic[1] * 0.5 + 0.5),
+              extrudeDrive: intent.extrudeDrive ?? 0.38,
             });
           }
+        } else if (v > 3 && cell.age >= 6 && cell.energy < 0.09 && (intent.apoptosisDrive || 0) > 0.26 && this.cells.size > 6) {
+          // Purely vertex-local apoptotic resorption of starved shaded cells
+          rewriteRequests.push({
+            vertexId: v,
+            family: 'collapse',
+            priority: 0.16 + intent.apoptosisDrive * 0.45,
+            selectorBias: intent.cleavageAngle ?? 0.5,
+            extrudeDrive: 0,
+          });
+        } else if (v > 0 && degree >= 5 && (intent.intercalateDrive || 0) > 0.44 && cell.energy >= 0.18 && ((this.age + v) & 3) === 0) {
+          // Vertex-local T1 neighbor intercalation (convergent extension without division)
+          rewriteRequests.push({
+            vertexId: v,
+            family: 'edge-flip',
+            priority: 0.15 + intent.intercalateDrive * 0.22,
+            selectorBias: intent.cleavageAngle ?? 0.5,
+            extrudeDrive: 0,
+          });
         }
       }
 
       // 2. Vascular chemical & energy transport across hypergraph edges
       this._transportAcrossTissue(hopArr);
 
-      // 3. Apply top meristematic closed-manifold hypergraph rewrites
-      if (rewriteRequests.length > 0 && this.hypergraph.vertexCount < this.hypergraph.maxVertices) {
+      // 3. Apply top purely vertex-local closed-manifold hypergraph rewrites
+      if (rewriteRequests.length > 0) {
         // Compare peers at the same tick boundary. Earlier cells must not
         // compete with neighbors that have yet to absorb or metabolize.
         for (const request of rewriteRequests) {
+          if (request.family === 'collapse' || request.family === 'edge-flip') continue;
           const energy = this.cells.get(request.vertexId).energy;
           let stronger = 0;
           for (const id of this.hypergraph.getNeighbors(request.vertexId)) {
@@ -237,20 +257,43 @@ export class Flower {
 
         for (const req of rewriteRequests) {
           if (req.priority <= 0.14 || appliedCount >= maxRewritesPerTick) break;
-          if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) break;
           if (usedNeighborhood.has(req.vertexId)) continue;
 
           const parentCell = this.cells.get(req.vertexId);
-          if (!parentCell || !parentCell.canDivide(0.36)) continue;
+          if (!parentCell) continue;
 
-          // A contiguous patch can divide together only when all three cells
-          // can pay. Otherwise the initiating cell performs its own local edit.
-          const patch = req.family === 'tip-extrude' && this.hypergraph.extendPatch(req.vertexId, id => {
-            const cell = this.cells.get(id);
-            if (usedNeighborhood.has(id) || !cell.canDivide(0.36)) return -Infinity;
-            return (hopArr[id] > 0 ? hopArr[id] : 0) + cell.energy + cell.state8[4] + cell.polarPump;
-          });
-          const res = patch || this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
+          if (req.family === 'collapse') {
+            if (this.cells.size <= 6 || parentCell.energy >= 0.12) continue;
+            const res = this.hypergraph.applyEdgeCollapse(req.vertexId, req.selectorBias);
+            if (!res.applied) continue;
+            appliedCount++;
+            usedNeighborhood.add(res.mergedInto);
+            for (const nb of this.hypergraph.getNeighbors(res.mergedInto)) usedNeighborhood.add(nb);
+            const survivor = this.cells.get(res.mergedInto);
+            if (survivor) parentCell.resorbInto(survivor, this.exudateBuffer);
+            this.cells.delete(res.removedVertex);
+            const removedIdx = this.physics.removeVertex(res.removedVertex);
+            if (removedIdx >= 0 && removedIdx < settledCount) settledCount--;
+            continue;
+          }
+
+          if (req.family === 'edge-flip') {
+            const res = this.hypergraph.applyEdgeFlip(req.vertexId, req.selectorBias);
+            if (!res.applied) continue;
+            appliedCount++;
+            parentCell.energy = clamp01(parentCell.energy - 0.015);
+            usedNeighborhood.add(req.vertexId);
+            if (res.flippedEdge) {
+              usedNeighborhood.add(res.flippedEdge[0]);
+              usedNeighborhood.add(res.flippedEdge[1]);
+            }
+            continue;
+          }
+
+          if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) continue;
+          if (!parentCell.canDivide(0.36)) continue;
+
+          const res = this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
           if (!res.applied) continue;
 
           appliedCount++;
@@ -259,14 +302,21 @@ export class Flower {
             usedNeighborhood.add(nb);
           }
 
-          if (patch) for (const id of patch.sources) usedNeighborhood.add(id);
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
-            const source = patch ? this.cells.get(patch.sources[k]) : parentCell;
-            const daughter = source.spawnDaughter(newId, patch ? 1 : res.newVertices.length - k, Boolean(patch) || k === 0);
+            const daughter = parentCell.spawnDaughter(newId, res.newVertices.length - k, k === 0);
             this.cells.set(newId, daughter);
-            if (patch) {
-              this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
+            if (res.family === 'vertex-split' && res.splitAxis) {
+              const [pId, ri, rj] = res.splitAxis;
+              this.physics.seedSplitVertex(
+                newId,
+                pId,
+                ri,
+                rj,
+                this.hypergraph.getNeighbors(newId),
+                daughter.morphogenesis.tropism,
+                Math.min(0.26, (req.extrudeDrive || 0.38) * 0.58),
+              );
               continue;
             }
             const triangle = res.anchorTriangles?.[k];
@@ -277,7 +327,7 @@ export class Flower {
               continue;
             }
             const anchor = triangle || this.hypergraph.getNeighbors(newId);
-            const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
+            const extrude = res.family === 'petal-fan' ? 0.52 : (req.extrudeDrive || 0.42);
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }
         }

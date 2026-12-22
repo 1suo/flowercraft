@@ -16,8 +16,8 @@ export const OPCODE_TABLE = Object.freeze([
 ]);
 
 const NUC_TO_BITS = Object.freeze({ A: 0, T: 1, C: 2, G: 3 });
-const REACTION_MODES = Object.freeze(['none', 'condense', 'cyclize', 'chelate', 'cleave']);
-const REWRITE_FAMILIES = Object.freeze(['none', 'tip-extrude', 'ridge-split', 'petal-fan']);
+const REACTION_MODES = Object.freeze(['none', 'condense', 'cyclize', 'exchange', 'cleave']);
+const REWRITE_FAMILIES = Object.freeze(['none', 'vertex-split', 'ridge-split', 'tip-extrude', 'edge-flip', 'collapse']);
 
 export function opcodeToCode(twoChars) {
   const a = NUC_TO_BITS[twoChars[0]] ?? 0;
@@ -47,26 +47,52 @@ export function compileGeneContract(gene, geneIndex = 0) {
     opcodes[i] = ((a << 2) | b) & 15;
   }
 
+  // Partition sequence into a non-coding cis-regulatory + active-site header
+  // and an independent executable coding region so regulatory/binding mutations
+  // and VM instruction mutations evolve orthogonally.
+  const cisLength = count >= 8 ? Math.min(6, count >> 1) : 0;
+  const cisSpan = cisLength > 0 ? cisLength : count;
+  const codingOpcodes = cisLength > 0 ? opcodes.subarray(cisLength) : opcodes;
+
   const promoter = new Float32Array(8);
   const repressor = new Float32Array(8);
   const receptor = new Float32Array(8);
 
-  // Derive independent cis-promoter, repressor, and 8-channel molecular receptor
-  // profiles from distinct nucleotide windows so regulation and ligand binding
-  // can evolve independently of opcode execution semantics.
   for (let c = 0; c < 8; c++) {
-    const pA = opcodes[c % count];
-    const pB = opcodes[(c + 8) % count];
-    const rA = opcodes[(c + 5) % count];
-    const rB = opcodes[(c + 13) % count];
-    const lA = opcodes[(c + 2) % count];
-    const lB = opcodes[(c + 11) % count];
-    promoter[c] = ((pA * 5 + pB * 11 + 3) & 31) / 31;
-    repressor[c] = ((rA * 7 + rB * 3 + 17) & 31) / 31;
-    receptor[c] = ((lA * 13 + lB * 5 + 9) & 31) / 31;
+    const pA = opcodes[c % cisSpan];
+    const pB = opcodes[(c * 2 + 1) % cisSpan];
+    const rA = opcodes[(c + 2) % cisSpan];
+    const rB = opcodes[(c * 3 + 3) % cisSpan];
+    const lA = opcodes[(c + 4) % cisSpan];
+    const lB = opcodes[(c * 2 + 5) % cisSpan];
+    promoter[c] = ((pA * 5 + pB * 11 + c * 3 + 3) & 31) / 31;
+    repressor[c] = ((rA * 7 + rB * 3 + c * 5 + 17) & 31) / 31;
+    receptor[c] = ((lA * 13 + lB * 5 + c * 7 + 9) & 31) / 31;
   }
 
-  const catalystBias = (opcodes[0] ^ opcodes[count >> 1] ^ opcodes[count - 1]) & 3;
+  // Compile two 3D enzymatic active-site binding pockets (S1, S2) over [en, radius, openValence]
+  // purely from the non-coding header.
+  const s1 = new Float32Array([
+    ((opcodes[0 % cisSpan] * 7 + opcodes[1 % cisSpan] * 3) & 31) / 31,
+    ((opcodes[1 % cisSpan] * 11 + opcodes[2 % cisSpan] * 5) & 31) / 31,
+    ((opcodes[2 % cisSpan] * 13 + opcodes[3 % cisSpan] * 7) & 31) / 31,
+  ]);
+  const s2 = new Float32Array([
+    ((opcodes[3 % cisSpan] * 9 + opcodes[4 % cisSpan] * 5) & 31) / 31,
+    ((opcodes[4 % cisSpan] * 7 + opcodes[5 % cisSpan] * 11) & 31) / 31,
+    ((opcodes[5 % cisSpan] * 5 + opcodes[0 % cisSpan] * 13) & 31) / 31,
+  ]);
+  let enzymeKey = 2166136261;
+  for (let i = 0; i < cisSpan; i++) {
+    enzymeKey = Math.imul(enzymeKey ^ opcodes[i], 16777619);
+  }
+  const catalystBias = enzymeKey & 3;
+  const enzyme = Object.freeze({
+    key: enzymeKey >>> 0,
+    bias: catalystBias,
+    s1,
+    s2,
+  });
 
   // Promoter specificity sharpness from promoter channel variance
   let variance = 0;
@@ -80,11 +106,14 @@ export function compileGeneContract(gene, geneIndex = 0) {
 
   return {
     index: geneIndex,
+    cisLength,
     opcodes,
+    codingOpcodes,
     promoter,
     repressor,
     receptor,
     catalystBias,
+    enzyme,
     sharpness,
     threshold,
     thresholdPower: Math.pow(threshold, sharpness),
@@ -202,23 +231,31 @@ export class GeneVM {
     let reactionCode1 = 0;
     let reactionScore1 = 0;
     let reactionBias1 = 0;
+    let reactionEnzyme1 = null;
     let reactionCode2 = 0;
     let reactionScore2 = 0;
     let reactionBias2 = 0;
+    let reactionEnzyme2 = null;
 
     let rewriteCode = 0;
     let rewriteScore = 0;
+    let intercalateDrive = 0;
+    let apoptosisDrive = 0;
+    let cleavageAccum = 0;
+    let cleavageWeight = 0;
+    let extrudeDrive = 0.38;
     let polarPump = 0;
     let permeabilityBias = 0.52;
     let exportDrive = 0;
     let edgeScaleBias = 1.0;
     let anisotropyBias = 1.0;
 
-    const recordReaction = (code, score, bias) => {
+    const recordReaction = (code, score, bias, enzyme) => {
       if (code === reactionCode1) {
         if (score > reactionScore1) {
           reactionScore1 = score;
           reactionBias1 = bias;
+          reactionEnzyme1 = enzyme;
         }
         return;
       }
@@ -227,63 +264,68 @@ export class GeneVM {
           reactionCode2 = reactionCode1;
           reactionScore2 = reactionScore1;
           reactionBias2 = reactionBias1;
+          reactionEnzyme2 = reactionEnzyme1;
         }
         reactionCode1 = code;
         reactionScore1 = score;
         reactionBias1 = bias;
+        reactionEnzyme1 = enzyme;
       } else if (code === reactionCode2) {
         if (score > reactionScore2) {
           reactionScore2 = score;
           reactionBias2 = bias;
+          reactionEnzyme2 = enzyme;
         }
       } else if (score > reactionScore2) {
         reactionCode2 = code;
         reactionScore2 = score;
         reactionBias2 = bias;
+        reactionEnzyme2 = enzyme;
       }
     };
 
     const lig0 = hasLigands ? ligands[0] : 0;
+    const lig1 = hasLigands && ligands.length > 1 ? ligands[1] : 0;
     const lig2 = hasLigands && ligands.length > 2 ? ligands[2] : 0;
     const lig4 = hasLigands && ligands.length > 4 ? ligands[4] : 0;
     const lig5 = hasLigands && ligands.length > 5 ? ligands[5] : 0;
     const lig7 = hasLigands && ligands.length > 7 ? ligands[7] : 0;
 
-    // Run top-K active genes without allocating a closure per cell.
+    // Run top-K active genes' coding regions without allocating closures.
     let passScale = 1.0;
     for (let pass = 0; pass < activeCount; pass++) {
       const contract = compiledContracts[topIdx[pass]];
       const weight = topAct[pass] * passScale;
       passScale *= 0.74;
-      const ops = contract.opcodes;
+      const ops = contract.codingOpcodes || contract.opcodes;
       const cBias = contract.catalystBias ?? 0;
-      const phaseBase = (cellAge * 0.6180339887 + contract.index * 0.381966) * Math.PI * 2;
+      const cEnzyme = contract.enzyme || null;
       let gate = 1.0; // Conditional Hill gate updated by TA
 
       for (let ip = 0; ip < ops.length; ip++) {
         const op = ops[ip];
         const effW = weight * gate;
         switch (op) {
-          // --- SENSE ---
-          case 0: // AA: solar exposure & ligand affinity
+          // --- LOW-LEVEL SENSORY REGISTER LOADS ---
+          case 0: // AA: load light, local topological crowding & ligand affinity
             R[0] = clamp01(R[0] * 0.4 + state8[0] * 0.45 + lig0 * 0.15);
             R[1] = clamp01(R[1] * 0.5 + (state8[0] - state8[6] * 0.35 + 0.35) * 0.5);
             break;
-          case 1: // AT: hydraulic turgor, metabolic energy & open-valence reactivity
+          case 1: // AT: load turgor, energy & open-valence chemical reactivity
             R[1] = clamp01(R[1] * 0.4 + state8[1] * 0.48 + lig2 * 0.12);
             R[2] = clamp01(R[2] * 0.4 + state8[2] * 0.6);
             break;
-          case 2: // AC: chromophore/ring ligand profile & structural mass
+          case 2: // AC: load ring/chromophore/rigidity ligand channels & wall mass
             R[2] = clamp01(R[2] * 0.4 + state8[4] * 0.32 + (lig4 * 0.5 + lig5 * 0.5) * 0.28);
             R[3] = clamp01(R[3] * 0.45 + state8[3] * 0.35 + lig7 * 0.20);
             break;
-          case 3: // AG: mesh topology apex signal, valence & all 4 epigenetic channels
+          case 3: // AG: load apex gradient, degree & epigenetic state channels
             R[3] = clamp01(state8[5] * 0.6 + (1 - state8[6]) * 0.25 + (epigenetic4[(ip + 2) & 3] * 0.5 + 0.5) * 0.15);
             R[0] = clamp01(R[0] * 0.5 + (epigenetic4[ip & 3] * 0.5 + 0.5) * 0.5);
             break;
 
-          // --- COMPUTE ---
-          case 4: { // TA: cooperative Hill gate (conditionally gates downstream opcodes!)
+          // --- LOW-LEVEL SIGNAL & REGISTER OPERATORS ---
+          case 4: { // TA: cooperative Hill sigmoid gate (conditional branching weight)
             const sum = R[0] * 0.5 + R[2] * 0.5;
             const s2 = sum * sum;
             R[4] = s2 / (s2 + 0.22);
@@ -291,87 +333,103 @@ export class GeneVM {
             edgeScaleBias = clamp(edgeScaleBias + (R[4] - 0.48) * 0.16 * effW, 0.72, 1.38);
             break;
           }
-          case 5: { // TT: golden-angle phyllotaxis oscillator
-            const wave = Math.sin(phaseBase + ip * 2.3999632);
-            R[5] = wave;
-            R[7] = clamp(R[7] + wave * 0.28 * effW, -0.9, 0.9);
-            anisotropyBias = clamp(anisotropyBias + wave * 0.14 * effW, 0.75, 1.35);
+          case 5: { // TT: emergent activator-inhibitor negative-feedback contrast & epigenetic phase
+            const contrast = Math.tanh((R[0] - R[1]) * 1.25 + (lig1 - lig4) * 0.85 - R[5] * 0.95 + epigenetic4[(ip + 1) & 3] * 0.8);
+            R[5] = contrast;
+            R[7] = clamp(R[7] + contrast * 0.28 * effW, -0.9, 0.9);
+            anisotropyBias = clamp(anisotropyBias + contrast * 0.14 * effW, 0.75, 1.35);
             break;
           }
-          case 6: { // TC: lateral contrast & polar transport pump
+          case 6: { // TC: gradient comparator -> polar transport pump & membrane permeability
             const diff = R[0] - R[1];
             polarPump = clamp(polarPump + (diff * 0.6 + (R[3] - 0.45) * 0.5) * effW, -1, 1);
             permeabilityBias = clamp(permeabilityBias + (R[1] - 0.45) * 0.20 * effW, 0.08, 0.96);
             break;
           }
-          case 7: { // TG: tropism steering (> 0 sun-seeking spire, < 0 weeping hanging vine!)
+          case 7: { // TG: directional vector integration (tropism steering)
             const drive = (R[0] - R[1] * 0.85) + R[5] * 0.25;
             R[6] = clamp(R[6] + drive * 0.44 * effW, -0.92, 0.95);
             break;
           }
 
-          // --- METABOLIZE ---
-          case 8: { // CA: molecular condensation (polymer/framework assembly)
+          // --- ENZYMATIC ACTIVE-SITE CATALYSIS PORTS ---
+          case 8: { // CA: bimolecular Δb = +1 across active site (S1, S2)
             const s = (0.35 + R[2] * 0.65) * effW;
-            recordReaction(1, s, cBias);
+            recordReaction(1, s, cBias, cEnzyme);
             break;
           }
-          case 9: { // CT: photochemical cyclization (solar ring closure -> vibrant pigments)
+          case 9: { // CT: intramolecular Δb = +1 (ring closure / pi-conjugation) across (S1, S2)
             const s = (0.28 + R[0] * 0.72) * effW;
-            recordReaction(2, s, cBias);
+            recordReaction(2, s, cBias, cEnzyme);
             break;
           }
-          case 10: { // CC: metal/heteroatom chelation & metathesis
+          case 10: { // CC: 2-bond concerted partner exchange / isomerization across (S1, S2)
             const s = (0.32 + R[1] * 0.4 + R[0] * 0.35) * effW;
-            recordReaction(3, s, cBias);
+            recordReaction(3, s, cBias, cEnzyme);
             break;
           }
-          case 11: { // CG: cleavage & write inherited epigenetic memory
+          case 11: { // CG: universal Δb = -1 (bond reduction / ring opening / cleavage) & epigenetic write
             const s = (0.3 + (1 - R[2]) * 0.65) * effW;
-            if (state8[2] < 0.65) {
-              recordReaction(4, s, cBias);
+            if (state8[2] < 0.68) {
+              recordReaction(4, s, cBias, cEnzyme);
             }
             const slot = ip & 3;
             epiDelta[slot] = clamp(epiDelta[slot] + (R[slot] - 0.5) * 0.55 * effW, -0.5, 0.5);
             break;
           }
 
-          // --- MORPHOGENESIS & REPRODUCTION ---
-          case 12: { // GA: apical tip extrusion (stems, branches, cascading tendrils)
+          // --- VERTEX-LOCAL TOPOLOGICAL & MECHANICAL ACTUATOR PORTS ---
+          case 12: { // GA: longitudinal cytokinesis drive (oriented vertex split)
             const w = (0.32 + R[3] * 0.45 + R[2] * 0.3) * effW;
             if (w >= rewriteScore) {
-              rewriteCode = 1; // tip-extrude
+              rewriteCode = 1; // vertex-split
               rewriteScore = w;
             }
+            cleavageAccum += (0.18 + R[3] * 0.32 + R[5] * 0.15) * effW;
+            cleavageWeight += effW;
+            extrudeDrive = clamp(extrudeDrive + 0.08 * effW, 0.24, 0.56);
             anisotropyBias = clamp(anisotropyBias + 0.12 * effW, 0.75, 1.38);
             break;
           }
-          case 13: { // GT: paired-face ridge split (broad leaves, fronds, lush pads)
+          case 13: { // GT: transverse cleavage & T1 neighbor intercalation shear (edge-flip)
             const w = (0.3 + R[1] * 0.4 + R[0] * 0.35) * effW;
             if (w >= rewriteScore) {
-              rewriteCode = 2; // ridge-split
+              rewriteCode = 2; // ridge-split / transverse cytokinesis
               rewriteScore = w;
             }
+            cleavageAccum += (0.62 + R[1] * 0.28 - R[5] * 0.15) * effW;
+            cleavageWeight += effW;
+            intercalateDrive = clamp01(intercalateDrive + (0.28 + Math.abs(R[5]) * 0.45) * effW);
             edgeScaleBias = clamp(edgeScaleBias + 0.08 * effW, 0.72, 1.38);
             break;
           }
-          case 14: { // GC: star-corolla vertex fan, petal curvature & surface export
+          case 14: { // GC: radial expansion, outward curvature & surface export
             const w = (0.28 + state8[4] * 0.45 + R[3] * 0.35) * effW;
             if (w >= rewriteScore) {
-              rewriteCode = 3; // petal-fan
+              rewriteCode = 3; // petal-fan / radial cytokinesis
               rewriteScore = w;
             }
+            cleavageAccum += (0.45 + state8[4] * 0.35) * effW;
+            cleavageWeight += effW;
+            extrudeDrive = clamp(extrudeDrive + 0.12 * effW, 0.24, 0.56);
             R[7] = clamp(R[7] + 0.34 * effW, -0.9, 0.9);
             exportDrive = clamp01(exportDrive + 0.25 * effW);
             break;
           }
-          case 15: { // GG: membrane export drive (surface pollen & exudate)
+          case 15: { // GG: membrane export & starvation-gated apoptotic resorption
             exportDrive = clamp01(exportDrive + (0.35 + R[2] * 0.4 + state8[4] * 0.35) * effW);
+            if (state8[2] < 0.12 && state8[1] < 0.22) {
+              apoptosisDrive = clamp01(apoptosisDrive + (0.45 + (1 - R[2]) * 0.45) * effW);
+            }
             break;
           }
         }
       }
     }
+
+    const cleavageAngle = cleavageWeight > 1e-4
+      ? (((cleavageAccum / cleavageWeight) + epigenetic4[1] * 0.25) % 1 + 1) % 1
+      : clamp01(epigenetic4[1] * 0.5 + 0.5);
 
     intent.primaryGene = activeCount > 0 ? topIdx[0] : -1;
     intent.secondaryGene = activeCount > 1 ? topIdx[1] : -1;
@@ -380,13 +438,19 @@ export class GeneVM {
     intent.reactionMode = REACTION_MODES[reactionCode1];
     intent.reactionRate = clamp01(reactionScore1);
     intent.catalystBias = reactionBias1;
+    intent.enzyme = reactionEnzyme1;
     intent.secondaryReactionMode = REACTION_MODES[reactionCode2];
     intent.secondaryReactionRate = clamp01(reactionScore2);
     intent.secondaryCatalystBias = reactionBias2;
+    intent.secondaryEnzyme = reactionEnzyme2;
     intent.polarPump = polarPump;
     intent.permeability = permeabilityBias;
     intent.rewriteFamily = REWRITE_FAMILIES[rewriteCode];
     intent.rewriteWeight = clamp01(rewriteScore);
+    intent.cleavageAngle = cleavageAngle;
+    intent.extrudeDrive = extrudeDrive;
+    intent.intercalateDrive = intercalateDrive;
+    intent.apoptosisDrive = apoptosisDrive;
     intent.edgeScale = edgeScaleBias;
     intent.anisotropy = anisotropyBias;
     intent.curvature = R[7];
@@ -409,13 +473,19 @@ export function createEmptyIntent() {
     reactionMode: 'none',
     reactionRate: 0,
     catalystBias: 0,
+    enzyme: null,
     secondaryReactionMode: 'none',
     secondaryReactionRate: 0,
     secondaryCatalystBias: 0,
+    secondaryEnzyme: null,
     polarPump: 0,
     permeability: 0.5,
     rewriteFamily: 'none',
     rewriteWeight: 0,
+    cleavageAngle: 0.5,
+    extrudeDrive: 0.38,
+    intercalateDrive: 0,
+    apoptosisDrive: 0,
     edgeScale: 1.0,
     anisotropy: 1.0,
     curvature: 0,

@@ -227,13 +227,13 @@ export class Cell {
       : 0.024 * (0.40 + 0.60 * turg) * (intent.reactionMode === 'cleave' ? 1.5 : 1.0);
     this.structuralMass = clamp(this.structuralMass + wallDelta * remodelRate, 0.08, 0.95);
 
-    // 3. Catalyzed molecular-graph reactions (primary + optional coupled secondary pathway)
+    // 3. Catalyzed molecular-graph reactions via compiled enzymatic active sites
     const exportDrive = intent.exportDrive ?? intent.bloomDrive ?? 0;
     if (intent.reactionMode !== 'none' && intent.reactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, exportDrive, intent.catalystBias ?? 0, activeContract);
+      this._runCatalyzedReaction(intent.reactionMode, intent.reactionRate, exudateSink, exportDrive, intent.enzyme ?? intent.catalystBias ?? 0, activeContract);
     }
     if (intent.secondaryReactionMode && intent.secondaryReactionMode !== 'none' && intent.secondaryReactionRate > 0.14 && this.chemicals.size > 0) {
-      this._runCatalyzedReaction(intent.secondaryReactionMode, intent.secondaryReactionRate * 0.8, exudateSink, exportDrive, intent.secondaryCatalystBias ?? 0, activeContract);
+      this._runCatalyzedReaction(intent.secondaryReactionMode, intent.secondaryReactionRate * 0.8, exudateSink, exportDrive, intent.secondaryEnzyme ?? intent.secondaryCatalystBias ?? 0, activeContract);
     }
   }
 
@@ -271,33 +271,54 @@ export class Cell {
     return taken;
   }
 
-  _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0, catalystBias = 0, activeContract = null) {
+  _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0, catalyst = 0, activeContract = null) {
     _rxEntries.length = 0;
     for (const e of this.chemicals.values()) {
       if (e.amount > 0.08) _rxEntries.push(e);
     }
     if (!_rxEntries.length) return;
+    const bias = catalyst && typeof catalyst === 'object' ? (catalyst.bias ?? 0) : ((Number(catalyst) | 0) & 3);
     if (_rxEntries.length > 1) {
-      if (catalystBias === 1) {
+      if (bias === 1) {
         _rxEntries.sort((a, b) => b.chemical.traits.reactivity - a.chemical.traits.reactivity);
-      } else if (catalystBias === 2) {
+      } else if (bias === 2) {
         _rxEntries.sort((a, b) => (a.amount / (0.2 + a.chemical.traits.reactivity)) - (b.amount / (0.2 + b.chemical.traits.reactivity)));
-      } else if (catalystBias === 3) {
+      } else if (bias === 3) {
         _rxEntries.sort((a, b) => (b.chemical.optics.chromophore + b.chemical.traits.polarity) - (a.chemical.optics.chromophore + a.chemical.traits.polarity));
       } else {
         _rxEntries.sort((a, b) => (b.amount * (0.4 + b.chemical.traits.reactivity)) - (a.amount * (0.4 + a.chemical.traits.reactivity)));
       }
     }
 
-    const isUnary = mode === 'cyclize' || mode === 'cleave';
+    let isUnary = mode === 'cyclize' || mode === 'cleave' || mode === 'reduce' || mode === 'open_ring';
     let primary, secondary, transition;
     // A highly concentrated inert species must not silence the whole cell.
     search: for (let i = 0; i < _rxEntries.length; i++) {
       primary = _rxEntries[i];
-      for (let j = i; j < (isUnary ? i + 1 : _rxEntries.length); j++) {
+      if (isUnary) {
+        secondary = null;
+        transition = ChemicalRegistry.react(primary.chemical, null, mode, catalyst);
+        if (transition) break;
+        continue;
+      }
+      for (let j = i; j < _rxEntries.length; j++) {
         secondary = _rxEntries[j];
-        transition = ChemicalRegistry.react(primary.chemical, isUnary ? null : secondary.chemical, mode, catalystBias);
+        transition = ChemicalRegistry.react(primary.chemical, secondary.chemical, mode, catalyst);
         if (transition) break search;
+      }
+      if (mode === 'exchange') {
+        // Intramolecular 2-bond skeletal isomerization or fallback ligand coupling
+        transition = ChemicalRegistry.react(primary.chemical, null, 'exchange', catalyst);
+        if (transition) {
+          isUnary = true;
+          secondary = null;
+          break;
+        }
+        for (let j = i; j < _rxEntries.length; j++) {
+          secondary = _rxEntries[j];
+          transition = ChemicalRegistry.react(primary.chemical, secondary.chemical, 'chelate', catalyst);
+          if (transition) break search;
+        }
       }
     }
 
@@ -411,6 +432,39 @@ export class Cell {
     if (this.id === 0) return false;
     if (this.divisionCooldown > 0) return false;
     return this.energy >= meristemGate && this.turgor >= 0.18 && this.totalChemicalAmount() >= 0.04;
+  }
+
+  /**
+   * Conservatively resorbs an apoptotic cell's remaining chemicals, surface pool,
+   * energy, and wall material into an adjacent surviving cell during edge collapse.
+   */
+  resorbInto(targetCell, exudateSink = null) {
+    if (!targetCell || targetCell === this) return;
+    targetCell.energy = clamp01(targetCell.energy + this.energy * 0.85);
+    targetCell.structuralMass = clamp(targetCell.structuralMass + this.structuralMass * 0.35, 0.08, 0.95);
+    for (const { chemical, amount } of this.chemicals.values()) {
+      if (!(amount > 1e-4)) continue;
+      const accepted = targetCell.storeChemical(chemical, amount);
+      const spill = amount - accepted;
+      if (spill > 1e-4 && exudateSink) {
+        const key = chemical.getStructuralKey();
+        const cur = exudateSink.get(key);
+        if (cur) cur.amount = Math.min(4, cur.amount + spill);
+        else if (exudateSink.size < 8) exudateSink.set(key, { chemical, amount: Math.min(4, spill) });
+      }
+    }
+    for (const [key, entry] of this.surfacePool.entries()) {
+      if (!(entry.amount > 1e-4)) continue;
+      const cur = targetCell.surfacePool.get(key);
+      if (cur) cur.amount = Math.min(2.0, cur.amount + entry.amount);
+      else if (targetCell.surfacePool.size < 4) {
+        targetCell.surfacePool.set(key, { chemical: entry.chemical, amount: Math.min(2.0, entry.amount) });
+      }
+    }
+    this.chemicals.clear();
+    this.surfacePool.clear();
+    this.energy = 0;
+    targetCell._chemRevision++;
   }
 
   /**

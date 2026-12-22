@@ -296,3 +296,75 @@ it('prunes depleted reactant slots and applies cofactor catalysis and structural
   expect(rigid.structuralMass).toBeGreaterThan(0.45);
   expect(soft.structuralMass).toBeLessThan(0.45);
 });
+
+it('separates non-coding cis/active-site headers from coding opcodes and supports reversible rings, pi-reductions, and isomerization', () => {
+  // 1. Coding mutations must not perturb non-coding cis-regulatory or active-site pockets
+  const baseSeq = 'AAACAGAATCTC' + 'CATGCGTTACGAACGTTCGA'; // 6 cis words (12 nucs) + 10 coding words (20 nucs)
+  const mutatedCodingSeq = 'AAACAGAATCTC' + 'GGGTTTCCCAAAGGTTCCAA';
+  const c1 = Genotype.fromHexString(new Genotype([baseSeq]).toHexString()).getCompiledContracts()[0];
+  const c2 = Genotype.fromHexString(new Genotype([mutatedCodingSeq]).toHexString()).getCompiledContracts()[0];
+  expect(c1.cisLength).toBe(6);
+  expect(c1.promoter).toEqual(c2.promoter);
+  expect(c1.repressor).toEqual(c2.repressor);
+  expect(c1.receptor).toEqual(c2.receptor);
+  expect(c1.enzyme.s1).toEqual(c2.enzyme.s1);
+  expect(c1.enzyme.s2).toEqual(c2.enzyme.s2);
+  expect(c1.codingOpcodes).not.toEqual(c2.codingOpcodes);
+
+  // 2. Reversible ring closure <-> ring opening with exact state-function energy cancellation
+  const openChain = new Chemical({
+    nodes: [{ type: 259 }, { type: 257 }, { type: 295 }], // middle atom valence 2 (saturated), ends open
+    edges: [[0, 1, 1], [1, 2, 1]],
+  });
+  const closedRing = ChemicalRegistry.react(openChain, null, 'cyclize', c1.enzyme)!;
+  expect(closedRing.products).toHaveLength(1);
+  expect(closedRing.products[0].ringCount).toBe(1);
+  const reopened = ChemicalRegistry.react(closedRing.products[0], null, 'open_ring', c1.enzyme)!;
+  expect(reopened.products).toHaveLength(1);
+  expect(reopened.products[0].ringCount).toBe(0);
+  expect(atomBag(reopened.products)).toEqual(atomBag([openChain]));
+  expect(closedRing.energyDelta + reopened.energyDelta).toBeCloseTo(0, 8);
+
+  // 3. Reversible pi-bond upgrade <-> bond-order reduction
+  const dimer = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  const piUp = ChemicalRegistry.react(dimer, null, 'cyclize', 1)!;
+  expect(piUp.products[0].edges[0].order).toBe(2);
+  const piDown = ChemicalRegistry.react(piUp.products[0], null, 'reduce')!;
+  expect(piDown.products[0].edges[0].order).toBe(1);
+  expect(piUp.energyDelta + piDown.energyDelta).toBeCloseTo(0, 8);
+
+  // 4. Intramolecular 2-bond skeletal isomerization conserving all atoms & valences
+  const branched = new Chemical({
+    nodes: [{ type: 258 }, { type: 273 }, { type: 290 }, { type: 304 }],
+    edges: [[0, 1, 1], [0, 2, 1], [2, 3, 1]],
+  });
+  const isomer = ChemicalRegistry.react(branched, null, 'exchange')!;
+  expect(isomer).toBeTruthy();
+  expect(isomer.products).toHaveLength(1);
+  expect(isomer.products[0].getStructuralKey()).not.toBe(branched.getStructuralKey());
+  expect(atomBag(isomer.products)).toEqual(atomBag([branched]));
+});
+
+it('composts uprooted flora molecules into persistent tile soilPools and feeds successor seedlings', async () => {
+  const { EdenicaModularEcosystem } = await import('../../src/world/modularEcosystem.js');
+  const { Flower } = await import('../../src/flower/flower.js');
+  const eco = new EdenicaModularEcosystem({ seed: 2026 });
+  eco.populateFounderGroves({ initialAge: 14 });
+  const plantedTile = [...eco.specimensByTile.values()].find(s => s.flower)!.tileIndex;
+  const pioneer = eco.specimensByTile.get(plantedTile)!.flower!;
+  const novelMol = new Chemical({ nodes: [{ type: 333 }, { type: 444 }, { type: 501 }], edges: [[0, 1, 1], [1, 2, 2]] });
+  pioneer.cells.get(1)!.surfacePool.set(novelMol.getStructuralKey(), { chemical: novelMol, amount: 1.5 });
+
+  expect(eco.uprootSpecimen(plantedTile)).toBe(true);
+  expect(eco.soilPools.get(plantedTile)?.has(novelMol.getStructuralKey())).toBe(true);
+
+  const snap = eco.toSnapshot();
+  const restored = new EdenicaModularEcosystem({ seed: 1 });
+  expect(restored.hydrateFromSnapshot(snap)).toBe(true);
+  expect(restored.soilPools.get(plantedTile)?.has(novelMol.getStructuralKey())).toBe(true);
+
+  const successor = new Flower({ genotype: Genotype.createArchetype('balanced', 9), context: restored.getContextForTile(plantedTile) });
+  expect(restored.placeSpecimenOnTile(plantedTile, successor)).toBe(true);
+  restored.stepSeason();
+  expect(successor.basinReservoir.has(novelMol.getStructuralKey())).toBe(true);
+});

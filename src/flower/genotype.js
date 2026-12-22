@@ -292,10 +292,14 @@ export class Genotype {
         usedB[bestJ] = 1;
         const seqB = parentB.genes[bestJ].sequence;
         if (rand.chance(0.45)) {
-          // Intragenic single-point crossover on opcode boundary
+          // Intragenic crossover: half the time recombine cleanly at the cis-regulatory / coding boundary
+          // (promoter-enzyme shuffling), half the time at an arbitrary coding boundary.
           const opsA = seqA.length >> 1;
           const opsB = seqB.length >> 1;
-          const split = rand.int(1, Math.max(1, Math.min(opsA, opsB) - 1));
+          const cisBoundary = cA.cisLength > 0 && cA.cisLength < Math.min(opsA, opsB) ? cA.cisLength : 0;
+          const split = cisBoundary > 0 && rand.chance(0.5)
+            ? cisBoundary
+            : rand.int(1, Math.max(1, Math.min(opsA, opsB) - 1));
           const merged = seqA.slice(0, split * 2) + seqB.slice(split * 2);
           const maxNucs = config.genotype.bounds.maxOpcodes * 2;
           childGenes.push(new Gene(merged.slice(0, maxNucs)));

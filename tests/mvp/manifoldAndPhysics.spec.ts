@@ -11,16 +11,32 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const hg = new Hypergraph({ maxVertices: 80 });
     expect(hg.validateManifold()).toEqual({ valid: true, V: 4, E: 6, F: 4, euler: 2 });
 
-    const families = ['tip-extrude', 'ridge-split', 'petal-fan'] as const;
-    for (let step = 0; step < 24; step++) {
+    const families = ['tip-extrude', 'ridge-split', 'petal-fan', 'vertex-split', 'edge-flip'] as const;
+    for (let step = 0; step < 30; step++) {
       const vertices = [...hg.vertexSet].filter((v) => v !== 0);
       const target = vertices[step % vertices.length];
-      hg.applyRewrite(target, families[step % families.length], (step % 5) / 5);
+      hg.applyRewrite(target, families[step % families.length], (step % 7) / 7);
       const check = hg.validateManifold();
       expect(check.valid).toBe(true);
       expect(check.euler).toBe(2);
     }
     expect(hg.vertexCount).toBeGreaterThan(20);
+
+    // Link-safe apoptotic edge collapse (ΔV = -1) preserves closed genus-0 manifold & XPBD sync
+    const beforeV = hg.vertexCount;
+    let collapsed = 0;
+    for (const v of [...hg.vertexSet]) {
+      if (v <= 3 || collapsed >= 3) continue;
+      const res = hg.applyEdgeCollapse(v, 0.5);
+      if (res.applied) {
+        collapsed++;
+        const check = hg.validateManifold();
+        expect(check.valid).toBe(true);
+        expect(check.euler).toBe(2);
+      }
+    }
+    expect(collapsed).toBeGreaterThan(0);
+    expect(hg.vertexCount).toBe(beforeV - collapsed);
   });
 
   it('keeps relaxing live vertices between growth steps without changing saved coordinates', () => {
