@@ -87,6 +87,11 @@ export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1,
     out[o + 1] = dy[i];
     out[o + 2] = dz[i];
   }
+  const activeFloats = corners * 3;
+  if (activeFloats < out.length && position.clearUpdateRanges) {
+    position.clearUpdateRanges();
+    position.addUpdateRange(0, activeFloats);
+  }
   position.needsUpdate = true;
   setBoundingSphere(mesh.geometry, minX, minY, minZ, maxX, maxY, maxZ);
   if (!blooms?.visible) return;

@@ -27,6 +27,7 @@ export class Hypergraph {
     this.vertexSet = new Set();
     this.neighborsByVertex = new Map(); // v -> Set<number>
     this.halfEdgeToFace = new Map(); // (u * 65536 + v) -> faceIndex
+    this.faceOpp = new Int32Array(64).fill(-1);
     this.maxVertexId = -1;
     this.rootFrameVertexIds = [0, 1, 2, 3];
     this.topologyRevision = 0;
@@ -37,9 +38,18 @@ export class Hypergraph {
     this._bfsQueue = new Int32Array(64);
     this._cachedEdgePairs = new Int32Array(0);
     this._cachedDegrees = new Uint16Array(0);
+    this._cachedAdjOffsets = new Uint32Array(0);
+    this._cachedAdjTargets = new Int32Array(0);
+    this._cachedAdjCursor = new Uint32Array(0);
     this._cachedEdgeCount = 0;
     this._cachedEdgeTableRev = -1;
-    this._cachedEdgeTable = { edgePairs: this._cachedEdgePairs, edgeCount: 0, degrees: this._cachedDegrees };
+    this._cachedEdgeTable = {
+      edgePairs: this._cachedEdgePairs,
+      edgeCount: 0,
+      degrees: this._cachedDegrees,
+      adjOffsets: this._cachedAdjOffsets,
+      adjTargets: this._cachedAdjTargets,
+    };
     this.seedRootTetrahedron();
   }
 
@@ -56,6 +66,28 @@ export class Hypergraph {
     this.topologyRevision++;
   }
 
+  _ensureFaceOppCapacity(neededSlots) {
+    if (this.faceOpp.length >= neededSlots) return;
+    let cap = Math.max(64, this.faceOpp.length);
+    while (cap < neededSlots) cap *= 2;
+    const grown = new Int32Array(cap).fill(-1);
+    grown.set(this.faceOpp);
+    this.faceOpp = grown;
+  }
+
+  _linkFaceHalfEdge(fIdx, k, u, v) {
+    const oppIdx = this.halfEdgeToFace.get(directedEdgeKey(v, u));
+    const slot = fIdx * 3 + k;
+    if (oppIdx !== undefined) {
+      this.faceOpp[slot] = oppIdx;
+      const f2 = this.faces[oppIdx];
+      const oppK = (f2[0] === v && f2[1] === u) ? 0 : (f2[1] === v && f2[2] === u) ? 1 : 2;
+      this.faceOpp[oppIdx * 3 + oppK] = fIdx;
+    } else {
+      this.faceOpp[slot] = -1;
+    }
+  }
+
   _attachFace(fIdx) {
     const f = this.faces[fIdx];
     const a = f[0];
@@ -70,6 +102,10 @@ export class Hypergraph {
     this.halfEdgeToFace.set(directedEdgeKey(a, b), fIdx);
     this.halfEdgeToFace.set(directedEdgeKey(b, c), fIdx);
     this.halfEdgeToFace.set(directedEdgeKey(c, a), fIdx);
+    this._ensureFaceOppCapacity((fIdx + 1) * 3);
+    this._linkFaceHalfEdge(fIdx, 0, a, b);
+    this._linkFaceHalfEdge(fIdx, 1, b, c);
+    this._linkFaceHalfEdge(fIdx, 2, c, a);
   }
 
   _detachFace(fIdx) {
@@ -77,6 +113,19 @@ export class Hypergraph {
     const a = f[0];
     const b = f[1];
     const c = f[2];
+    const base = fIdx * 3;
+    if (base + 2 < this.faceOpp.length) {
+      for (let k = 0; k < 3; k++) {
+        const opp = this.faceOpp[base + k];
+        if (opp >= 0) {
+          const ob = opp * 3;
+          if (this.faceOpp[ob] === fIdx) this.faceOpp[ob] = -1;
+          else if (this.faceOpp[ob + 1] === fIdx) this.faceOpp[ob + 1] = -1;
+          else if (this.faceOpp[ob + 2] === fIdx) this.faceOpp[ob + 2] = -1;
+          this.faceOpp[base + k] = -1;
+        }
+      }
+    }
     this.halfEdgeToFace.delete(directedEdgeKey(a, b));
     this.halfEdgeToFace.delete(directedEdgeKey(b, c));
     this.halfEdgeToFace.delete(directedEdgeKey(c, a));
@@ -98,6 +147,8 @@ export class Hypergraph {
     this.vertexSet.clear();
     this.neighborsByVertex.clear();
     this.halfEdgeToFace.clear();
+    this._ensureFaceOppCapacity(this.faces.length * 3 + 3);
+    this.faceOpp.fill(-1, 0, this.faces.length * 3);
 
     for (let fIdx = 0; fIdx < this.faces.length; fIdx++) {
       this._attachFace(fIdx);
@@ -612,8 +663,9 @@ export class Hypergraph {
   }
 
   /**
-   * Revision-cached flat undirected edge table `[u0, v0, u1, v1, ...]` (`u < v`) and
-   * per-vertex `degrees` array for zero-alloc vascular tissue transport and degree reads.
+   * Revision-cached flat undirected edge table `[u0, v0, u1, v1, ...]` (`u < v`),
+   * per-vertex `degrees`, and CSR adjacency built directly from `faces` + `faceOpp`
+   * without Map/Set iteration.
    */
   getUndirectedEdgeTable() {
     if (this._cachedEdgeTableRev === this.topologyRevision) {
@@ -621,41 +673,81 @@ export class Hypergraph {
     }
     const maxV = this.maxVertexId + 2;
     if (this._cachedDegrees.length < maxV) {
-      this._cachedDegrees = new Uint16Array(Math.max(64, maxV * 2));
+      const capV = Math.max(64, maxV * 2);
+      this._cachedDegrees = new Uint16Array(capV);
+      this._cachedAdjOffsets = new Uint32Array(capV + 1);
+      this._cachedAdjCursor = new Uint32Array(capV + 1);
     } else {
       this._cachedDegrees.fill(0, 0, maxV);
     }
-    const maxEdges = Math.max(16, (this.faces.length * 3) >> 1);
+    const fCount = this.faces.length;
+    const maxEdges = Math.max(16, fCount * 3);
     if (this._cachedEdgePairs.length < maxEdges * 2) {
-      this._cachedEdgePairs = new Int32Array(Math.max(128, maxEdges * 4));
+      this._cachedEdgePairs = new Int32Array(Math.max(128, maxEdges * 2));
+      this._cachedAdjTargets = new Int32Array(Math.max(128, maxEdges * 2));
     }
     const degrees = this._cachedDegrees;
     const pairs = this._cachedEdgePairs;
+    const faces = this.faces;
+    const faceOpp = this.faceOpp;
     let k = 0;
-    for (const [v, nbrs] of this.neighborsByVertex.entries()) {
-      degrees[v] = nbrs.size;
-      for (const nbId of nbrs) {
-        if (nbId > v) {
-          pairs[k++] = v;
-          pairs[k++] = nbId;
-        }
+    for (let fIdx = 0; fIdx < fCount; fIdx++) {
+      const f = faces[fIdx];
+      const v0 = f[0], v1 = f[1], v2 = f[2];
+      const base = fIdx * 3;
+      if (v0 < v1 || faceOpp[base] < 0) {
+        const lo = v0 < v1 ? v0 : v1, hi = v0 < v1 ? v1 : v0;
+        pairs[k++] = lo; pairs[k++] = hi;
+        degrees[lo]++; degrees[hi]++;
+      }
+      if (v1 < v2 || faceOpp[base + 1] < 0) {
+        const lo = v1 < v2 ? v1 : v2, hi = v1 < v2 ? v2 : v1;
+        pairs[k++] = lo; pairs[k++] = hi;
+        degrees[lo]++; degrees[hi]++;
+      }
+      if (v2 < v0 || faceOpp[base + 2] < 0) {
+        const lo = v2 < v0 ? v2 : v0, hi = v2 < v0 ? v0 : v2;
+        pairs[k++] = lo; pairs[k++] = hi;
+        degrees[lo]++; degrees[hi]++;
       }
     }
-    this._cachedEdgeCount = k >> 1;
+    const eCount = k >> 1;
+    const offsets = this._cachedAdjOffsets;
+    const cursor = this._cachedAdjCursor;
+    offsets[0] = 0;
+    for (let v = 0; v < maxV; v++) {
+      offsets[v + 1] = offsets[v] + degrees[v];
+      cursor[v] = offsets[v];
+    }
+    if (this._cachedAdjTargets.length < eCount * 2) {
+      this._cachedAdjTargets = new Int32Array(Math.max(128, eCount * 4));
+    }
+    const targets = this._cachedAdjTargets;
+    for (let i = 0; i < k; i += 2) {
+      const u = pairs[i];
+      const v = pairs[i + 1];
+      targets[cursor[u]++] = v;
+      targets[cursor[v]++] = u;
+    }
+
+    this._cachedEdgeCount = eCount;
     this._cachedEdgeTable.edgePairs = pairs;
-    this._cachedEdgeTable.edgeCount = this._cachedEdgeCount;
+    this._cachedEdgeTable.edgeCount = eCount;
     this._cachedEdgeTable.degrees = degrees;
+    this._cachedEdgeTable.adjOffsets = offsets;
+    this._cachedEdgeTable.adjTargets = targets;
     this._cachedEdgeTableRev = this.topologyRevision;
     return this._cachedEdgeTable;
   }
 
   /**
-   * Zero-alloc BFS topological hop distances into a reusable Int16Array indexed by vertex ID.
+   * Zero-alloc BFS topological hop distances over CSR adjacency into a reusable Int16Array.
    */
   computeRootDistanceArray() {
     if (this._cachedRootDistArrayRev === this.topologyRevision) {
       return this._cachedRootDistArray;
     }
+    const { adjOffsets, adjTargets } = this.getUndirectedEdgeTable();
     const len = this.maxVertexId + 2;
     if (this._cachedRootDistArray.length < len) {
       this._cachedRootDistArray = new Int16Array(Math.max(64, len * 2));
@@ -674,9 +766,10 @@ export class Hypergraph {
     while (head < tail) {
       const cur = queue[head++];
       const nd = arr[cur] + 1;
-      const nbrs = this.neighborsByVertex.get(cur);
-      if (!nbrs) continue;
-      for (const nb of nbrs) {
+      const start = adjOffsets[cur];
+      const end = adjOffsets[cur + 1];
+      for (let m = start; m < end; m++) {
+        const nb = adjTargets[m];
         if (arr[nb] < 0) {
           arr[nb] = nd;
           queue[tail++] = nb;

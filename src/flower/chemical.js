@@ -187,6 +187,9 @@ function computeMolecularOptics(nodes, edges, adj, ringCount) {
   const absorption = 1 - (rgb[0] + rgb[1] + rgb[2]) / 3;
   return {
     rgb,
+    negLogR: -Math.log(Math.max(0.001, rgb[0])),
+    negLogG: -Math.log(Math.max(0.001, rgb[1])),
+    negLogB: -Math.log(Math.max(0.001, rgb[2])),
     chromophore: Math.max(...rgb) - Math.min(...rgb),
     photosynthetic: absorption * excitation / (1 + excitation),
     luminescence: absorption * asymmetry / (2 + asymmetry) * (1 - absorption),

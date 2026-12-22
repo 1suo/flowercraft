@@ -50,6 +50,10 @@ export class Cell {
     this.state8 = new Float32Array(8);
 
     this._chemRevision = 0;
+    this._structureRev = 0;
+    this._chemList = [];
+    this._chemListRev = -1;
+    this._chemListSize = -1;
     this._pressureRevision = -1;
     this._mobile = 0;
     this._rigid = 0;
@@ -58,6 +62,12 @@ export class Cell {
     this._photoChromoNorm = 0;
     this._cachedAppearance = null;
     this._cachedAppearanceRev = -1;
+    this._cachedVitality = -1;
+    this._rawR = 0.52;
+    this._rawG = 0.52;
+    this._rawB = 0.52;
+    this._rawLum = 0;
+    this._appearanceObj = { r: 0.52, g: 0.52, b: 0.52, luminescence: 0 };
   }
 
   // Return the accepted quantity so rejected material stays with the donor.
@@ -67,8 +77,9 @@ export class Cell {
     let entry = this.chemicals.get(key);
     if (!entry) {
       if (this.chemicals.size >= capacity) return 0;
-      entry = { chemical: ChemicalRegistry.register(chemical), amount: 0 };
+      entry = { key, chemical: ChemicalRegistry.register(chemical), amount: 0 };
       this.chemicals.set(key, entry);
+      this._structureRev++;
     }
     const accepted = Math.min(12 - entry.amount, amount);
     if (accepted > 0) {
@@ -76,6 +87,21 @@ export class Cell {
       this._chemRevision++;
     }
     return accepted;
+  }
+
+  getChemEntries() {
+    if (this._chemListRev === this._structureRev && this._chemListSize === this.chemicals.size) {
+      return this._chemList;
+    }
+    const list = this._chemList;
+    list.length = 0;
+    for (const [key, entry] of this.chemicals.entries()) {
+      if (entry.key === undefined) entry.key = key;
+      list.push(entry);
+    }
+    this._chemListRev = this._structureRev;
+    this._chemListSize = list.length;
+    return list;
   }
 
   importChemical(chemical, amount) {
@@ -93,7 +119,9 @@ export class Cell {
     let photoCap = 0;
     let photoLoad = 0;
     let chromoLoad = 0;
-    for (const { chemical, amount } of this.chemicals.values()) {
+    const entries = this.getChemEntries();
+    for (let i = 0; i < entries.length; i++) {
+      const { chemical, amount } = entries[i];
       const traits = chemical.traits;
       total += amount;
       mobile += amount * traits.mobility;
@@ -237,7 +265,6 @@ export class Cell {
    */
   metabolize(intent, exudateSink = null, activeContract = null) {
     this.age++;
-    this._cachedAppearance = null;
     if (this.divisionCooldown > 0 && this.id !== 0) this.divisionCooldown--;
 
     // 1. Apply GeneVM state updates with responsive smoothing & safe morphogenetic bounds
@@ -321,7 +348,9 @@ export class Cell {
 
   _runCatalyzedReaction(mode, rate, exudateSink, exportDrive = 0, catalyst = 0, activeContract = null) {
     _rxEntries.length = 0;
-    for (const e of this.chemicals.values()) {
+    const chemEntries = this.getChemEntries();
+    for (let i = 0; i < chemEntries.length; i++) {
+      const e = chemEntries[i];
       if (e.amount > 0.08) _rxEntries.push(e);
     }
     const nEntries = _rxEntries.length;
@@ -388,8 +417,9 @@ export class Cell {
     // Emergent cofactor catalysis: a spectator molecule matching the active gene's
     // receptor speeds kinetics and lowers activation barrier without creating energy.
     let cofactorBoost = 0;
-    if (activeContract && this.chemicals.size > (isUnary ? 1 : 2)) {
-      for (const e of this.chemicals.values()) {
+    if (activeContract && chemEntries.length > (isUnary ? 1 : 2)) {
+      for (let i = 0; i < chemEntries.length; i++) {
+        const e = chemEntries[i];
         if (e.amount <= 0.04 || e === primary || (!isUnary && e === secondary)) continue;
         const aff = this.affinity(e.chemical, activeContract);
         if (aff >= 0.45) {
@@ -498,9 +528,13 @@ export class Cell {
       secondary.amount -= extent;
     }
     // Prune depleted reactants so dead 0-amount entries never clog species slots.
-    if (primary.amount <= 1e-4) this.chemicals.delete(primary.chemical.getStructuralKey());
+    if (primary.amount <= 1e-4) {
+      this.chemicals.delete(primary.key ?? primary.chemical.getStructuralKey());
+      this._structureRev++;
+    }
     if (!isUnary && secondary !== primary && secondary.amount <= 1e-4) {
-      this.chemicals.delete(secondary.chemical.getStructuralKey());
+      this.chemicals.delete(secondary.key ?? secondary.chemical.getStructuralKey());
+      this._structureRev++;
     }
 
     // Reserve export slots before optional diffusion of existing products.
@@ -574,6 +608,7 @@ export class Cell {
       }
     }
     this.chemicals.clear();
+    this._structureRev++;
     this.surfacePool.clear();
     this.energy = 0;
     targetCell._chemRevision++;
@@ -608,7 +643,10 @@ export class Cell {
       if (splitAmt > 0.005) {
         entry.amount -= splitAmt;
         daughter.storeChemical(entry.chemical, splitAmt);
-        if (entry.amount <= 1e-4) this.chemicals.delete(key);
+        if (entry.amount <= 1e-4) {
+          this.chemicals.delete(key);
+          this._structureRev++;
+        }
       }
     }
     this._chemRevision++;
@@ -619,54 +657,58 @@ export class Cell {
    * O(1) cached Beer-Lambert chromophore RGB + bioluminescence projection.
    */
   getAppearance() {
-    if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision
-        && this._cachedVitality === this.energy + this.turgor) {
-      return this._cachedAppearance;
-    }
+    const vitalityKey = this.energy + this.turgor;
+    if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision) {
+      if (this._cachedVitality === vitalityKey) {
+        return this._cachedAppearance;
+      }
+    } else {
+      let rAcc = 0;
+      let gAcc = 0;
+      let bAcc = 0;
+      let wAcc = 0;
+      let lumAcc = 0;
 
-    let rAcc = 0;
-    let gAcc = 0;
-    let bAcc = 0;
-    let wAcc = 0;
-    let lumAcc = 0;
+      const entries = this.getChemEntries();
+      for (let i = 0; i < entries.length; i++) {
+        const { chemical, amount } = entries[i];
+        const opt = chemical.optics;
+        const weight = amount * opt.chromophore;
+        if (weight <= 0) continue;
+        rAcc += (opt.negLogR ?? -Math.log(Math.max(0.001, opt.rgb[0]))) * weight;
+        gAcc += (opt.negLogG ?? -Math.log(Math.max(0.001, opt.rgb[1]))) * weight;
+        bAcc += (opt.negLogB ?? -Math.log(Math.max(0.001, opt.rgb[2]))) * weight;
+        wAcc += weight;
+        lumAcc += opt.luminescence * weight;
+      }
 
-    for (const { chemical, amount } of this.chemicals.values()) {
-      const opt = chemical.optics;
-      // Each species adds absorption to the optical path through the cell.
-      const weight = amount * opt.chromophore;
-      rAcc -= Math.log(Math.max(0.001,opt.rgb[0])) * weight;
-      gAcc -= Math.log(Math.max(0.001,opt.rgb[1])) * weight;
-      bAcc -= Math.log(Math.max(0.001,opt.rgb[2])) * weight;
-      wAcc += weight;
-      lumAcc += opt.luminescence * weight;
-    }
-
-    let r = 0.52;
-    let g = 0.52;
-    let b = 0.52;
-    let lum = 0;
-
-    if (wAcc > 1e-4) {
-      const depth = Math.log1p(12*wAcc)/wAcc;
-      const base = Math.min(rAcc,gAcc,bAcc) * 0.8;
-      r = Math.exp((base-rAcc)*depth);
-      g = Math.exp((base-gAcc)*depth);
-      b = Math.exp((base-bAcc)*depth);
-      lum = clamp01((lumAcc / wAcc) * 0.72);
+      if (wAcc > 1e-4) {
+        const depth = Math.log1p(12 * wAcc) / wAcc;
+        const minAB = rAcc < gAcc ? rAcc : gAcc;
+        const base = (minAB < bAcc ? minAB : bAcc) * 0.8;
+        this._rawR = Math.exp((base - rAcc) * depth);
+        this._rawG = Math.exp((base - gAcc) * depth);
+        this._rawB = Math.exp((base - bAcc) * depth);
+        this._rawLum = clamp01((lumAcc / wAcc) * 0.72);
+      } else {
+        this._rawR = 0.52;
+        this._rawG = 0.52;
+        this._rawB = 0.52;
+        this._rawLum = 0;
+      }
+      this._cachedAppearanceRev = this._chemRevision;
     }
 
     // Hydration/vitality dim when wilting
-    const vitalityShade = 0.58 + clamp01(this.energy * 0.5 + this.turgor * 0.5) * 0.42;
-    const out = {
-      r: clamp01(r * vitalityShade),
-      g: clamp01(g * vitalityShade),
-      b: clamp01(b * vitalityShade),
-      luminescence: lum,
-    };
+    const vitalityShade = 0.58 + clamp01(vitalityKey * 0.5) * 0.42;
+    const out = this._appearanceObj;
+    out.r = clamp01(this._rawR * vitalityShade);
+    out.g = clamp01(this._rawG * vitalityShade);
+    out.b = clamp01(this._rawB * vitalityShade);
+    out.luminescence = this._rawLum;
 
     this._cachedAppearance = out;
-    this._cachedAppearanceRev = this._chemRevision;
-    this._cachedVitality = this.energy + this.turgor;
+    this._cachedVitality = vitalityKey;
     return out;
   }
 

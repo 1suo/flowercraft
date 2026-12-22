@@ -349,7 +349,7 @@ export class Flower {
       }
 
       // 4. Relax 3D manifold coordinates with SoA XPBD
-      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this.physics.syncFromFlower(this.hypergraph, this.cells, cellById);
       this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight, anchorCount: settledCount });
 
       // 5. Evaluate natural ecological fitness & seed condensation (skip redundant intermediate scans)
@@ -366,19 +366,31 @@ export class Flower {
   }
 
   _transferSolutes(source, sink) {
-    const sinkChemicals = sink.chemicals;
+    const srcList = source.getChemEntries();
+    const srcLen = srcList.length;
+    if (srcLen === 0) return;
+    const sinkList = sink.getChemEntries();
     const importCap = config.chemistry.maxCellSpecies - 2;
     let moved = 0;
     let sourceChanged = false;
+    let sourceDeleted = false;
     let sinkChanged = false;
-    for (const [key, entry] of source.chemicals) {
+    for (let i = 0; i < srcLen; i++) {
+      const entry = srcList[i];
       const srcAmt = entry.amount;
       if (srcAmt <= 0.04) continue;
-      const sinkEntry = sinkChemicals.get(key);
-      if (!sinkEntry && sinkChemicals.size >= importCap) continue;
+      const chem = entry.chemical;
+      let sinkEntry = null;
+      for (let j = 0; j < sinkList.length; j++) {
+        if (sinkList[j].chemical === chem) {
+          sinkEntry = sinkList[j];
+          break;
+        }
+      }
+      if (!sinkEntry && sink.chemicals.size >= importCap) continue;
       const delta = srcAmt - (sinkEntry ? sinkEntry.amount : 0);
       if (delta <= 0.03) continue;
-      const flux = delta * entry.chemical.traits.mobility;
+      const flux = delta * chem.traits.mobility;
       if (flux <= 0.025) continue;
       let accepted;
       if (sinkEntry) {
@@ -388,15 +400,20 @@ export class Flower {
           sinkChanged = true;
         }
       } else {
-        accepted = sink.importChemical(entry.chemical, flux * 0.12);
+        accepted = sink.importChemical(chem, flux * 0.12);
+        if (accepted > 0) sink.getChemEntries();
       }
       if (accepted > 0) {
         entry.amount = srcAmt - accepted;
-        if (entry.amount <= 1e-4) source.chemicals.delete(key);
+        if (entry.amount <= 1e-4) {
+          source.chemicals.delete(entry.key ?? chem.getStructuralKey());
+          sourceDeleted = true;
+        }
         sourceChanged = true;
         if (++moved >= 4) break;
       }
     }
+    if (sourceDeleted) source._structureRev++;
     if (sourceChanged) source._chemRevision++;
     if (sinkChanged) sink._chemRevision++;
   }
@@ -790,8 +807,8 @@ export class Flower {
     const fCount = phys.faceCount;
     const cornerCount = fCount * 3;
     const expectedLen = cornerCount * 3;
-    const positions = targetPos && targetPos.length === expectedLen ? targetPos : new Float32Array(expectedLen);
-    const colors = targetCol && targetCol.length === expectedLen ? targetCol : new Float32Array(expectedLen);
+    const positions = targetPos && targetPos.length >= expectedLen ? targetPos : new Float32Array(expectedLen);
+    const colors = targetCol && targetCol.length >= expectedLen ? targetCol : new Float32Array(expectedLen);
 
     for (let k = 0; k < cornerCount; k++) {
       const vBase = faceIndices[k] * 3;

@@ -356,6 +356,7 @@ function cycleLabSpeed() {
 function toggleRun() {
   if (isRunning.value) {
     autoGrow.value = false;
+    store.flushLabUi?.();
   } else {
     inspect.value = false;
     autoGrow.value = true;
@@ -540,11 +541,18 @@ function syncStudioSpecimen(now, dt = 0) {
   const existingGeo = flowerMesh?.geometry;
   const existingPos = existingGeo?.getAttribute('position');
   const existingCol = existingGeo?.getAttribute('color');
-  const expectedLen = flw.hypergraph.faceCount * 9;
-  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length === expectedLen);
-  const buffers = canReuse
-    ? flw.toRenderBuffers(lerp, { positions: existingPos.array, colors: existingCol.array })
-    : flw.toRenderBuffers(lerp);
+  const cornerCount = flw.hypergraph.faceCount * 3;
+  const expectedLen = cornerCount * 3;
+  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length >= expectedLen);
+  let targetPos = canReuse ? existingPos.array : null;
+  let targetCol = canReuse ? existingCol.array : null;
+  if (!canReuse) {
+    let cap = Math.max(576, existingPos ? existingPos.array.length : 576);
+    while (cap < expectedLen) cap *= 2;
+    targetPos = new Float32Array(cap);
+    targetCol = new Float32Array(cap);
+  }
+  const buffers = flw.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
   flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
@@ -582,20 +590,25 @@ function syncStudioSpecimen(now, dt = 0) {
   const posAttr = geo.getAttribute('position');
   if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
-    nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-    nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-    nextGeo.computeVertexNormals();
+    nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
+    nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
+    nextGeo.setDrawRange(0, cornerCount);
     nextGeo.computeBoundingSphere();
     flowerMesh.geometry = nextGeo;
     if (wire) wire.geometry = nextGeo;
     geo.dispose();
     geo = nextGeo;
   } else {
-    posAttr.needsUpdate = true;
+    geo.setDrawRange(0, cornerCount);
     const colAttr = geo.getAttribute('color');
+    if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, expectedLen);
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(0, expectedLen);
+    }
+    posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
   }
 
   const n = buffers.bloomAnchors.length;
@@ -696,6 +709,7 @@ onMounted(() => {
   let previous = performance.now();
   let elapsed = 0;
   let growing = null;
+  let lastLabHudMs = 0;
   const loop = (now) => {
     const dt = Math.min(.08, (now - previous) / 1000);
     previous = now;
@@ -708,7 +722,9 @@ onMounted(() => {
       elapsed += dt;
       if (elapsed >= interval) {
         elapsed = Math.min(elapsed - interval, interval);
-        store.growLabSpecimen(1);
+        const silentUi = labSpeed.value >= 4 && (now - lastLabHudMs < 220);
+        if (!silentUi) lastLabHudMs = now;
+        store.growLabSpecimen(1, { silentUi });
       }
     } else elapsed = 0;
     rafId = requestAnimationFrame(loop);

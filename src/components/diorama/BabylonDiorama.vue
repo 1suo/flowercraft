@@ -457,7 +457,18 @@ function syncFlowerGeometries(nowMs, dt = 0) {
 
   updateTargets(eco);
   relaxFrame++;
-  const selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
+  let selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
+  if (!selected) {
+    // In overview mode, let WebGPU offload the largest active 512+ vertex canopy.
+    let bestVerts = 511;
+    for (const slot of eco.specimensByTile.values()) {
+      const flw = slot?.flower;
+      if (flw && !flw.physics.sleeping && flw.physics.count > bestVerts) {
+        bestVerts = flw.physics.count;
+        selected = flw;
+      }
+    }
+  }
   if (computeOwner !== selected) {
     // Cancel late GPU writes before the previous plant returns to CPU steps.
     compute.dispose();
@@ -499,7 +510,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     // at a coarser speed. Same trajectory and equilibrium, just slower.
     let moved = false;
     handle.relaxDt = (handle.relaxDt || 0) + dt;
-    if (focused) {
+    if (focused || slot.flower === computeOwner) {
       moved = slot.flower.physics.relax(handle.relaxDt, compute);
       handle.relaxDt = 0;
     } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
@@ -512,6 +523,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
+        if ((relaxFrame & 3) === 0) shadowDirty = true;
       }
       handle.unfolded = lerp >= 1;
       continue;
@@ -520,29 +532,42 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     let geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
     const colAttr = geo.getAttribute('color');
-    const expectedLen = slot.flower.hypergraph.faceCount * 9;
-    const canReuse = Boolean(posAttr && colAttr && posAttr.array.length === expectedLen);
-    const buffers = canReuse
-      ? slot.flower.toRenderBuffers(lerp, { positions: posAttr.array, colors: colAttr.array })
-      : slot.flower.toRenderBuffers(lerp);
+    const cornerCount = slot.flower.hypergraph.faceCount * 3;
+    const expectedLen = cornerCount * 3;
+    const canReuse = Boolean(posAttr && colAttr && posAttr.array.length >= expectedLen);
+    let targetPos = canReuse ? posAttr.array : null;
+    let targetCol = canReuse ? colAttr.array : null;
+    if (!canReuse) {
+      let cap = Math.max(576, posAttr ? posAttr.array.length : 576);
+      while (cap < expectedLen) cap *= 2;
+      targetPos = new Float32Array(cap);
+      targetCol = new Float32Array(cap);
+    }
+    const buffers = slot.flower.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
     slot.flower.physics.displayProgress = growthEase(lerp);
     if (!canReuse) {
-      // Allocate a fresh BufferGeometry on topology growth so WebGL2 main +
-      // shadow VAOs never see mismatched attribute counts across drivers.
+      // Power-of-2 capacity growth: allocate a fresh BufferGeometry only on capacity doublings
+      // while drawRange bounds active triangles cleanly across main + shadow VAOs.
       const nextGeo = new THREE.BufferGeometry();
-      nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-      nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-      nextGeo.computeVertexNormals();
+      nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
+      nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
+      nextGeo.setDrawRange(0, cornerCount);
       nextGeo.computeBoundingSphere();
       handle.mesh.geometry = nextGeo;
       geo.dispose();
       geo = nextGeo;
       shadowDirty = true;
     } else {
+      geo.setDrawRange(0, cornerCount);
+      if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
+        posAttr.clearUpdateRanges();
+        posAttr.addUpdateRange(0, expectedLen);
+        colAttr.clearUpdateRanges();
+        colAttr.addUpdateRange(0, expectedLen);
+      }
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
-      geo.computeVertexNormals();
-      geo.computeBoundingSphere();
+      shadowDirty = true;
     }
 
     if (buffers.bloomAnchors.length > 0) {
@@ -941,7 +966,7 @@ onMounted(() => {
       updateBees(now / 1000);
       updateFocus(dt);
       controls.update();
-      if (shadowDirty || relaxFrame % 6 === 0) {
+      if (shadowDirty) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = false;
       }
