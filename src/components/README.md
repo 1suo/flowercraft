@@ -2,7 +2,7 @@
 
 Lab displays the selected cell’s turgor. Lab and the garden own their [idle compute workers](../flower/README.md).
 
-[GardenOverlay](hud/README.md) shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. Build leaves planted beds available for height edits. Layouts previews a single seed-driven 3D garden.
+[GardenOverlay](hud/README.md) shows a compact PlantCare toolbar when the garden camera focuses on a planted bed. App reserves the measured Build dock height and extra space below the shrine camera for chemistry controls. Build leaves planted beds available for height edits. Layouts previews a single seed-driven 3D garden.
 
 ## Garden
 
@@ -19,7 +19,7 @@ Lab displays the selected cell’s turgor. Lab and the garden own their [idle co
 The garden and lab have separate pause controls. The garden advances only on its own screen outside layout previews. In Growth, create a random seed beside the specimen chooser. Inspection and breeding suspend automatic growth while tissue motion continues.
 
 
-The Lab places Grow and Breed above the specimen. Grow once pauses automatic growth. Breed compares four seedlings. Lineage separates specimens, ancestry, goals and account actions. See the [screen guide](screens/README.md) and [shared styles](../assets/README.md).
+The Lab puts the 3D specimen pedestal alongside the primary Selection & Breeding Workbench (1-parent or 2-parent breeding, 4-offspring comparison grid, botanical cell inspection without Gene activity). Grow once pauses automatic growth. Lineage separates Specimens, interactive ancestry Tree, Goals and Account/TON actions. See the [screen guide](screens/README.md) and [shared styles](../assets/README.md).
 
 ## Related Components
 - [`../world/README.md`](../world/README.md)
