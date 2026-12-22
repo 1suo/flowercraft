@@ -26,18 +26,25 @@ export function packTissue(p) {
     traits[base + 3] = p.invMass[i];
     traits[base + 4] = p.turgor[i];
     traits[base + 5] = p.tropism[i];
+    traits[base + 6] = p.woody ? p.woody[i] : 0;
   }
   const cursor=offsets.slice();
+  const woody = p.woody;
   for (const [a,b,rest,edge,len] of pairs) {
     for (let k=0; k<len; k++) {
+      const hWood = !edge && woody
+        ? (woody[a[k]] + woody[b[k]] + woody[p.hingeA[k]] + woody[p.hingeB[k]]) * 0.25
+        : 0;
       const ca = 4 * cursor[a[k]]++;
       links[ca] = b[k];
       links[ca + 1] = rest[k];
       links[ca + 2] = edge;
+      links[ca + 3] = hWood;
       const cb = 4 * cursor[b[k]]++;
       links[cb] = a[k];
       links[cb + 1] = rest[k];
       links[cb + 2] = edge;
+      links[cb + 3] = hWood;
     }
   }
   const maxBoxes = 48;

@@ -24,6 +24,7 @@ export class Flower {
     parentIds = [],
     maxVertices = config.hypergraph.maxVertices,
     ledgeRadius = 0.52,
+    maxCascadeDrop = 1.45,
   } = {}) {
     this.genotype = genotype instanceof Genotype
       ? genotype
@@ -41,7 +42,7 @@ export class Flower {
 
     this.age = 0;
     this.hypergraph = new Hypergraph({ maxVertices });
-    this.physics = new PhysicsXPBD({ ledgeRadius });
+    this.physics = new PhysicsXPBD({ ledgeRadius, maxCascadeDrop });
     this.vm = new GeneVM();
     this._intentScratch = createEmptyIntent();
 
@@ -61,6 +62,10 @@ export class Flower {
     this._usedStamp = new Uint32Array(0);
     this._usedStampGen = 0;
     this._cellById = [];
+    this._pipeLoad = new Float32Array(0);
+    this._hopCounts = new Uint32Array(0);
+    this._hopOffsets = new Uint32Array(0);
+    this._hopOrder = new Uint32Array(0);
 
     this.fitness = {
       solarCapture: 0.65,
@@ -178,6 +183,7 @@ export class Flower {
       }
       const heightSpan = maxY - minY;
       const invRadialSpan = 1 / (this.physics.baseEdgeLength * 2.6);
+      this._computeVascularPipeLoad(hopArr, maxHop, edgeTable, cellById);
 
       const rewriteRequests = [];
 
@@ -378,6 +384,73 @@ export class Flower {
     this._stateMutationRev++;
     this.lastGrowAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return this;
+  }
+
+  // O(V + E) reverse-hop Pipe-Model vascular drainage: sums downstream cellular
+  // transpiration/metabolic demand through lower-hop vascular conduits so trunks and
+  // primary boughs naturally thicken into wood while terminal organs remain soft.
+  _computeVascularPipeLoad(hopArr, maxHop, edgeTable, cellById) {
+    const nCells = this.cells.size;
+    if (nCells <= 16) {
+      for (const cell of this.cells.values()) cell._pipeLoad = 0;
+      return;
+    }
+    const maxId = this.hypergraph.maxVertexId + 2;
+    if (this._pipeLoad.length < maxId) {
+      this._pipeLoad = new Float32Array(Math.max(128, maxId * 2));
+    }
+    if (this._hopCounts.length <= maxHop + 2) {
+      const hCap = Math.max(64, (maxHop + 4) * 2);
+      this._hopCounts = new Uint32Array(hCap);
+      this._hopOffsets = new Uint32Array(hCap);
+    }
+    if (this._hopOrder.length < nCells) {
+      this._hopOrder = new Uint32Array(Math.max(128, nCells * 2));
+    }
+    const pipeLoad = this._pipeLoad;
+    const hopCounts = this._hopCounts;
+    const hopOffsets = this._hopOffsets;
+    const hopOrder = this._hopOrder;
+    hopCounts.fill(0, 0, maxHop + 2);
+
+    for (const [v, cell] of this.cells.entries()) {
+      const h = hopArr[v] > 0 ? hopArr[v] : 0;
+      hopCounts[h]++;
+      pipeLoad[v] = 0.16 + cell.energy * 0.34;
+    }
+    let sum = 0;
+    for (let h = 0; h <= maxHop; h++) {
+      hopOffsets[h] = sum;
+      sum += hopCounts[h];
+    }
+    for (const v of this.cells.keys()) {
+      const h = hopArr[v] > 0 ? hopArr[v] : 0;
+      hopOrder[hopOffsets[h]++] = v;
+    }
+
+    const { adjOffsets, adjTargets } = edgeTable;
+    for (let idx = sum - 1; idx >= 0; idx--) {
+      const v = hopOrder[idx];
+      const h = hopArr[v];
+      if (!(h > 0)) continue;
+      const start = adjOffsets[v];
+      const end = adjOffsets[v + 1];
+      let parentCount = 0;
+      for (let m = start; m < end; m++) {
+        const u = adjTargets[m];
+        if (hopArr[u] === h - 1 && cellById[u]) parentCount++;
+      }
+      if (parentCount > 0) {
+        const share = pipeLoad[v] / parentCount;
+        for (let m = start; m < end; m++) {
+          const u = adjTargets[m];
+          if (hopArr[u] === h - 1 && cellById[u]) pipeLoad[u] += share;
+        }
+      }
+    }
+    for (const [v, cell] of this.cells.entries()) {
+      cell._pipeLoad = pipeLoad[v];
+    }
   }
 
   _transferSolutes(source, sink) {

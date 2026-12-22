@@ -762,6 +762,7 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
     genotype: Genotype.fromHexString(rec.genotypeHex),
     context: normCtx,
     maxVertices: CELL_CAPS[capIdx],
+    maxCascadeDrop: 0.28,
   });
   if (flowerMesh) {
     flowerMesh.userData.tissueDisplay = null;

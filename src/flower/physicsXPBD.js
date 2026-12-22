@@ -83,10 +83,11 @@ export class PhysicsXPBD {
     this.prevPy = new Float32Array(0);
     this.prevPz = new Float32Array(0);
 
-    // Botanical growth target directions (tropism & phyllotaxis)
+    // Botanical growth target directions (tropism & phyllotaxis) + cured wood stiffness
     this.invMass = new Float32Array(0);
     this.tropism = new Float32Array(0);
     this.turgor = new Float32Array(0);
+    this.woody = new Float32Array(0);
 
     this.edgeA = new Uint16Array(0);
     this.edgeB = new Uint16Array(0);
@@ -171,6 +172,7 @@ export class PhysicsXPBD {
     this.invMass = grow(this.invMass);
     this.tropism = grow(this.tropism);
     this.turgor = grow(this.turgor);
+    this.woody = grow(this.woody);
     this.capacity = nextCap;
   }
 
@@ -211,6 +213,7 @@ export class PhysicsXPBD {
       this.invMass[i] = i === 0 ? 0 : 1;
       this.tropism[i] = 0.25;
       this.turgor[i] = 0.75;
+      this.woody[i] = 0;
     }
   }
 
@@ -623,6 +626,7 @@ export class PhysicsXPBD {
     this.invMass[idx] = newId === 0 ? 0 : 1;
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
+    this.woody[idx] = 0;
   }
 
   // Edge split (a -> b shared by oriented faces (a, b, c) and (b, a, d)): the
@@ -658,6 +662,7 @@ export class PhysicsXPBD {
     this.invMass[idx] = 1;
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
+    this.woody[idx] = 0;
   }
 
   // Vertex without a position (e.g. topology arriving before seeding): place
@@ -698,6 +703,7 @@ export class PhysicsXPBD {
     this.invMass[idx] = v === 0 ? 0 : 1;
     this.tropism[idx] = 0.2;
     this.turgor[idx] = 0.75;
+    this.woody[idx] = 0;
   }
 
   seedPatchVertex(id, face, corner, morph) {
@@ -785,6 +791,7 @@ export class PhysicsXPBD {
       this.invMass[idx] = this.invMass[last];
       this.tropism[idx] = this.tropism[last];
       this.turgor[idx] = this.turgor[last];
+      this.woody[idx] = this.woody[last];
 
       if (this.reference) {
         const ref = this.reference;
@@ -855,10 +862,16 @@ export class PhysicsXPBD {
       const id = this.indexToId[i];
       const cell = cellArray ? (cellArray[id] || cellsById.get(id)) : cellsById.get(id);
       this._cellsByIndex[i] = cell;
-      // Anchor root vertex 0 firmly; derive tissue inertia purely from basal frame + chemistry-driven lignification.
+      // Anchor root vertex 0 firmly; derive tissue inertia & flexural woodiness from secondary lignification.
       const wallMass = cell ? cell.structuralMass : 0.3;
       const lignMass = cell ? (cell.lignification ?? wallMass) : 0.3;
-      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + wallMass * 0.85 + lignMass * 1.15);
+      const wWood = lignMass > 0.38 ? clamp((lignMass - 0.38) * 1.62, 0, 1) : 0;
+      this.woody[i] = wWood;
+      this.invMass[i] = id === 0
+        ? 0
+        : id <= 3
+          ? 0.42 / (1 + wWood * wWood * 10.0)
+          : 1 / (0.85 + wallMass * 0.85 + lignMass * 1.15 + wWood * wWood * 14.0);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
       this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
@@ -1548,29 +1561,36 @@ export class PhysicsXPBD {
 
   applyTropism(forceScale) {
     const lightDirectionY = this.lightDirectionY ?? 1;
-    const { px, py, pz, invMass, tropism, turgor, count } = this;
+    const { px, py, pz, invMass, tropism, turgor, woody, count } = this;
     const rim = this.ledgeRadius + 0.08;
-    const coreR = this.baseEdgeLength * 1.4;
     for (let i = 1; i < count; i++) {
       const w = invMass[i];
       if (w === 0) continue;
       const trop = tropism[i];
       const turg = turgor[i];
+      const wood = woody ? woody[i] : 0;
       const x = px[i];
       const y = py[i];
       const z = pz[i];
       const r = Math.sqrt(x * x + z * z);
 
-      // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift
-      const grav = 0.09 + 0.14 * (1 - turg) + 0.11 * r;
+      // Reaction wood straightens secondary-lignified trunks upright while keeping
+      // unlignified herbaceous tissue (wood === 0) bit-for-bit unaltered.
+      const effTrop = wood > 0 ? trop * (1 - wood * 0.92) + wood * 0.52 : trop;
+      const flex = 1 - wood * 0.82;
+
+      // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift.
+      // Compensate invMass reduction on cured wood so lignification never makes (upLift - grav) negative.
+      const grav = (0.09 + 0.14 * (1 - turg) * flex + 0.11 * r * flex) * (1 - wood * 0.45);
       const head = 1 / (1 + Math.max(0, y) * 0.55);
-      const upLift = (0.42 + Math.max(0, trop) * 0.96) * lightDirectionY * (0.40 + 0.60 * turg) * Math.min(1.12, w) * head;
-      const weeping = trop < 0 ? Math.min(1, -trop * 8.5) : 0;
+      const liftMass = wood > 0 ? Math.min(1.12, w + wood * (0.95 - w)) : Math.min(1.12, w);
+      const upLift = (0.42 + Math.max(0, effTrop) * 0.96) * lightDirectionY * (0.40 + 0.60 * turg) * liftMass * head;
+      const weeping = effTrop < 0 ? Math.min(1, -effTrop * 8.5) * flex : 0;
 
       if (weeping <= 0) {
         py[i] = y + forceScale * (upLift - grav);
         if (r > 1e-4) {
-          const spread = (forceScale * 0.12 / (1 + r * 1.1)) / r;
+          const spread = (forceScale * 0.12 * flex / (1 + r * 1.1)) / r;
           px[i] = x + x * spread;
           pz[i] = z + z * spread;
         }
@@ -1596,7 +1616,7 @@ export class PhysicsXPBD {
           const s = (0.08 / (1 + (r - rim) * 2.5)) / r * outer;
           weepVx += x * s;
           weepVz += z * s;
-          weepVy += (trop * 1.05 - grav) * outer;
+          weepVy += (effTrop * 1.05 - grav) * outer;
         }
         px[i] = x + forceScale * weeping * weepVx;
         pz[i] = z + forceScale * weeping * weepVz;
@@ -1679,10 +1699,26 @@ export class PhysicsXPBD {
       }
     }
 
-    // 5. Stone planter basin, masonry wall cascade boundary & surrounding architectural colliders
+    // 5. Stone planter basin, root-collar moment clamp & surrounding architectural colliders
     px[0] = 0;
     py[0] = 0.02;
     pz[0] = 0;
+    if (n >= 4 && this.woody) {
+      const collarWood = (this.woody[1] + this.woody[2] + this.woody[3]) * 0.33333334;
+      if (collarWood > 0.02) {
+        const cPull = Math.min(0.45, strength * 0.48 * collarWood);
+        const yCollar = 0.02 + this.baseEdgeLength * 0.68;
+        // Azimuth-invariant cantilever collar clamp: keep basal ring (1,2,3) level
+        // and centered directly over root (0, 0.02, 0) without twisting its grown yaw.
+        const cx = (px[1] + px[2] + px[3]) * 0.33333334 * cPull;
+        const cz = (pz[1] + pz[2] + pz[3]) * 0.33333334 * cPull;
+        for (let c = 1; c <= 3; c++) {
+          px[c] -= cx;
+          pz[c] -= cz;
+          py[c] = Math.max(0.044, py[c] + (yCollar - py[c]) * cPull);
+        }
+      }
+    }
     const boxCount = this._cullEnvironmentBoxes();
     const boxes = this._localBoxes;
     if (boxCount === 0) {
@@ -1864,7 +1900,7 @@ export class PhysicsXPBD {
   // hinges inside the dead-band (and above FOLD_LIMIT). Combines bending and
   // fold recovery in a single projection when a hinge is creased inward.
   _bendHinges(stiffness, foldStiffness) {
-    const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD, hingeTheta, hingeCount } = this;
+    const { px, py, pz, invMass, woody, hingeA, hingeB, hingeC, hingeD, hingeTheta, hingeCount } = this;
     if (!hingeA || !hingeTheta || (stiffness <= 0 && foldStiffness <= 0)) return;
     const maxDisp = this.baseEdgeLength * 0.12;
     const maxDispSq = maxDisp * maxDisp;
@@ -1891,13 +1927,14 @@ export class PhysicsXPBD {
       const cx = N1y * N2z - N1z * N2y, cy = N1z * N2x - N1x * N2z, cz = N1x * N2y - N1y * N2x;
       const theta = fastAtan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
 
+      const hWood = woody ? (woody[x1] + woody[x2] + woody[x3] + woody[x4]) * 0.25 : 0;
       let drive = 0;
       if (stiffness > 0) {
         const err = theta - hingeTheta[h];
-        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= stiffness * err;
+        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= stiffness * (1 + hWood * 9.5) * err;
       }
       if (foldStiffness > 0 && theta < FOLD_LIMIT) {
-        drive -= foldStiffness * (theta - FOLD_LIMIT);
+        drive -= foldStiffness * (1 + hWood * 2.5) * (theta - FOLD_LIMIT);
       }
       if (drive === 0) continue;
       if (drive > 0.35) drive = 0.35;

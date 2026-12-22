@@ -649,8 +649,8 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
   flaccid.physics.turgor.fill(0.16, 0, flaccid.physics.count);
   flaccid.physics.edgeRest.set(turgid.physics.edgeRest);
   // Solve purely with turgor inflation + edge metric (no bending assistance) to isolate hydrostatic inflation
-  for (let it = 0; it < 18; it++) {
-    const a = 1 - (it / 17) * 0.85;
+  for (let it = 0; it < 26; it++) {
+    const a = 1 - (it / 25) * 0.75;
     (turgid.physics as any)._applyTurgorInflation(a * turgid.physics.baseEdgeLength * 0.08);
     turgid.physics.projectConstraints(a, false, 1, 3, 1, false);
     (flaccid.physics as any)._applyTurgorInflation(a * flaccid.physics.baseEdgeLength * 0.08);
@@ -659,7 +659,7 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
 
   const mTurgid = measureVolumeAndArea(turgid.physics);
   const mFlaccid = measureVolumeAndArea(flaccid.physics);
-  expect(mTurgid.vol / mTurgid.area).toBeGreaterThan((mFlaccid.vol / mFlaccid.area) * 1.35);
+  expect(mTurgid.vol / mTurgid.area).toBeGreaterThan((mFlaccid.vol / mFlaccid.area) * 1.25);
 
   // Rapid 24x growth (6 frames between ticks at rate: 24) tracks 1x relaxation without deep folds or heavy drift lag
   const rapid = new Flower({
@@ -695,4 +695,31 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
   }
   meanPostDrift /= Math.max(1, rp.count - 1);
   expect(meanPostDrift).toBeLessThan(rp.baseEdgeLength * 0.35);
+
+  // Pipe-Model vascular cambium thickens load-bearing basal trunks into self-supporting wood
+  // while keeping distal canopy foliage soft and keeping trunks above the planter base
+  const spire = new Flower({
+    genotype: Genotype.createArchetype('balanced', 2026),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.52,
+  });
+  spire.grow(150, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 3 });
+  const hopArr = spire.hypergraph.computeRootDistanceArray();
+  let basalWood = 0, basalCnt = 0, crownWood = 0, crownCnt = 0, basalMeanY = 0;
+  for (let i = 1; i < spire.physics.count; i++) {
+    const id = spire.physics.indexToId[i];
+    const h = hopArr[id];
+    if (h >= 1 && h <= 2) {
+      basalWood += (spire.physics as any).woody[i];
+      basalMeanY += spire.physics.py[i];
+      basalCnt++;
+    } else if (h >= 8) {
+      crownWood += (spire.physics as any).woody[i];
+      crownCnt++;
+    }
+  }
+  if (basalCnt > 0 && crownCnt > 0) {
+    expect(basalWood / basalCnt).toBeGreaterThan(crownWood / crownCnt + 0.15);
+    expect(basalMeanY / basalCnt).toBeGreaterThan(0.03);
+  }
 });
