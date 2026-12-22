@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Edenica — Mesh-Graph Aesthetic Evolution &amp; MAP-Elites Studio</title>
+  <title>Edenica — Aesthetic Evolution, Growth Player &amp; Spring Chemistry Studio</title>
   <style>
     :root {
       --bg: #0f131a;
       --card: #171c26;
-      --card-alt: #121720;
+      --card-alt: #11161f;
       --border: #2a3242;
       --text: #e6ebf5;
       --muted: #93a0b8;
@@ -17,7 +17,6 @@
       --blue: #38bdf8;
       --purple: #a78bfa;
       --coral: #f0846a;
-      --red: #f87171;
       --topbar-bg: rgba(15, 19, 26, 0.92);
     }
     body.theme-light {
@@ -32,7 +31,6 @@
       --blue: #264b82;
       --purple: #6d4ba8;
       --coral: #c46d52;
-      --red: #c94a4a;
       --topbar-bg: rgba(245, 239, 228, 0.93);
     }
     * { box-sizing: border-box; }
@@ -68,8 +66,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 14px 20px;
-      margin: -18px -24px 22px;
+      padding: 13px 20px;
+      margin: -18px -24px 20px;
       background: var(--topbar-bg);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
@@ -78,7 +76,6 @@
       margin: 0;
       font-size: 18px;
       font-weight: 700;
-      letter-spacing: 0.01em;
       color: var(--accent);
     }
     .title-group p {
@@ -97,7 +94,7 @@
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--text);
-      padding: 7px 12px;
+      padding: 6px 11px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
@@ -105,24 +102,237 @@
       transition: border-color 0.15s, background 0.15s, opacity 0.15s;
     }
     .btn:hover:not(:disabled) { border-color: var(--accent); }
-    .btn:disabled { opacity: 0.5; cursor: wait; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn.active { background: rgba(216, 173, 99, 0.16); border-color: var(--accent); color: var(--accent); }
     body.theme-light .btn.active { background: rgba(38, 75, 130, 0.12); }
     .btn.primary { background: #264b82; border-color: #3563a8; color: #fff; }
     .btn.primary:hover:not(:disabled) { background: #1e3d6b; }
     .btn.success { background: #059669; border-color: #10b981; color: #fff; }
 
+    /* Hero Growth Player + Chemistry Studio */
+    .player-studio {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+    @media (max-width: 1100px) {
+      .player-studio { grid-template-columns: 1fr; }
+    }
+    .player-card {
+      border: 1px solid var(--accent);
+      border-radius: 13px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: transparent;
+    }
+    .player-header {
+      background: var(--card);
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .hero-viewport {
+      width: 100%;
+      height: 360px;
+      position: relative;
+      cursor: grab;
+      user-select: none;
+      background: transparent;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-viewport:active { cursor: grabbing; }
+    .hero-hud-top {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      gap: 8px;
+    }
+    .hud-chip {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text);
+      background: var(--topbar-bg);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .transport-bar {
+      background: var(--card);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .timeline-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .age-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      min-width: 92px;
+      font-variant-numeric: tabular-nums;
+    }
+    .age-slider {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .transport-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .transport-left, .transport-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Chemistry Mixture & Synthesized Molecules Panel */
+    .chem-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      max-height: 516px;
+    }
+    .chem-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .chem-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .mol-list {
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 9px;
+      padding-right: 3px;
+      flex: 1;
+    }
+    .mol-card {
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .mol-svg-box {
+      width: 68px;
+      height: 56px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mol-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .mol-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+    }
+    .mol-name {
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mol-conc {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--blue);
+      white-space: nowrap;
+    }
+    .mol-conc.synth {
+      background: rgba(52, 211, 153, 0.16);
+      color: var(--green);
+    }
+    .mol-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .mol-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .mol-bar-track {
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--card);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .mol-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
     .summary-strip {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 14px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .stat-box {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 12px 15px;
+      padding: 11px 14px;
     }
     .stat-label {
       font-size: 11px;
@@ -132,14 +342,13 @@
       font-weight: 600;
     }
     .stat-value {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 700;
-      margin-top: 4px;
+      margin-top: 3px;
       font-variant-numeric: tabular-nums;
-      color: var(--text);
     }
     .stat-sub {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
       margin-top: 2px;
     }
@@ -166,15 +375,8 @@
       gap: 10px;
       margin-bottom: 10px;
     }
-    .panel-title {
-      font-size: 14px;
-      font-weight: 700;
-      margin: 0;
-    }
-    .panel-hint {
-      font-size: 11px;
-      color: var(--muted);
-    }
+    .panel-title { font-size: 14px; font-weight: 700; margin: 0; }
+    .panel-hint { font-size: 11px; color: var(--muted); }
 
     .matrix-grid {
       display: grid;
@@ -215,32 +417,20 @@
       transition: transform 0.12s, border-color 0.12s;
       user-select: none;
     }
-    .niche-cell.empty {
-      opacity: 0.28;
-      cursor: default;
-      font-weight: 400;
-    }
-    .niche-cell.occupied:hover {
-      transform: scale(1.1);
-      border-color: #fff;
-      z-index: 3;
-    }
-    .niche-cell.selected {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
+    .niche-cell.empty { opacity: 0.28; cursor: default; font-weight: 400; }
+    .niche-cell.occupied:hover { transform: scale(1.1); border-color: #fff; z-index: 3; }
+    .niche-cell.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 
     h2.section-title {
-      margin: 28px 0 5px;
+      margin: 26px 0 5px;
       font-size: 16px;
       font-weight: 700;
-      color: var(--text);
       display: flex;
       align-items: center;
       gap: 10px;
     }
     .section-sub {
-      margin: 0 0 15px;
+      margin: 0 0 14px;
       font-size: 13px;
       color: var(--muted);
     }
@@ -258,7 +448,7 @@
       display: flex;
       flex-direction: column;
     }
-    .card.inspected-highlight {
+    .card.active-in-player {
       border-color: var(--accent);
       box-shadow: 0 0 0 1px var(--accent);
     }
@@ -271,16 +461,8 @@
       gap: 8px;
       border-bottom: 1px solid var(--border);
     }
-    .card-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text);
-    }
-    .card-sub {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .card-title { font-size: 13.5px; font-weight: 700; }
+    .card-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
     .score-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px;
@@ -297,7 +479,7 @@
     }
     .viewport {
       width: 100%;
-      height: 250px;
+      height: 235px;
       position: relative;
       cursor: grab;
       user-select: none;
@@ -309,7 +491,7 @@
       position: absolute;
       left: 10px;
       bottom: 7px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: var(--muted);
       background: var(--topbar-bg);
@@ -318,77 +500,71 @@
       border: 1px solid var(--border);
       pointer-events: none;
     }
-    .viewport-hint {
-      position: absolute;
-      right: 10px;
-      bottom: 7px;
-      font-size: 10px;
-      color: var(--muted);
-      background: var(--topbar-bg);
-      padding: 2px 6px;
-      border-radius: 4px;
-      pointer-events: none;
-    }
     .card-body {
       background: var(--card);
-      padding: 11px 14px 13px;
+      padding: 10px 14px 12px;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
       flex: 1;
     }
-    .metric-rows {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
+    .card-chem-strip {
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      font-size: 11px;
     }
+    .card-chem-header {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .chem-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .chem-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+    }
+    .chem-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .metric-rows { display: flex; flex-direction: column; gap: 4px; }
     .metric-row {
       display: grid;
-      grid-template-columns: 114px 1fr 38px;
+      grid-template-columns: 112px 1fr 36px;
       align-items: center;
       gap: 8px;
       font-size: 11px;
     }
     .metric-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .metric-track {
-      height: 6px;
+      height: 5px;
       border-radius: 999px;
       background: var(--card-alt);
       overflow: hidden;
       border: 1px solid var(--border);
     }
-    .metric-fill {
-      height: 100%;
-      border-radius: 999px;
-    }
+    .metric-fill { height: 100%; border-radius: 999px; }
     .metric-val {
       text-align: right;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-    .reeb-strip {
-      display: flex;
-      align-items: flex-end;
-      gap: 3px;
-      height: 30px;
-      padding: 4px 6px;
-      border-radius: 7px;
-      background: var(--card-alt);
-      border: 1px solid var(--border);
-    }
-    .reeb-col {
-      flex: 1;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      align-items: center;
-    }
-    .reeb-bar {
-      width: 100%;
-      border-radius: 2px 2px 0 0;
-      min-height: 3px;
     }
     .card-actions {
       display: flex;
@@ -396,10 +572,10 @@
       justify-content: space-between;
       gap: 6px;
       margin-top: auto;
-      padding-top: 4px;
+      padding-top: 3px;
     }
     .mini-tag {
-      font-size: 11px;
+      font-size: 10.5px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: var(--muted);
     }
@@ -428,18 +604,74 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="title-group">
-        <h1>Edenica — Mesh-Graph Aesthetic Evolution &amp; MAP-Elites Studio</h1>
-        <p>Pure Genus-0 Mesh-Graph Selection (Zero XPBD during Evolution) · Drag any 3D specimen to orbit · Click any MAP-Elites cell to inspect</p>
+        <h1>Edenica — Aesthetic Evolution, Growth Player &amp; Spring Chemistry Studio</h1>
+        <p>Select any evolved specimen or MAP-Elites cell to play/scrub its developmental timeline, live XPBD relaxation, and molecular chemistry</p>
       </div>
       <div class="controls">
-        <button id="btn-geom" class="btn active" type="button">Mesh: Pure Graph Embedding</button>
         <button id="btn-color" class="btn active" type="button">Color: Pigments</button>
-        <button id="btn-wire" class="btn active" type="button">Graph Edges: ON</button>
+        <button id="btn-wire" class="btn" type="button">Graph Edges: OFF</button>
         <button id="btn-spin" class="btn active" type="button">Auto-Rotate: ON</button>
         <button id="btn-theme" class="btn" type="button">Theme: Dark</button>
         <button id="btn-evolve" class="btn success" type="button">Evolve +6 Gens (Live)</button>
       </div>
     </header>
+
+    <!-- HERO: Interactive Growth Timeline Player + Spring & Cellular Chemistry Inspector -->
+    <section class="player-studio" id="player-studio-root">
+      <!-- Left: 3D Growth Player -->
+      <div class="player-card">
+        <div class="player-header">
+          <div>
+            <div id="hero-title" class="card-title" style="font-size:15px;">Loading Specimen...</div>
+            <div id="hero-sub" class="card-sub">—</div>
+          </div>
+          <span id="hero-score" class="score-pill">F = —</span>
+        </div>
+
+        <div id="hero-viewport" class="hero-viewport">
+          <div class="hero-hud-top">
+            <span id="hero-phys-chip" class="hud-chip">Age 0 · 4 cells</span>
+            <span id="hero-vital-chip" class="hud-chip">Energy — · Turgor —</span>
+          </div>
+        </div>
+
+        <div class="transport-bar">
+          <div class="timeline-row">
+            <span id="hero-age-label" class="age-readout">Age 34 / 80</span>
+            <input id="hero-age-slider" class="age-slider" type="range" min="0" max="80" step="1" value="34" />
+            <span id="hero-eval-live" class="hud-chip" title="Live Mesh-Graph Aesthetic Score at current slider Age">Live F = —</span>
+          </div>
+          <div class="transport-buttons">
+            <div class="transport-left">
+              <button id="btn-p-reset" class="btn" type="button" title="Jump to Seed Age 0">⏮ 0</button>
+              <button id="btn-p-prev" class="btn" type="button" title="Step back 1 age tick">◀ -1</button>
+              <button id="btn-p-play" class="btn primary" type="button" style="min-width:86px;">▶ Play</button>
+              <button id="btn-p-next" class="btn" type="button" title="Step forward 1 age tick">+1 ▶</button>
+              <button id="btn-p-plus5" class="btn" type="button" title="Advance 5 age ticks">+5</button>
+            </div>
+            <div class="transport-right">
+              <button id="btn-p-speed" class="btn active" type="button" title="Growth playback speed">1×</button>
+              <button id="btn-p-wake" class="btn" type="button" title="Wake XPBD physics solver">Wake Physics</button>
+              <button id="btn-p-copy-dna" class="btn" type="button" title="Copy canonical hg01 genotype hex">Copy hg01</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Spring Chemistry Mixture Used + Live Cellular Synthesized Molecules -->
+      <div class="chem-panel">
+        <div class="chem-tabs">
+          <div style="display:flex; gap:6px;">
+            <button id="tab-spring-chem" class="btn active" type="button">Spring Mixture Used (<span id="count-spring">0</span>)</button>
+            <button id="tab-cell-chem" class="btn" type="button">In-Cell Pigments &amp; Products (<span id="count-cell">0</span>)</button>
+          </div>
+          <button id="btn-copy-chem" class="btn" type="button" style="padding:5px 9px; font-size:11px;">Copy hg-chem-1</button>
+        </div>
+
+        <div id="chem-meta-bar" class="chem-meta-bar"></div>
+        <div id="mol-list" class="mol-list"></div>
+      </div>
+    </section>
 
     <section id="summary-strip" class="summary-strip"></section>
 
@@ -447,31 +679,25 @@
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">64-Niche MAP-Elites Archive (4 Habits × 4 Symmetries × 4 Palettes)</h3>
-          <span class="panel-hint">Click any lit niche cell to inspect its 3D mesh below</span>
+          <span class="panel-hint">Click any lit niche cell to load its genome &amp; spring mixture into the Growth Player</span>
         </div>
         <div id="matrix-root" class="matrix-grid"></div>
       </div>
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">Evolutionary Fitness Trajectory vs. Random ATCG Baseline</h3>
-          <span id="curve-caption" class="panel-hint">Top Champion &amp; Archive Mean across Generations</span>
+          <span class="panel-hint">Top Champion &amp; Archive Mean across Generations</span>
         </div>
         <canvas id="curve-canvas" style="width:100%; height:172px; display:block;"></canvas>
       </div>
     </section>
 
-    <div id="inspected-section" style="display:none;">
-      <h2 class="section-title">Inspected MAP-Elites Niche Specimen</h2>
-      <p class="section-sub">Grown on-demand in ~11 ms from the selected archive cell's evolved <code>hg01</code> genome.</p>
-      <div id="inspected-grid" class="grid"></div>
-    </div>
-
-    <h2 class="section-title">1. Evolved Aesthetic Champions (Diverse MAP-Elites Niches)</h2>
-    <p class="section-sub">Selected strictly by coordinate-free genus-0 mesh regularity, Reeb stalk-to-corolla flare, punctured-disk rotational symmetry, OKLab Fisher color coherence, and distal pollinator contrast.</p>
+    <h2 class="section-title">1. Evolved Aesthetic Champions (with Co-Evolved Spring Chemistry Mixtures)</h2>
+    <p class="section-sub">Click "▶ Load in Player" on any card to scrub its full <code>Age 0 → 80</code> growth timeline and inspect its 2D molecular bond graphs.</p>
     <div id="champions-grid" class="grid"></div>
 
     <h2 class="section-title">2. Random ATCG-Distribution Founder Baseline (<code>babylonSeeds.js</code>)</h2>
-    <p class="section-sub">Current Pólya-urn random single-nucleotide frequency founders grown to the exact same tick age — switch Color to "Degree Curvature" to see why irregular degree-3/degree-9 valence clusters lower their cleanliness gate.</p>
+    <p class="section-sub">Baseline starter genomes paired with standard preset spring mixtures, displayed with live 60 Hz <code>PhysicsXPBD</code> relaxation.</p>
     <div id="founders-grid" class="grid"></div>
   </div>
 

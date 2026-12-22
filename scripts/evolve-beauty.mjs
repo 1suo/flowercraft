@@ -41,6 +41,8 @@ const founderBaseline = rawFounders.map((f, idx) => {
   return {
     name: f.name,
     seedKey: f.seedKey,
+    genotypeHex: f.genotypeHex,
+    context: toCanonicalContextObject(ctx),
     score: res.score,
     niche: res.mature.niche.label,
     cleanlinessGate: res.mature.cleanlinessGate,

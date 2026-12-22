@@ -1699,6 +1699,349 @@
             32
           ]
         ]
+      },
+      "genotypeHex": "hg01131b523d837b8395724b09c6cadf707018b2f43bfaef8a822dfb7afd601c75db3213370e07f5d87c35f3b6ee168131eff70bfc320efc9c9a20b017f1f3379b9d7bb1febef1ce18fd341f36bd5ba68f3c4f5fd80267bb66a5b8f011acc39dd17abb7f4eb01483b7df2cf0b7ebbffb5d18f157b15bff278ffdcbfd1f9c123afa3e884d9bc8436816b73fe30fcbfc3b73e3091a14e3493baecf5f0bddb3d816b6633fb7f4f6caf9ff6ccc200a071cfe3e7f7de82b6b9bcbff1761c220277d6ffba13777cfe25bc77fbdecccf70e0a3d33fd14471c15576aecd0ba33e93f6b75f01ab044ae70153b3800a7efca8fe11ddbdcf7a9cfcef3f6cc463edd4d2db0",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring OUF8H",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_1onz01l",
+            "name": "Cluster NZ01L",
+            "formula": "2 sites · 1 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 389,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 389,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_0n0l96o",
+            "name": "Cluster 0L96O",
+            "formula": "2 sites · 1 types",
+            "amount": 2,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1ecayie",
+            "name": "Cluster CAYIE",
+            "formula": "3 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 442,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0ukgyg7",
+            "name": "Cluster KGYG7",
+            "formula": "3 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_18nwkjc",
+            "name": "Cluster NWKJC",
+            "formula": "4 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 410,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_1ozxim1",
+            "name": "Cluster ZXIM1",
+            "formula": "6 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1di1gmp",
+            "name": "Cluster I1GMP",
+            "formula": "10 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 389,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 8,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 9,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 6,
+                "b": 8,
+                "order": 2
+              },
+              {
+                "a": 7,
+                "b": 9,
+                "order": 1
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -3420,6 +3763,359 @@
             53,
             47
           ]
+        ]
+      },
+      "genotypeHex": "hg010f1e456246919e9ae56966a2695465de761f786992599b2676961daa96986e769670128679da5a6999a696651e9ccc7242949a66a5a956a4ad926daa14ab5a956466a7e56661651a7a59eaa9a99448a6697ab212561f6296a665656911749a99d9855ad25590126aa55298a65fa16596186a11aa1566697a1a996a65951ca8a6bd2256a559ada221a5de499d186da6454585a5aad5194da996159469219662d9925a976a701f789956a6679a6ad6a69aa575956b71800eaa572158d592761c27557aaaa6e599d09e4155756685",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring SVXXV",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_0b4bzai",
+            "name": "Cluster 4BZAI",
+            "formula": "4 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_0c1ofl5",
+            "name": "Cluster 1OFL5",
+            "formula": "6 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 435,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 5,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_141541j",
+            "name": "Cluster 1541J",
+            "formula": "6 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 470,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 5,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0levogu",
+            "name": "Cluster EVOGU",
+            "formula": "8 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 470,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_1y5vwuz",
+            "name": "Cluster 5VWUZ",
+            "formula": "8 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 322,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 322,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 7,
+                "order": 1
+              }
+            ]
+          }
         ]
       }
     },
@@ -5219,6 +5915,369 @@
             62
           ]
         ]
+      },
+      "genotypeHex": "hg010e153414b414e482883a82c4100f03f4c1e4f52009001c806632835370d990eb626e4031240e22c4614455fd140f52152040c1c320601bb41de001ead761aee7052084efc018d133030c0f8e6130e5322f6c1d02f24b303980b8cf047ee24a009a201afda422ca26211c820a9012238413fd83f003c16304c9f0801e0cfb2defb090c4a049850c393b4c531ec12904aea2b42c08234933792f3d801a2713c08a3848c1c3b193d092980e59c28004680089",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring 1X95G",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_1a3qqyc",
+            "name": "Cluster 3QQYC",
+            "formula": "2 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 489,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1po6knp",
+            "name": "Cluster O6KNP",
+            "formula": "2 sites · 1 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 357,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_1fjyih3",
+            "name": "Cluster JYIH3",
+            "formula": "3 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 357,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0q4gjrd",
+            "name": "Cluster 4GJRD",
+            "formula": "3 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 339,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 339,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 497,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0urk7pc",
+            "name": "Cluster RK7PC",
+            "formula": "6 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 339,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 489,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 357,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 5,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_0izxao5",
+            "name": "Cluster ZXAO5",
+            "formula": "7 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 339,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 339,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 6,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_10mxi7r",
+            "name": "Cluster MXI7R",
+            "formula": "9 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 497,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 357,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 489,
+                "charge": 0
+              },
+              {
+                "id": 8,
+                "type": 357,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 6,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 7,
+                "b": 8,
+                "order": 1
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -6958,6 +8017,359 @@
             0,
             77
           ]
+        ]
+      },
+      "genotypeHex": "hg010e17456523d3d715d85aade1d4d011d979565425344795701eb35bc602637d142ff88dd581675df91951c54cb65167e2499e3746817019c4582596cd62158d271b4575a00e502159610f7832107d25c476774a46451b245d11e9c2aa0dd124c577310d3017f0548924a35a117c5767772019b5e57894d760b16b5235b227d01de86b7d591db989df864d4f75805e901074bd9490d54530771301454473d9d5d4a961401a7354b395d9d06d501691fba575",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring NGQL3",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_1u2e8j0",
+            "name": "Cluster 2E8J0",
+            "formula": "7 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 455,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 5,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_01piwn7",
+            "name": "Cluster PIWN7",
+            "formula": "8 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 455,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 375,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 2,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1l441v9",
+            "name": "Cluster 441V9",
+            "formula": "8 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 293,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 375,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 2
+              },
+              {
+                "a": 6,
+                "b": 7,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0f8lkua",
+            "name": "Cluster 8LKUA",
+            "formula": "9 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 375,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 402,
+                "charge": 0
+              },
+              {
+                "id": 8,
+                "type": 402,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 2,
+                "b": 4,
+                "order": 2
+              },
+              {
+                "a": 3,
+                "b": 6,
+                "order": 2
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 8,
+                "order": 1
+              },
+              {
+                "a": 6,
+                "b": 7,
+                "order": 1
+              }
+            ]
+          }
         ]
       }
     },
@@ -8717,6 +10129,349 @@
             51
           ]
         ]
+      },
+      "genotypeHex": "hg010d1c4a91eb455bc4672b8b93ae500468106cf2715b46e9a66b1114ba3e79c4b8a2f1c00f90773364bad09a9016a60ca93cf040f954a5d4a61e5d017e9796157d93b34619a4c6aed91a288a758bd994ad94aee7d7b3911296d7011d1ead9a2c6a163166167d71cd675e6d657d10628a9f46310a6569122365363668d069e5281a5d17081760de414a7e099dd1ba1031e1797e9cdad318",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring OUF8H",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_1onz01l",
+            "name": "Cluster NZ01L",
+            "formula": "2 sites · 1 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 389,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 389,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_0n0l96o",
+            "name": "Cluster 0L96O",
+            "formula": "2 sites · 1 types",
+            "amount": 2,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1ecayie",
+            "name": "Cluster CAYIE",
+            "formula": "3 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 442,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0ukgyg7",
+            "name": "Cluster KGYG7",
+            "formula": "3 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_18nwkjc",
+            "name": "Cluster NWKJC",
+            "formula": "4 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 410,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_1ozxim1",
+            "name": "Cluster ZXIM1",
+            "formula": "6 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 450,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 2
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_1di1gmp",
+            "name": "Cluster I1GMP",
+            "formula": "10 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 509,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 389,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 450,
+                "charge": 0
+              },
+              {
+                "id": 8,
+                "type": 419,
+                "charge": 0
+              },
+              {
+                "id": 9,
+                "type": 509,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 6,
+                "b": 8,
+                "order": 2
+              },
+              {
+                "a": 7,
+                "b": 9,
+                "order": 1
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -10417,6 +12172,359 @@
             46,
             87
           ]
+        ]
+      },
+      "genotypeHex": "hg011b19fb7afbb2ce7f7bee7efcbcbef016effee2ffbe3ff8a8effb6d1a78df7ff6ecbebd2befaccbf9aa18d6dee7f7fbef4e3dffedf32f1dbfafef3be38ff6f60fc8a6efeff8e019e74bc7ffed2d764efaaefc2f8017cfcffdbf3f6eafbefbeefff017ffa90bab6efa4ff7abeb8fb020feb37fefebb67ef6f8fea7febefd75f11afbcb3fdeb8b97fbdebf73ebef91dbfbf5fbe2feedd26c8e9fffa7bcee010cafbbeecfbfbbeef1b6b3b9ffe7fff92bb7ecf2feffef0113ecafcc6b8fbbb23a013aefbbbfeeafeb6fffbf01634cffbeffea6ffcbbe3ac520eabcfaa67bec9feb49fbaef64ce3bfbb1e73aabb7bbbe7fdff8bebaffe3e93be18daebf9eababafdbaa2e7bded15ff3bdbdcfbcab7c6bb9eb012feb4ffeb2fae5eedb61cfccbfc9feebbff7f3a66fffffd3310bfb7eeeef3bfcfff187ae6aaff8bfe03ff7dfe2eb315ebfafffb2ff136affffbf019feafdafa16c3f7438aeffefad01a8fabab1fbbef86ffaa2fefb72f",
+      "context": {
+        "version": "hg-chem-1",
+        "title": "Spring SVXXV",
+        "infusionRate": 0.28,
+        "molecules": [
+          {
+            "id": "mol_0b4bzai",
+            "name": "Cluster 4BZAI",
+            "formula": "4 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 2
+              }
+            ]
+          },
+          {
+            "id": "mol_0c1ofl5",
+            "name": "Cluster 1OFL5",
+            "formula": "6 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 435,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 2,
+                "b": 5,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_141541j",
+            "name": "Cluster 1541J",
+            "formula": "6 sites · 2 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 470,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 1,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 2,
+                "b": 3,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 5,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_0levogu",
+            "name": "Cluster EVOGU",
+            "formula": "8 sites · 3 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 470,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 7,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              }
+            ]
+          },
+          {
+            "id": "mol_1y5vwuz",
+            "name": "Cluster 5VWUZ",
+            "formula": "8 sites · 4 types",
+            "amount": 1,
+            "nodes": [
+              {
+                "id": 0,
+                "type": 322,
+                "charge": 0
+              },
+              {
+                "id": 1,
+                "type": 322,
+                "charge": 0
+              },
+              {
+                "id": 2,
+                "type": 470,
+                "charge": 0
+              },
+              {
+                "id": 3,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 4,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 5,
+                "type": 491,
+                "charge": 0
+              },
+              {
+                "id": 6,
+                "type": 346,
+                "charge": 0
+              },
+              {
+                "id": 7,
+                "type": 346,
+                "charge": 0
+              }
+            ],
+            "edges": [
+              {
+                "a": 0,
+                "b": 1,
+                "order": 1
+              },
+              {
+                "a": 0,
+                "b": 2,
+                "order": 2
+              },
+              {
+                "a": 1,
+                "b": 3,
+                "order": 2
+              },
+              {
+                "a": 3,
+                "b": 4,
+                "order": 1
+              },
+              {
+                "a": 4,
+                "b": 5,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 6,
+                "order": 1
+              },
+              {
+                "a": 5,
+                "b": 7,
+                "order": 1
+              }
+            ]
+          }
         ]
       }
     }
