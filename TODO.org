@@ -2,6 +2,11 @@
 
 ** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
 *** Agent Notes
+    [2026-12-22] Add live 60 Hz XPBD Growth Timeline Player and 2D SVG Spring Chemistry Inspector to /beauty-evolution.html
+    Files changed: beauty-evolution.html, src/dev/beautyEvolution.js, scripts/evolve-beauty.mjs, public/evolution/beauty-archive.json
+    Docs updated: src/dev/README.md (COMPONENT level), TODO.org
+    Notes: Replaced static display embeddings on `/beauty-evolution.html` with live `Flower` + `PhysicsXPBD.relax(dt)` + `updateTissuePositions` 60 Hz relaxation on stone plinths, added a Hero Growth Timeline Player (`Age 0..80` checkpoint-cached slider scrubbing, `⏮ 0`, `◀ -1`, `▶ Play/Pause`, `+1`, `+5`, `0.5×..12×` speeds), and added a 2D force-directed SVG Molecular Graph inspector displaying both the co-evolved `hg-chem-1` Spring Mixture Used (infusion rate, formulas, molarities, open binding sites, optical bars) and live in-cell synthesized reaction products at the active player age, plus spring-mixture chips on every gallery card. No build or dev server run.
+
     [2026-12-22] Add /beauty-evolution.html Three.js dev server studio and pre-evolved 64-niche MAP-Elites archive
     Files changed: beauty-evolution.html, src/dev/beautyEvolution.js, scripts/evolve-beauty.mjs, public/evolution/beauty-archive.json
     Docs updated: src/dev/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
