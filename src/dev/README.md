@@ -4,7 +4,7 @@
 Browser-only standalone Three.js diagnostic studios served directly by Vite during development without modifying production CJM screens.
 
 ## Modules
-- `beautyEvolution.js` (mounted by `/beauty-evolution.html`): Interactive Three.js studio for the coordinate-free Mesh-Graph Aesthetic Fitness Landscape and 64-niche MAP-Elites archive (`/evolution/beauty-archive.json`). Pairs a Hero 3D Growth Timeline Player (`Age 0..80` checkpoint-cached timeline scrubber, `⏮ 0`, `◀ -1`, `▶ Play/Pause`, `+1`, `+5`, `0.5×..12×` speeds, continuous 60 Hz `PhysicsXPBD.relax(dt)` + `updateTissuePositions` smoothing on stone plinths) with a 2D force-directed SVG Molecular Graph & Beer-Lambert Chemistry Inspector showing both the co-evolved `hg-chem-1` Spring Mixture Used (`infusionRate`, formulas, molar concentrations, open valences, traits) and live in-cell synthesized reaction products at the current age, plus gallery spring-mixture strips and live in-browser MAP-Elites stepping.
+- `beautyEvolution.js` (mounted by `/beauty-evolution.html`): Clean single-stage Three.js `OrbitControls` Lab pedestal viewer for the mature (`age = 185`, `500–680` vertex) MAP-Elites archive (`/evolution/beauty-archive.json`), pairing `PhytoLabScreen`-identical live `PhysicsXPBD.relax(dt, compute)` + `updateTissuePositions` unfolding (`Grow once`, `Auto`, `1×/4×/24×`, `Restart`, `Mature (185)`) with contour-tree organ telemetry and 2D force-directed SVG `hg-chem-1` spring-mixture and synthesized-molecule cards.
 - `blocksCatalog.js` (mounted by `/blocks-catalog.html`): Interactive 3D WFC architectural prototype, hydrological block, and multi-block seam review catalog.
 
 ## Related Components

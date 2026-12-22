@@ -9,10 +9,10 @@ import { Genotype } from './genotype.js';
  * Extracts a 12D normalized phenotypic feature vector combining physical span,
  * ecological vitality, dominant optics, and intrinsic mesh-graph beauty axes.
  */
-export function extractPhenotypeVector(flower) {
+export function extractPhenotypeVector(flower, precomputedAesthetic = null) {
   const summary = flower.getTelemetrySummary();
   const topPigment = summary.spectrum[0]?.rgb || [0.3, 0.6, 0.35];
-  const aesthetic = evaluateMeshAestheticFitness(flower, { targetMinVertices: 14, idealVertices: 36 });
+  const aesthetic = precomputedAesthetic || evaluateMeshAestheticFitness(flower, { targetMinVertices: 14, idealVertices: 36 });
   return [
     clamp01(summary.span.height / 2.2),
     clamp01(summary.span.radius / 1.5),
@@ -145,7 +145,7 @@ export function screenDiverseMutationBatch({
     specimen.physics.step(4, { lightDirectionY: terraceLight });
 
     const aesthetic = evaluateMeshAestheticFitness(specimen, { targetMinVertices: 12, idealVertices: 36 });
-    const vec = extractPhenotypeVector(specimen);
+    const vec = extractPhenotypeVector(specimen, aesthetic);
     const novelty = phenotypeDistance(vec, parentVec);
     const viability = specimen.fitness.score * 0.65
       + aesthetic.aestheticScore * 0.45

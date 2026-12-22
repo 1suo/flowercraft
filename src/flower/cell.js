@@ -12,6 +12,10 @@ const _rxScores = new Float64Array(32);
 const _rxProducts = new Map();
 const _rxOutput = [];
 
+function round4(v) {
+  return Math.round(v * 10000) / 10000;
+}
+
 /**
  * Lazy Map-compatible facade over Cell's native typed-array chemical slots
  * (`_chemIds`, `_chemAmts`, `_chemRefs`). Allocated only when external UI or
@@ -574,6 +578,9 @@ export class Cell {
     let slotA = -1;
     let slotB = -1;
     let transition = null;
+    const maxAtoms = config.chemistry.maxMoleculeAtoms;
+    const isCondense = mode === 'condense';
+    const isChelate = mode === 'chelate';
 
     // A highly concentrated inert species must not silence the whole cell.
     search: for (let i = 0; i < nEntries; i++) {
@@ -585,9 +592,15 @@ export class Cell {
         if (transition) break;
         continue;
       }
+      const atomsA = chemA.atomCount;
+      const openA = chemA.freeValence > 0;
       for (let j = i; j < nEntries; j++) {
         slotB = _rxSlots[j];
-        transition = ChemicalRegistry.react(chemA, refs[slotB], mode, catalyst);
+        const chemB = refs[slotB];
+        if (atomsA + chemB.atomCount > maxAtoms && (isCondense || (isChelate && (openA || chemB.freeValence > 0)))) {
+          continue;
+        }
+        transition = ChemicalRegistry.react(chemA, chemB, mode, catalyst);
         if (transition) break search;
       }
       if (mode === 'exchange') {
@@ -600,7 +613,9 @@ export class Cell {
         }
         for (let j = i; j < nEntries; j++) {
           slotB = _rxSlots[j];
-          transition = ChemicalRegistry.react(chemA, refs[slotB], 'chelate', catalyst);
+          const chemB = refs[slotB];
+          if (atomsA + chemB.atomCount > maxAtoms && (openA || chemB.freeValence > 0)) continue;
+          transition = ChemicalRegistry.react(chemA, chemB, 'chelate', catalyst);
           if (transition) break search;
         }
       }
@@ -947,33 +962,34 @@ export class Cell {
     const chemicals = new Array(this._chemCount);
     for (let i = 0; i < this._chemCount; i++) {
       const chem = this._chemRefs[i];
-      const amt = Number(this._chemAmts[i].toFixed(4));
+      const amt = round4(this._chemAmts[i]);
       chemicals[i] = indexMolecule
         ? [indexMolecule(chem), amt]
         : { molecule: chem.serialize(), amount: amt };
     }
     const hasSurface = this._surfacePool !== null && this._surfacePool.size > 0;
+    const epi = this.epigenetic;
     return {
       id: this.id,
       lastGeneIndex: this.lastGeneIndex,
       age: this.age,
       generation: this.generation,
-      energy: Number(this.energy.toFixed(4)),
-      structuralMass: Number(this.structuralMass.toFixed(4)),
-      permeability: Number(this.permeability.toFixed(4)),
+      energy: round4(this.energy),
+      structuralMass: round4(this.structuralMass),
+      permeability: round4(this.permeability),
       divisionCooldown: this.divisionCooldown,
-      epigenetic: Array.from(this.epigenetic, (v) => Number(v.toFixed(4))),
+      epigenetic: [round4(epi[0]), round4(epi[1]), round4(epi[2]), round4(epi[3])],
       morphogenesis: {
-        edgeScale: Number(this.morphogenesis.edgeScale.toFixed(4)),
-        anisotropy: Number(this.morphogenesis.anisotropy.toFixed(4)),
-        curvature: Number(this.morphogenesis.curvature.toFixed(4)),
-        tropism: Number(this.morphogenesis.tropism.toFixed(4)),
+        edgeScale: round4(this.morphogenesis.edgeScale),
+        anisotropy: round4(this.morphogenesis.anisotropy),
+        curvature: round4(this.morphogenesis.curvature),
+        tropism: round4(this.morphogenesis.tropism),
       },
       chemicals,
       surface: hasSurface
         ? (indexMolecule
-          ? [...this._surfacePool.values()].map(({ chemical, amount }) => [indexMolecule(chemical), Number(amount.toFixed(4))])
-          : [...this._surfacePool.values()].map(({ chemical, amount }) => ({ molecule: chemical.serialize(), amount: Number(amount.toFixed(4)) })))
+          ? [...this._surfacePool.values()].map(({ chemical, amount }) => [indexMolecule(chemical), round4(amount)])
+          : [...this._surfacePool.values()].map(({ chemical, amount }) => ({ molecule: chemical.serialize(), amount: round4(amount) })))
         : undefined,
     };
   }
