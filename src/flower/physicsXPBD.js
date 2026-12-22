@@ -12,9 +12,14 @@ const STEP_CONTACT_SKIN = 0.34;
 // Above ~1.25*L, adjacent triangles cannot fold past ~90 deg and non-adjacent
 // petals/branches cannot slice through each other's interiors.
 const SEPARATION_RADIUS_SCALE = 1.32;
-// Per-iteration pull of pre-existing vertices toward their previous growth pose
-// (decays with alpha to 0 by the final iteration so the settled pose stays relaxed).
-export const GROWTH_ANCHOR = 0.14;
+// Per-iteration pull of far-field lignified basal vertices toward their previous
+// growth pose (0 inside the active 4-hop division patch; decays to 0 halfway
+// through step() so branches translate coherently without global drift lag).
+export const GROWTH_ANCHOR = 0.035;
+const ACTIVE_PATCH_HOPS = 4;
+const ACTIVE_PATCH_SUBSTEPS = 8;
+const TURGOR_STEP_INFLATE = 0.068;
+const TURGOR_RELAX_INFLATE = 9.0;
 // Deepest inward (concave) dihedral a hinge may settle at before fold recovery
 // pushes it back; allows natural degree-8/9 saddle ruffles up to -90 deg
 // without fighting target edge lengths, while still recovering deep self-folds.
@@ -360,10 +365,17 @@ export class PhysicsXPBD {
   }
 
   // Options: maxSteps caps 60 Hz solver steps per call (no backlog catch-up);
-  // sleepSpeed is the per-step peak vertex speed below which tissue may sleep.
-  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5 } = {}) {
+  // sleepSpeed is the per-step peak vertex speed below which tissue may sleep;
+  // rate scales relaxation speed and damping reduction to match rapid growth (e.g. 4x / 24x).
+  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5, rate = 1 } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
     const h = 1 / 60;
+    const pace = rate > 1 ? Math.min(4.8, 1 + Math.log2(rate) * 0.85) : 1;
+    this._relaxPace = pace;
+    if (Math.abs(pace - (this._packedPace ?? 1)) > 0.25) {
+      this._packedPace = pace;
+      this.solveVersion = (this.solveVersion ?? 0) + 1;
+    }
     let initializedPose = false;
     if (!this.reference) {
       const x = this.px.slice(), y = this.py.slice(), z = this.pz.slice();
@@ -450,7 +462,9 @@ export class PhysicsXPBD {
     const invL2 = 1 / (this.baseEdgeLength * this.baseEdgeLength);
     const hh = h * h;
     const largeCanopy = count > 400;
-    const edgePasses = count > 1200 ? 1 : 2;
+    const edgePasses = 2;
+    const carry = pace > 1 ? Math.min(0.42, 0.16 + (pace - 1) * 0.068) : 0.16;
+    const projStrength = pace > 1 ? Math.min(0.76, 0.32 + (pace - 1) * 0.115) : 0.32;
     while (this.accumulator >= h) {
       this.accumulator -= h;
       // Dissipate stored strain without injecting periodic forces. Turgid
@@ -464,23 +478,24 @@ export class PhysicsXPBD {
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
         // Strain stiffening keeps the live pose near the growth pose without freezing it.
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.18 + .35 * turgor[i] + .75 * strainSq) * hh;
-        px[i] = x + .16 * vx + spring * ox;
-        py[i] = y + .16 * vy + spring * oy;
-        pz[i] = z + .16 * vz + spring * oz;
+        const spring = (.18 + .35 * turgor[i] + .75 * strainSq) * hh * pace;
+        px[i] = x + carry * vx + spring * ox;
+        py[i] = y + carry * vy + spring * oy;
+        pz[i] = z + carry * vz + spring * oz;
         lastX[i] = x;
         lastY[i] = y;
         lastZ[i] = z;
       }
-      // Ongoing tropism/gravity settle balanced against the restoring spring.
-      this.applyTropism(this.baseEdgeLength * hh * 13);
+      // Ongoing tropism/gravity settle + hydrostatic turgor inflation balanced against the restoring spring.
+      this.applyTropism(this.baseEdgeLength * hh * 13 * pace);
+      this._applyTurgorInflation(this.baseEdgeLength * hh * TURGOR_RELAX_INFLATE * pace);
       // Contacts change slowly at idle speeds: separate on alternate steps
-      // with doubled strength; on large 400+ canopies, interleave dihedral
-      // bending on the opposite step at doubled bending impulse.
+      // with doubled strength; on large 400+ canopies at 1x, interleave dihedral
+      // bending on the opposite step, while rapid growth bends every step.
       const separate = ((this._relaxTick = (this._relaxTick ?? 0) + 1) & 1) === 1;
-      const bend = largeCanopy ? !separate : true;
-      const bendScale = largeCanopy ? 2 : 1;
-      this.projectConstraints(.16, separate, .32, edgePasses, 2, bend, bendScale);
+      const bend = largeCanopy && pace <= 1.2 ? !separate : true;
+      const bendScale = largeCanopy && pace <= 1.2 ? 2 : Math.min(2.2, 1 + (pace - 1) * 0.25);
+      this.projectConstraints(.16, separate, projStrength, edgePasses, 2, bend, bendScale);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -1122,23 +1137,343 @@ export class PhysicsXPBD {
       const inv2Base = 0.5 / base;
       const alongC = (base * base + ac * ac - bc * bc) * inv2Base;
       const alongD = (base * base + ad * ad - bd * bd) * inv2Base;
-      const hSum = Math.sqrt(Math.max(0, ac * ac - alongC * alongC)) + Math.sqrt(Math.max(0, ad * ad - alongD * alongD));
+      const hC = Math.sqrt(Math.max(0, ac * ac - alongC * alongC));
+      const hD = Math.sqrt(Math.max(0, ad * ad - alongD * alongD));
       const dAlong = alongC - alongD;
-      const flatSpan = Math.sqrt(hSum * hSum + dAlong * dAlong);
-
       const cC = cellsByIdx[hingeC[h]];
       const cD = cellsByIdx[hingeD[h]];
-      const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
-      hingeRest[h] = flatSpan * clamp(0.92 - Math.abs(curve) * 0.22, 0.68, 0.98);
+      // Exact 3D cross-hinge chord at rest dihedral theta0 (matching CPU hingeTheta
+      // so WebGPU >= 512v canopies hold smooth curvature instead of accordion-creasing).
+      const theta0 = this.hingeTheta
+        ? this.hingeTheta[h]
+        : HINGE_BASE_ANGLE + (cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0) * HINGE_CURVE_GAIN;
+      const chordSq = dAlong * dAlong + hC * hC + hD * hD + 2 * hC * hD * Math.cos(theta0);
+      hingeRest[h] = Math.sqrt(Math.max(minBase * minBase, chordSq));
     }
     this._hingeRestDirty = false;
   }
 
+  // Hydrostatic internal turgor pressure across the closed orientable 2-manifold.
+  // For each outward triangle (i0, i1, i2), dV/dp_k = (1/6) ((p1 - p0) x (p2 - p0)).
+  // Jacobi accumulation preserves Gauss's divergence theorem (zero parasitic drift for
+  // uniform pressure) while volumetrically inflating closed tubes, hoods, pitchers,
+  // and lobes and popping inward buckles outward before edge projection.
+  _applyTurgorInflation(pressureScale) {
+    const fCount = this.faceCount;
+    const n = this.count;
+    if (fCount <= 0 || n <= 1 || !(pressureScale > 0)) return;
+    if (!this._infX || this._infX.length < n) {
+      const cap = Math.max(n, this.capacity || 64);
+      this._infX = new Float32Array(cap);
+      this._infY = new Float32Array(cap);
+      this._infZ = new Float32Array(cap);
+    }
+    const infX = this._infX;
+    const infY = this._infY;
+    const infZ = this._infZ;
+    infX.fill(0, 0, n);
+    infY.fill(0, 0, n);
+    infZ.fill(0, 0, n);
+
+    const { px, py, pz, turgor, invMass, faceIndices } = this;
+    const L2 = this.baseEdgeLength * this.baseEdgeLength;
+    const maxN = 2.0 * L2;
+    const maxN2 = maxN * maxN;
+    const normScale = pressureScale / (3 * 1.7320508 * L2);
+
+    for (let f = 0; f < fCount; f++) {
+      const b = f * 3;
+      const i0 = faceIndices[b];
+      const i1 = faceIndices[b + 1];
+      const i2 = faceIndices[b + 2];
+      const gauge = (turgor[i0] + turgor[i1] + turgor[i2]) * 0.33333334 - 0.16;
+      if (gauge <= 0) continue;
+
+      const x0 = px[i0], y0 = py[i0], z0 = pz[i0];
+      const ax = px[i1] - x0, ay = py[i1] - y0, az = pz[i1] - z0;
+      const bx = px[i2] - x0, by = py[i2] - y0, bz = pz[i2] - z0;
+      const nx = ay * bz - az * by;
+      const ny = az * bx - ax * bz;
+      const nz = ax * by - ay * bx;
+      const n2 = nx * nx + ny * ny + nz * nz;
+      if (n2 < 1e-18) continue;
+      let s = gauge * normScale;
+      if (n2 > maxN2) s *= maxN / Math.sqrt(n2);
+
+      const fx = nx * s, fy = ny * s, fz = nz * s;
+      infX[i0] += fx; infY[i0] += fy; infZ[i0] += fz;
+      infX[i1] += fx; infY[i1] += fy; infZ[i1] += fz;
+      infX[i2] += fx; infY[i2] += fy; infZ[i2] += fz;
+    }
+
+    const maxStep = this.baseEdgeLength * 0.14;
+    const maxStepSq = maxStep * maxStep;
+    for (let i = 1; i < n; i++) {
+      const w = invMass[i];
+      if (w <= 0) continue;
+      const effW = w > 1.15 ? 1.15 : w;
+      let dx = infX[i] * effW;
+      let dy = infY[i] * effW;
+      let dz = infZ[i] * effW;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > maxStepSq) {
+        const sc = maxStep / Math.sqrt(d2);
+        dx *= sc; dy *= sc; dz *= sc;
+      }
+      px[i] += dx;
+      py[i] += dy;
+      pz[i] += dz;
+    }
+  }
+
+  // O(1) bounded active-patch unfolding around newly divided cells (indices anchored..n-1).
+  // Expands daughter bonds, unfolds acute division dihedrals, and inflates local normals
+  // before the global wave-propagation sweep, returning the BFS vertex count in _patchQueue.
+  _prepareAndRelaxActivePatch(anchored) {
+    const n = this.count;
+    if (!(anchored > 1 && anchored < n) || this._syncedRevision === -1 || this.adjOffsets.length <= n) return 0;
+
+    const cap = Math.max(n, this.capacity || 64);
+    if (!this._patchHop || this._patchHop.length < cap) {
+      this._patchHop = new Uint8Array(cap).fill(255);
+      this._patchQueue = new Uint16Array(cap);
+    }
+    const patchHop = this._patchHop;
+    const patchQueue = this._patchQueue;
+    const { adjOffsets, adjTargets, adjEdges, edgeCount, faceCount, hingeCount } = this;
+
+    let qHead = 0;
+    let qTail = 0;
+    for (let i = anchored; i < n; i++) {
+      patchHop[i] = 0;
+      patchQueue[qTail++] = i;
+    }
+    while (qHead < qTail) {
+      const u = patchQueue[qHead++];
+      const nextH = patchHop[u] + 1;
+      if (nextH > ACTIVE_PATCH_HOPS) continue;
+      const start = adjOffsets[u], end = adjOffsets[u + 1];
+      for (let k = start; k < end; k++) {
+        const v = adjTargets[k];
+        if (patchHop[v] === 255) {
+          patchHop[v] = nextH;
+          patchQueue[qTail++] = v;
+        }
+      }
+    }
+
+    if (n <= 96 || edgeCount === 0) return qTail;
+
+    if (!this._patchEdgeStamp || this._patchEdgeStamp.length < edgeCount) {
+      this._patchEdgeStamp = new Uint32Array(Math.max(256, edgeCount * 2));
+      this._patchEdgeGen = 0;
+    }
+    let stamp = (this._patchEdgeGen = (this._patchEdgeGen || 0) + 1);
+    if (stamp >= 0x7fffffff) {
+      this._patchEdgeStamp.fill(0);
+      stamp = this._patchEdgeGen = 1;
+    }
+    const edgeStamp = this._patchEdgeStamp;
+    if (!this._patchEdges || this._patchEdges.length < edgeCount) {
+      const maxPatch = Math.max(512, Math.max(edgeCount, Math.max(faceCount, hingeCount)));
+      this._patchEdges = new Uint32Array(maxPatch);
+      this._patchFaces = new Uint32Array(maxPatch);
+      this._patchHinges = new Uint32Array(maxPatch);
+    }
+    const patchEdges = this._patchEdges;
+    const patchFaces = this._patchFaces;
+    const patchHinges = this._patchHinges;
+
+    let pEdgeCount = 0;
+    for (let q = 0; q < qTail; q++) {
+      const u = patchQueue[q];
+      if (patchHop[u] >= ACTIVE_PATCH_HOPS) continue;
+      const start = adjOffsets[u], end = adjOffsets[u + 1];
+      for (let k = start; k < end; k++) {
+        const e = adjEdges[k];
+        if (edgeStamp[e] !== stamp) {
+          edgeStamp[e] = stamp;
+          patchEdges[pEdgeCount++] = e;
+        }
+      }
+    }
+
+    const { faceIndices, hingeA, hingeB, hingeC, hingeD, hingeTheta, px, py, pz, invMass, turgor, edgeA, edgeB, edgeRest, edgeWA, edgeWB } = this;
+    let pFaceCount = 0;
+    for (let f = 0; f < faceCount; f++) {
+      const b = f * 3;
+      if (patchHop[faceIndices[b]] < ACTIVE_PATCH_HOPS || patchHop[faceIndices[b + 1]] < ACTIVE_PATCH_HOPS || patchHop[faceIndices[b + 2]] < ACTIVE_PATCH_HOPS) {
+        patchFaces[pFaceCount++] = f;
+      }
+    }
+    let pHingeCount = 0;
+    for (let h = 0; h < hingeCount; h++) {
+      if (patchHop[hingeA[h]] < ACTIVE_PATCH_HOPS || patchHop[hingeB[h]] < ACTIVE_PATCH_HOPS) {
+        patchHinges[pHingeCount++] = h;
+      }
+    }
+
+    const L = this.baseEdgeLength;
+    const L2 = L * L;
+    const maxN = 2.0 * L2;
+    const maxN2 = maxN * maxN;
+    const maxBendDisp = L * 0.12;
+    const maxBendDispSq = maxBendDisp * maxBendDisp;
+    const ledgeR2 = this.ledgeRadius * this.ledgeRadius;
+    const wallR = this.ledgeRadius + 0.06;
+    const wallR2 = wallR * wallR;
+    const floorY = Math.min(-0.02, this.groundFloorY);
+
+    for (let sub = 0; sub < ACTIVE_PATCH_SUBSTEPS; sub++) {
+      const localAlpha = 1 - (sub / ACTIVE_PATCH_SUBSTEPS) * 0.65;
+      const normScale = (L * 0.055 * localAlpha) / (3 * 1.7320508 * L2);
+
+      // 1. Local turgor normal inflation on active division faces (hop == ACTIVE_PATCH_HOPS pinned as boundary)
+      if (sub < ACTIVE_PATCH_SUBSTEPS - 1) {
+        for (let pf = 0; pf < pFaceCount; pf++) {
+          const b = patchFaces[pf] * 3;
+          const i0 = faceIndices[b], i1 = faceIndices[b + 1], i2 = faceIndices[b + 2];
+          const gauge = (turgor[i0] + turgor[i1] + turgor[i2]) * 0.33333334 - 0.16;
+          if (gauge <= 0) continue;
+          const x0 = px[i0], y0 = py[i0], z0 = pz[i0];
+          const ax = px[i1] - x0, ay = py[i1] - y0, az = pz[i1] - z0;
+          const bx = px[i2] - x0, by = py[i2] - y0, bz = pz[i2] - z0;
+          const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+          const n2 = nx * nx + ny * ny + nz * nz;
+          if (n2 < 1e-18) continue;
+          let s = gauge * normScale;
+          if (n2 > maxN2) s *= maxN / Math.sqrt(n2);
+          const fx = nx * s, fy = ny * s, fz = nz * s;
+          const w0 = patchHop[i0] < ACTIVE_PATCH_HOPS ? invMass[i0] : 0;
+          const w1 = patchHop[i1] < ACTIVE_PATCH_HOPS ? invMass[i1] : 0;
+          const w2 = patchHop[i2] < ACTIVE_PATCH_HOPS ? invMass[i2] : 0;
+          if (w0 > 0) { px[i0] += fx * w0; py[i0] += fy * w0; pz[i0] += fz * w0; }
+          if (w1 > 0) { px[i1] += fx * w1; py[i1] += fy * w1; pz[i1] += fz * w1; }
+          if (w2 > 0) { px[i2] += fx * w2; py[i2] += fy * w2; pz[i2] += fz * w2; }
+        }
+      }
+
+      // 2. Local signed dihedral unfolding on active hinges
+      if (hingeTheta) {
+        const bendStiff = 0.075;
+        const foldStiff = 0.34;
+        for (let ph = 0; ph < pHingeCount; ph++) {
+          const h = patchHinges[ph];
+          const x3 = hingeA[h], x4 = hingeB[h], x1 = hingeC[h], x2 = hingeD[h];
+          const w1 = patchHop[x1] < ACTIVE_PATCH_HOPS ? invMass[x1] : 0;
+          const w2 = patchHop[x2] < ACTIVE_PATCH_HOPS ? invMass[x2] : 0;
+          const w3 = patchHop[x3] < ACTIVE_PATCH_HOPS ? invMass[x3] : 0;
+          const w4 = patchHop[x4] < ACTIVE_PATCH_HOPS ? invMass[x4] : 0;
+          if ((w1 + w2 + w3 + w4) === 0) continue;
+          const x3x = px[x3], x3y = py[x3], x3z = pz[x3];
+          const ex = px[x4] - x3x, ey = py[x4] - x3y, ez = pz[x4] - x3z;
+          const el2 = ex * ex + ey * ey + ez * ez;
+          if (el2 < 1e-12) continue;
+          const a1x = px[x1] - x3x, a1y = py[x1] - x3y, a1z = pz[x1] - x3z;
+          const b2x = px[x2] - x3x, b2y = py[x2] - x3y, b2z = pz[x2] - x3z;
+          const N1x = ey * a1z - ez * a1y, N1y = ez * a1x - ex * a1z, N1z = ex * a1y - ey * a1x;
+          const N2x = b2y * ez - b2z * ey, N2y = b2z * ex - b2x * ez, N2z = b2x * ey - b2y * ex;
+          const n1sq = N1x * N1x + N1y * N1y + N1z * N1z;
+          const n2sq = N2x * N2x + N2y * N2y + N2z * N2z;
+          if (n1sq < 1e-14 || n2sq < 1e-14) continue;
+          const el = Math.sqrt(el2);
+          const cx = N1y * N2z - N1z * N2y, cy = N1z * N2x - N1x * N2z, cz = N1x * N2y - N1y * N2x;
+          const theta = fastAtan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
+          let drive = 0;
+          const err = theta - hingeTheta[h];
+          if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= bendStiff * err;
+          if (theta < FOLD_LIMIT) drive -= foldStiff * (theta - FOLD_LIMIT);
+          if (drive === 0) continue;
+          if (drive > 0.35) drive = 0.35;
+          else if (drive < -0.35) drive = -0.35;
+          const i1 = 1 / n1sq, i2 = 1 / n2sq;
+          const s1 = el * i1, s2 = el * i2;
+          const b1x = a1x - ex, b1y = a1y - ey, b1z = a1z - ez;
+          const a2x = b2x - ex, a2y = b2y - ey, a2z = b2z - ez;
+          const invEl = 1 / el;
+          const t13 = (b1x * ex + b1y * ey + b1z * ez) * invEl;
+          const t23 = (a2x * ex + a2y * ey + a2z * ez) * invEl;
+          const t14 = (a1x * ex + a1y * ey + a1z * ez) * invEl;
+          const t24 = (b2x * ex + b2y * ey + b2z * ez) * invEl;
+          const u1x = N1x * s1, u1y = N1y * s1, u1z = N1z * s1;
+          const u2x = N2x * s2, u2y = N2y * s2, u2z = N2z * s2;
+          const u3x = t13 * N1x * i1 + t23 * N2x * i2, u3y = t13 * N1y * i1 + t23 * N2y * i2, u3z = t13 * N1z * i1 + t23 * N2z * i2;
+          const u4x = -t14 * N1x * i1 - t24 * N2x * i2, u4y = -t14 * N1y * i1 - t24 * N2y * i2, u4z = -t14 * N1z * i1 - t24 * N2z * i2;
+          const u1sq = u1x * u1x + u1y * u1y + u1z * u1z, u2sq = u2x * u2x + u2y * u2y + u2z * u2z;
+          const u3sq = u3x * u3x + u3y * u3y + u3z * u3z, u4sq = u4x * u4x + u4y * u4y + u4z * u4z;
+          const denom = w1 * u1sq + w2 * u2sq + w3 * u3sq + w4 * u4sq;
+          if (!(denom > 1e-12)) continue;
+          let lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
+          const g1 = w1 * w1 * u1sq, g2 = w2 * w2 * u2sq, g3 = w3 * w3 * u3sq, g4 = w4 * w4 * u4sq;
+          const max12 = g1 > g2 ? g1 : g2, max34 = g3 > g4 ? g3 : g4;
+          const maxGradSq = max12 > max34 ? max12 : max34;
+          if (maxGradSq > 1e-24 && lambda * lambda * maxGradSq > maxBendDispSq) {
+            lambda = (lambda < 0 ? -maxBendDisp : maxBendDisp) / Math.sqrt(maxGradSq);
+          }
+          const l1 = lambda * w1, l2 = lambda * w2, l3 = lambda * w3, l4 = lambda * w4;
+          px[x1] += l1 * u1x; py[x1] += l1 * u1y; pz[x1] += l1 * u1z;
+          px[x2] += l2 * u2x; py[x2] += l2 * u2y; pz[x2] += l2 * u2z;
+          px[x3] += l3 * u3x; py[x3] += l3 * u3y; pz[x3] += l3 * u3z;
+          px[x4] += l4 * u4x; py[x4] += l4 * u4y; pz[x4] += l4 * u4z;
+        }
+      }
+
+      // 3. 2-pass local edge rest-length expansion across the 4-hop active patch (outer ring pinned)
+      for (let pass = 0; pass < 2; pass++) {
+        for (let pe = 0; pe < pEdgeCount; pe++) {
+          const e = patchEdges[pe];
+          const a = edgeA[e], b = edgeB[e];
+          const wA = patchHop[a] < ACTIVE_PATCH_HOPS ? invMass[a] : 0;
+          const wB = patchHop[b] < ACTIVE_PATCH_HOPS ? invMass[b] : 0;
+          const wSum = wA + wB;
+          if (wSum === 0) continue;
+          const dx = px[b] - px[a], dy = py[b] - py[a], dz = pz[b] - pz[a];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 1e-12) continue;
+          const dist = Math.sqrt(d2);
+          const corr = ((dist - edgeRest[e]) / dist) * (0.90 / wSum);
+          const cA = corr * wA, cB = corr * wB;
+          px[a] += dx * cA; py[a] += dy * cA; pz[a] += dz * cA;
+          px[b] -= dx * cB; py[b] -= dy * cB; pz[b] -= dz * cB;
+        }
+      }
+
+      // 4. Keep root fixed and patch vertices above planter/floor
+      px[0] = 0; py[0] = 0.02; pz[0] = 0;
+      if (this.envBoxCount === 0) {
+        for (let q = 0; q < qTail; q++) {
+          const i = patchQueue[q];
+          if (i === 0) continue;
+          const x = px[i], z = pz[i];
+          let y = py[i];
+          const r2 = x * x + z * z;
+          if (r2 < ledgeR2) {
+            if (y < 0.03) py[i] = 0.03;
+          } else {
+            if (y < floorY) { y = floorY; py[i] = floorY; }
+            if (y < 0.02 && r2 < wallR2) {
+              const sc = wallR / Math.max(1e-4, Math.sqrt(r2));
+              px[i] = x * sc; pz[i] = z * sc;
+            }
+          }
+        }
+      } else {
+        for (let q = 0; q < qTail; q++) {
+          const i = patchQueue[q];
+          if (i === 0) continue;
+          this._clampPointToEnvironment(px[i], py[i], pz[i], this.prevPx[i], this.prevPy[i], this.prevPz[i]);
+          px[i] = this._clampedX; py[i] = this._clampedY; pz[i] = this._clampedZ;
+        }
+      }
+    }
+    return qTail;
+  }
+
   // Establish the next developmental pose before resuming idle integration.
-  // anchorCount: vertices that already existed before this growth step. They
-  // are pulled back toward their previous reference each iteration, so a
-  // division reshapes its neighbourhood while the rest of the tissue drifts
-  // gradually across steps instead of jumping every season.
+  // anchorCount: vertices that already existed before this growth step. The
+  // 4-hop active division patch is completely unpinned and unfolded first in O(1),
+  // while far-field anchoring is weighted by basal lignification and decays to 0
+  // halfway through step() so distal branches translate coherently without lag.
   step(iterations = 14, { lightDirectionY = 1.0, anchorCount = 0, anchorStrength = GROWTH_ANCHOR } = {}) {
     const n = this.count;
     if (n <= 1) return;
@@ -1159,36 +1494,53 @@ export class PhysicsXPBD {
       ay = this._anchorY;
       az = this._anchorZ;
     }
-    const { px, py, pz } = this;
+    const { px, py, pz, invMass } = this;
     const rawIters = Math.max(4, iterations * 3);
-    // Above 320 vertices, at most 3 cells divide per tick while 60 Hz relax() runs between ticks;
-    // sublinear step scaling prevents O(N) full-mesh iteration spikes on multi-thousand-vertex canopies.
-    const totalIters = n <= 320 ? rawIters : Math.max(4, Math.round(rawIters * Math.sqrt(320 / n)));
     this._inGrowthStep = true;
     this._growthStepBuiltContacts = false;
+    let patchVertCount = 0;
     try {
+      patchVertCount = this._prepareAndRelaxActivePatch(anchored);
+      const patchHop = this._patchHop;
+      const minLargeIters = patchVertCount > 0 ? 10 : 6;
+      const totalIters = n <= 320
+        ? rawIters
+        : Math.max(minLargeIters, Math.round(Math.max(18, rawIters) * Math.sqrt(360 / n)));
+
       for (let iter = 0; iter < totalIters; iter++) {
         const progress = iter / Math.max(1, totalIters - 1);
         const alpha = 1.0 - progress * 0.88;
 
         this.applyTropism(alpha * this.baseEdgeLength / 30);
+        this._applyTurgorInflation(alpha * this.baseEdgeLength * TURGOR_STEP_INFLATE);
         if (ax) {
-          // Decay anchor to 0 on the final iterations so constraints finish cleanly.
-          const pull = anchorStrength * Math.max(0, 1 - progress * 1.25);
+          // Decay far-field basal anchor to 0 by the midpoint so global coordinates settle cleanly.
+          const pull = anchorStrength * Math.max(0, 1 - progress * 2.0);
           if (pull > 1e-4) {
             for (let i = 1; i < anchored; i++) {
-              px[i] += (ax[i] - px[i]) * pull;
-              py[i] += (ay[i] - py[i]) * pull;
-              pz[i] += (az[i] - pz[i]) * pull;
+              if (patchVertCount > 0 && patchHop[i] <= ACTIVE_PATCH_HOPS) continue;
+              const w = invMass[i];
+              const basalPull = pull * (1.05 - (w > 1 ? 1 : w) * 0.72);
+              px[i] += (ax[i] - px[i]) * basalPull;
+              py[i] += (ay[i] - py[i]) * basalPull;
+              pz[i] += (az[i] - pz[i]) * basalPull;
             }
           }
         }
-        const slowPass = iter % 2 === 0 || iter === totalIters - 1;
-        const bendPass = n <= 320 ? slowPass : (iter % 3 === 0 || iter === totalIters - 1);
+        const slowPass = n <= 600
+          ? (iter % 2 === 0 || iter === totalIters - 1)
+          : (iter === 0 || iter === (totalIters >> 1) || iter === totalIters - 1);
+        const bendPass = iter % 2 === 0 || iter >= totalIters - 2;
         const edgePasses = iter >= totalIters - 2 ? 3 : 2;
-        this.projectConstraints(alpha, slowPass, 1, edgePasses, 1, bendPass);
+        const overRelax = iter < totalIters - 3 ? 1.18 : 1.0;
+        this.projectConstraints(alpha, slowPass, 1, edgePasses, 1, bendPass, 1, overRelax);
       }
     } finally {
+      if (patchVertCount > 0 && this._patchHop && this._patchQueue) {
+        const patchHop = this._patchHop;
+        const patchQueue = this._patchQueue;
+        for (let k = 0; k < patchVertCount; k++) patchHop[patchQueue[k]] = 255;
+      }
       this._inGrowthStep = false;
     }
     this._poseRevision++;
@@ -1253,7 +1605,7 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true, bendScale = 1) {
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true, bendScale = 1, overRelax = 1) {
     const n = this.count;
     const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
 
@@ -1269,10 +1621,12 @@ export class PhysicsXPBD {
     // 4. Structural edge distance constraints AFTER bending/separation so target
     // edge length always has final authority over mesh geometry.
     const edgeStiff = Math.min(0.95, strength * 0.92);
+    const sorStiff = overRelax > 1 ? Math.min(1.16, edgeStiff * overRelax) : edgeStiff;
     const edgeWA = this.edgeWA;
     const edgeWB = this.edgeWB;
     if (edgeWA && edgeWA.length >= edgeCount) {
       for (let pass = 0; pass < edgePasses; pass++) {
+        const passStiff = pass < edgePasses - 1 ? sorStiff : edgeStiff;
         for (let e = 0; e < edgeCount; e++) {
           const rA = edgeWA[e];
           const rB = edgeWB[e];
@@ -1285,7 +1639,7 @@ export class PhysicsXPBD {
           const d2 = dx * dx + dy * dy + dz * dz;
           if (d2 < 1e-12) continue;
           const dist = Math.sqrt(d2);
-          const corr = ((dist - edgeRest[e]) / dist) * edgeStiff;
+          const corr = ((dist - edgeRest[e]) / dist) * passStiff;
           const cA = corr * rA;
           const cB = corr * rB;
           px[a] += dx * cA;

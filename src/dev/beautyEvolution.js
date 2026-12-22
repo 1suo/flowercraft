@@ -337,15 +337,16 @@ function writeDiagnosticColors(flw, targetCol) {
 function syncSpecimen(now, dt = 0) {
   if (!scene || !flower) return;
   const speed = LAB_SPEEDS[speedIdx];
+  const activeRate = autoGrow ? speed : 1;
   const lerp = growthProgress(flower, now, (2200 / speed) * 0.95);
   const sig = `${flower.id}:${flower.age}:${flower.hypergraph.topologyRevision}:${flower._stateMutationRev}:${colorMode}`;
-  const moved = flower.physics.relax(dt, compute);
+  const moved = flower.physics.relax(dt, compute, { rate: activeRate });
 
   if (sig === lastSignature && flowerMesh) {
     if (moved || !unfolded) easeFrames = 30;
     if (easeFrames > 0) {
       easeFrames--;
-      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt));
+      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
     }
     unfolded = lerp >= 1;
     updateStagePills();
@@ -431,7 +432,7 @@ function syncSpecimen(now, dt = 0) {
     colAttr.needsUpdate = true;
   }
 
-  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt));
+  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
   updateStagePills();
   refreshSidebarTelemetry();
@@ -613,7 +614,7 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
     flower.grow(matureAgeTarget, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: matureAgeTarget > 240 ? 1 : 2,
+      physicsStepsPerGrow: matureAgeTarget > 240 ? 3 : 4,
     });
     flower.physics.step(14);
     flower.lastGrowAt = 0;
@@ -707,7 +708,7 @@ function mountThreeStage() {
         flower.grow(1, {
           terraceLight: 0.9,
           terraceMoisture: 0.9,
-          physicsStepsPerGrow: flower.cells.size > 1400 ? 2 : 3,
+          physicsStepsPerGrow: flower.cells.size > 1400 ? 4 : 5,
         });
       }
     } else {

@@ -50,6 +50,8 @@ export function packTissue(p) {
   const boxCount = Math.min(maxBoxes, p.envBoxCount || 0);
   params[5] = boxCount;
   params[6] = p.envSafeRadiusSq || 0;
+  params[7] = p._relaxPace || 1;
+  p._packedPace = params[7];
   for (let b = 0; b < boxCount; b++) {
     const src = b * 7;
     const dst = 8 + b * 8;
@@ -101,8 +103,11 @@ export function createIdleCompute() {
             solver.px[i]=x; solver.py[i]=y; solver.pz[i]=z;
             pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }
-          // The GPU kernel bends with distance hinges; recover inward creases on CPU.
-          solver._bendHinges?.(0,.10*.6);
+          // The GPU kernel bends with distance hinges; apply outward turgor inflation
+          // and signed inward-crease recovery on CPU readback.
+          const pace = solver._relaxPace || 1;
+          solver._applyTurgorInflation?.(solver.baseEdgeLength * (1 / 3600) * 9.0 * steps * pace);
+          solver._bendHinges?.(0, .12 * Math.min(2.2, .6 * pace));
           solver._trackMotion?.(speedSq,steps);
           solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };

@@ -26,9 +26,11 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   let t=traits[i].prev.xy;
   let delta=traits[i].pos.xyz-x;
   let strain=delta/env.params.x;
-  var p=x+.16*(x-state[i].prev.xyz)+delta*((.18+.35*t.x+.75*dot(strain,strain))/3600.);
+  let pace=max(1.,env.extra.w);
+  let carry=min(.42,.16+(pace-1.)*.068);
+  var p=x+carry*(x-state[i].prev.xyz)+delta*(((.18+.35*t.x+.75*dot(strain,strain))*pace)/3600.);
   if(i>0u && w>0.){
-    let f=env.params.x/277.;
+    let f=(env.params.x/277.)*pace;
     let r=length(p.xz);
     let grav=.09+.14*(1.-t.x)+.11*r;
     let head=1./(1.+max(0.,p.y)*.55);
