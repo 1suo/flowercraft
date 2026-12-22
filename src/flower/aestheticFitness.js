@@ -8,6 +8,31 @@ import { clamp, clamp01, DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { OPCODE_TABLE } from './genevm.js';
 import { Gene, Genotype } from './genotype.js';
+import {
+  buildPresetSelectionConfig,
+  cloneSelectionConfig,
+  CRITERION_REGISTRY,
+  DEFAULT_SELECTION_CONFIG,
+  evaluateCriteriaTree,
+  indexEvaluatedTreeById,
+  listRegisteredCriteria,
+  normalizeSelectionConfig,
+  registerSelectionCriterion,
+  SELECTION_PRESET_IDS,
+} from './selectionCriteriaConfig.js';
+
+export {
+  buildPresetSelectionConfig,
+  cloneSelectionConfig,
+  CRITERION_REGISTRY,
+  DEFAULT_SELECTION_CONFIG,
+  evaluateCriteriaTree,
+  indexEvaluatedTreeById,
+  listRegisteredCriteria,
+  normalizeSelectionConfig,
+  registerSelectionCriterion,
+  SELECTION_PRESET_IDS,
+};
 
 const TAU = Math.PI * 2;
 
@@ -747,10 +772,13 @@ function decomposeContourOrgans(tree, totalVertices) {
  */
 export function evaluateMeshAestheticFitness(flower, {
   targetMinVertices = 520,
-  idealVertices = 960,
-  maxCleanVertices = 8000,
+  idealVertices = 1050,
+  maxCleanVertices = 12000,
   initialContextKeys = null,
+  selectionConfig = null,
+  ontogenyTrace = null,
 } = {}) {
+  const selCfg = normalizeSelectionConfig(selectionConfig);
   const hg = flower.hypergraph;
   const n = hg.vertexCount;
   const manifold = hg.validateManifold();
@@ -762,7 +790,10 @@ export function evaluateMeshAestheticFitness(flower, {
       euclideanGate: 0,
       macroTissueScore: 0,
       territoryScore: 0,
+      bladeChiralityScore: 0,
       foldingScore: 0,
+      venationGemScore: 0,
+      ontogenySculptScore: 0,
       ontogenyVitalityScore: 0,
       architectureScore: 0,
       symmetryScore: 0,
@@ -770,6 +801,7 @@ export function evaluateMeshAestheticFitness(flower, {
       chromaticScore: 0,
       pollinatorScore: 0,
       bestSymmetryOrder: 1,
+      criteriaTree: null,
       niche: {
         habitBin: 0,
         symmetryBin: 0,
@@ -788,6 +820,7 @@ export function evaluateMeshAestheticFitness(flower, {
         classifiedRatio: 0,
         basalStalkHops: 0,
         effectiveTerritories: 1,
+        gemClusterCount: 0,
         deltaEStemToCrown: 0,
         levelCounts: [1],
       },
@@ -800,15 +833,28 @@ export function evaluateMeshAestheticFitness(flower, {
   const { edgePairs, edgeCount, degrees, adjOffsets, adjTargets } = edgeTable;
   const maxId = hg.maxVertexId + 2;
 
+  // Exact O(1) Hypergraph division, apoptotic collapse, and T1 edge-flip counters!
+  const totalDivisions = Math.max(1, hg.maxVertexId - 3);
+  const apoptoticCollapseCount = Math.max(0, (hg.maxVertexId + 1) - n);
+  const t1EdgeFlipCount = Math.max(0, (hg.topologyRevision - 1) - totalDivisions - apoptoticCollapseCount);
+  const apoptoticCollapseRatio = apoptoticCollapseCount / totalDivisions;
+  const t1EdgeFlipRatio = t1EdgeFlipCount / totalDivisions;
+
   const oklabByVertex = new Array(maxId);
   const geneByVertex = new Int16Array(maxId).fill(-1);
+  const bladeFaceScalar = new Float32Array(maxId);
+  const vascularPotential = new Float32Array(maxId);
+  const chiralPhase = new Float32Array(maxId);
+  const tropByVertex = new Float32Array(maxId);
+  const lumAndPollenByVertex = new Float32Array(maxId);
+
   const contextSpecies = initialContextKeys
     || new Set(flower.context.molecules.map((m) => m.chemical.getStructuralKey()));
   const totalSpecies = new Set();
   const synthesizedSpecies = new Set();
   const basalGeneCounts = new Map();
   const distalGeneCounts = new Map();
-  const territoryStats = new Map(); // geneIdx -> { count, sumTrop, sumLig, sumTurg, sumL, sumA, sumB }
+  const territoryStats = new Map();
 
   let maxHopScan = 1;
   for (const v of hg.vertexSet) {
@@ -824,9 +870,10 @@ export function evaluateMeshAestheticFitness(flower, {
   let sqCurvDefectSum = 0;
   let sumEnergy = 0;
   let sumTurgor = 0;
-  let basalLigSum = 0, basalCnt = 0;
-  let midCnt = 0, midL = 0, midA = 0, midB = 0;
-  let distalLigSum = 0, distalTurgSum = 0, distalCurvSum = 0, distalCnt = 0;
+  let anisotropyDevSum = 0;
+  let apoptosisReadyCount = 0;
+  let basalCnt = 0, midCnt = 0, distalCnt = 0;
+  let midL = 0, midA = 0, midB = 0;
   let basalL = 0, basalA = 0, basalB = 0, basalC = 0;
   let distalL = 0, distalA = 0, distalB = 0, distalC = 0, distalLum = 0;
   let totalChroma = 0;
@@ -855,6 +902,18 @@ export function evaluateMeshAestheticFitness(flower, {
     const turg = cell.turgor;
     const lig = cell.lignification;
     const trop = cell.morphogenesis.tropism;
+    const curv = cell.morphogenesis.curvature;
+    const aniso = cell.morphogenesis.anisotropy ?? 1.0;
+
+    anisotropyDevSum += Math.abs(aniso - 1.0);
+    if (cell.energy < 0.14 && cell.age >= 6) apoptosisReadyCount++;
+
+    // Intrinsic adaxial/abaxial surface polarity, chiral orientation, and vascular rib potential
+    bladeFaceScalar[v] = cell.epigenetic[0] * 0.55 + curv * 0.45 + (lab[0] - 0.5) * 0.30;
+    chiralPhase[v] = Math.PI * (cell.epigenetic[1] + cell.epigenetic[2] * 0.55 + curv * 0.45);
+    tropByVertex[v] = trop + (cell.morphogenesis.edgeScale - 1.0) * 0.5;
+    vascularPotential[v] = lig * 0.42 + Math.abs(cell.polarPump) * 0.36 + cell.structuralMass * 0.22;
+    lumAndPollenByVertex[v] = app.luminescence + Math.min(0.6, cell.surfacePollenAmount() * 0.35);
 
     if (gIdx >= 0) {
       let ts = territoryStats.get(gIdx);
@@ -883,7 +942,6 @@ export function evaluateMeshAestheticFitness(flower, {
     const h = hopArr[v] >= 0 ? hopArr[v] : 0;
     if (h <= basalCut) {
       basalCnt++;
-      basalLigSum += lig;
       basalL += lab[0];
       basalA += lab[1];
       basalB += lab[2];
@@ -897,9 +955,6 @@ export function evaluateMeshAestheticFitness(flower, {
     }
     if (h >= midCut) {
       distalCnt++;
-      distalLigSum += lig;
-      distalTurgSum += turg;
-      distalCurvSum += Math.abs(cell.morphogenesis.curvature);
       distalL += lab[0];
       distalA += lab[1];
       distalB += lab[2];
@@ -912,276 +967,15 @@ export function evaluateMeshAestheticFitness(flower, {
   const nonRoot = Math.max(1, n - 1);
   const regularRatio = regularSheetCount / nonRoot;
   const meanSqCurvDefect = sqCurvDefectSum / nonRoot;
+  const meanCellAnisotropyDev = anisotropyDevSum / n;
+  const meanApoptosisReadyRatio = apoptosisReadyCount / nonRoot;
 
   // Build exact Geodesic Contour Tree & scale-invariant organ decomposition
   const tree = buildGeodesicContourTree(hg, hopArr, oklabByVertex);
   const decomp = decomposeContourOrgans(tree, n);
-  const { maxHop, levelCounts, nodes } = tree;
+  const { maxHop, levelCounts, nodes, compIdByVertex } = tree;
 
-  // =========================================================================
-  // LAYER 0/1: FOUNDATION — MACRO-TISSUE SCALE, LAMINA SILKINESS & ANTI-CABBAGE
-  // =========================================================================
-  // Separates smooth macro-tissue volumes (kappa ~ 0.4-1.7, regularRatio ~ 0.88-0.95,
-  // meanSqCurvDefect ~ 0.65-1.45) from random hyperbolic cabbages (kappa ~ 3.4-5.0,
-  // regularRatio ~ 0.42, meanSqCurvDefect ~ 3.6) AND skinny 1D noodles (kappa < 0.25).
-  const ballPackingDensity = n / (2.4 * maxHop * maxHop + 6);
-  let maxBandCrowding = 0;
-  for (let h = 3; h <= maxHop; h++) {
-    const bandCap = 8.2 * h + 0.65 * scaleS;
-    const bandCrowd = levelCounts[h] / bandCap;
-    if (bandCrowd > maxBandCrowding) maxBandCrowding = bandCrowd;
-  }
-
-  let weightedExcessSum = 0;
-  let weightedMass = 0;
-  let maxHyperbolicExcess = 0;
-  let maxSingleLoopSize = 0;
-  for (let i = 1; i < nodes.length; i++) {
-    const nd = nodes[i];
-    if (nd.size > maxSingleLoopSize) maxSingleLoopSize = nd.size;
-    if (nd.hop >= 2) {
-      if (nd.hyperbolicExcess > maxHyperbolicExcess) maxHyperbolicExcess = nd.hyperbolicExcess;
-      weightedExcessSum += nd.hyperbolicExcess * nd.size;
-      weightedMass += nd.size;
-    }
-  }
-  const meanHyperbolicExcess = weightedMass > 0 ? weightedExcessSum / weightedMass : 1.0;
-  const maxLoopNorm = maxSingleLoopSize / scaleS;
-
-  const packingOverBudget = Math.max(0, ballPackingDensity - 1.74) * 1.15
-    + Math.max(0, maxBandCrowding - 1.32) * 0.88
-    + Math.max(0, maxLoopNorm - 4.30) * 0.55
-    + Math.max(0, meanSqCurvDefect - 1.58) * 1.05
-    + Math.max(0, 0.72 - regularRatio) * 2.40;
-  const euclideanGate = clamp01(Math.exp(-1.60 * packingOverBudget * packingOverBudget));
-
-  // Edge pass: degree smoothness, territory assortativity, and color boundary sharpness
-  let edgeDegreeJumpSum = 0;
-  let pimpleHubAdjacencies = 0;
-  let sameBandColorEdgeDiff = 0, sameBandEdges = 0;
-  let crossBandColorEdgeDiff = 0, crossBandEdges = 0;
-  let sameGeneEdges = 0, geneTrackedEdges = 0;
-  let withinTerritoryColorDiff = 0, withinTerritoryEdges = 0;
-  let crossTerritoryColorDiff = 0, crossTerritoryEdges = 0;
-
-  for (let e = 0; e < edgeCount * 2; e += 2) {
-    const u = edgePairs[e];
-    const v = edgePairs[e + 1];
-    if (u === 0 || v === 0) continue;
-    const du = degrees[u];
-    const dv = degrees[v];
-    edgeDegreeJumpSum += Math.abs(du - dv);
-    if ((du <= 3 && dv >= 8) || (dv <= 3 && du >= 8)) pimpleHubAdjacencies++;
-
-    const gu = geneByVertex[u];
-    const gv = geneByVertex[v];
-    if (gu >= 0 && gv >= 0) {
-      geneTrackedEdges++;
-      if (gu === gv) sameGeneEdges++;
-    }
-
-    const lu = oklabByVertex[u];
-    const lv = oklabByVertex[v];
-    if (lu && lv) {
-      const dCol = Math.hypot(lu[0] - lv[0], lu[1] - lv[1], lu[2] - lv[2]);
-      if (hopArr[u] === hopArr[v]) {
-        sameBandColorEdgeDiff += dCol;
-        sameBandEdges++;
-      } else {
-        crossBandColorEdgeDiff += dCol;
-        crossBandEdges++;
-      }
-      if (gu >= 0 && gv >= 0) {
-        if (gu === gv) {
-          withinTerritoryColorDiff += dCol;
-          withinTerritoryEdges++;
-        } else {
-          crossTerritoryColorDiff += dCol;
-          crossTerritoryEdges++;
-        }
-      }
-    }
-  }
-
-  const meanEdgeDegJump = edgeCount > 0 ? edgeDegreeJumpSum / edgeCount : 0;
-  const allowedDeg3 = Math.max(5, decomp.qualifiedOrgans.length * 3 + 3);
-  const excessDeg3Ratio = Math.max(0, deg3Count - allowedDeg3) / nonRoot;
-  const pimpleClusterRatio = pimpleHubAdjacencies / Math.max(1, edgeCount);
-  const hubRatio = hubCount / nonRoot;
-
-  const regularityScore = clamp01(
-    Math.pow(clamp01((regularRatio - 0.48) / 0.45), 1.3) * 0.66
-    + clamp01(1 - (meanEdgeDegJump - 0.72) * 0.52) * 0.34
-    - pimpleClusterRatio * 0.85,
-  );
-
-  const maturityRamp = n < targetMinVertices
-    ? Math.pow(clamp01((n - 14) / Math.max(1, targetMinVertices - 14)), 1.50)
-    : n <= idealVertices
-      ? 0.84 + 0.16 * clamp01((n - targetMinVertices) / Math.max(1, idealVertices - targetMinVertices))
-      : n <= maxCleanVertices
-        ? 1.0
-        : clamp01(1 - (n - maxCleanVertices) / 1500);
-
-  const antiShredFactor = decomp.maxActiveBranches <= 7
-    ? 1.0
-    : clamp01(1 - (decomp.maxActiveBranches - 7) * 0.10);
-  const silkinessFactor = clamp01(0.54 + 0.46 * clamp01((regularRatio - 0.64) / 0.27));
-  const antiDefectFactor = clamp01(1 - excessDeg3Ratio * 2.8 - pimpleClusterRatio * 2.2 - hubRatio * 2.5)
-    * antiShredFactor
-    * silkinessFactor;
-  const cleanlinessGate = clamp01(maturityRamp * antiDefectFactor * euclideanGate);
-
-  // Macro-tissue lamina breadth: rewards lush 2D/3D broad sheets & chambers (like 0-0-1's 65..122-cell
-  // body) over skinny 1D toothpicks (kappa < 0.35), while euclideanGate eliminates >1.74 cabbages.
-  const midLo = Math.max(1, Math.floor(maxHop * 0.22));
-  const midHi = Math.max(midLo + 1, Math.ceil(maxHop * 0.78));
-  let midGirthSum = 0, midGirthCnt = 0;
-  for (let h = midLo; h <= midHi && h <= maxHop; h++) {
-    midGirthSum += levelCounts[h];
-    midGirthCnt++;
-  }
-  const meanBodyGirthNorm = (midGirthCnt > 0 ? midGirthSum / midGirthCnt : 1) / scaleS;
-  const peakGirthNorm = Math.max(...levelCounts) / scaleS;
-  const laminaBreadthScore = clamp01(
-    clamp01((meanBodyGirthNorm - 0.85) / 1.15) * 0.44
-    + clamp01((peakGirthNorm - 1.55) / 1.65) * 0.28
-    + clamp01((ballPackingDensity - 0.30) / 0.58) * 0.28,
-  );
-  const macroTissueScore = clamp01(
-    cleanlinessGate * (0.48 + 0.52 * (regularityScore * 0.42 + laminaBreadthScore * 0.58)),
-  );
-
-  // =========================================================================
-  // HIGHER-ORDER PILLAR 1: CONTIGUOUS MULTI-TERRITORY GENE & BIOMECHANIC DOMAINS
-  // =========================================================================
-  let geneRatedCells = 0;
-  for (const ts of territoryStats.values()) geneRatedCells += ts.count;
-  let shannonH = 0;
-  let simpsonSum = 0;
-  const majorTerritories = [];
-  if (geneRatedCells > 0) {
-    for (const [gIdx, ts] of territoryStats.entries()) {
-      const p = ts.count / geneRatedCells;
-      if (p > 0) {
-        shannonH -= p * Math.log(p);
-        simpsonSum += p * p;
-      }
-      if (ts.count >= Math.max(6, n * 0.035)) {
-        majorTerritories.push({
-          gIdx,
-          count: ts.count,
-          trop: ts.sumTrop / ts.count,
-          lig: ts.sumLig / ts.count,
-          turg: ts.sumTurg / ts.count,
-          lab: [ts.sumL / ts.count, ts.sumA / ts.count, ts.sumB / ts.count],
-        });
-      }
-    }
-  }
-  const effectiveTerritories = geneRatedCells > 0 ? Math.exp(shannonH) : 1.0;
-  // Sweet spot: 2.8 .. 6.0 macroscopic gene territories (penalizes 1-gene monocultures!)
-  const territoryDiversity = effectiveTerritories <= 6.5
-    ? clamp01((effectiveTerritories - 1.25) / 2.15)
-    : clamp01(1 - (effectiveTerritories - 6.5) * 0.12);
-
-  const rawGeneAgreement = geneTrackedEdges > 0 ? sameGeneEdges / geneTrackedEdges : 1.0;
-  const territoryAssortativity = simpsonSum < 0.94
-    ? clamp01((rawGeneAgreement - simpsonSum) / Math.max(0.06, 1 - simpsonSum))
-    : 0.20;
-
-  let tropSpan = 0, minTerrTrop = 0, maxTerrTrop = 0, ligSpan = 0;
-  if (majorTerritories.length >= 2) {
-    minTerrTrop = Infinity;
-    maxTerrTrop = -Infinity;
-    let minLig = Infinity, maxLig = -Infinity;
-    for (const mt of majorTerritories) {
-      if (mt.trop < minTerrTrop) minTerrTrop = mt.trop;
-      if (mt.trop > maxTerrTrop) maxTerrTrop = mt.trop;
-      if (mt.lig < minLig) minLig = mt.lig;
-      if (mt.lig > maxLig) maxLig = mt.lig;
-    }
-    tropSpan = maxTerrTrop - minTerrTrop;
-    ligSpan = maxLig - minLig;
-  }
-  // Arch-and-drape bonus: one territory reaches upward (> +0.08) while another cascades/drapes (< +0.05)
-  const archAndDrapeBonus = (majorTerritories.length >= 2 && maxTerrTrop > 0.08 && minTerrTrop < 0.05)
-    ? clamp01((maxTerrTrop - minTerrTrop) * 1.4)
-    : 0;
-  const biomechanicCounterpoise = clamp01(
-    clamp01(tropSpan / 0.55) * 0.48
-    + archAndDrapeBonus * 0.28
-    + clamp01(ligSpan / 0.16) * 0.24,
-  );
-
-  let geneSpatialDivergence = 0;
-  if (basalGeneCounts.size > 0 && distalGeneCounts.size > 0) {
-    const allGenes = new Set([...basalGeneCounts.keys(), ...distalGeneCounts.keys()]);
-    let l1 = 0;
-    for (const g of allGenes) {
-      const pB = (basalGeneCounts.get(g) || 0) / Math.max(1, basalCnt);
-      const pD = (distalGeneCounts.get(g) || 0) / Math.max(1, distalCnt);
-      l1 += Math.abs(pB - pD);
-    }
-    geneSpatialDivergence = clamp01(l1 * 0.5);
-  }
-
-  const territoryScore = clamp01(
-    territoryDiversity * (0.35 + 0.65 * territoryAssortativity) * 0.54
-    + biomechanicCounterpoise * 0.24
-    + geneSpatialDivergence * 0.22,
-  );
-
-  // =========================================================================
-  // HIGHER-ORDER PILLAR 2: SCALE-INVARIANT MULTI-CHAMBER & SPATULATE BLADE TREE
-  // =========================================================================
-  const reachIndex = maxHop / scaleS;
-  // Smooth arch across both voluminous hood/pitcher habits (reach ~ 0.48-0.70) and tall spires (0.70-1.15)
-  const axialProportionScore = reachIndex < 0.42
-    ? clamp01((reachIndex - 0.24) / 0.18) * 0.72
-    : reachIndex <= 1.25
-      ? 0.72 + 0.28 * clamp01(1 - Math.abs(reachIndex - 0.76) / 0.48)
-      : clamp01(1 - (reachIndex - 1.25) * 0.65);
-
-  const chamberArticulationScore = clamp01(
-    clamp01((decomp.bestSerialNeckProminence - 1.08) / 1.15) * 0.52
-    + clamp01((decomp.chamberCount - 1) / 2) * 0.26
-    + clamp01((decomp.basalStalkHops - 1) / 7) * 0.22,
-  );
-
-  const organCount = decomp.qualifiedOrgans.length;
-  const meanOrganIso = organCount > 0
-    ? decomp.qualifiedOrgans.reduce((s, o) => s + o.isoperimetricRatio, 0) / organCount
-    : 1.0;
-  const bladeFlareBonus = clamp01((decomp.meanBladeFlare - 1.02) / 0.85);
-  const hierarchyBonus = clamp01((decomp.hierarchyDepth - 1) * 0.55);
-
-  const organMultiplicityPref = organCount === 0
-    ? 0.22 * clamp01((decomp.bestSerialNeckProminence - 1.15) / 0.85)
-    : organCount === 1
-      ? 0.80 + 0.15 * bladeFlareBonus
-      : organCount <= 6
-        ? 1.0
-        : clamp01(1 - (organCount - 6) * 0.12);
-
-  const organQuality = organCount === 0
-    ? organMultiplicityPref
-    : clamp01(
-      (clamp01((meanOrganIso - 1.8) / 4.2) * 0.58 + bladeFlareBonus * 0.28 + hierarchyBonus * 0.14)
-      * organMultiplicityPref
-      * clamp01(0.42 + decomp.classifiedRatio * 0.85),
-    );
-
-  const architectureScore = clamp01(
-    chamberArticulationScore * 0.30
-    + organQuality * 0.34
-    + axialProportionScore * 0.20
-    + decomp.profileSmoothness * 0.16,
-  );
-
-  // =========================================================================
-  // HIGHER-ORDER PILLAR 3: 2-RING GAUSSIAN CURVATURE DOME & SADDLE FOLDING
-  // =========================================================================
+  // 1-ring & 2-ring discrete Gaussian curvature fields k1, k2
   const k1 = new Float32Array(maxId);
   const k2 = new Float32Array(maxId);
   for (const v of hg.vertexSet) {
@@ -1217,15 +1011,420 @@ export function evaluateMeshAestheticFitness(flower, {
     if (val > 0.065) domeCount++;
     else if (val < -0.050) saddleCount++;
   }
-  let k2EdgeGradSum = 0;
-  let k2Edges = 0;
+
+  // Packing & macro-lamina breadth features
+  const ballPackingDensity = n / (2.4 * maxHop * maxHop + 6);
+  let maxBandCrowding = 0;
+  for (let h = 3; h <= maxHop; h++) {
+    const bandCap = 8.2 * h + 0.65 * scaleS;
+    const bandCrowd = levelCounts[h] / bandCap;
+    if (bandCrowd > maxBandCrowding) maxBandCrowding = bandCrowd;
+  }
+
+  let weightedExcessSum = 0;
+  let weightedMass = 0;
+  let maxHyperbolicExcess = 0;
+  let maxSingleLoopSize = 0;
+  for (let i = 1; i < nodes.length; i++) {
+    const nd = nodes[i];
+    if (nd.size > maxSingleLoopSize) maxSingleLoopSize = nd.size;
+    if (nd.hop >= 2) {
+      if (nd.hyperbolicExcess > maxHyperbolicExcess) maxHyperbolicExcess = nd.hyperbolicExcess;
+      weightedExcessSum += nd.hyperbolicExcess * nd.size;
+      weightedMass += nd.size;
+    }
+  }
+  const meanHyperbolicExcess = weightedMass > 0 ? weightedExcessSum / weightedMass : 1.0;
+  const maxLoopNorm = maxSingleLoopSize / scaleS;
+
+  const midLo = Math.max(1, Math.floor(maxHop * 0.22));
+  const midHi = Math.max(midLo + 1, Math.ceil(maxHop * 0.78));
+  let midGirthSum = 0, midGirthCnt = 0;
+  for (let h = midLo; h <= midHi && h <= maxHop; h++) {
+    midGirthSum += levelCounts[h];
+    midGirthCnt++;
+  }
+  const meanBodyGirthNorm = (midGirthCnt > 0 ? midGirthSum / midGirthCnt : 1) / scaleS;
+  const peakGirthNorm = Math.max(...levelCounts) / scaleS;
+
+  // Dual-Surface Adaxial/Abaxial Ribbon Polarity per contour ring (size >= 8)
+  const bladeFaceSign = new Int8Array(maxId);
+  let creasedRingCount = 0;
+  let eligibleRibbonRings = 0;
+  let faceContrastSum = 0;
+  for (let i = 1; i < nodes.length; i++) {
+    const nd = nodes[i];
+    if (nd.size < 8) continue;
+    eligibleRibbonRings++;
+    let sMean = 0;
+    let marginPeaks = 0;
+    for (let k = 0; k < nd.vertices.length; k++) {
+      const v = nd.vertices[k];
+      sMean += bladeFaceScalar[v];
+      if (Math.abs(k1[v]) >= 0.16) marginPeaks++;
+    }
+    sMean /= nd.vertices.length;
+    if (marginPeaks >= 2) creasedRingCount++;
+
+    let posL = 0, posA = 0, posB = 0, posN = 0;
+    let negL = 0, negA = 0, negB = 0, negN = 0;
+    for (let k = 0; k < nd.vertices.length; k++) {
+      const v = nd.vertices[k];
+      const lab = oklabByVertex[v];
+      if (bladeFaceScalar[v] >= sMean) {
+        bladeFaceSign[v] = 1;
+        if (lab) { posL += lab[0]; posA += lab[1]; posB += lab[2]; posN++; }
+      } else {
+        bladeFaceSign[v] = -1;
+        if (lab) { negL += lab[0]; negA += lab[1]; negB += lab[2]; negN++; }
+      }
+    }
+    if (posN > 0 && negN > 0) {
+      faceContrastSum += Math.hypot(posL / posN - negL / negN, posA / posN - negA / negN, posB / posN - negB / negN)
+        + Math.abs(sMean) * 0.12;
+    }
+  }
+  const bladeFaceContrast = eligibleRibbonRings > 0 ? faceContrastSum / eligibleRibbonRings : 0;
+  const bladeMarginCreaseRatio = eligibleRibbonRings > 0 ? creasedRingCount / eligibleRibbonRings : 0;
+
+  // Helical / Chiral Cleavage Torsion along geodesic hop rings
+  const ringCos = new Float64Array(maxHop + 1);
+  const ringSin = new Float64Array(maxHop + 1);
+  const ringTropSum = new Float64Array(maxHop + 1);
+  const ringTropSq = new Float64Array(maxHop + 1);
+  for (const v of hg.vertexSet) {
+    if (v === 0) continue;
+    const h = hopArr[v];
+    if (h < 1 || h > maxHop) continue;
+    const w = 1 + Math.abs(tropByVertex[v]);
+    ringCos[h] += Math.cos(chiralPhase[v]) * w;
+    ringSin[h] += Math.sin(chiralPhase[v]) * w;
+    ringTropSum[h] += tropByVertex[v];
+    ringTropSq[h] += tropByVertex[v] * tropByVertex[v];
+  }
+  let signedTwistSum = 0;
+  let absTwistSum = 0;
+  let prevPhi = null;
+  let lateralDipoleSum = 0, lateralDipoleRings = 0;
+  for (let h = 1; h <= maxHop; h++) {
+    const cnt = levelCounts[h];
+    if (cnt < 4) continue;
+    const meanT = ringTropSum[h] / cnt;
+    const varT = Math.max(0, ringTropSq[h] / cnt - meanT * meanT);
+    lateralDipoleSum += Math.sqrt(varT);
+    lateralDipoleRings++;
+    if (Math.hypot(ringCos[h], ringSin[h]) > 1e-4) {
+      const phi = Math.atan2(ringSin[h], ringCos[h]);
+      if (prevPhi !== null) {
+        const dPhi = Math.atan2(Math.sin(phi - prevPhi), Math.cos(phi - prevPhi));
+        signedTwistSum += dPhi;
+        absTwistSum += Math.abs(dPhi);
+      }
+      prevPhi = phi;
+    }
+  }
+  const cumulativeHelicalTwist = Math.abs(signedTwistSum);
+  const chiralConsistency = Math.abs(signedTwistSum) / (absTwistSum + 0.14);
+  const ringLateralDipole = lateralDipoleRings > 0 ? lateralDipoleSum / lateralDipoleRings : 0;
+
+  // Edge pass: degree smoothness, territory assortativity, dual-face ring contiguity, k2 smoothness
+  let edgeDegreeJumpSum = 0;
+  let pimpleHubAdjacencies = 0;
+  let sameBandColorEdgeDiff = 0, sameBandEdges = 0;
+  let crossBandColorEdgeDiff = 0, crossBandEdges = 0;
+  let sameGeneEdges = 0, geneTrackedEdges = 0;
+  let withinTerritoryColorDiff = 0, withinTerritoryEdges = 0;
+  let crossTerritoryColorDiff = 0, crossTerritoryEdges = 0;
+  let sameBladeFaceEdges = 0, totalBladeRingEdges = 0;
+  let k2EdgeGradSum = 0, k2Edges = 0;
+
   for (let e = 0; e < edgeCount * 2; e += 2) {
     const u = edgePairs[e];
     const v = edgePairs[e + 1];
     if (u === 0 || v === 0) continue;
+    const du = degrees[u];
+    const dv = degrees[v];
+    edgeDegreeJumpSum += Math.abs(du - dv);
+    if ((du <= 3 && dv >= 8) || (dv <= 3 && du >= 8)) pimpleHubAdjacencies++;
+
     k2EdgeGradSum += Math.abs(k2[u] - k2[v]);
     k2Edges++;
+
+    const gu = geneByVertex[u];
+    const gv = geneByVertex[v];
+    if (gu >= 0 && gv >= 0) {
+      geneTrackedEdges++;
+      if (gu === gv) sameGeneEdges++;
+    }
+
+    if (hopArr[u] === hopArr[v] && compIdByVertex[u] === compIdByVertex[v]) {
+      const su = bladeFaceSign[u];
+      const sv = bladeFaceSign[v];
+      if (su !== 0 && sv !== 0) {
+        totalBladeRingEdges++;
+        if (su === sv) sameBladeFaceEdges++;
+      }
+    }
+
+    const lu = oklabByVertex[u];
+    const lv = oklabByVertex[v];
+    if (lu && lv) {
+      const dCol = Math.hypot(lu[0] - lv[0], lu[1] - lv[1], lu[2] - lv[2]);
+      if (hopArr[u] === hopArr[v]) {
+        sameBandColorEdgeDiff += dCol;
+        sameBandEdges++;
+      } else {
+        crossBandColorEdgeDiff += dCol;
+        crossBandEdges++;
+      }
+      if (gu >= 0 && gv >= 0) {
+        if (gu === gv) {
+          withinTerritoryColorDiff += dCol;
+          withinTerritoryEdges++;
+        } else {
+          crossTerritoryColorDiff += dCol;
+          crossTerritoryEdges++;
+        }
+      }
+    }
   }
+
+  const bladeDipoleAssortativity = totalBladeRingEdges > 0
+    ? clamp01((sameBladeFaceEdges / totalBladeRingEdges - 0.50) / 0.44)
+    : 0;
+
+  // 1D Geodesic Vascular Venation Ribs: high transverse contrast across ring, smooth continuity along hop
+  const isVeinVertex = new Uint8Array(maxId);
+  let veinCellCount = 0;
+  let veinAnisoSum = 0;
+  for (const v of hg.vertexSet) {
+    const h = hopArr[v];
+    if (h < 2 || h >= maxHop) continue;
+    const rv = vascularPotential[v];
+    const lv = oklabByVertex[v];
+    if (!lv) continue;
+
+    let transDiffSum = 0, transCnt = 0;
+    let bestBasalDiff = Infinity;
+    let bestApicalDiff = Infinity;
+
+    for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+      const u = adjTargets[m];
+      if (u === 0) continue;
+      const lu = oklabByVertex[u];
+      if (!lu) continue;
+      const diff = Math.abs(rv - vascularPotential[u])
+        + 0.65 * Math.hypot(lv[0] - lu[0], lv[1] - lu[1], lv[2] - lu[2]);
+      const dh = hopArr[u] - h;
+      if (dh === 0) {
+        transDiffSum += diff;
+        transCnt++;
+      } else if (dh === -1 && diff < bestBasalDiff) {
+        bestBasalDiff = diff;
+      } else if (dh === 1 && diff < bestApicalDiff) {
+        bestApicalDiff = diff;
+      }
+    }
+
+    if (transCnt > 0 && bestBasalDiff < Infinity && bestApicalDiff < Infinity) {
+      const transMean = transDiffSum / transCnt;
+      const longMean = 0.5 * (bestBasalDiff + bestApicalDiff);
+      const ratio = transMean / (longMean + 0.012);
+      if (transMean >= 0.026 && ratio >= 1.42) {
+        isVeinVertex[v] = 1;
+        veinCellCount++;
+        veinAnisoSum += ratio;
+      }
+    }
+  }
+  let connectedVeinCount = 0;
+  if (veinCellCount > 0) {
+    for (const v of hg.vertexSet) {
+      if (!isVeinVertex[v]) continue;
+      const h = hopArr[v];
+      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+        const u = adjTargets[m];
+        if (isVeinVertex[u] && Math.abs(hopArr[u] - h) === 1) {
+          connectedVeinCount++;
+          break;
+        }
+      }
+    }
+  }
+  const veinCellFraction = veinCellCount / nonRoot;
+  const veinAnisotropyRatio = veinCellCount > 0 ? veinAnisoSum / veinCellCount : 1.0;
+  const veinLongitudinalContinuity = veinCellCount > 0 ? connectedVeinCount / veinCellCount : 0;
+
+  // Territories & Biomechanic Counterpoise
+  let geneRatedCells = 0;
+  for (const ts of territoryStats.values()) geneRatedCells += ts.count;
+  let shannonH = 0;
+  let simpsonSum = 0;
+  const majorTerritories = [];
+  const territoryLabByGene = new Map();
+  if (geneRatedCells > 0) {
+    for (const [gIdx, ts] of territoryStats.entries()) {
+      const p = ts.count / geneRatedCells;
+      if (p > 0) {
+        shannonH -= p * Math.log(p);
+        simpsonSum += p * p;
+      }
+      const meanLab = [ts.sumL / ts.count, ts.sumA / ts.count, ts.sumB / ts.count];
+      territoryLabByGene.set(gIdx, meanLab);
+      if (ts.count >= Math.max(6, n * 0.035)) {
+        majorTerritories.push({
+          gIdx,
+          count: ts.count,
+          trop: ts.sumTrop / ts.count,
+          lig: ts.sumLig / ts.count,
+          turg: ts.sumTurg / ts.count,
+          lab: meanLab,
+        });
+      }
+    }
+  }
+  const effectiveTerritories = geneRatedCells > 0 ? Math.exp(shannonH) : 1.0;
+  const rawGeneAgreement = geneTrackedEdges > 0 ? sameGeneEdges / geneTrackedEdges : 1.0;
+  const territoryAssortativity = simpsonSum < 0.94
+    ? clamp01((rawGeneAgreement - simpsonSum) / Math.max(0.06, 1 - simpsonSum))
+    : 0.20;
+
+  let tropSpan = 0, minTerrTrop = 0, maxTerrTrop = 0, ligSpan = 0;
+  if (majorTerritories.length >= 2) {
+    minTerrTrop = Infinity;
+    maxTerrTrop = -Infinity;
+    let minLig = Infinity, maxLig = -Infinity;
+    for (const mt of majorTerritories) {
+      if (mt.trop < minTerrTrop) minTerrTrop = mt.trop;
+      if (mt.trop > maxTerrTrop) maxTerrTrop = mt.trop;
+      if (mt.lig < minLig) minLig = mt.lig;
+      if (mt.lig > maxLig) maxLig = mt.lig;
+    }
+    tropSpan = maxTerrTrop - minTerrTrop;
+    ligSpan = maxLig - minLig;
+  }
+  const archAndDrapeBonus = (majorTerritories.length >= 2 && maxTerrTrop > 0.08 && minTerrTrop < 0.05)
+    ? clamp01((maxTerrTrop - minTerrTrop) * 1.4)
+    : 0;
+
+  // Coherent Focal "Gem Nodes" & Nectar-Guide Ocelli (2..maxGemSize connected high-contrast clusters)
+  const bMeanL = basalCnt > 0 ? basalL / basalCnt : 0.5;
+  const bMeanA = basalCnt > 0 ? basalA / basalCnt : 0;
+  const bMeanB = basalCnt > 0 ? basalB / basalCnt : 0;
+  const bMeanC = basalCnt > 0 ? basalC / basalCnt : 0;
+
+  const isGemCandidate = new Uint8Array(maxId);
+  const gemHostContrast = new Float32Array(maxId);
+  for (const v of hg.vertexSet) {
+    if (v === 0) continue;
+    const lv = oklabByVertex[v];
+    if (!lv) continue;
+    const hostLab = territoryLabByGene.get(geneByVertex[v]) || [bMeanL, bMeanA, bMeanB];
+    const dHost = Math.hypot(lv[0] - hostLab[0], lv[1] - hostLab[1], lv[2] - hostLab[2]);
+    // Also detect compact ruby/gold minor-gene gem islands contrasting against neighbor ring
+    let nbrDE = 0, nbrCnt = 0;
+    for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+      const u = adjTargets[m];
+      const lu = oklabByVertex[u];
+      if (lu && geneByVertex[u] !== geneByVertex[v]) {
+        nbrDE += Math.hypot(lv[0] - lu[0], lv[1] - lu[1], lv[2] - lu[2]);
+        nbrCnt++;
+      }
+    }
+    const boundaryDE = nbrCnt > 0 ? nbrDE / nbrCnt : 0;
+    const accent = Math.max(dHost, boundaryDE * 0.92, lumAndPollenByVertex[v] * 0.85);
+    if (accent >= 0.145 && lv[3] >= 0.065) {
+      isGemCandidate[v] = 1;
+      gemHostContrast[v] = accent;
+    }
+  }
+
+  const gemVisited = new Uint8Array(maxId);
+  const maxGemSize = Math.max(18, Math.floor(n * 0.042));
+  let gemClusterCount = 0;
+  let isolatedSingleSpeckles = 0;
+  let gemContrastSum = 0;
+  let gemCoherenceSum = 0;
+  const bfs = [];
+  for (const seedV of hg.vertexSet) {
+    if (!isGemCandidate[seedV] || gemVisited[seedV]) continue;
+    bfs.length = 0;
+    bfs.push(seedV);
+    gemVisited[seedV] = 1;
+    let head = 0;
+    let cL = 0, cA = 0, cB = 0, cContrast = 0;
+    while (head < bfs.length) {
+      const cur = bfs[head++];
+      const lc = oklabByVertex[cur];
+      cL += lc[0]; cA += lc[1]; cB += lc[2];
+      cContrast += gemHostContrast[cur];
+      for (let m = adjOffsets[cur]; m < adjOffsets[cur + 1]; m++) {
+        const nb = adjTargets[m];
+        if (isGemCandidate[nb] && !gemVisited[nb]) {
+          gemVisited[nb] = 1;
+          bfs.push(nb);
+        }
+      }
+    }
+    const sz = bfs.length;
+    if (sz === 1) {
+      isolatedSingleSpeckles++;
+    } else if (sz >= 2 && sz <= maxGemSize) {
+      const mL = cL / sz, mA = cA / sz, mB = cB / sz;
+      let varSum = 0;
+      for (let k = 0; k < sz; k++) {
+        const lk = oklabByVertex[bfs[k]];
+        varSum += Math.hypot(lk[0] - mL, lk[1] - mA, lk[2] - mB);
+      }
+      const internalSpread = varSum / sz;
+      if (internalSpread <= 0.11) {
+        gemClusterCount++;
+        gemContrastSum += cContrast / sz;
+        gemCoherenceSum += clamp01(1 - internalSpread * 7.5);
+      }
+    }
+  }
+  const meanGemContrast = gemClusterCount > 0 ? gemContrastSum / gemClusterCount : 0;
+  const gemCoherence = gemClusterCount > 0 ? gemCoherenceSum / gemClusterCount : 0;
+  const isolatedSingleSpeckleRatio = isolatedSingleSpeckles / nonRoot;
+
+  // Remaining shared geometric, symmetry, and chromatic features
+  const meanEdgeDegJump = edgeCount > 0 ? edgeDegreeJumpSum / edgeCount : 0;
+  const allowedDeg3 = Math.max(5, decomp.qualifiedOrgans.length * 3 + 3);
+  const excessDeg3Ratio = Math.max(0, deg3Count - allowedDeg3) / nonRoot;
+  const pimpleClusterRatio = pimpleHubAdjacencies / Math.max(1, edgeCount);
+  const hubRatio = hubCount / nonRoot;
+
+  const regularityScore = clamp01(
+    Math.pow(clamp01((regularRatio - 0.48) / 0.45), 1.3) * 0.66
+    + clamp01(1 - (meanEdgeDegJump - 0.72) * 0.52) * 0.34
+    - pimpleClusterRatio * 0.85,
+  );
+
+  let geneSpatialDivergence = 0;
+  if (basalGeneCounts.size > 0 && distalGeneCounts.size > 0) {
+    const allGenes = new Set([...basalGeneCounts.keys(), ...distalGeneCounts.keys()]);
+    let l1 = 0;
+    for (const g of allGenes) {
+      const pB = (basalGeneCounts.get(g) || 0) / Math.max(1, basalCnt);
+      const pD = (distalGeneCounts.get(g) || 0) / Math.max(1, distalCnt);
+      l1 += Math.abs(pB - pD);
+    }
+    geneSpatialDivergence = clamp01(l1 * 0.5);
+  }
+
+  const reachIndex = maxHop / scaleS;
+  const axialProportionScore = reachIndex < 0.42
+    ? clamp01((reachIndex - 0.24) / 0.18) * 0.72
+    : reachIndex <= 1.25
+      ? 0.72 + 0.28 * clamp01(1 - Math.abs(reachIndex - 0.76) / 0.48)
+      : clamp01(1 - (reachIndex - 1.25) * 0.65);
+
+  const organCount = decomp.qualifiedOrgans.length;
+  const meanOrganIso = organCount > 0
+    ? decomp.qualifiedOrgans.reduce((s, o) => s + o.isoperimetricRatio, 0) / organCount
+    : 1.0;
+
   const rmsK2 = Math.sqrt(k2SqSum / nonRoot);
   const rmsRawK = Math.sqrt(Math.max(1e-6, meanSqCurvDefect));
   const macroCurvatureRetention = clamp01((rmsK2 / (rmsRawK * 0.36 + 0.06)) * 0.72);
@@ -1234,14 +1433,6 @@ export function evaluateMeshAestheticFitness(flower, {
   const saddleDomeBalance = clamp01(Math.sqrt(domeFrac * saddleFrac) / 0.19);
   const curvatureFieldSmooth = k2Edges > 0 ? clamp01(1 - (k2EdgeGradSum / k2Edges) * 3.8) : 0.5;
 
-  const foldingScore = clamp01(
-    (saddleDomeBalance * 0.44 + macroCurvatureRetention * 0.30 + curvatureFieldSmooth * 0.26)
-    * clamp01((regularRatio - 0.58) / 0.30),
-  );
-
-  // =========================================================================
-  // HIGHER-ORDER PILLAR 4: SUBTREE MOTIF HOMOLOGY & MULTI-ZONE CHROMATICS
-  // =========================================================================
   let levelSplitBalanceSum = 0;
   let splitLevels = 0;
   for (let h = 2; h <= maxHop; h++) {
@@ -1257,17 +1448,7 @@ export function evaluateMeshAestheticFitness(flower, {
     ? (levelSplitBalanceSum / splitLevels) * clamp01(splitLevels / 4)
     : 0.42 * decomp.profileSmoothness;
 
-  const symmetryScore = organCount >= 2
-    ? clamp01(decomp.whorlSymmetry * 0.74 + contourBranchBalance * 0.26)
-    : clamp01(decomp.whorlSymmetry * 0.68 + contourBranchBalance * 0.32);
-
   const bestSymmetryOrder = organCount >= 2 ? organCount : 1;
-
-  // 3-Zone & Territory-Aligned OKLab Chromatics
-  const bMeanL = basalCnt > 0 ? basalL / basalCnt : 0.5;
-  const bMeanA = basalCnt > 0 ? basalA / basalCnt : 0;
-  const bMeanB = basalCnt > 0 ? basalB / basalCnt : 0;
-  const bMeanC = basalCnt > 0 ? basalC / basalCnt : 0;
 
   const mMeanL = midCnt > 0 ? midL / midCnt : bMeanL;
   const mMeanA = midCnt > 0 ? midA / midCnt : bMeanA;
@@ -1326,13 +1507,6 @@ export function evaluateMeshAestheticFitness(flower, {
   );
   const chromaRichness = clamp01(((totalChroma / n) * 0.45 + dMeanC * 0.55 - 0.02) * 4.6 + dMeanLum * 0.95);
 
-  const chromaticScore = clamp01(
-    multiZoneContrast * 0.40
-    + territoryColorCoherence * 0.32
-    + chromaRichness * 0.28,
-  );
-
-  // Pollinator salience & secondary chemistry richness
   let pollinatorSignal = 0;
   let distalPollenCells = 0;
   for (const [v, cell] of flower.cells.entries()) {
@@ -1348,45 +1522,123 @@ export function evaluateMeshAestheticFitness(flower, {
     pollinatorSignal += cell.surfacePollenAttraction() * exposure * (hopNorm ** 1.4) * (0.22 + localDeltaE * 4.0);
     distalPollenCells++;
   }
-  const chemNoveltyScore = clamp01(synthesizedSpecies.size / 8);
-  const pollinatorScore = clamp01(
+  const chemNoveltyScore = clamp01(synthesizedSpecies.size / 10);
+  const pollinatorScoreRaw = clamp01(
     clamp01(pollinatorSignal * 0.42) * 0.62
     + clamp01(distalPollenCells / 14) * 0.18
     + chemNoveltyScore * 0.20,
   );
 
-  // Vitality & Multi-Gene Expression Health
   const avgEnergy = sumEnergy / n;
   const avgTurgor = sumTurgor / n;
   const expressedCount = flower.expressedGenes?.size || 1;
-  const ontogenyVitalityScore = clamp01(
+  const territoryDiversitySimple = clamp01((effectiveTerritories - 1.25) / 2.15);
+  const ontogenyVitalityRaw = clamp01(
     clamp01(avgEnergy * 1.45) * 0.32
     + clamp01(avgTurgor * 1.35) * 0.20
-    + clamp01((expressedCount - 1) / 5 + territoryDiversity * 0.35) * 0.26
+    + clamp01((expressedCount - 1) / 5 + territoryDiversitySimple * 0.35) * 0.26
     + chemNoveltyScore * 0.22,
   );
 
-  // Layered Fitness Composition:
-  // Foundation gate (`macroTissueGate`) unlocks the 4 higher-order pillars above tissue size!
-  const higherOrderBeauty = (
-    territoryScore * 0.24
-    + architectureScore * 0.28
-    + foldingScore * 0.16
-    + symmetryScore * 0.13
-    + chromaticScore * 0.13
-    + pollinatorScore * 0.06
-  );
+  // Assemble complete coordinate-free feature bag for the declarative Nested Criteria Tree!
+  const featureBag = {
+    vertexCount: n,
+    hypergraphMaxVertices: hg.maxVertices || 0,
+    targetMinVertices,
+    idealVertices,
+    maxCleanVertices,
+    maxHop,
+    reachIndex,
+    axialProportionScore,
+    ballPackingDensity,
+    maxBandCrowding,
+    maxLoopNorm,
+    meanSqCurvDefect,
+    regularRatio,
+    excessDeg3Ratio,
+    pimpleClusterRatio,
+    hubRatio,
+    maxActiveBranches: decomp.maxActiveBranches,
+    meanBodyGirthNorm,
+    peakGirthNorm,
+    effectiveTerritories,
+    territoryAssortativity,
+    geneSpatialDivergence,
+    tropSpan,
+    ligSpan,
+    archAndDrapeBonus,
+    bladeDipoleAssortativity,
+    bladeFaceContrast,
+    bladeMarginCreaseRatio,
+    meanCellAnisotropyDev,
+    cumulativeHelicalTwist,
+    chiralConsistency,
+    ringLateralDipole,
+    basalStalkHops: decomp.basalStalkHops,
+    chamberCount: decomp.chamberCount,
+    hierarchyDepth: decomp.hierarchyDepth,
+    serialNeckProminence: decomp.bestSerialNeckProminence,
+    meanBladeFlare: decomp.meanBladeFlare,
+    profileSmoothness: decomp.profileSmoothness,
+    classifiedRatio: decomp.classifiedRatio,
+    lobeCount: organCount,
+    meanOrganIsoperimetric: meanOrganIso,
+    whorlSymmetry: decomp.whorlSymmetry,
+    contourBranchBalance,
+    saddleDomeBalance,
+    macroCurvatureRetention,
+    curvatureFieldSmooth,
+    veinCellFraction,
+    veinAnisotropyRatio,
+    veinLongitudinalContinuity,
+    gemClusterCount,
+    meanGemContrast,
+    gemCoherence,
+    isolatedSingleSpeckleRatio,
+    distalLuminescence: dMeanLum,
+    multiZoneContrast,
+    territoryColorCoherence,
+    chromaRichness,
+    pollinatorScoreRaw,
+    apoptoticCollapseRatio,
+    t1EdgeFlipRatio,
+    meanApoptosisReadyRatio,
+    avgEnergy,
+    synthesizedMolecules: synthesizedSpecies.size,
+    ontogenyVitalityRaw,
+    ontogenyTrace,
+  };
 
-  const macroFoundation = cleanlinessGate * (0.64 + 0.36 * laminaBreadthScore);
-  const vitalityGate = Math.pow(Math.max(0.01, ontogenyVitalityScore), 0.42);
-  const aestheticScore = clamp01(macroFoundation * vitalityGate * higherOrderBeauty);
+  // Evaluate the nested, expandable selection configuration tree!
+  const evaluatedTree = evaluateCriteriaTree(selCfg.criteriaTree, featureBag);
+  const byId = indexEvaluatedTreeById(evaluatedTree);
 
-  // 3D MAP-Elites Behavioral Descriptor calibrated to 900-1500+ cell macro-tissue morphologies
-  const habitBin = ballPackingDensity >= 0.92
+  const scoreOf = (id, fallback = 0) => (byId.has(id) ? byId.get(id).score : fallback);
+
+  const euclideanGate = scoreOf('foundation.euclidean_anti_cabbage', 1);
+  const silkGate = scoreOf('foundation.manifold_silkiness', regularityScore);
+  const breadthGate = scoreOf('foundation.macro_lamina_breadth', 0.8);
+  const cleanlinessGate = clamp01(euclideanGate * silkGate);
+  const macroTissueScore = scoreOf('group_foundation_gate', clamp01(cleanlinessGate * breadthGate));
+  const territoryScore = scoreOf('group_territories_and_blades', scoreOf('sub_anatomical_territories', 0.5));
+  const bladeChiralityScore = scoreOf('sub_blades_and_chirality', 0.5);
+  const architectureScore = scoreOf('group_chamber_organ_tree', 0.5);
+  const foldingScore = scoreOf('patterning.gaussian_folding', 0.5);
+  const venationGemScore = scoreOf('sub_venation_gems_chroma', 0.5);
+  const ontogenySculptScore = scoreOf('group_ontogeny_and_sculpting', 0.5);
+  const symmetryScore = scoreOf('patterning.motif_symmetry', decomp.whorlSymmetry);
+  const chromaticScore = scoreOf('patterning.multi_zone_chromatics', multiZoneContrast);
+  const pollinatorScore = scoreOf('patterning.pollinator_salience', pollinatorScoreRaw);
+  const ontogenyVitalityScore = scoreOf('ontogeny.vitality_and_metabolism', ontogenyVitalityRaw);
+  const aestheticScore = evaluatedTree.score;
+
+  // Configurable MAP-Elites Behavioral Descriptor
+  const ht = selCfg.mapElites?.habitThresholds || {};
+  const habitBin = ballPackingDensity >= (ht.voluminousPackingMin ?? 0.88)
     ? 0 // Voluminous Hood / Pitcher
-    : reachIndex >= 0.82
+    : reachIndex >= (ht.spireReachMin ?? 0.80)
       ? 3 // Arching Spire / Cascade
-      : organCount >= 3
+      : organCount >= (ht.corollaMinOrgans ?? 3)
         ? 2 // Broad-Blade Corolla Crown
         : 1; // Chambered Waisted Chalice
 
@@ -1399,9 +1651,9 @@ export function evaluateMeshAestheticFitness(flower, {
         : 0;
 
   const crownHue = Math.atan2(dMeanB, dMeanA);
-  const paletteBin = (dMeanLum >= 0.15 || (Math.max(deltaEStemToCrown, interTerritoryDeltaE) >= 0.16 && dMeanC >= 0.105))
+  const paletteBin = (dMeanLum >= 0.16 || (Math.max(deltaEStemToCrown, interTerritoryDeltaE) >= 0.22 && dMeanC >= 0.135))
     ? 3
-    : dMeanC < 0.065
+    : dMeanC < 0.068
       ? 0
       : (crownHue >= -0.35 && crownHue <= 1.75)
         ? 1
@@ -1416,12 +1668,15 @@ export function evaluateMeshAestheticFitness(flower, {
   return {
     validManifold: true,
     aestheticScore: Number(aestheticScore.toFixed(4)),
-    rawWeightedBeauty: Number(higherOrderBeauty.toFixed(4)),
+    rawWeightedBeauty: Number(aestheticScore.toFixed(4)),
     cleanlinessGate: Number(cleanlinessGate.toFixed(4)),
     euclideanGate: Number(euclideanGate.toFixed(4)),
     macroTissueScore: Number(macroTissueScore.toFixed(4)),
     territoryScore: Number(territoryScore.toFixed(4)),
+    bladeChiralityScore: Number(bladeChiralityScore.toFixed(4)),
     foldingScore: Number(foldingScore.toFixed(4)),
+    venationGemScore: Number(venationGemScore.toFixed(4)),
+    ontogenySculptScore: Number(ontogenySculptScore.toFixed(4)),
     ontogenyVitalityScore: Number(ontogenyVitalityScore.toFixed(4)),
     architectureScore: Number(architectureScore.toFixed(4)),
     symmetryScore: Number(symmetryScore.toFixed(4)),
@@ -1429,6 +1684,7 @@ export function evaluateMeshAestheticFitness(flower, {
     chromaticScore: Number(chromaticScore.toFixed(4)),
     pollinatorScore: Number(pollinatorScore.toFixed(4)),
     bestSymmetryOrder,
+    criteriaTree: evaluatedTree,
     niche: {
       habitBin,
       symmetryBin,
@@ -1463,7 +1719,16 @@ export function evaluateMeshAestheticFitness(flower, {
       regularRatio: Number(regularRatio.toFixed(3)),
       effectiveTerritories: Number(effectiveTerritories.toFixed(2)),
       territoryAssortativity: Number(territoryAssortativity.toFixed(3)),
-      biomechanicCounterpoise: Number(biomechanicCounterpoise.toFixed(3)),
+      biomechanicCounterpoise: Number(clamp01(tropSpan / 0.52).toFixed(3)),
+      bladeDipoleAssortativity: Number(bladeDipoleAssortativity.toFixed(3)),
+      cumulativeHelicalTwist: Number(cumulativeHelicalTwist.toFixed(2)),
+      chiralConsistency: Number(chiralConsistency.toFixed(3)),
+      veinCellFraction: Number(veinCellFraction.toFixed(3)),
+      veinAnisotropyRatio: Number(veinAnisotropyRatio.toFixed(2)),
+      gemClusterCount,
+      meanGemContrast: Number(meanGemContrast.toFixed(3)),
+      apoptoticCollapseCount,
+      t1EdgeFlipCount,
       saddleDomeBalance: Number(saddleDomeBalance.toFixed(3)),
       deltaEStemToCrown: Number(deltaEStemToCrown.toFixed(4)),
       interTerritoryDeltaE: Number(interTerritoryDeltaE.toFixed(4)),
@@ -1478,133 +1743,292 @@ export function evaluateMeshAestheticFitness(flower, {
   };
 }
 
-/**
- * Two-stage Macro-Tissue Ontogenetic Evaluation:
- * 1. Mid-ontogeny checkpoint (`juvenileAge`, default 120): aborts early on stalled stumps,
- *    warty curvature-turbulent cabbages, or low-regularity crumpled balls.
- * 2. Full macro-tissue evaluation (`matureAge`, default 330, `~950-1350` cells, `maxVertices = 1450`)
- *    where multi-chamber waists, broad spatulate blades, multi-gene territories, and Gaussian
- *    dome/saddle folds fully emerge.
- */
-export function evaluateGenotypeOntogenyGraph({
-  genotype,
-  context,
-  juvenileAge = 120,
-  matureAge = 330,
-  maxVertices = 1450,
+function advanceFlowerSubstepped(flower, deltaSteps, {
   terraceLight = 0.9,
   terraceMoisture = 0.9,
   maxRewritesPerTick = 3,
   physicsStepsPerGrow = 1,
+  substepAbove = 520,
+  substepInterval = 4,
+}) {
+  if (deltaSteps <= 0) return;
+  if (physicsStepsPerGrow <= 0) {
+    flower.grow(deltaSteps, {
+      terraceLight,
+      terraceMoisture,
+      physicsStepsPerGrow: 0,
+      maxRewritesPerTick,
+    });
+    return;
+  }
+
+  let remaining = deltaSteps;
+  while (remaining > 0) {
+    if (flower.hypergraph.vertexCount < substepAbove || substepInterval <= 1) {
+      const chunk = Math.min(remaining, 24);
+      flower.grow(chunk, {
+        terraceLight,
+        terraceMoisture,
+        physicsStepsPerGrow,
+        maxRewritesPerTick,
+      });
+      remaining -= chunk;
+    } else {
+      const skip = Math.min(remaining - 1, substepInterval - 1);
+      if (skip > 0) {
+        flower.grow(skip, {
+          terraceLight,
+          terraceMoisture,
+          physicsStepsPerGrow: 0,
+          maxRewritesPerTick,
+        });
+        remaining -= skip;
+      }
+      flower.grow(1, {
+        terraceLight,
+        terraceMoisture,
+        physicsStepsPerGrow,
+        maxRewritesPerTick,
+      });
+      remaining -= 1;
+    }
+  }
+  if (typeof flower.physics?.step === 'function') {
+    flower.physics.step(2, { lightDirectionY: terraceLight });
+  }
+}
+
+/**
+ * Multi-Stage Climax Ontogenetic Evaluation Driven by `selectionConfig.ontogeny`:
+ * - Evaluates up to 4 developmental checkpoints (e.g. Ages [130, 300, 460, 620], `maxVertices = 2250`).
+ * - Sub-steps 3D XPBD relaxation above `520` vertices (~3.4x faster while maintaining canopy light parity).
+ * - Measures multi-phase metamorphosis (chamber/tier multiplication + late chromophore bloom)
+ *   and determinate meristem self-arrest before evaluating the full Nested Criteria Tree.
+ */
+export function evaluateGenotypeOntogenyGraph({
+  genotype,
+  context,
+  selectionConfig = null,
+  juvenileAge = null,
+  matureAge = null,
+  checkpoints = null,
+  maxVertices = null,
+  terraceLight = null,
+  terraceMoisture = null,
+  maxRewritesPerTick = null,
+  physicsStepsPerGrow = null,
   earlyReject = false,
 } = {}) {
+  const selCfg = normalizeSelectionConfig(selectionConfig);
+  const ont = selCfg.ontogeny;
+
+  let ages;
+  if (Array.isArray(checkpoints) && checkpoints.length >= 2) {
+    ages = [...checkpoints].sort((a, b) => a - b);
+  } else if (matureAge !== null) {
+    const j = juvenileAge ?? Math.max(20, Math.round(matureAge * 0.32));
+    if (matureAge >= 460) {
+      const m1 = Math.round(j + (matureAge - j) * 0.36);
+      const m2 = Math.round(j + (matureAge - j) * 0.70);
+      ages = [j, m1, m2, matureAge];
+    } else {
+      ages = [Math.min(j, matureAge - 10), matureAge];
+    }
+  } else {
+    ages = [...(ont.checkpoints || [130, 300, 460, 620])].sort((a, b) => a - b);
+  }
+
+  const effMaxVertices = maxVertices ?? ont.maxVertices ?? 2250;
+  const effLight = terraceLight ?? ont.terraceLight ?? 0.9;
+  const effMoisture = terraceMoisture ?? ont.terraceMoisture ?? 0.9;
+  const effMaxRewrites = maxRewritesPerTick ?? ont.maxRewritesPerTick ?? 3;
+  const effPhysSteps = physicsStepsPerGrow ?? ont.physicsStepsPerGrow ?? 1;
+  const substepAbove = ont.physicsSubstepAboveVertices ?? 520;
+  const substepInterval = ont.physicsSubstepInterval ?? 4;
+
   const normContext = normalizeContext(context);
   const initialKeys = new Set(normContext.molecules.map((m) => m.chemical.getStructuralKey()));
-  const flower = physicsStepsPerGrow > 0
-    ? new Flower({ genotype, context: normContext, maxVertices })
-    : createGraphOnlyFlower({ genotype, context: normContext, maxVertices });
+  const flower = effPhysSteps > 0
+    ? new Flower({ genotype, context: normContext, maxVertices: effMaxVertices })
+    : createGraphOnlyFlower({ genotype, context: normContext, maxVertices: effMaxVertices });
 
-  const step1 = Math.max(12, Math.min(juvenileAge, matureAge - 10));
-  flower.grow(step1, {
-    terraceLight,
-    terraceMoisture,
-    physicsStepsPerGrow,
-    maxRewritesPerTick,
+  // Checkpoint 0: Juvenile anti-cabbage / anti-stump filter
+  const firstAge = Math.max(12, ages[0]);
+  advanceFlowerSubstepped(flower, firstAge, {
+    terraceLight: effLight,
+    terraceMoisture: effMoisture,
+    maxRewritesPerTick: effMaxRewrites,
+    physicsStepsPerGrow: effPhysSteps,
+    substepAbove,
+    substepInterval,
   });
 
   const juvVertices = flower.hypergraph.vertexCount;
-  const juvTargetMin = Math.max(80, Math.round(step1 * 1.4));
+  const juvTargetMin = Math.max(70, Math.round(firstAge * 1.25));
   const juvEval = evaluateMeshAestheticFitness(flower, {
     targetMinVertices: juvTargetMin,
     idealVertices: Math.round(juvTargetMin * 1.8),
-    maxCleanVertices: Math.max(8000, maxVertices),
+    maxCleanVertices: Math.max(12000, effMaxVertices),
     initialContextKeys: initialKeys,
+    selectionConfig: selCfg,
   });
 
+  const er = ont.earlyReject || {};
   if (
     earlyReject
     && (
-      juvVertices < Math.max(60, Math.round(step1 * 0.85))
-      || juvEval.diagnostics.ballPackingDensity > 2.15
-      || juvEval.diagnostics.meanSqCurvDefect > 1.85
-      || juvEval.diagnostics.regularRatio < 0.72
-      || juvEval.euclideanGate < 0.14
+      juvVertices < (er.minVertices ?? Math.max(60, Math.round(firstAge * 0.72)))
+      || juvEval.diagnostics.ballPackingDensity > (er.maxPacking ?? 2.25)
+      || juvEval.diagnostics.meanSqCurvDefect > (er.maxCurvDefect ?? 1.88)
+      || juvEval.diagnostics.regularRatio < (er.minRegularRatio ?? 0.71)
+      || juvEval.euclideanGate < (er.minEuclideanGate ?? 0.12)
     )
   ) {
     return {
       earlyRejected: true,
       flower,
-      score: Number((juvEval.aestheticScore * 0.45).toFixed(4)),
+      score: Number((juvEval.aestheticScore * 0.42).toFixed(4)),
       unfoldingBonus: 0,
       mature: juvEval,
       juvenile: juvEval,
+      ontogenyTrace: null,
     };
   }
 
-  const step2 = Math.max(1, matureAge - step1);
-  flower.grow(step2, {
-    terraceLight,
-    terraceMoisture,
-    physicsStepsPerGrow,
-    maxRewritesPerTick,
+  const stageSnapshots = [{
+    age: flower.age,
+    vertices: juvVertices,
+    arch: juvEval.architectureScore,
+    chambers: juvEval.diagnostics.chamberCount,
+    tiers: juvEval.diagnostics.hierarchyDepth,
+    molecules: juvEval.diagnostics.synthesizedMolecules,
+    chroma: juvEval.diagnostics.distalChroma,
+  }];
+
+  // Intermediate developmental checkpoints
+  for (let s = 1; s < ages.length - 1; s++) {
+    const delta = Math.max(1, ages[s] - flower.age);
+    advanceFlowerSubstepped(flower, delta, {
+      terraceLight: effLight,
+      terraceMoisture: effMoisture,
+      maxRewritesPerTick: effMaxRewrites,
+      physicsStepsPerGrow: effPhysSteps,
+      substepAbove,
+      substepInterval,
+    });
+    const midHop = flower.hypergraph.computeRootDistanceArray();
+    const midTree = buildGeodesicContourTree(flower.hypergraph, midHop);
+    const midDecomp = decomposeContourOrgans(midTree, flower.hypergraph.vertexCount);
+    stageSnapshots.push({
+      age: flower.age,
+      vertices: flower.hypergraph.vertexCount,
+      arch: null,
+      chambers: midDecomp.chamberCount,
+      tiers: midDecomp.hierarchyDepth,
+      molecules: null,
+      chroma: null,
+    });
+  }
+
+  // Final climax checkpoint
+  const finalAge = ages[ages.length - 1];
+  const finalDelta = Math.max(1, finalAge - flower.age);
+  advanceFlowerSubstepped(flower, finalDelta, {
+    terraceLight: effLight,
+    terraceMoisture: effMoisture,
+    maxRewritesPerTick: effMaxRewrites,
+    physicsStepsPerGrow: effPhysSteps,
+    substepAbove,
+    substepInterval,
   });
 
-  const matTargetMin = matureAge >= 250 ? 640 : 360;
-  const matIdeal = matureAge >= 250 ? 960 : 540;
-  const matEval = evaluateMeshAestheticFitness(flower, {
-    targetMinVertices: matTargetMin,
-    idealVertices: matIdeal,
-    maxCleanVertices: Math.max(8000, maxVertices),
+  const finalV = flower.hypergraph.vertexCount;
+  const prevSnap = stageSnapshots[stageSnapshots.length - 1];
+  const firstSnap = stageSnapshots[0];
+  const earlyRate = (prevSnap.vertices - firstSnap.vertices) / Math.max(1, prevSnap.age - firstSnap.age);
+  const lateRate = (finalV - prevSnap.vertices) / Math.max(1, flower.age - prevSnap.age);
+  const lateRateRatio = earlyRate > 0.15 ? lateRate / earlyRate : 1.0;
+  const hitHardVertexCap = finalV >= effMaxVertices - 6;
+
+  // Preliminary pass to capture climax architecture/chemistry deltas for ontogenyTrace
+  const climaxMinV = finalAge >= 460 ? 950 : finalAge >= 250 ? 620 : 340;
+  const climaxIdealV = finalAge >= 460 ? 1550 : finalAge >= 250 ? 960 : 540;
+
+  const prelimEval = evaluateMeshAestheticFitness(flower, {
+    targetMinVertices: climaxMinV,
+    idealVertices: climaxIdealV,
+    maxCleanVertices: Math.max(12000, effMaxVertices),
     initialContextKeys: initialKeys,
+    selectionConfig: selCfg,
   });
 
-  const growthGain = clamp01((matEval.diagnostics.vertexCount - juvVertices) / Math.max(150, (matureAge - step1) * 1.8));
-  const unfoldingBonus = clamp01(
-    growthGain * 0.50
-    + Math.max(0, matEval.architectureScore - juvEval.architectureScore * 0.55) * 0.28
-    + Math.max(0, matEval.territoryScore - juvEval.territoryScore * 0.6) * 0.22,
-  );
+  const ontogenyTrace = {
+    checkpoints: [...stageSnapshots.map((x) => x.age), flower.age],
+    vertexTrajectory: [...stageSnapshots.map((x) => x.vertices), finalV],
+    earlyGrowthRate: Number(earlyRate.toFixed(3)),
+    lateGrowthRate: Number(lateRate.toFixed(3)),
+    lateRateRatio: Number(lateRateRatio.toFixed(3)),
+    hitHardVertexCap,
+    archDelta: Number(Math.max(0, prelimEval.architectureScore - juvEval.architectureScore * 0.65).toFixed(4)),
+    chamberGain: Math.max(0, prelimEval.diagnostics.chamberCount - firstSnap.chambers),
+    tierGain: Math.max(0, prelimEval.diagnostics.hierarchyDepth - firstSnap.tiers),
+    moleculeGain: Math.max(0, prelimEval.diagnostics.synthesizedMolecules - firstSnap.molecules),
+    chromaGain: Number(Math.max(0, prelimEval.diagnostics.distalChroma - firstSnap.chroma).toFixed(4)),
+  };
 
-  const combinedScore = clamp01(matEval.aestheticScore * (0.88 + 0.12 * unfoldingBonus));
+  const matEval = evaluateMeshAestheticFitness(flower, {
+    targetMinVertices: climaxMinV,
+    idealVertices: climaxIdealV,
+    maxCleanVertices: Math.max(12000, effMaxVertices),
+    initialContextKeys: initialKeys,
+    selectionConfig: selCfg,
+    ontogenyTrace,
+  });
 
   return {
     earlyRejected: false,
     flower,
-    score: Number(combinedScore.toFixed(4)),
-    unfoldingBonus: Number(unfoldingBonus.toFixed(4)),
+    score: matEval.aestheticScore,
+    unfoldingBonus: Number(clamp01(ontogenyTrace.archDelta + ontogenyTrace.tierGain * 0.25).toFixed(4)),
     mature: matEval,
     juvenile: juvEval,
+    ontogenyTrace,
   };
 }
 
 /**
- * Generates multi-territory macro-tissue seed genotypes combining:
- * 1. Basal vascular/corm metabolic pumps (`AA/AT/TC/TG/CA/CG`),
- * 2. Broad 2D lamina sheet expansion (`GT` paired-face blade split + `GC` curvature + `GA`),
- * 3. Arch-and-drape biomechanic counterpoise (`TG` tropism + epigenetic `CG`),
- * 4. Distal chromophore cyclization/chelation + pollinator throat accents (`CT/CC/GC/GG`).
+ * Generates 5-guild regulatory seed genotypes covering all higher-order botanical mechanisms:
+ * 1. Basal vascular/corm pumps (`AA/AT/TC/TG/CA/CG`),
+ * 2. Dual-surface flat blade & T1 shear genes (`AA/AG/TA/TT/GT/GT/GC/CT`),
+ * 3. Helical chiral trunk & arch-and-drape counterpoise (`AG/AT/TA/TT/TG/CG/GA`),
+ * 4. Focal gem ocelli & venation chromophores (`AC/AG/TA/TA/CT/CC/CC/GC`),
+ * 5. Late-stage apoptotic cleft sculptors & self-arrest regulators (`AG/AT/TA/CG/GG/GG/GC`).
  */
 export function buildRegulatorySeedGenotype(rng) {
-  const geneCount = rng.int(11, 18);
-  const basalCutoff = Math.max(3, Math.floor(geneCount * rng.range(0.35, 0.52)));
-  const laminaCutoff = Math.max(basalCutoff + 2, Math.floor(geneCount * rng.range(0.68, 0.82)));
+  const geneCount = rng.int(12, 18);
+  const c1 = Math.max(3, Math.floor(geneCount * 0.34));
+  const c2 = Math.max(c1 + 2, Math.floor(geneCount * 0.58));
+  const c3 = Math.max(c2 + 2, Math.floor(geneCount * 0.78));
 
-  const basalMetabolicOps = ['AA', 'AT', 'AC', 'AG', 'TA', 'TC', 'TC', 'TG', 'CA', 'CT', 'CC', 'CG'];
-  const laminaBladeOps = ['AG', 'AT', 'TA', 'TC', 'TT', 'TG', 'GT', 'GC', 'GA', 'GA', 'CT'];
-  const archShootOps = ['AG', 'AG', 'TA', 'TC', 'TT', 'TG', 'TG', 'GA', 'GA', 'CA'];
-  const floralThroatOps = ['AG', 'AC', 'TA', 'TT', 'TG', 'CT', 'CC', 'GC', 'GT', 'GG'];
+  const basalVascularOps = ['AA', 'AT', 'AC', 'AG', 'TA', 'TC', 'TC', 'TG', 'CA', 'CT', 'CC', 'CG'];
+  const dualBladeT1Ops = ['AA', 'AG', 'TA', 'TT', 'TC', 'GT', 'GT', 'GC', 'GA', 'CT'];
+  const chiralHelixArchOps = ['AG', 'AT', 'TA', 'TT', 'TG', 'TG', 'CG', 'GA', 'GA', 'CA'];
+  const gemOcelliVeinOps = ['AC', 'AG', 'TA', 'TA', 'TC', 'CT', 'CC', 'CC', 'GC', 'CA'];
+  const apoptoticClimaxOps = ['AG', 'AT', 'TA', 'CG', 'CT', 'GG', 'GG', 'GC'];
 
   const genes = [];
   for (let g = 0; g < geneCount; g++) {
     const cisOps = Array.from({ length: 6 }, () => rng.pick(OPCODE_TABLE));
     const bodyLen = rng.int(8, 16);
     let pool;
-    if (g < basalCutoff) {
-      pool = basalMetabolicOps;
-    } else if (g < laminaCutoff) {
-      pool = rng.chance(0.58) ? laminaBladeOps : archShootOps;
+    if (g < c1) {
+      pool = basalVascularOps;
+    } else if (g < c2) {
+      pool = rng.chance(0.55) ? dualBladeT1Ops : chiralHelixArchOps;
+    } else if (g < c3) {
+      pool = gemOcelliVeinOps;
     } else {
-      pool = floralThroatOps;
+      pool = rng.chance(0.5) ? apoptoticClimaxOps : gemOcelliVeinOps;
     }
     const bodyOps = Array.from({ length: bodyLen }, () => rng.pick(pool));
     genes.push(new Gene([...cisOps, ...bodyOps].join('')));
@@ -1613,21 +2037,23 @@ export function buildRegulatorySeedGenotype(rng) {
 }
 
 /**
- * Single-process MAP-Elites runner (for unit/browser usage; multi-worker CLI uses worker pool).
+ * Single-process MAP-Elites runner driven by `selectionConfig`.
  */
 export function runMeshAestheticEvolution({
   seed = 20261222,
-  initialPopulation = 64,
-  generations = 24,
-  batchPerGeneration = 32,
-  juvenileAge = 85,
-  matureAge = 185,
-  maxVertices = 680,
-  physicsStepsPerGrow = 1,
+  selectionConfig = null,
+  initialPopulation = 48,
+  generations = 20,
+  batchPerGeneration = 28,
+  juvenileAge = null,
+  matureAge = null,
+  maxVertices = null,
+  physicsStepsPerGrow = null,
   coEvolveChemistry = true,
   seedGenotypes = [],
   contexts = BABYLON_AQUEDUCT_PRESETS,
 } = {}) {
+  const selCfg = normalizeSelectionConfig(selectionConfig);
   const rng = new DeterministicRng(`mature-beauty:${seed}`);
   const archive = new Map();
   const history = [];
@@ -1637,6 +2063,7 @@ export function runMeshAestheticEvolution({
     const res = evaluateGenotypeOntogenyGraph({
       genotype,
       context,
+      selectionConfig: selCfg,
       juvenileAge,
       matureAge,
       maxVertices,
@@ -1659,6 +2086,7 @@ export function runMeshAestheticEvolution({
         genotypeHex: genotype.toHexString(),
         context,
         metrics: res.mature,
+        ontogenyTrace: res.ontogenyTrace,
         flower: res.flower,
       });
       return true;
