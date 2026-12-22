@@ -442,12 +442,15 @@ export class PhysicsXPBD {
     if (accelerator?.advance(this)) return true;
     // Never catch up a backlog: slow frames would otherwise pay for more
     // solver steps exactly when the main thread is already behind.
-    const budget = Math.max(1, maxSteps) * h;
-    if (this.accumulator > budget) this.accumulator = budget;
     const { px, py, pz, turgor, count } = this;
+    const effMaxSteps = count > 600 ? 1 : Math.max(1, maxSteps);
+    const budget = effMaxSteps * h;
+    if (this.accumulator > budget) this.accumulator = budget;
     const { x: rx, y: ry, z: rz, lastX, lastY, lastZ } = pose;
     const invL2 = 1 / (this.baseEdgeLength * this.baseEdgeLength);
     const hh = h * h;
+    const largeCanopy = count > 400;
+    const edgePasses = count > 1200 ? 1 : 2;
     while (this.accumulator >= h) {
       this.accumulator -= h;
       // Dissipate stored strain without injecting periodic forces. Turgid
@@ -472,9 +475,12 @@ export class PhysicsXPBD {
       // Ongoing tropism/gravity settle balanced against the restoring spring.
       this.applyTropism(this.baseEdgeLength * hh * 13);
       // Contacts change slowly at idle speeds: separate on alternate steps
-      // with doubled strength to keep the same average push.
-      const separate = (this._relaxTick = (this._relaxTick ?? 0) + 1) & 1;
-      this.projectConstraints(.16, separate === 1, .32, 2, 2);
+      // with doubled strength; on large 400+ canopies, interleave dihedral
+      // bending on the opposite step at doubled bending impulse.
+      const separate = ((this._relaxTick = (this._relaxTick ?? 0) + 1) & 1) === 1;
+      const bend = largeCanopy ? !separate : true;
+      const bendScale = largeCanopy ? 2 : 1;
+      this.projectConstraints(.16, separate, .32, edgePasses, 2, bend, bendScale);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -1247,13 +1253,13 @@ export class PhysicsXPBD {
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true) {
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true, bendScale = 1) {
     const n = this.count;
     const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
 
     // 2. Signed dihedral bending + deep-fold recovery FIRST (soft enough not to
     // fight target edge lengths on high-valence biological saddles/ruffles).
-    if (bend && hingeCount) this._bendHinges(strength * 0.05, strength * FOLD_STIFFNESS);
+    if (bend && hingeCount) this._bendHinges(strength * 0.05 * bendScale, strength * FOLD_STIFFNESS);
 
     // 3. Non-adjacent vertex separation (keeps leaves, branches, and petals open and volumetric)
     if (separate && this._syncedRevision !== -1) {
@@ -1617,11 +1623,15 @@ export class PhysicsXPBD {
     }
     if (this._inGrowthStep) {
       if (!this._growthStepBuiltContacts) {
-        this._buildContacts(n, repulseR * (1 + STEP_CONTACT_SKIN));
+        this._buildContacts(n, repulseR * (1 + STEP_CONTACT_SKIN), STEP_CONTACT_SKIN);
         this._growthStepBuiltContacts = true;
       }
-    } else if (!this._contactsValid(n, repulseR * CONTACT_SKIN * 0.5)) {
-      this._buildContacts(n, repulseR * (1 + CONTACT_SKIN));
+    } else {
+      const relaxSkin = n > 400 ? STEP_CONTACT_SKIN : CONTACT_SKIN;
+      const validSkin = this._pairSkin || CONTACT_SKIN;
+      if (!this._contactsValid(n, repulseR * validSkin * 0.5)) {
+        this._buildContacts(n, repulseR * (1 + relaxSkin), relaxSkin);
+      }
     }
     const pairI = this._pairI, pairJ = this._pairJ, pairCount = this._pairCount;
     for (let k = 0; k < pairCount; k++) {
@@ -1658,7 +1668,7 @@ export class PhysicsXPBD {
 
   // Spatial grid / hash with insertion after querying: pairs come out once,
   // ordered by the later vertex, matching the Gauss-Seidel order of a direct scan.
-  _buildContacts(n, radius) {
+  _buildContacts(n, radius, skin = CONTACT_SKIN) {
     const { px, py, pz } = this;
     const radius2 = radius * radius;
     if (!this._next || this._next.length < n) {
@@ -1814,6 +1824,7 @@ export class PhysicsXPBD {
     this._pairZ.set(pz.subarray(0, n));
     this._pairTopology = this._syncedRevision;
     this._pairVertices = n;
+    this._pairSkin = skin;
   }
 
   exportCoordinatesById() {

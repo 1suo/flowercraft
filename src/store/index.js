@@ -463,12 +463,20 @@ export const useStore = defineStore('edenica', () => {
     writeLocalSession(buildSessionRecord(now), storageScope);
   }
 
+  let remoteTimer = null;
+  let lastDeferredSessionMs = 0;
+  let immediateSaveTimer = null;
+
   function persistLocal(now = Date.now()) {
     if (hydratingSession) return;
     localDirty = false;
     if (localTimer) {
       clearTimeout(localTimer);
       localTimer = null;
+    }
+    if (immediateSaveTimer) {
+      clearTimeout(immediateSaveTimer);
+      immediateSaveTimer = null;
     }
     persistSessionOnly(now);
     try {
@@ -520,8 +528,6 @@ export const useStore = defineStore('edenica', () => {
     { deep: true, flush: 'sync' },
   );
 
-  let remoteTimer = null;
-  let lastDeferredSessionMs = 0;
   function scheduleSave({ deferLocal = false } = {}) {
     autoClaimReadyCjmChapters();
     const nowMs = Date.now();
@@ -545,8 +551,24 @@ export const useStore = defineStore('edenica', () => {
         }, 15000);
       }
     } else {
+      localDirty = true;
       lastDeferredSessionMs = nowMs;
-      persistLocal(nowMs);
+      persistSessionOnly(nowMs);
+      if (typeof localStorage === 'undefined') {
+        persistLocal(nowMs);
+      } else if (!immediateSaveTimer) {
+        immediateSaveTimer = setTimeout(() => {
+          immediateSaveTimer = null;
+          if (!localDirty) return;
+          if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => {
+              if (localDirty) persistLocal(Date.now());
+            }, { timeout: 1200 });
+          } else {
+            persistLocal(Date.now());
+          }
+        }, 450);
+      }
     }
     if (usingDevelopmentSession.value || !rawInitData) return;
     if (remoteTimer) clearTimeout(remoteTimer);

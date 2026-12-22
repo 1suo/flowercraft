@@ -570,6 +570,7 @@ function syncStudioSpecimen(now, dt = 0) {
     positions: targetPos,
     colors: targetCol,
     indices: targetIdx,
+    skipPositions: true,
   });
   const activeVFloats = buffers.vertexCount * 3;
   const activeIndices = buffers.indexCount;
@@ -607,17 +608,15 @@ function syncStudioSpecimen(now, dt = 0) {
   }
 
   let geo = flowerMesh.geometry;
-  const posAttr = geo.getAttribute('position');
   const topologySig = `${flw.id}:${flw.hypergraph.topologyRevision}`;
   if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
-    nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
-    nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
-    nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+    nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3).setUsage(THREE.DynamicDrawUsage));
+    nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3).setUsage(THREE.DynamicDrawUsage));
+    nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1).setUsage(THREE.DynamicDrawUsage));
     nextGeo.setDrawRange(0, activeIndices);
     nextGeo.userData.lastIndexCount = activeIndices;
     nextGeo.userData.topologySig = topologySig;
-    nextGeo.computeBoundingSphere();
     flowerMesh.geometry = nextGeo;
     if (wire) wire.geometry = nextGeo;
     geo.dispose();
@@ -627,13 +626,10 @@ function syncStudioSpecimen(now, dt = 0) {
     geo.userData.lastIndexCount = activeIndices;
     const colAttr = geo.getAttribute('color');
     const idxAttr = geo.getIndex();
-    if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
-      posAttr.clearUpdateRanges();
-      posAttr.addUpdateRange(0, activeVFloats);
+    if (activeVFloats < colAttr.array.length && colAttr.clearUpdateRanges) {
       colAttr.clearUpdateRanges();
       colAttr.addUpdateRange(0, activeVFloats);
     }
-    posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
     if (geo.userData.topologySig !== topologySig) {
       if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {

@@ -876,7 +876,12 @@ export class Flower {
    * Writes indexed WebGL buffers (3*V vertex positions + 3*V vertex colors + 3*F Uint16 face indices)
    * directly into overallocated BufferAttribute backing arrays without 6x corner duplication.
    */
-  toIndexedRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null, indices: targetIdx = null } = {}) {
+  toIndexedRenderBuffers(lerp = 1.0, {
+    positions: targetPos = null,
+    colors: targetCol = null,
+    indices: targetIdx = null,
+    skipPositions = false,
+  } = {}) {
     const t = clamp01(lerp);
     const invT = 1 - t;
 
@@ -890,7 +895,9 @@ export class Flower {
     const vFloats = vCount * 3;
     const indexCount = fCount * 3;
 
-    const positions = targetPos && targetPos.length >= vFloats ? targetPos : new Float32Array(vFloats);
+    const positions = skipPositions
+      ? targetPos
+      : (targetPos && targetPos.length >= vFloats ? targetPos : new Float32Array(vFloats));
     const colors = targetCol && targetCol.length >= vFloats ? targetCol : new Float32Array(vFloats);
     const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
     const cellsByIdx = phys._cellsByIndex;
@@ -899,9 +906,11 @@ export class Flower {
     for (let i = 0; i < vCount; i++) {
       const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
       const o = i * 3;
-      positions[o] = prevPx[i] * invT + px[i] * t;
-      positions[o + 1] = prevPy[i] * invT + py[i] * t;
-      positions[o + 2] = prevPz[i] * invT + pz[i] * t;
+      if (!skipPositions) {
+        positions[o] = prevPx[i] * invT + px[i] * t;
+        positions[o + 1] = prevPy[i] * invT + py[i] * t;
+        positions[o + 2] = prevPz[i] * invT + pz[i] * t;
+      }
 
       if (cell) {
         const app = cell.getAppearance();
@@ -936,6 +945,50 @@ export class Flower {
   }
 
   toSnapshot({ includeCoordinates = true } = {}) {
+    const bioRev = `${this.age}:${this.hypergraph.topologyRevision}:${this._stateMutationRev}`;
+    if (includeCoordinates) {
+      const fullKey = `${bioRev}:${this.physics._poseRevision}:${this.physics.sleeping ? 1 : 0}`;
+      if (this._cachedSnapFull && this._cachedSnapFullKey === fullKey) {
+        return this._cachedSnapFull;
+      }
+      const molecules = [];
+      const indexByChemical = new Map();
+      const indexMolecule = (chemical) => {
+        let idx = indexByChemical.get(chemical);
+        if (idx === undefined) {
+          idx = molecules.length;
+          indexByChemical.set(chemical, idx);
+          molecules.push(chemical.serialize());
+        }
+        return idx;
+      };
+      const cells = [...this.cells.values()].map((c) => c.serialize(indexMolecule));
+      const snap = {
+        version: 'hg-specimen-1',
+        id: this.id,
+        name: this.name,
+        age: this.age,
+        generation: this.generation,
+        parentIds: [...this.parentIds],
+        genotypeHex: this.genotype.toHexString(),
+        context: toCanonicalContextObject(this.context),
+        molecules,
+        hypergraph: this.hypergraph.serialize(),
+        cells,
+        expressedGenes: [...this.expressedGenes],
+        fitness: { ...this.fitness },
+        coordinates: this.physics.exportCoordinatesById(),
+        pose: this.physics.exportLivePoseById(),
+        settled: this.physics.sleeping ? true : undefined,
+      };
+      this._cachedSnapFullKey = fullKey;
+      this._cachedSnapFull = snap;
+      return snap;
+    }
+
+    if (this._cachedSnapCompact && this._cachedSnapCompactKey === bioRev) {
+      return this._cachedSnapCompact;
+    }
     const molecules = [];
     const indexByChemical = new Map();
     const indexMolecule = (chemical) => {
@@ -948,7 +1001,7 @@ export class Flower {
       return idx;
     };
     const cells = [...this.cells.values()].map((c) => c.serialize(indexMolecule));
-    return {
+    const compactSnap = {
       version: 'hg-specimen-1',
       id: this.id,
       name: this.name,
@@ -962,10 +1015,13 @@ export class Flower {
       cells,
       expressedGenes: [...this.expressedGenes],
       fitness: { ...this.fitness },
-      coordinates: includeCoordinates ? this.physics.exportCoordinatesById() : undefined,
-      pose: includeCoordinates ? this.physics.exportLivePoseById() : undefined,
-      settled: includeCoordinates && this.physics.sleeping ? true : undefined,
+      coordinates: undefined,
+      pose: undefined,
+      settled: undefined,
     };
+    this._cachedSnapCompactKey = bioRev;
+    this._cachedSnapCompact = compactSnap;
+    return compactSnap;
   }
 
   static fromSnapshot(snapshot, options = {}) {

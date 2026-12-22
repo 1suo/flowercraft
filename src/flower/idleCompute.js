@@ -66,6 +66,10 @@ export function packTissue(p) {
 
 export function createIdleCompute() {
   let worker, pending, owner, version, ready=false, disabled=false;
+  function releaseOwner() {
+    pending=null;
+    owner=null;
+  }
   function dispose() {
     worker?.terminate();
     worker=pending=owner=null;
@@ -121,5 +125,11 @@ export function createIdleCompute() {
       return true;
     } catch { fail(); return false; }
   }
-  return {advance,dispose};
+  return {
+    advance,
+    dispose,
+    releaseOwner,
+    get isReady() { return ready && !disabled; },
+    get isDisabled() { return disabled; },
+  };
 }

@@ -41,6 +41,8 @@ const BACKGROUND_RELAX = { maxSteps: 1, sleepSpeed: 6e-5 };
 const BACKGROUND_RELAX_INTERVAL = 2;
 let relaxFrame = 0;
 let shadowDirty = true;
+let shadowPending = false;
+let lastShadowMs = 0;
 let lastHoverRayMs = 0;
 let renderScale = null;
 let beeMesh = null;
@@ -458,21 +460,35 @@ function syncFlowerGeometries(nowMs, dt = 0) {
   updateTargets(eco);
   relaxFrame++;
   let selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
-  if (!selected) {
-    // In overview mode, let WebGPU offload the largest active 512+ vertex canopy.
-    let bestVerts = 511;
-    for (const slot of eco.specimensByTile.values()) {
-      const flw = slot?.flower;
-      if (flw && !flw.physics.sleeping && flw.physics.count > bestVerts) {
-        bestVerts = flw.physics.count;
-        selected = flw;
+  if (!selected && globalThis.navigator?.gpu && !compute.isDisabled) {
+    // Keep existing WebGPU owner sticky while it is still planted and awake so staggered
+    // multi-plant seasons never thrash worker buffers or terminate the GPU device.
+    let keepCurrent = false;
+    if (computeOwner && !computeOwner.physics.sleeping && computeOwner.physics.count > 511) {
+      for (const slot of eco.specimensByTile.values()) {
+        if (slot?.flower === computeOwner) { keepCurrent = true; break; }
+      }
+    }
+    if (keepCurrent) {
+      selected = computeOwner;
+    } else {
+      let bestVerts = 511;
+      for (const slot of eco.specimensByTile.values()) {
+        const flw = slot?.flower;
+        if (flw && !flw.physics.sleeping && flw.physics.count > bestVerts) {
+          bestVerts = flw.physics.count;
+          selected = flw;
+        }
       }
     }
   }
-  if (computeOwner !== selected) {
-    // Cancel late GPU writes before the previous plant returns to CPU steps.
-    compute.dispose();
+  if (selected && computeOwner !== selected) {
+    // Release previous owner without terminating the persistent WebGPU worker/pipeline.
+    compute.releaseOwner?.();
     computeOwner = selected;
+  } else if (!selected && store.caring && computeOwner) {
+    compute.releaseOwner?.();
+    computeOwner = null;
   }
 
   // Position selection frame on active tile
@@ -510,7 +526,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     // at a coarser speed. Same trajectory and equilibrium, just slower.
     let moved = false;
     handle.relaxDt = (handle.relaxDt || 0) + dt;
-    if (focused || slot.flower === computeOwner) {
+    if (focused || (slot.flower === computeOwner && compute.isReady)) {
       moved = slot.flower.physics.relax(handle.relaxDt, compute);
       handle.relaxDt = 0;
     } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
@@ -523,7 +539,6 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
-        if ((relaxFrame & 3) === 0) shadowDirty = true;
       }
       handle.unfolded = lerp >= 1;
       continue;
@@ -557,32 +572,32 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       positions: targetPos,
       colors: targetCol,
       indices: targetIdx,
+      skipPositions: true,
     });
     const activeVFloats = buffers.vertexCount * 3;
     const activeIndices = buffers.indexCount;
     slot.flower.physics.displayProgress = growthEase(lerp);
     if (!canReuse) {
-      // Power-of-2 capacity growth over indexed vertex + index buffers (6x smaller VBO upload!).
+      // Power-of-2 capacity growth over DynamicDraw indexed vertex + index buffers.
       const nextGeo = new THREE.BufferGeometry();
-      nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
-      nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
-      nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+      const nextPosAttr = new THREE.BufferAttribute(targetPos, 3).setUsage(THREE.DynamicDrawUsage);
+      const nextColAttr = new THREE.BufferAttribute(targetCol, 3).setUsage(THREE.DynamicDrawUsage);
+      const nextIdxAttr = new THREE.BufferAttribute(targetIdx, 1).setUsage(THREE.DynamicDrawUsage);
+      nextGeo.setAttribute('position', nextPosAttr);
+      nextGeo.setAttribute('color', nextColAttr);
+      nextGeo.setIndex(nextIdxAttr);
       nextGeo.setDrawRange(0, activeIndices);
-      nextGeo.computeBoundingSphere();
       handle.mesh.geometry = nextGeo;
       handle.indexTopologyRev = topologyRev;
       geo.dispose();
       geo = nextGeo;
-      shadowDirty = true;
+      shadowPending = true;
     } else {
       geo.setDrawRange(0, activeIndices);
-      if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
-        posAttr.clearUpdateRanges();
-        posAttr.addUpdateRange(0, activeVFloats);
+      if (activeVFloats < colAttr.array.length && colAttr.clearUpdateRanges) {
         colAttr.clearUpdateRanges();
         colAttr.addUpdateRange(0, activeVFloats);
       }
-      posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
       if (handle.indexTopologyRev !== topologyRev) {
         if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
@@ -592,7 +607,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
         idxAttr.needsUpdate = true;
         handle.indexTopologyRev = topologyRev;
       }
-      shadowDirty = true;
+      shadowPending = true;
     }
 
     if (buffers.bloomAnchors.length > 0) {
@@ -991,9 +1006,11 @@ onMounted(() => {
       updateBees(now / 1000);
       updateFocus(dt);
       controls.update();
-      if (shadowDirty) {
+      if (shadowDirty || (shadowPending && now - lastShadowMs >= 240)) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = false;
+        shadowPending = false;
+        lastShadowMs = now;
       }
       renderer.render(scene, camera);
     }
