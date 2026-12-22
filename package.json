@@ -17,7 +17,8 @@
     "test:api-types": "tsc -p tsconfig.api.json",
     "test:staging-readiness": "node --use-env-proxy scripts/staging-readiness.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",
-    "profile:relaxation": "node scripts/profile-relaxation.mjs"
+    "profile:relaxation": "node scripts/profile-relaxation.mjs",
+    "evolve:beauty": "node scripts/evolve-beauty.mjs"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",

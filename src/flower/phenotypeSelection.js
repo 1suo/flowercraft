@@ -1,15 +1,18 @@
 import { config } from '../config.js';
+import { evaluateMeshAestheticFitness } from './aestheticFitness.js';
 import { mutateContextChemistry, normalizeContext } from './contextChemistry.js';
 import { clamp01, DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
 
 /**
- * Extracts an 8D normalized phenotypic feature vector for diversity & novelty screening.
+ * Extracts a 12D normalized phenotypic feature vector combining physical span,
+ * ecological vitality, dominant optics, and intrinsic mesh-graph beauty axes.
  */
 export function extractPhenotypeVector(flower) {
   const summary = flower.getTelemetrySummary();
   const topPigment = summary.spectrum[0]?.rgb || [0.3, 0.6, 0.35];
+  const aesthetic = evaluateMeshAestheticFitness(flower, { targetMinVertices: 14, idealVertices: 36 });
   return [
     clamp01(summary.span.height / 2.2),
     clamp01(summary.span.radius / 1.5),
@@ -19,6 +22,10 @@ export function extractPhenotypeVector(flower) {
     topPigment[0],
     topPigment[1],
     topPigment[2],
+    aesthetic.architectureScore,
+    aesthetic.symmetryScore,
+    aesthetic.chromaticScore,
+    clamp01(aesthetic.diagnostics.lobeCount / 6),
   ];
 }
 
@@ -32,9 +39,15 @@ export function phenotypeDistance(vecA, vecB) {
   return Math.sqrt(sum / Math.max(1, len));
 }
 
-function describeCandidateTraits(candidateFlower, parentSummary, novelty) {
+function describeCandidateTraits(candidateFlower, parentSummary, novelty, aesthetic) {
   const sum = candidateFlower.getTelemetrySummary();
   const badges = [sum.formLabel];
+
+  if (aesthetic && aesthetic.symmetryScore >= 0.58 && aesthetic.diagnostics.lobeCount >= 3) {
+    badges.push(`${aesthetic.diagnostics.lobeCount}-Lobe Whorl`);
+  } else if (aesthetic && aesthetic.chromaticScore >= 0.62) {
+    badges.push('Floral Contrast');
+  }
 
   const fitDelta = Math.round((sum.fitness.score - parentSummary.fitness.score) * 100);
   if (fitDelta >= 4) badges.push(`+${fitDelta}% Fit`);
@@ -46,6 +59,7 @@ function describeCandidateTraits(candidateFlower, parentSummary, novelty) {
   return {
     formLabel: sum.formLabel,
     noveltyPercent: Math.round(clamp01(novelty * 2.4) * 100),
+    aestheticScore: aesthetic ? aesthetic.aestheticScore : undefined,
     traitBadges: badges.slice(0, 3),
     summary: sum,
   };
@@ -130,9 +144,13 @@ export function screenDiverseMutationBatch({
     });
     specimen.physics.step(4, { lightDirectionY: terraceLight });
 
+    const aesthetic = evaluateMeshAestheticFitness(specimen, { targetMinVertices: 12, idealVertices: 36 });
     const vec = extractPhenotypeVector(specimen);
     const novelty = phenotypeDistance(vec, parentVec);
-    const viability = specimen.fitness.score + novelty * 0.35 + (specimen.cells.size >= 8 ? 0.2 : -0.4);
+    const viability = specimen.fitness.score * 0.65
+      + aesthetic.aestheticScore * 0.45
+      + novelty * 0.35
+      + (specimen.cells.size >= 8 ? 0.2 : -0.4);
     pool.push({
       index: i,
       flower: specimen,
@@ -141,6 +159,7 @@ export function screenDiverseMutationBatch({
       vector: vec,
       novelty,
       viability,
+      aesthetic,
     });
   }
 
@@ -174,7 +193,7 @@ export function screenDiverseMutationBatch({
   }
 
   return selected.map((entry, slot) => {
-    const meta = describeCandidateTraits(entry.flower, parentSummary, entry.novelty);
+    const meta = describeCandidateTraits(entry.flower, parentSummary, entry.novelty, entry.aesthetic);
     return {
       slot,
       id: entry.flower.id,

@@ -10,6 +10,7 @@ import {
 } from '../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../src/flower/determinism.js';
 import { Flower } from '../src/flower/flower.js';
+import { createGraphOnlyFlower, evaluateMeshAestheticFitness } from '../src/flower/aestheticFitness.js';
 import { Genotype, isCanonicalGenotypeHex } from '../src/flower/genotype.js';
 import { screenDiverseMutationBatch } from '../src/flower/phenotypeSelection.js';
 import { EdenicaModularEcosystem } from '../src/world/modularEcosystem.js';
@@ -167,6 +168,19 @@ function assertSameStoichiometry(reactants, products, label) {
     seed: 1234,
   });
   assert.equal(batch.length, 4, 'Artificial selection funnel must emit 4 diverse offspring');
+
+  const graphFlw = createGraphOnlyFlower({
+    genotype: primary.genotype,
+    context: eco.aqueductContext,
+    maxVertices: 120,
+  });
+  graphFlw.grow(24, { physicsStepsPerGrow: 0 });
+  assert.equal(graphFlw.hypergraph.validateManifold().valid, true, 'Graph-only ontogenesis must preserve closed 2-manifold');
+  const fitA = evaluateMeshAestheticFitness(graphFlw);
+  graphFlw.physics.px.fill(42);
+  const fitB = evaluateMeshAestheticFitness(graphFlw);
+  assert.equal(fitA.aestheticScore, fitB.aestheticScore, 'Mesh-graph aesthetic fitness must be strictly coordinate-free');
+  assert.ok(fitA.aestheticScore >= 0 && fitA.aestheticScore <= 1, 'Mesh-graph aesthetic fitness must stay normalized in [0, 1]');
 }
 
 // 6. Vercel Hobby Serverless Function Ceiling (<= 12 top-level functions)
