@@ -19,7 +19,7 @@ export function growthEase(progress) {
 export const DISPLAY_SMOOTHING_SEC = 0.12;
 export function displaySmoothing(dt, rate = 1) {
   if (!(dt > 0)) return 1;
-  const speedScale = rate > 1 ? Math.min(6, 1 + (rate - 1) * 0.22) : 1;
+  const speedScale = rate > 1 ? Math.min(2.2, 1 + Math.log2(rate) * 0.26) : 1;
   return 1 - Math.exp((-dt * speedScale) / DISPLAY_SMOOTHING_SEC);
 }
 

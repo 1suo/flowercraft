@@ -609,7 +609,7 @@ it('streams indexed WebGL buffers matching unindexed triangle corners at 1/6th v
 
 it('inflates closed manifold volume with turgor pressure and matches relaxation pace during rapid 24x growth', async () => {
   const { displaySmoothing } = await import('../../src/components/diorama/tissueMotion.js');
-  expect(displaySmoothing(1 / 60, 24)).toBeGreaterThan(displaySmoothing(1 / 60, 1) * 3);
+  expect(displaySmoothing(1 / 60, 24)).toBeGreaterThan(displaySmoothing(1 / 60, 1) * 1.8);
 
   const measureVolumeAndArea = (p: any) => {
     let vol6 = 0;

@@ -101,20 +101,24 @@ export function createIdleCompute() {
           pending=null;
           if (solver.reference!==pose || solver.solveVersion!==revision) return;
           let speedSq=0;
+          const oldX = solver.px.slice(0, solver.count);
+          const oldY = solver.py.slice(0, solver.count);
+          const oldZ = solver.pz.slice(0, solver.count);
           for (let i=1;i<solver.count;i++) {
             const x=data[i*8], y=data[i*8+1], z=data[i*8+2];
             const lx=data[i*8+4], ly=data[i*8+5], lz=data[i*8+6];
             const v2=(x-lx)**2+(y-ly)**2+(z-lz)**2;
             if (v2>speedSq) speedSq=v2;
-            solver.prevPx[i]+=x-solver.px[i]; solver.prevPy[i]+=y-solver.py[i]; solver.prevPz[i]+=z-solver.pz[i];
             solver.px[i]=x; solver.py[i]=y; solver.pz[i]=z;
             pose.lastX[i]=lx; pose.lastY[i]=ly; pose.lastZ[i]=lz;
           }
-          // The GPU kernel bends with distance hinges; apply outward turgor inflation
-          // and signed inward-crease recovery on CPU readback.
-          const pace = solver._relaxPace || 1;
-          solver._applyTurgorInflation?.(solver.baseEdgeLength * (1 / 3600) * 9.0 * steps * pace);
-          solver._bendHinges?.(0, .12 * Math.min(2.2, .6 * pace));
+          // Reference pose is already turgor-inflated in step(); only recover deep (< -90 deg) creases.
+          solver._bendHinges?.(0, .06);
+          for (let i=1;i<solver.count;i++) {
+            solver.prevPx[i]+=solver.px[i]-oldX[i];
+            solver.prevPy[i]+=solver.py[i]-oldY[i];
+            solver.prevPz[i]+=solver.pz[i]-oldZ[i];
+          }
           solver._trackMotion?.(speedSq,steps);
           solver._poseRevision = (solver._poseRevision ?? 0) + 1;
         };

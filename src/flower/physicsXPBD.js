@@ -457,21 +457,20 @@ export class PhysicsXPBD {
     if (accelerator?.advance(this)) return true;
     // Never catch up a backlog: slow frames would otherwise pay for more
     // solver steps exactly when the main thread is already behind.
-    const { px, py, pz, turgor, count } = this;
+    const { px, py, pz, turgor, woody, count } = this;
     const effMaxSteps = count > 600 ? 1 : Math.max(1, maxSteps);
     const budget = effMaxSteps * h;
     if (this.accumulator > budget) this.accumulator = budget;
     const { x: rx, y: ry, z: rz, lastX, lastY, lastZ } = pose;
     const invL2 = 1 / (this.baseEdgeLength * this.baseEdgeLength);
     const hh = h * h;
-    const largeCanopy = count > 400;
     const edgePasses = 2;
-    const carry = pace > 1 ? Math.min(0.42, 0.16 + (pace - 1) * 0.068) : 0.16;
-    const projStrength = pace > 1 ? Math.min(0.76, 0.32 + (pace - 1) * 0.115) : 0.32;
+    const carry = pace > 1 ? Math.min(0.20, 0.16 + (pace - 1) * 0.011) : 0.16;
+    const projStrength = pace > 1 ? Math.min(0.46, 0.32 + (pace - 1) * 0.038) : 0.32;
     while (this.accumulator >= h) {
       this.accumulator -= h;
-      // Dissipate stored strain without injecting periodic forces. Turgid
-      // tissue resists displacement more strongly than dehydrated tissue.
+      // Dissipate stored strain without injecting periodic forces. Turgid and
+      // secondary-lignified woody tissues hold their reference skeleton more firmly.
       let speedSq = 0;
       for (let i = 1; i < count; i++) {
         const x = px[i], y = py[i], z = pz[i];
@@ -481,7 +480,8 @@ export class PhysicsXPBD {
         const ox = rx[i] - x, oy = ry[i] - y, oz = rz[i] - z;
         // Strain stiffening keeps the live pose near the growth pose without freezing it.
         const strainSq = (ox * ox + oy * oy + oz * oz) * invL2;
-        const spring = (.18 + .35 * turgor[i] + .75 * strainSq) * hh * pace;
+        const wood = woody ? woody[i] : 0;
+        const spring = (.18 + .35 * turgor[i] + .85 * wood + .75 * strainSq) * hh * pace;
         px[i] = x + carry * vx + spring * ox;
         py[i] = y + carry * vy + spring * oy;
         pz[i] = z + carry * vz + spring * oz;
@@ -489,16 +489,12 @@ export class PhysicsXPBD {
         lastY[i] = y;
         lastZ[i] = z;
       }
-      // Ongoing tropism/gravity settle + hydrostatic turgor inflation balanced against the restoring spring.
+      // Ongoing tropism/gravity settle + gentle hydrostatic turgor pressure balanced against the restoring spring.
       this.applyTropism(this.baseEdgeLength * hh * 13 * pace);
-      this._applyTurgorInflation(this.baseEdgeLength * hh * TURGOR_RELAX_INFLATE * pace);
-      // Contacts change slowly at idle speeds: separate on alternate steps
-      // with doubled strength; on large 400+ canopies at 1x, interleave dihedral
-      // bending on the opposite step, while rapid growth bends every step.
-      const separate = ((this._relaxTick = (this._relaxTick ?? 0) + 1) & 1) === 1;
-      const bend = largeCanopy && pace <= 1.2 ? !separate : true;
-      const bendScale = largeCanopy && pace <= 1.2 ? 2 : Math.min(2.2, 1 + (pace - 1) * 0.25);
-      this.projectConstraints(.16, separate, projStrength, edgePasses, 2, bend, bendScale);
+      this._applyTurgorInflation(this.baseEdgeLength * hh * TURGOR_RELAX_INFLATE * Math.min(2.2, pace));
+      // Run both separation (Verlet-cached) and dihedral bending every step at 1x scale
+      // so contact and hinge forces never ping-pong across even/odd frames.
+      this.projectConstraints(.16, true, projStrength, edgePasses, 1, true, 1);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -1931,10 +1927,12 @@ export class PhysicsXPBD {
       let drive = 0;
       if (stiffness > 0) {
         const err = theta - hingeTheta[h];
-        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) drive -= stiffness * (1 + hWood * 9.5) * err;
+        if (err > BEND_DEADBAND || err < -BEND_DEADBAND) {
+          drive -= Math.min(0.16, stiffness * (1 + hWood * 1.8)) * err;
+        }
       }
       if (foldStiffness > 0 && theta < FOLD_LIMIT) {
-        drive -= foldStiffness * (1 + hWood * 2.5) * (theta - FOLD_LIMIT);
+        drive -= Math.min(0.36, foldStiffness * (1 + hWood * 0.6)) * (theta - FOLD_LIMIT);
       }
       if (drive === 0) continue;
       if (drive > 0.35) drive = 0.35;
