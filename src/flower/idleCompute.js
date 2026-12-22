@@ -1,5 +1,6 @@
 // One in-flight solve per view. Re-upload only when growth or chemistry changes.
 export function packTissue(p) {
+  p.ensureHingeRest?.();
   const n = p.count;
   const state = new Float32Array(n*8);
   const traits = new Float32Array(n*8);

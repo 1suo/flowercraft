@@ -11,16 +11,32 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const hg = new Hypergraph({ maxVertices: 80 });
     expect(hg.validateManifold()).toEqual({ valid: true, V: 4, E: 6, F: 4, euler: 2 });
 
-    const families = ['tip-extrude', 'ridge-split', 'petal-fan'] as const;
-    for (let step = 0; step < 24; step++) {
+    const families = ['tip-extrude', 'ridge-split', 'petal-fan', 'vertex-split', 'edge-flip'] as const;
+    for (let step = 0; step < 30; step++) {
       const vertices = [...hg.vertexSet].filter((v) => v !== 0);
       const target = vertices[step % vertices.length];
-      hg.applyRewrite(target, families[step % families.length], (step % 5) / 5);
+      hg.applyRewrite(target, families[step % families.length], (step % 7) / 7);
       const check = hg.validateManifold();
       expect(check.valid).toBe(true);
       expect(check.euler).toBe(2);
     }
     expect(hg.vertexCount).toBeGreaterThan(20);
+
+    // Link-safe apoptotic edge collapse (ΔV = -1) preserves closed genus-0 manifold & XPBD sync
+    const beforeV = hg.vertexCount;
+    let collapsed = 0;
+    for (const v of [...hg.vertexSet]) {
+      if (v <= 3 || collapsed >= 3) continue;
+      const res = hg.applyEdgeCollapse(v, 0.5);
+      if (res.applied) {
+        collapsed++;
+        const check = hg.validateManifold();
+        expect(check.valid).toBe(true);
+        expect(check.euler).toBe(2);
+      }
+    }
+    expect(collapsed).toBeGreaterThan(0);
+    expect(hg.vertexCount).toBe(beforeV - collapsed);
   });
 
   it('keeps relaxing live vertices between growth steps without changing saved coordinates', () => {
@@ -543,4 +559,50 @@ it('re-grows cleanly from seed when restoring a compact snapshot without coordin
     errSum += Math.abs(d - p.edgeRest[e]) / p.edgeRest[e];
   }
   expect(errSum / p.edgeCount).toBeLessThan(0.25);
+});
+
+it('streams indexed WebGL buffers matching unindexed triangle corners at 1/6th vertex float footprint', async () => {
+  const { BufferGeometry, BufferAttribute, Mesh } = await import('three');
+  const { updateTissuePositions } = await import('../../src/components/diorama/tissueMotion.js');
+  const plant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 4242),
+    context: BABYLON_AQUEDUCT_PRESETS[1],
+    ledgeRadius: 0.42,
+  });
+  plant.grow(22, { terraceLight: 0.88, terraceMoisture: 0.9, physicsStepsPerGrow: 6 });
+
+  const unindexed = plant.toRenderBuffers(0.65);
+  const indexed = (plant as any).toIndexedRenderBuffers(0.65);
+  expect(indexed.positions.length).toBe(plant.physics.count * 3);
+  expect(indexed.indices.length).toBe(plant.physics.faceCount * 3);
+  expect(indexed.positions.length).toBeLessThan(unindexed.positions.length / 4);
+
+  // Expanding indexed vertices + colors through indices must match unindexed triangle buffers bit-for-bit
+  for (let k = 0; k < indexed.indexCount; k++) {
+    const v = indexed.indices[k] * 3;
+    const c = k * 3;
+    expect(indexed.positions[v]).toBe(unindexed.positions[c]);
+    expect(indexed.positions[v + 1]).toBe(unindexed.positions[c + 1]);
+    expect(indexed.positions[v + 2]).toBe(unindexed.positions[c + 2]);
+    expect(indexed.colors[v]).toBe(unindexed.colors[c]);
+  }
+
+  const geo = new BufferGeometry();
+  const posAttr = new BufferAttribute(new Float32Array(indexed.positions.length * 2), 3);
+  geo.setAttribute('position', posAttr);
+  geo.setIndex(new BufferAttribute(indexed.indices, 1));
+  geo.setDrawRange(0, indexed.indexCount);
+  const mesh = new Mesh(geo);
+
+  plant.tickIdlePhysics(1 / 60);
+  updateTissuePositions(plant.physics, mesh, null, 0.04, 0.8, 1);
+  const refUnindexed = plant.toRenderBuffers(0.8).positions;
+  for (let k = 0; k < indexed.indexCount; k++) {
+    const v = indexed.indices[k] * 3;
+    const c = k * 3;
+    expect(posAttr.array[v]).toBe(refUnindexed[c]);
+    expect(posAttr.array[v + 1]).toBe(refUnindexed[c + 1]);
+    expect(posAttr.array[v + 2]).toBe(refUnindexed[c + 2]);
+  }
+  geo.dispose();
 });

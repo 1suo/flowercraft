@@ -521,11 +521,16 @@ export const useStore = defineStore('edenica', () => {
   );
 
   let remoteTimer = null;
+  let lastDeferredSessionMs = 0;
   function scheduleSave({ deferLocal = false } = {}) {
     autoClaimReadyCjmChapters();
+    const nowMs = Date.now();
     if (deferLocal) {
       localDirty = true;
-      persistSessionOnly(Date.now());
+      if (nowMs - lastDeferredSessionMs >= 2000) {
+        lastDeferredSessionMs = nowMs;
+        persistSessionOnly(nowMs);
+      }
       if (!localTimer && typeof localStorage !== 'undefined') {
         localTimer = setTimeout(() => {
           localTimer = null;
@@ -540,7 +545,8 @@ export const useStore = defineStore('edenica', () => {
         }, 15000);
       }
     } else {
-      persistLocal(Date.now());
+      lastDeferredSessionMs = nowMs;
+      persistLocal(nowMs);
     }
     if (usingDevelopmentSession.value || !rawInitData) return;
     if (remoteTimer) clearTimeout(remoteTimer);
@@ -956,6 +962,7 @@ export const useStore = defineStore('edenica', () => {
     const eco = ecosystemRef.value;
     return eco.tiles.map((t) => {
       const slot = eco.getSpecimenSlot(t.index);
+      let cachedSummary;
       return {
         ...t,
         def: getBlockDef(t.blockType),
@@ -963,7 +970,11 @@ export const useStore = defineStore('edenica', () => {
         pinned: Boolean(slot?.pinned),
         flowerName: slot?.flower?.name || '',
         flowerGen: slot?.flower?.generation || 0,
-        flowerSummary: slot?.flower ? slot.flower.getTelemetrySummary() : null,
+        get flowerSummary() {
+          if (!slot?.flower) return null;
+          if (cachedSummary === undefined) cachedSummary = slot.flower.getTelemetrySummary();
+          return cachedSummary;
+        },
         shrineTitle: t.unlocked && t.blockType === 'shrine' ? eco.getShrineContext(t.index).title : '',
         effectiveSpringTitle: t.unlocked && t.blockType === 'grove' ? eco.getContextForTile(t.index).title : '',
       };
@@ -1021,8 +1032,24 @@ export const useStore = defineStore('edenica', () => {
   });
 
   // --- CJM Auto-Reward Helper ---
+  function getLightweightCjmStats() {
+    const eco = ecosystemRef.value;
+    let unlockedCount = 0;
+    const limit = eco.size * eco.size;
+    for (let i = 0; i < limit && i < eco.tiles.length; i++) {
+      if (eco.tiles[i].unlocked) unlockedCount++;
+    }
+    let highestGeneration = 0;
+    for (const s of eco.specimensByTile.values()) {
+      if (s?.flower && s.flower.generation > highestGeneration) {
+        highestGeneration = s.flower.generation;
+      }
+    }
+    return { season: eco.season, unlockedCount, highestGeneration };
+  }
+
   function autoClaimReadyCjmChapters() {
-    const projected = projectCjmState(cjmProgress.value, ecosystemRef.value.getStats());
+    const projected = projectCjmState(cjmProgress.value, getLightweightCjmStats());
     for (const ch of projected.chapters) {
       if (ch.claimable) {
         cjmProgress.value.claimedIds = [...cjmProgress.value.claimedIds, ch.id];
@@ -1591,7 +1618,7 @@ export const useStore = defineStore('edenica', () => {
     bumpSim();
   }
 
-  function growLabSpecimen(steps = 4) {
+  function growLabSpecimen(steps = 4, { silentUi = false } = {}) {
     if (!labFlowerRef.value) return;
     labFlowerRef.value.grow(steps, {
       terraceLight: 0.9,
@@ -1599,8 +1626,14 @@ export const useStore = defineStore('edenica', () => {
       physicsStepsPerGrow: 4,
     });
     cjmProgress.value.labGrows += 1;
-    bumpSim();
+    if (!silentUi) {
+      bumpSim();
+    }
     scheduleSave({ deferLocal: true });
+  }
+
+  function flushLabUi() {
+    bumpSim();
   }
 
   function regrowLabSpecimen() {
@@ -2113,6 +2146,7 @@ export const useStore = defineStore('edenica', () => {
     createRandomSeed,
     openLineageInLab,
     growLabSpecimen,
+    flushLabUi,
     regrowLabSpecimen,
     generateLabBreedingBatch,
     adoptBredCandidate,

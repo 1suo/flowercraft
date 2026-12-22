@@ -457,7 +457,18 @@ function syncFlowerGeometries(nowMs, dt = 0) {
 
   updateTargets(eco);
   relaxFrame++;
-  const selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
+  let selected = store.caring ? eco.getSpecimenSlot(store.selectedTileIndex)?.flower : null;
+  if (!selected) {
+    // In overview mode, let WebGPU offload the largest active 512+ vertex canopy.
+    let bestVerts = 511;
+    for (const slot of eco.specimensByTile.values()) {
+      const flw = slot?.flower;
+      if (flw && !flw.physics.sleeping && flw.physics.count > bestVerts) {
+        bestVerts = flw.physics.count;
+        selected = flw;
+      }
+    }
+  }
   if (computeOwner !== selected) {
     // Cancel late GPU writes before the previous plant returns to CPU steps.
     compute.dispose();
@@ -499,7 +510,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     // at a coarser speed. Same trajectory and equilibrium, just slower.
     let moved = false;
     handle.relaxDt = (handle.relaxDt || 0) + dt;
-    if (focused) {
+    if (focused || slot.flower === computeOwner) {
       moved = slot.flower.physics.relax(handle.relaxDt, compute);
       handle.relaxDt = 0;
     } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
@@ -512,35 +523,76 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
+        if ((relaxFrame & 3) === 0) shadowDirty = true;
       }
       handle.unfolded = lerp >= 1;
       continue;
     }
 
-    const buffers = slot.flower.toRenderBuffers(lerp);
-    slot.flower.physics.displayProgress = growthEase(lerp);
     let geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
-    if (!posAttr || posAttr.array.length !== buffers.positions.length) {
-      // Allocate a fresh BufferGeometry on topology growth so WebGL2 main +
-      // shadow VAOs never see mismatched attribute counts across drivers.
+    const colAttr = geo.getAttribute('color');
+    const idxAttr = geo.getIndex();
+    const vFloats = Math.max(12, slot.flower.hypergraph.vertexCount * 3);
+    const indexCount = slot.flower.hypergraph.faceCount * 3;
+    const topologyRev = slot.flower.hypergraph.topologyRevision;
+    const canReuse = Boolean(
+      posAttr && colAttr && idxAttr
+      && posAttr.array.length >= vFloats
+      && idxAttr.array.length >= indexCount,
+    );
+    let targetPos = canReuse ? posAttr.array : null;
+    let targetCol = canReuse ? colAttr.array : null;
+    let targetIdx = canReuse ? idxAttr.array : null;
+    if (!canReuse) {
+      let vCap = Math.max(192, posAttr ? posAttr.array.length : 192);
+      while (vCap < vFloats) vCap *= 2;
+      let iCap = Math.max(384, idxAttr ? idxAttr.array.length : 384);
+      while (iCap < indexCount) iCap *= 2;
+      targetPos = new Float32Array(vCap);
+      targetCol = new Float32Array(vCap);
+      targetIdx = new Uint16Array(iCap);
+    }
+    const buffers = slot.flower.toIndexedRenderBuffers(lerp, {
+      positions: targetPos,
+      colors: targetCol,
+      indices: targetIdx,
+    });
+    const activeVFloats = buffers.vertexCount * 3;
+    const activeIndices = buffers.indexCount;
+    slot.flower.physics.displayProgress = growthEase(lerp);
+    if (!canReuse) {
+      // Power-of-2 capacity growth over indexed vertex + index buffers (6x smaller VBO upload!).
       const nextGeo = new THREE.BufferGeometry();
-      nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-      nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-      nextGeo.computeVertexNormals();
+      nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
+      nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
+      nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+      nextGeo.setDrawRange(0, activeIndices);
       nextGeo.computeBoundingSphere();
       handle.mesh.geometry = nextGeo;
+      handle.indexTopologyRev = topologyRev;
       geo.dispose();
       geo = nextGeo;
       shadowDirty = true;
     } else {
-      posAttr.array.set(buffers.positions);
+      geo.setDrawRange(0, activeIndices);
+      if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
+        posAttr.clearUpdateRanges();
+        posAttr.addUpdateRange(0, activeVFloats);
+        colAttr.clearUpdateRanges();
+        colAttr.addUpdateRange(0, activeVFloats);
+      }
       posAttr.needsUpdate = true;
-      const colAttr = geo.getAttribute('color');
-      colAttr.array.set(buffers.colors);
       colAttr.needsUpdate = true;
-      geo.computeVertexNormals();
-      geo.computeBoundingSphere();
+      if (handle.indexTopologyRev !== topologyRev) {
+        if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
+          idxAttr.clearUpdateRanges();
+          idxAttr.addUpdateRange(0, activeIndices);
+        }
+        idxAttr.needsUpdate = true;
+        handle.indexTopologyRev = topologyRev;
+      }
+      shadowDirty = true;
     }
 
     if (buffers.bloomAnchors.length > 0) {
@@ -926,7 +978,7 @@ onMounted(() => {
         const interval = secondsPerSeason(store.simSpeed);
         simAccumulator += dt;
         if (simAccumulator >= interval) {
-          simAccumulator = 0;
+          simAccumulator = Math.min(simAccumulator - interval, interval);
           store.stepAutoSeasonFrame();
         }
       }
@@ -939,7 +991,7 @@ onMounted(() => {
       updateBees(now / 1000);
       updateFocus(dt);
       controls.update();
-      if (shadowDirty || relaxFrame % 6 === 0) {
+      if (shadowDirty) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = false;
       }

@@ -10,8 +10,8 @@
 
       <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
       <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full"
-        :style="{ paddingTop: store.layoutPreview ? '138px' : '48px',
-          paddingBottom: store.layoutPreview ? '178px' : store.gardenView === 'build' ? '226px' : '54px' }">
+        :style="{ paddingTop: store.layoutPreview ? '146px' : '96px',
+          paddingBottom: store.layoutPreview ? '178px' : store.gardenView === 'build' ? '234px' : '56px' }">
         <BabylonDiorama ref="dioramaRef" />
       </div>
       <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />
@@ -48,23 +48,15 @@
             />
             <EdenicaEmblem :size="112" class="relative drop-shadow-lg" />
           </div>
-          <div class="text-center space-y-1.5">
-            <div class="ed-title !text-[34px] !tracking-[0.14em]">
-              Edenica
-            </div>
-            <div class="ed-kicker">
-              Neo-Mesopotamian Garden
-            </div>
-          </div>
-          <div class="ed-card px-4 py-1.5 text-[11px] font-mono-num font-bold tracking-[0.12em] uppercase" style="color: var(--ed-text-muted)">
-            Babylon Terrace // Level 0{{ store.sanctuaryLevel }}
+          <div class="ed-brand-title text-[32px] leading-none">
+            Edenica
           </div>
           <div class="w-56 space-y-2 text-center">
             <div class="h-1.5 w-full overflow-hidden rounded-full border" style="background: var(--ed-card-muted); border-color: var(--ed-border-strong)">
               <div class="ed-loading-bar h-full w-1/2 rounded-full" />
             </div>
-            <div class="text-[11px] font-medium tracking-wide" style="color: var(--ed-text-muted)">
-              {{ store.loadingMessage }}
+            <div class="text-[11px] font-medium" style="color: var(--ed-text-muted)">
+              {{ store.loadingMessage || 'Loading…' }}
             </div>
           </div>
         </div>

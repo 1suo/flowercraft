@@ -1,13 +1,92 @@
 import { config } from '../config.js';
 import { clamp, DeterministicRng } from './determinism.js';
-import { codeToOpcode, compileGeneContract, OPCODE_TABLE, opcodeToCode } from './genevm.js';
+import { attachCompiledGeneTable, compileGeneContract, OPCODE_TABLE } from './genevm.js';
 
 export { compileGeneContract };
 
 const MAGIC_HG01 = 'hg01';
 const MAGIC_FC01 = 'fc01';
-const NUC_TO_BITS = { A: '00', T: '01', C: '10', G: '11' };
-const BITS_TO_NUC = { '00': 'A', '01': 'T', '10': 'C', '11': 'G' };
+
+// 2-bit base table (00=A, 01=T, 10=C, 11=G) & ASCII hex lookup tables.
+const CHAR_TO_BASE = (() => {
+  const lut = new Uint8Array(128);
+  lut[84] = 1; lut[116] = 1; // T / t -> 01
+  lut[67] = 2; lut[99] = 2;  // C / c -> 10
+  lut[71] = 3; lut[103] = 3; // G / g -> 11
+  return lut;
+})();
+
+const HEX_NIBBLE_LUT = (() => {
+  const lut = new Int8Array(128).fill(-1);
+  for (let i = 0; i <= 9; i++) lut[48 + i] = i;
+  for (let i = 0; i < 6; i++) {
+    lut[97 + i] = 10 + i;
+    lut[65 + i] = 10 + i;
+  }
+  return lut;
+})();
+
+const BYTE_TO_HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
+
+function sequenceToOpcodes(sequence) {
+  const str = String(sequence || 'AAATACAGGTTT');
+  const len = str.length;
+  if (len === 0) return DEFAULT_OPS_FALLBACK.slice();
+  const opCount = (len + 1) >> 1;
+  const ops = new Uint8Array(opCount);
+  for (let i = 0; i < opCount; i++) {
+    const c0 = str.charCodeAt(i * 2);
+    const b0 = c0 < 128 ? CHAR_TO_BASE[c0] : 0;
+    const idx1 = i * 2 + 1;
+    const c1 = idx1 < len ? str.charCodeAt(idx1) : 65;
+    const b1 = c1 < 128 ? CHAR_TO_BASE[c1] : 0;
+    ops[i] = (b0 << 2) | b1;
+  }
+  return ops;
+}
+
+const DEFAULT_OPS_FALLBACK = (() => {
+  const s = 'AAATACAGGTTT';
+  const out = new Uint8Array(6);
+  for (let i = 0; i < 6; i++) {
+    out[i] = (CHAR_TO_BASE[s.charCodeAt(i * 2)] << 2) | CHAR_TO_BASE[s.charCodeAt(i * 2 + 1)];
+  }
+  return out;
+})();
+
+function opcodesToSequence(opcodes) {
+  let out = '';
+  for (let i = 0; i < opcodes.length; i++) {
+    out += OPCODE_TABLE[opcodes[i] & 15];
+  }
+  return out;
+}
+
+function encodeOpcodesToHex(opcodes, opcodeCount) {
+  if (opcodeCount <= 0) return '00';
+  let out = '';
+  let i = 0;
+  for (; i + 1 < opcodeCount; i += 2) {
+    out += BYTE_TO_HEX[((opcodes[i] & 15) << 4) | (opcodes[i + 1] & 15)];
+  }
+  if (i < opcodeCount) {
+    out += BYTE_TO_HEX[(opcodes[i] & 15) << 4];
+  }
+  return out;
+}
+
+function decodeHexToOpcodes(hex, start, hexChars, keepOpcodes) {
+  const ops = new Uint8Array(keepOpcodes);
+  for (let k = 0; k < hexChars; k++) {
+    const code = hex.charCodeAt(start + k);
+    const nib = code < 128 ? HEX_NIBBLE_LUT[code] : -1;
+    if (nib < 0) {
+      throw new SyntaxError('Invalid hexadecimal character in genotype payload.');
+    }
+    if (k < keepOpcodes) ops[k] = nib;
+  }
+  return ops;
+}
 
 const STRIDE_SCALE = Object.freeze({
   refine: 0.45,
@@ -18,28 +97,26 @@ const STRIDE_SCALE = Object.freeze({
   bold: 2.15,
 });
 
-const MORPH_OPCODES = new Set(['GA', 'GT', 'GC', 'TA', 'TT', 'TG']);
-const PIGMENT_OPCODES = new Set(['CA', 'CT', 'CC', 'AC', 'GG']);
+// 16-bit opcode category masks:
+// MORPH_OPCODES:   TA(4), TT(5), TG(7), GA(12), GT(13), GC(14)
+// PIGMENT_OPCODES: AC(2), CA(8), CT(9), CC(10), GG(15)
+const MORPH_MASK = (1 << 4) | (1 << 5) | (1 << 7) | (1 << 12) | (1 << 13) | (1 << 14);
+const PIGMENT_MASK = (1 << 2) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 15);
 
-function encodeNucleotidesToHex(sequence) {
-  let bits = '';
-  for (let i = 0; i < sequence.length; i++) {
-    bits += NUC_TO_BITS[sequence[i]] || '00';
+function buildOpcodePool(lockMask) {
+  const allowed = [];
+  for (let op = 0; op < 16; op++) {
+    if (((lockMask >>> op) & 1) === 0) allowed.push(op);
   }
-  const padded = bits.padEnd(Math.ceil(bits.length / 8) * 8, '0');
-  if (!padded.length) return '00';
-  return BigInt(`0b${padded}`).toString(16).padStart(padded.length / 4, '0');
+  return Uint8Array.from(allowed.length ? allowed : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 }
 
-function decodeHexToNucleotides(hex, nucleotideLength) {
-  const bitLen = Math.ceil((nucleotideLength * 2) / 8) * 8;
-  const bits = BigInt(`0x${hex || '0'}`).toString(2).padStart(bitLen, '0');
-  let out = '';
-  for (let i = 0; i < nucleotideLength; i++) {
-    out += BITS_TO_NUC[bits.slice(i * 2, i * 2 + 2)] || 'A';
-  }
-  return out;
-}
+const POOL_BY_LOCK = [
+  buildOpcodePool(0),
+  buildOpcodePool(MORPH_MASK),
+  buildOpcodePool(PIGMENT_MASK),
+  buildOpcodePool(MORPH_MASK | PIGMENT_MASK),
+];
 
 function asRng(rngOrSeed) {
   if (rngOrSeed instanceof DeterministicRng) return rngOrSeed;
@@ -58,20 +135,58 @@ function asRng(rngOrSeed) {
 }
 
 export class Gene {
-  constructor(sequence) {
-    const clean = String(sequence || 'AAATACAGGTTT').toUpperCase().replace(/[^ATCG]/g, 'A');
-    this.sequence = clean.length % 2 === 0 ? clean : `${clean}A`;
+  constructor(source, _direct = false) {
+    if (_direct && source instanceof Uint8Array) {
+      this.opcodes = source;
+    } else if (source instanceof Uint8Array) {
+      if (source.length === 0) {
+        this.opcodes = DEFAULT_OPS_FALLBACK.slice();
+      } else {
+        const copy = new Uint8Array(source.length);
+        for (let i = 0; i < source.length; i++) copy[i] = source[i] & 15;
+        this.opcodes = copy;
+      }
+    } else {
+      this.opcodes = sequenceToOpcodes(source);
+    }
+    this._sequence = null;
+    this._template = null;
+  }
+
+  static fromOpcodes(opcodes) {
+    return new Gene(opcodes, true);
+  }
+
+  get sequence() {
+    if (this._sequence === null) {
+      this._sequence = opcodesToSequence(this.opcodes);
+    }
+    return this._sequence;
+  }
+
+  set sequence(val) {
+    this.opcodes = sequenceToOpcodes(val);
+    this._sequence = null;
+    this._template = null;
   }
 
   clone() {
-    return new Gene(this.sequence);
+    const copy = new Gene(this.opcodes.slice(), true);
+    copy._template = this._template;
+    copy._sequence = this._sequence;
+    return copy;
   }
 }
 
 export class Genotype {
   constructor(genes = null, { seed = null, archetype = null, geneCount, geneOpcodes } = {}) {
     if (Array.isArray(genes) && genes.length > 0) {
-      this.genes = genes.map((g) => (g instanceof Gene ? g.clone() : new Gene(g?.sequence ?? g)));
+      this.genes = genes.map((g) => {
+        if (g instanceof Gene) return g.clone();
+        if (g instanceof Uint8Array) return new Gene(g);
+        if (g?.opcodes instanceof Uint8Array) return new Gene(g.opcodes);
+        return new Gene(g?.sequence ?? g);
+      });
     } else {
       // Legacy archetype names are deterministic seed namespaces only.
       const rng = asRng(archetype ? `${archetype}:${seed}` : seed);
@@ -85,10 +200,14 @@ export class Genotype {
         config.genotype.bounds.minOpcodes,
         config.genotype.bounds.maxOpcodes,
       );
-      this.genes = Array.from(
-        { length: count },
-        () => new Gene(Array.from({ length: opLen }, () => rng.pick(OPCODE_TABLE)).join('')),
-      );
+      this.genes = new Array(count);
+      for (let g = 0; g < count; g++) {
+        const ops = new Uint8Array(opLen);
+        for (let k = 0; k < opLen; k++) {
+          ops[k] = Math.floor(rng.next() * 16);
+        }
+        this.genes[g] = Gene.fromOpcodes(ops);
+      }
     }
     this._compiled = null;
   }
@@ -99,14 +218,16 @@ export class Genotype {
 
   getCompiledContracts() {
     if (!this._compiled) {
-      this._compiled = this.genes.map((gene, idx) => compileGeneContract(gene, idx));
+      this._compiled = attachCompiledGeneTable(
+        this.genes.map((gene, idx) => compileGeneContract(gene, idx)),
+      );
     }
     return this._compiled;
   }
 
   getLinearLength() {
     let total = 0;
-    for (const g of this.genes) total += g.sequence.length >> 1;
+    for (let i = 0; i < this.genes.length; i++) total += this.genes[i].opcodes.length;
     return total;
   }
 
@@ -119,14 +240,13 @@ export class Genotype {
    * `hg01` + 2-hex geneCount + per-gene (2-hex opcodeCount + packed 2-bit nucleotide hex).
    */
   toHexString() {
-    const parts = [MAGIC_HG01, this.genes.length.toString(16).padStart(2, '0')];
-    for (const gene of this.genes) {
-      const opcodeCount = clamp(gene.sequence.length >> 1, 1, 255);
-      const trimmed = gene.sequence.slice(0, opcodeCount * 2);
-      parts.push(opcodeCount.toString(16).padStart(2, '0'));
-      parts.push(encodeNucleotidesToHex(trimmed));
+    let out = MAGIC_HG01 + BYTE_TO_HEX[this.genes.length & 0xff];
+    for (let i = 0; i < this.genes.length; i++) {
+      const ops = this.genes[i].opcodes;
+      const opcodeCount = clamp(ops.length, 1, 255);
+      out += BYTE_TO_HEX[opcodeCount] + encodeOpcodesToHex(ops, opcodeCount);
     }
-    return parts.join('').toLowerCase();
+    return out;
   }
 
   /**
@@ -142,26 +262,28 @@ export class Genotype {
       if (!Number.isFinite(geneCount) || geneCount < 1 || geneCount > 128) {
         throw new Error('Invalid hg01 genotype gene count.');
       }
-      const genes = [];
+      const genes = new Array(geneCount);
       for (let i = 0; i < geneCount; i++) {
         const opcodeCount = Number.parseInt(hex.slice(cursor, cursor + 2), 16);
         cursor += 2;
         if (!Number.isFinite(opcodeCount) || opcodeCount < 1 || opcodeCount > 128) {
           throw new Error(`Invalid hg01 opcode length at gene ${i}.`);
         }
-        const nucLen = opcodeCount * 2;
-        const hexChars = Math.ceil((nucLen * 2) / 8) * 2;
-        const chunk = hex.slice(cursor, cursor + hexChars);
-        if (chunk.length !== hexChars) {
+        const hexChars = opcodeCount + (opcodeCount & 1);
+        if (cursor + hexChars > hex.length) {
           throw new Error(`Truncated hg01 payload at gene ${i}.`);
         }
+        const ops = decodeHexToOpcodes(hex, cursor, hexChars, opcodeCount);
         cursor += hexChars;
-        genes.push(new Gene(decodeHexToNucleotides(chunk, nucLen)));
+        genes[i] = Gene.fromOpcodes(ops);
       }
       if (cursor !== hex.length) {
         throw new Error('Trailing bytes in hg01 genotype payload.');
       }
-      return new Genotype(genes);
+      const gt = Object.create(Genotype.prototype);
+      gt.genes = genes;
+      gt._compiled = null;
+      return gt;
     }
 
     if (hex.startsWith(MAGIC_FC01)) {
@@ -173,20 +295,23 @@ export class Genotype {
       }
       const imported = [];
       const maxGenes = config.genotype.bounds.maxGenes;
-      const maxNucs = config.genotype.bounds.maxOpcodes * 2;
+      const maxOpcodes = config.genotype.bounds.maxOpcodes;
       for (let i = 0; i < geneCount; i++) {
         const nucLen = Number.parseInt(hex.slice(cursor, cursor + 4), 16);
         cursor += 4;
         if (!Number.isFinite(nucLen) || nucLen < 2 || nucLen % 2 !== 0) {
           throw new Error('Invalid legacy fc01 gene length.');
         }
-        const hexChars = Math.ceil((nucLen * 2) / 8) * 2;
-        const chunk = hex.slice(cursor, cursor + hexChars);
-        cursor += hexChars;
-        if (imported.length < maxGenes) {
-          const decoded = decodeHexToNucleotides(chunk, nucLen);
-          imported.push(new Gene(decoded.slice(0, maxNucs)));
+        const opcodeCount = nucLen >> 1;
+        const hexChars = opcodeCount + (opcodeCount & 1);
+        if (cursor + hexChars > hex.length) {
+          throw new Error('Truncated legacy fc01 gene payload.');
         }
+        if (imported.length < maxGenes) {
+          const ops = decodeHexToOpcodes(hex, cursor, hexChars, Math.min(opcodeCount, maxOpcodes));
+          imported.push(Gene.fromOpcodes(ops));
+        }
+        cursor += hexChars;
       }
       return new Genotype(imported);
     }
@@ -211,41 +336,47 @@ export class Genotype {
     const effGeneRate = clamp(geneRate * scale, 0.05, 0.92);
     const effOpRate = clamp(opcodeRate * scale, 0.03, 0.55);
 
-    const allowedReplacements = OPCODE_TABLE.filter((op) => {
-      if (lockShape && MORPH_OPCODES.has(op)) return false;
-      if (lockColor && PIGMENT_OPCODES.has(op)) return false;
-      return true;
-    });
-    const pool = allowedReplacements.length ? allowedReplacements : OPCODE_TABLE;
+    const lockIdx = (lockShape ? 1 : 0) | (lockColor ? 2 : 0);
+    const lockMask = (lockShape ? MORPH_MASK : 0) | (lockColor ? PIGMENT_MASK : 0);
+    const pool = POOL_BY_LOCK[lockIdx];
+    const poolLen = pool.length;
 
-    const nextGenes = this.genes.map((gene) => {
-      if (!rand.chance(effGeneRate)) return gene.clone();
-      const opCount = gene.sequence.length >> 1;
-      const mutatedOps = [];
+    const nextGenes = new Array(this.genes.length);
+    for (let g = 0; g < this.genes.length; g++) {
+      const gene = this.genes[g];
+      if (!rand.chance(effGeneRate)) {
+        nextGenes[g] = gene.clone();
+        continue;
+      }
+      const src = gene.opcodes;
+      const opCount = src.length;
+      const dst = new Uint8Array(opCount);
       for (let i = 0; i < opCount; i++) {
-        const current = gene.sequence.slice(i * 2, i * 2 + 2);
-        const locked = (lockShape && MORPH_OPCODES.has(current))
-          || (lockColor && PIGMENT_OPCODES.has(current));
+        const current = src[i];
+        const locked = ((lockMask >>> current) & 1) !== 0;
         if (!locked && rand.chance(effOpRate)) {
-          // Half the time do a nearby 1-nucleotide transition, half a full opcode jump
+          // Half the time do a nearby 1-bit (1-nucleotide) transition, half a full opcode jump
           if (rand.chance(0.55)) {
-            const code = opcodeToCode(current) ^ (1 << rand.int(0, 3));
-            const candidate = codeToOpcode(code);
-            const candLocked = (lockShape && MORPH_OPCODES.has(candidate))
-              || (lockColor && PIGMENT_OPCODES.has(candidate));
-            mutatedOps.push(candLocked ? current : candidate);
+            const candidate = (current ^ (1 << rand.int(0, 3))) & 15;
+            dst[i] = ((lockMask >>> candidate) & 1) !== 0 ? current : candidate;
           } else {
-            mutatedOps.push(rand.pick(pool));
+            dst[i] = pool[Math.floor(rand.next() * poolLen)];
           }
         } else {
-          mutatedOps.push(current);
+          dst[i] = current;
         }
       }
-      return new Gene(mutatedOps.join(''));
-    });
+      nextGenes[g] = Gene.fromOpcodes(dst);
+    }
+
+    const gt = Object.create(Genotype.prototype);
+    gt._compiled = null;
 
     // Copy-number changes would bypass the mutation locks.
-    if (lockShape || lockColor) return new Genotype(nextGenes);
+    if (lockShape || lockColor) {
+      gt.genes = nextGenes;
+      return gt;
+    }
 
     // Structural genome evolution on wild/explore strides: duplicate & diverge a regulatory gene
     if (scale >= 1.0 && rand.chance(0.18 * scale) && nextGenes.length < config.genotype.bounds.maxGenes) {
@@ -255,12 +386,13 @@ export class Genotype {
       nextGenes.splice(rand.int(0, nextGenes.length - 1), 1);
     }
 
-    return new Genotype(nextGenes);
+    gt.genes = nextGenes;
+    return gt;
   }
 
   /**
    * Homologous promoter-aligned 2-parent crossover:
-   * Pairs genes with similar cis-regulatory promoters and recombines intragenic sequences
+   * Pairs genes with similar cis-regulatory promoters and recombines intragenic opcodes
    * while preserving unique tail regulators from the primary parent.
    */
   static crossover(parentA, parentB, rng = null) {
@@ -268,7 +400,8 @@ export class Genotype {
     const contractsA = parentA.getCompiledContracts();
     const contractsB = parentB.getCompiledContracts();
     const usedB = new Uint8Array(contractsB.length);
-    const childGenes = [];
+    const childGenes = new Array(contractsA.length);
+    const maxOpcodes = config.genotype.bounds.maxOpcodes;
 
     for (let i = 0; i < contractsA.length; i++) {
       const cA = contractsA[i];
@@ -287,27 +420,41 @@ export class Genotype {
         }
       }
 
-      const seqA = parentA.genes[i].sequence;
+      const geneA = parentA.genes[i];
       if (bestJ >= 0 && bestDist < 1.2) {
         usedB[bestJ] = 1;
-        const seqB = parentB.genes[bestJ].sequence;
+        const geneB = parentB.genes[bestJ];
         if (rand.chance(0.45)) {
-          // Intragenic single-point crossover on opcode boundary
-          const opsA = seqA.length >> 1;
-          const opsB = seqB.length >> 1;
-          const split = rand.int(1, Math.max(1, Math.min(opsA, opsB) - 1));
-          const merged = seqA.slice(0, split * 2) + seqB.slice(split * 2);
-          const maxNucs = config.genotype.bounds.maxOpcodes * 2;
-          childGenes.push(new Gene(merged.slice(0, maxNucs)));
+          // Intragenic crossover: half the time recombine cleanly at the cis-regulatory / coding boundary
+          // (promoter-enzyme shuffling), half the time at an arbitrary coding boundary.
+          const opsA = geneA.opcodes;
+          const opsB = geneB.opcodes;
+          const minOps = Math.min(opsA.length, opsB.length);
+          const cisBoundary = cA.cisLength > 0 && cA.cisLength < minOps ? cA.cisLength : 0;
+          const split = cisBoundary > 0 && rand.chance(0.5)
+            ? cisBoundary
+            : rand.int(1, Math.max(1, minOps - 1));
+          const tailLen = Math.max(0, opsB.length - split);
+          const mergedLen = Math.min(maxOpcodes, split + tailLen);
+          const headLen = Math.min(split, mergedLen);
+          const merged = new Uint8Array(mergedLen);
+          merged.set(opsA.subarray(0, headLen), 0);
+          if (headLen < mergedLen) {
+            merged.set(opsB.subarray(split, split + (mergedLen - headLen)), headLen);
+          }
+          childGenes[i] = Gene.fromOpcodes(merged);
         } else {
-          childGenes.push(new Gene(rand.chance(0.5) ? seqA : seqB));
+          childGenes[i] = (rand.chance(0.5) ? geneA : geneB).clone();
         }
       } else {
-        childGenes.push(new Gene(seqA));
+        childGenes[i] = geneA.clone();
       }
     }
 
-    return new Genotype(childGenes);
+    const gt = Object.create(Genotype.prototype);
+    gt.genes = childGenes;
+    gt._compiled = null;
+    return gt;
   }
 }
 

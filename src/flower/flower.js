@@ -56,6 +56,11 @@ export class Flower {
     this._stateMutationRev = 0;
     this._vPosScratch = new Float32Array(0);
     this._vColScratch = new Float32Array(0);
+    this._energySnap = new Float32Array(0);
+    this._energyDelta = new Float32Array(0);
+    this._usedStamp = new Uint32Array(0);
+    this._usedStampGen = 0;
+    this._cellById = [];
 
     this.fitness = {
       solarCapture: 0.65,
@@ -141,27 +146,31 @@ export class Flower {
     for (let s = 0; s < steps; s++) {
       // Vertices present before this step's divisions keep their growth pose
       // anchored during the solve (see PhysicsXPBD.step anchorCount).
-      const settledCount = this.physics.count;
+      let settledCount = this.physics.count;
       this.age++;
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
-      this.hypergraph.computeRootDistances();
-      const hopArr = this.hypergraph._cachedRootDistArray;
+      const hopArr = this.hypergraph.computeRootDistanceArray();
+      const edgeTable = this.hypergraph.getUndirectedEdgeTable();
+      const degrees = edgeTable.degrees;
       let maxHop = 1;
-      for (const v of this.hypergraph.vertexSet) {
-        const d = hopArr[v];
-        if (d > maxHop) maxHop = d;
-      }
 
-      // Compute current vertical height span for canopy light shading
+      // Compute current vertical height span for canopy light shading & index cells by ID
       const px = this.physics.px;
       const py = this.physics.py;
       const pz = this.physics.pz;
       const idToIdx = this.physics._idToIdx;
+      const cellById = this._cellById;
+      if (cellById.length <= this.hypergraph.maxVertexId + 1) {
+        cellById.length = this.hypergraph.maxVertexId + 32;
+      }
       let minY = 0;
       let maxY = this.physics.baseEdgeLength;
-      for (const v of this.hypergraph.vertexSet) {
+      for (const [v, cell] of this.cells.entries()) {
+        cellById[v] = cell;
+        const d = hopArr[v];
+        if (d > maxHop) maxHop = d;
         const idx = idToIdx[v];
         const y = idx >= 0 ? py[idx] : 0.2;
         if (y < minY) minY = y;
@@ -190,80 +199,153 @@ export class Flower {
         const rootProximity = 1 / (1 + hop * 0.65);
         cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture, compiled[cell.lastGeneIndex] ?? null);
 
-        const degree = this.hypergraph.degree(v);
+        const degree = degrees[v];
         const state8 = cell.updateStateVector(apexSignal, degree);
         const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
-        if (intent.primaryGene >= 0) this.expressedGenes.add(intent.primaryGene);
-        if (intent.secondaryGene >= 0) this.expressedGenes.add(intent.secondaryGene);
+        for (let g = 0; g < (intent.activeGeneCount || 0); g++) {
+          this.expressedGenes.add(this.vm._topIdx[g]);
+        }
 
-        cell.metabolize(intent, this.exudateBuffer);
+        cell.metabolize(intent, this.exudateBuffer, compiled[intent.primaryGene] ?? null);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
-          const priority = intent.rewriteWeight * (0.18 + apexSignal ** 2)
+          const apicalFactor = 0.18 + apexSignal ** 2 + Math.max(0, -cell.polarPump) * (1 - apexSignal) * 0.45;
+          const priority = intent.rewriteWeight * apicalFactor
             * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
           if (priority > 0.14) {
             rewriteRequests.push({
               vertexId: v,
               family: intent.rewriteFamily,
               priority,
-              selectorBias: clamp01(cell.epigenetic[1] * 0.5 + 0.5),
+              selectorBias: intent.cleavageAngle ?? clamp01(cell.epigenetic[1] * 0.5 + 0.5),
+              extrudeDrive: intent.extrudeDrive ?? 0.38,
             });
           }
+        } else if (v > 3 && cell.age >= 6 && cell.energy < 0.09 && (intent.apoptosisDrive || 0) > 0.26 && this.cells.size > 6) {
+          // Purely vertex-local apoptotic resorption of starved shaded cells
+          rewriteRequests.push({
+            vertexId: v,
+            family: 'collapse',
+            priority: 0.16 + intent.apoptosisDrive * 0.45,
+            selectorBias: intent.cleavageAngle ?? 0.5,
+            extrudeDrive: 0,
+          });
+        } else if (v > 0 && degree >= 5 && (intent.intercalateDrive || 0) > 0.44 && cell.energy >= 0.18 && ((this.age + v) & 3) === 0) {
+          // Vertex-local T1 neighbor intercalation (convergent extension without division)
+          rewriteRequests.push({
+            vertexId: v,
+            family: 'edge-flip',
+            priority: 0.15 + intent.intercalateDrive * 0.22,
+            selectorBias: intent.cleavageAngle ?? 0.5,
+            extrudeDrive: 0,
+          });
         }
       }
 
       // 2. Vascular chemical & energy transport across hypergraph edges
-      this._transportAcrossTissue(hopArr);
+      this._transportAcrossTissue(hopArr, edgeTable);
 
-      // 3. Apply top meristematic closed-manifold hypergraph rewrites
-      if (rewriteRequests.length > 0 && this.hypergraph.vertexCount < this.hypergraph.maxVertices) {
-        // Compare peers at the same tick boundary. Earlier cells must not
-        // compete with neighbors that have yet to absorb or metabolize.
-        for (const request of rewriteRequests) {
-          const energy = this.cells.get(request.vertexId).energy;
+      // 3. Apply top purely vertex-local closed-manifold hypergraph rewrites
+      let appliedRewrites = 0;
+      if (rewriteRequests.length > 0) {
+        // Compare peers at the same tick boundary over CSR adjacency (zero Set lookups).
+        const { adjOffsets, adjTargets } = edgeTable;
+        for (let r = 0; r < rewriteRequests.length; r++) {
+          const request = rewriteRequests[r];
+          if (request.family === 'collapse' || request.family === 'edge-flip') continue;
+          const vId = request.vertexId;
+          const energy = cellById[vId].energy;
           let stronger = 0;
-          for (const id of this.hypergraph.getNeighbors(request.vertexId)) {
-            if (this.cells.get(id).energy > energy + 0.04) stronger++;
+          const start = adjOffsets[vId];
+          const end = adjOffsets[vId + 1];
+          for (let m = start; m < end; m++) {
+            const nbCell = cellById[adjTargets[m]];
+            if (nbCell && nbCell.energy > energy + 0.04) stronger++;
           }
           request.priority /= 1 + stronger * 0.65;
         }
         rewriteRequests.sort((a, b) => b.priority - a.priority);
-        const usedNeighborhood = new Set();
+
+        const neededStamp = this.hypergraph.maxVertexId + 16;
+        if (this._usedStamp.length < neededStamp) {
+          this._usedStamp = new Uint32Array(Math.max(64, neededStamp * 2));
+          this._usedStampGen = 0;
+        }
+        let stampVal = ++this._usedStampGen;
+        if (stampVal >= 0x7fffffff) {
+          this._usedStamp.fill(0);
+          stampVal = this._usedStampGen = 1;
+        }
+        let usedStamp = this._usedStamp;
         let appliedCount = 0;
 
-        for (const req of rewriteRequests) {
+        for (let r = 0; r < rewriteRequests.length; r++) {
+          const req = rewriteRequests[r];
           if (req.priority <= 0.14 || appliedCount >= maxRewritesPerTick) break;
-          if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) break;
-          if (usedNeighborhood.has(req.vertexId)) continue;
+          if (usedStamp[req.vertexId] === stampVal) continue;
 
-          const parentCell = this.cells.get(req.vertexId);
-          if (!parentCell || !parentCell.canDivide(0.36)) continue;
+          const parentCell = cellById[req.vertexId] || this.cells.get(req.vertexId);
+          if (!parentCell) continue;
 
-          // A contiguous patch can divide together only when all three cells
-          // can pay. Otherwise the initiating cell performs its own local edit.
-          const patch = req.family === 'tip-extrude' && this.hypergraph.extendPatch(req.vertexId, id => {
-            const cell = this.cells.get(id);
-            if (usedNeighborhood.has(id) || !cell.canDivide(0.36)) return -Infinity;
-            return (hopArr[id] > 0 ? hopArr[id] : 0) + cell.energy + cell.state8[4] + cell.polarPump;
-          });
-          const res = patch || this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
+          if (req.family === 'collapse') {
+            if (this.cells.size <= 6 || parentCell.energy >= 0.12) continue;
+            const res = this.hypergraph.applyEdgeCollapse(req.vertexId, req.selectorBias);
+            if (!res.applied) continue;
+            appliedCount++;
+            this.hypergraph.markVertexAndNeighbors(res.mergedInto, usedStamp, stampVal);
+            const survivor = cellById[res.mergedInto] || this.cells.get(res.mergedInto);
+            if (survivor) parentCell.resorbInto(survivor, this.exudateBuffer);
+            this.cells.delete(res.removedVertex);
+            cellById[res.removedVertex] = undefined;
+            const removedIdx = this.physics.removeVertex(res.removedVertex);
+            if (removedIdx >= 0 && removedIdx < settledCount) settledCount--;
+            continue;
+          }
+
+          if (req.family === 'edge-flip') {
+            const res = this.hypergraph.applyEdgeFlip(req.vertexId, req.selectorBias);
+            if (!res.applied) continue;
+            appliedCount++;
+            parentCell.energy = clamp01(parentCell.energy - 0.015);
+            usedStamp[req.vertexId] = stampVal;
+            if (res.flippedEdge) {
+              usedStamp[res.flippedEdge[0]] = stampVal;
+              usedStamp[res.flippedEdge[1]] = stampVal;
+            }
+            continue;
+          }
+
+          if (this.hypergraph.vertexCount >= this.hypergraph.maxVertices) continue;
+          if (!parentCell.canDivide(0.36)) continue;
+
+          const res = this.hypergraph.applyRewrite(req.vertexId, req.family, req.selectorBias);
           if (!res.applied) continue;
 
           appliedCount++;
-          usedNeighborhood.add(req.vertexId);
-          for (const nb of this.hypergraph.getNeighbors(req.vertexId)) {
-            usedNeighborhood.add(nb);
+          if (res.newVertices.length + this.hypergraph.maxVertexId + 4 >= usedStamp.length) {
+            const grown = new Uint32Array((this.hypergraph.maxVertexId + 32) * 2);
+            grown.set(usedStamp);
+            this._usedStamp = usedStamp = grown;
           }
+          this.hypergraph.markVertexAndNeighbors(req.vertexId, usedStamp, stampVal);
 
-          if (patch) for (const id of patch.sources) usedNeighborhood.add(id);
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
-            const source = patch ? this.cells.get(patch.sources[k]) : parentCell;
-            const daughter = source.spawnDaughter(newId, patch ? 1 : res.newVertices.length - k, Boolean(patch) || k === 0);
+            const daughter = parentCell.spawnDaughter(newId, res.newVertices.length - k, k === 0);
             this.cells.set(newId, daughter);
-            if (patch) {
-              this.physics.seedPatchVertex(newId, patch.sources, k, source.morphogenesis);
+            cellById[newId] = daughter;
+            if (res.family === 'vertex-split' && res.splitAxis) {
+              const [pId, ri, rj] = res.splitAxis;
+              this.physics.seedSplitVertex(
+                newId,
+                pId,
+                ri,
+                rj,
+                this.hypergraph.getNeighbors(newId),
+                daughter.morphogenesis.tropism,
+                Math.min(0.26, (req.extrudeDrive || 0.38) * 0.58),
+              );
               continue;
             }
             const triangle = res.anchorTriangles?.[k];
@@ -274,19 +356,23 @@ export class Flower {
               continue;
             }
             const anchor = triangle || this.hypergraph.getNeighbors(newId);
-            const extrude = res.family === 'petal-fan' ? 0.52 : res.family === 'tip-extrude' ? 0.48 : 0.32;
+            const extrude = res.family === 'petal-fan' ? 0.52 : (req.extrudeDrive || 0.42);
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }
         }
+        appliedRewrites = appliedCount;
       }
 
       // 4. Relax 3D manifold coordinates with SoA XPBD
-      this.physics.syncFromFlower(this.hypergraph, this.cells);
+      this.physics.syncFromFlower(this.hypergraph, this.cells, cellById);
       this.physics.step(physicsStepsPerGrow, { lightDirectionY: terraceLight, anchorCount: settledCount });
 
-      // 5. Evaluate natural ecological fitness & seed condensation
-      this.evaluateFitness(terraceLight, terraceMoisture);
-      this._tryCondenseSeed();
+      // 5. Evaluate natural ecological fitness & seed condensation (skip redundant intermediate scans)
+      const mayCondense = this.age >= config.selection.matureAge && this.age % 6 === 0 && this.seeds.length < 6;
+      if (s === steps - 1 || mayCondense) {
+        this.evaluateFitness(terraceLight, terraceMoisture);
+        if (mayCondense) this._tryCondenseSeed();
+      }
     }
 
     this._stateMutationRev++;
@@ -294,56 +380,137 @@ export class Flower {
     return this;
   }
 
-  _transferDominantSolute(source, sink) {
-    let mobile = null;
-    let flux = 0;
-    const sinkChemicals = sink.chemicals;
-    for (const [key, entry] of source.chemicals) {
-      if (entry.amount <= 0.05) continue;
-      const sinkEntry = sinkChemicals.get(key);
-      const delta = entry.amount - (sinkEntry ? sinkEntry.amount : 0);
-      if (delta <= 0.05) continue;
-      const rate = delta * entry.chemical.traits.mobility;
-      if (rate > flux) {
-        mobile = entry;
-        flux = rate;
+  _transferSolutes(source, sink) {
+    const srcLen = source._chemCount;
+    if (srcLen === 0) return;
+    const importCap = config.chemistry.maxCellSpecies - 2;
+    const srcIds = source._chemIds;
+    const srcAmts = source._chemAmts;
+    const srcRefs = source._chemRefs;
+    const sinkIds = sink._chemIds;
+    const sinkAmts = sink._chemAmts;
+
+    let moved = 0;
+    let sourceChanged = false;
+    let hasDepleted = false;
+    let sinkChanged = false;
+
+    for (let i = 0; i < srcLen; i++) {
+      const srcAmt = srcAmts[i];
+      if (srcAmt <= 0.04) continue;
+      const chemId = srcIds[i];
+      const chem = srcRefs[i];
+
+      let sinkSlot = -1;
+      const sinkLen = sink._chemCount;
+      for (let j = 0; j < sinkLen; j++) {
+        if (sinkIds[j] === chemId) {
+          sinkSlot = j;
+          break;
+        }
       }
-    }
-    if (flux > 0.05 && mobile) {
-      const accepted = sink.importChemical(mobile.chemical, flux * 0.12);
+      if (sinkSlot < 0 && sinkLen >= importCap) continue;
+
+      const sinkAmt = sinkSlot >= 0 ? sinkAmts[sinkSlot] : 0;
+      const delta = srcAmt - sinkAmt;
+      if (delta <= 0.03) continue;
+      const flux = delta * chem.traits.mobility;
+      if (flux <= 0.025) continue;
+
+      let accepted;
+      if (sinkSlot >= 0) {
+        accepted = Math.min(12 - sinkAmt, flux * 0.12);
+        if (accepted > 0) {
+          sinkAmts[sinkSlot] = sinkAmt + accepted;
+          sinkChanged = true;
+        }
+      } else {
+        accepted = sink.importChemical(chem, flux * 0.12);
+      }
       if (accepted > 0) {
-        mobile.amount -= accepted;
-        source._chemRevision++;
+        const rem = srcAmt - accepted;
+        srcAmts[i] = rem;
+        if (rem <= 1e-4) hasDepleted = true;
+        sourceChanged = true;
+        if (++moved >= 4) break;
       }
     }
+
+    if (hasDepleted) {
+      let w = 0;
+      for (let i = 0; i < srcLen; i++) {
+        if (srcAmts[i] > 1e-4) {
+          srcIds[w] = srcIds[i];
+          srcAmts[w] = srcAmts[i];
+          srcRefs[w] = srcRefs[i];
+          w++;
+        }
+      }
+      srcRefs.length = w;
+      source._chemCount = w;
+      source._structureRev++;
+    }
+    if (sourceChanged) source._chemRevision++;
+    if (sinkChanged) sink._chemRevision++;
   }
 
-  _transportAcrossTissue(hopArr) {
-    // Deterministic acropetal water/nutrient transport + down-gradient metabolite sharing
+  _transportAcrossTissue(hopArr, edgeTable = this.hypergraph.getUndirectedEdgeTable()) {
+    // Jacobi-buffered energy diffusion eliminates vertex-ID teleportation across hops in one tick.
+    const cap = this.hypergraph.maxVertexId + 2;
+    if (this._energySnap.length < cap) {
+      const next = Math.max(64, cap * 2);
+      this._energySnap = new Float32Array(next);
+      this._energyDelta = new Float32Array(next);
+    }
+    const eSnap = this._energySnap;
+    const eDelta = this._energyDelta;
+    const cellById = this._cellById;
+    const ensureLookup = cellById.length < cap;
+    if (ensureLookup) cellById.length = cap + 16;
     for (const [v, cell] of this.cells.entries()) {
-      const nbrs = this.hypergraph.neighborsByVertex.get(v);
-      if (!nbrs || nbrs.size === 0) continue;
+      eSnap[v] = cell.energy;
+      eDelta[v] = 0;
+      if (ensureLookup) cellById[v] = cell;
+    }
+
+    const { edgePairs, edgeCount, degrees } = edgeTable;
+    const reverseSoluteOrder = (this.age & 1) === 1;
+    const pairEnd = edgeCount * 2;
+    for (let e = 0; e < pairEnd; e += 2) {
+      const v = edgePairs[e];
+      const nbId = edgePairs[e + 1];
+      const cell = cellById[v];
+      const nb = cellById[nbId];
+      if (!cell || !nb) continue;
       const hopV = hopArr[v] > 0 ? hopArr[v] : 0;
+      const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
 
-      for (const nbId of nbrs) {
-        if (nbId <= v) continue; // Process each undirected edge once
-        const nb = this.cells.get(nbId);
-        if (!nb) continue;
-        const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
+      // Vascular energy equilibration (biased upward from root -> tips),
+      // bounded by per-edge share so Jacobi accumulation strictly conserves energy in [0, 1].
+      const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
+      const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
+      const eV = eSnap[v];
+      const eNb = eSnap[nbId];
+      const degV = degrees[v] || 1;
+      const degNb = degrees[nbId] || 1;
+      const maxOut = Math.min(eV / degV, (1 - eNb) / degNb);
+      const maxIn = Math.min(eNb / degNb, (1 - eV) / degV);
+      const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.12 + pumpBias));
+      eDelta[v] -= eFlux;
+      eDelta[nbId] += eFlux;
 
-        // Vascular energy equilibration (biased upward from root -> tips)
-        const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
-        const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
-        const eFlux = Math.max(-nb.energy, cell.energy-1,
-          Math.min(cell.energy, 1-nb.energy, (cell.energy - nb.energy) * 0.12 + pumpBias));
-        cell.energy = clamp01(cell.energy - eFlux);
-        nb.energy = clamp01(nb.energy + eFlux);
-
-        // Transport follows the chemical gradient in either direction. A cell
-        // number only determines which end visits an edge first.
-        this._transferDominantSolute(cell, nb);
-        this._transferDominantSolute(nb, cell);
+      // Alternate solute direction order by tick parity so neither vertex ID end is favored.
+      if (reverseSoluteOrder) {
+        if (nb._chemCount > 0) this._transferSolutes(nb, cell);
+        if (cell._chemCount > 0) this._transferSolutes(cell, nb);
+      } else {
+        if (cell._chemCount > 0) this._transferSolutes(cell, nb);
+        if (nb._chemCount > 0) this._transferSolutes(nb, cell);
       }
+    }
+
+    for (const [v, cell] of this.cells.entries()) {
+      if (eDelta[v] !== 0) cell.energy = clamp01(eSnap[v] + eDelta[v]);
     }
   }
 
@@ -489,24 +656,32 @@ export class Flower {
   }
 
   // Offer arbitrary chemicals (e.g. bee pollen load) through normal competitive uptake.
-  offerChemicals(entries, { maxDose = 0.5 } = {}) {
+  // When debitEntries is true, subtracts the exact accepted amount from each input entry.
+  offerChemicals(entries, { maxDose = 0.5, debitEntries = false } = {}) {
     if (!entries?.length) return 0;
     const dose = entries.map(({ chemical, amount }) => ({ chemical, amount: Math.min(amount, maxDose) }));
-    const initial = dose.reduce((s, e) => s + e.amount, 0);
+    const initialByEntry = dose.map((e) => e.amount);
+    const initial = initialByEntry.reduce((s, a) => s + a, 0);
     if (initial <= 1e-4) return 0;
     const contracts = this.genotype.getCompiledContracts();
-    const hops = this.hypergraph.computeRootDistances();
+    const hops = this.hypergraph.computeRootDistanceArray();
     let maxHop = 1;
-    for (const d of hops.values()) if (d > maxHop) maxHop = d;
+    for (const v of this.hypergraph.vertexSet) if (hops[v] > maxHop) maxHop = hops[v];
     const competitors = [...this.context.molecules, ...dose];
     for (const cell of this.cells.values()) {
       if (dose.every(e => e.amount <= 0.005)) break;
-      const apical = (hops.get(cell.id) || 0) / maxHop;
+      const apical = (hops[cell.id] > 0 ? hops[cell.id] : 0) / maxHop;
       const access = 0.14 + apical * 0.22;
       cell.absorbFromReservoir(dose, access, contracts[cell.lastGeneIndex], competitors);
     }
-    const remaining = dose.reduce((s, e) => s + e.amount, 0);
-    const accepted = initial - remaining;
+    let accepted = 0;
+    for (let k = 0; k < dose.length; k++) {
+      const taken = Math.max(0, initialByEntry[k] - dose[k].amount);
+      accepted += taken;
+      if (debitEntries && taken > 0) {
+        entries[k].amount = Math.max(0, entries[k].amount - taken);
+      }
+    }
     if (accepted > 0) {
       this.physics.syncFromFlower(this.hypergraph, this.cells);
       this._stateMutationRev++;
@@ -567,19 +742,26 @@ export class Flower {
       if (r > maxR) maxR = r;
 
       energy += cell.energy;
-      for (const [sk, entry] of cell.chemicals.entries()) {
-        const existing = speciesTotals.get(sk);
+      const cCount = cell._chemCount;
+      const cAmts = cell._chemAmts;
+      const cRefs = cell._chemRefs;
+      const cIds = cell._chemIds;
+      for (let i = 0; i < cCount; i++) {
+        const regId = cIds[i];
+        const amt = cAmts[i];
+        const existing = speciesTotals.get(regId);
         if (existing) {
-          existing.amount += entry.amount;
+          existing.amount += amt;
         } else {
-          speciesTotals.set(sk, {
-            id: entry.chemical.id,
-            name: entry.chemical.name,
-            formula: entry.chemical.formula,
-            rgb: entry.chemical.optics.rgb,
-            chromophore: entry.chemical.optics.chromophore,
-            luminescence: entry.chemical.optics.luminescence,
-            amount: entry.amount,
+          const chem = cRefs[i];
+          speciesTotals.set(regId, {
+            id: chem.id,
+            name: chem.name,
+            formula: chem.formula,
+            rgb: chem.optics.rgb,
+            chromophore: chem.optics.chromophore,
+            luminescence: chem.optics.luminescence,
+            amount: amt,
           });
         }
       }
@@ -621,7 +803,7 @@ export class Flower {
     return summary;
   }
 
-  toRenderBuffers(lerp = 1.0) {
+  toRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null } = {}) {
     // Linear blend, matching tissueMotion.growthEase (no per-step pulse).
     const t = clamp01(lerp);
     const invT = 1 - t;
@@ -667,8 +849,9 @@ export class Flower {
 
     const fCount = phys.faceCount;
     const cornerCount = fCount * 3;
-    const positions = new Float32Array(cornerCount * 3);
-    const colors = new Float32Array(cornerCount * 3);
+    const expectedLen = cornerCount * 3;
+    const positions = targetPos && targetPos.length >= expectedLen ? targetPos : new Float32Array(expectedLen);
+    const colors = targetCol && targetCol.length >= expectedLen ? targetCol : new Float32Array(expectedLen);
 
     for (let k = 0; k < cornerCount; k++) {
       const vBase = faceIndices[k] * 3;
@@ -685,6 +868,69 @@ export class Flower {
       faceCount: fCount,
       positions,
       colors,
+      bloomAnchors,
+    };
+  }
+
+  /**
+   * Writes indexed WebGL buffers (3*V vertex positions + 3*V vertex colors + 3*F Uint16 face indices)
+   * directly into overallocated BufferAttribute backing arrays without 6x corner duplication.
+   */
+  toIndexedRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null, indices: targetIdx = null } = {}) {
+    const t = clamp01(lerp);
+    const invT = 1 - t;
+
+    if (this.physics._syncedRevision !== this.hypergraph.topologyRevision) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+    }
+
+    const phys = this.physics;
+    const vCount = phys.count;
+    const fCount = phys.faceCount;
+    const vFloats = vCount * 3;
+    const indexCount = fCount * 3;
+
+    const positions = targetPos && targetPos.length >= vFloats ? targetPos : new Float32Array(vFloats);
+    const colors = targetCol && targetCol.length >= vFloats ? targetCol : new Float32Array(vFloats);
+    const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
+    const cellsByIdx = phys._cellsByIndex;
+    const bloomAnchors = [];
+
+    for (let i = 0; i < vCount; i++) {
+      const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
+      const o = i * 3;
+      positions[o] = prevPx[i] * invT + px[i] * t;
+      positions[o + 1] = prevPy[i] * invT + py[i] * t;
+      positions[o + 2] = prevPz[i] * invT + pz[i] * t;
+
+      if (cell) {
+        const app = cell.getAppearance();
+        const lift = 1 + app.luminescence * 0.35;
+        colors[o] = Math.min(1, app.r * lift);
+        colors[o + 1] = Math.min(1, app.g * lift);
+        colors[o + 2] = Math.min(1, app.b * lift);
+      } else {
+        colors[o] = 0.52;
+        colors[o + 1] = 0.52;
+        colors[o + 2] = 0.52;
+      }
+    }
+
+    let indices;
+    if (targetIdx && targetIdx.length >= indexCount) {
+      targetIdx.set(faceIndices.subarray(0, indexCount), 0);
+      indices = targetIdx;
+    } else {
+      indices = faceIndices.slice(0, indexCount);
+    }
+
+    return {
+      vertexCount: vCount,
+      faceCount: fCount,
+      indexCount,
+      positions,
+      colors,
+      indices,
       bloomAnchors,
     };
   }

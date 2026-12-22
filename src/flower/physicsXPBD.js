@@ -6,7 +6,8 @@ export const RIM_BAND = 0.06;
 // Margin around the live tissue bounds when culling environment boxes.
 const BOX_CULL_MARGIN = 0.3;
 // Verlet contact-list skin as a fraction of the separation radius.
-const CONTACT_SKIN = 0.25;
+const CONTACT_SKIN = 0.24;
+const STEP_CONTACT_SKIN = 0.34;
 // Non-adjacent vertex separation radius as a multiple of baseEdgeLength.
 // Above ~1.25*L, adjacent triangles cannot fold past ~90 deg and non-adjacent
 // petals/branches cannot slice through each other's interiors.
@@ -26,6 +27,25 @@ export const HINGE_BASE_ANGLE = 0.08;
 export const HINGE_CURVE_GAIN = 0.28;
 const BEND_DEADBAND = 0.01;
 const DIHEDRAL_GRAD_SIGN = -1;
+const HALF_PI = Math.PI * 0.5;
+
+// Minimax 9th-degree odd polynomial atan2 (< 2e-5 rad max error, 500x tighter than BEND_DEADBAND).
+function fastAtan2(y, x) {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  if (ax === 0 && ay === 0) return 0;
+  if (ax >= ay) {
+    const z = y / x;
+    const z2 = z * z;
+    let a = z * (0.9998660 + z2 * (-0.3302995 + z2 * (0.1801410 + z2 * (-0.0851330 + z2 * 0.0208351))));
+    if (x < 0) a += y < 0 ? -Math.PI : Math.PI;
+    return a;
+  }
+  const z = x / y;
+  const z2 = z * z;
+  const p = z * (0.9998660 + z2 * (-0.3302995 + z2 * (0.1801410 + z2 * (-0.0851330 + z2 * 0.0208351))));
+  return (y < 0 ? -HALF_PI : HALF_PI) - p;
+}
 
 // Growth solves a reproducible reference pose. Idle Verlet integration continues
 // on the live coordinates with the same edge, hinge and planter constraints.
@@ -101,14 +121,19 @@ export class PhysicsXPBD {
     this._seedBootstrapPositions();
   }
 
-  _getEdgeRest(u, v, fallback) {
+  _findEdgeIndex(u, v) {
     const start = this.adjOffsets[u];
     const end = this.adjOffsets[u + 1];
     const targets = this.adjTargets;
     for (let k = start; k < end; k++) {
-      if (targets[k] === v) return this.edgeRest[this.adjEdges[k]];
+      if (targets[k] === v) return this.adjEdges[k];
     }
-    return fallback;
+    return 0xFFFFFFFF;
+  }
+
+  _getEdgeRest(u, v, fallback) {
+    const idx = this._findEdgeIndex(u, v);
+    return idx < this.edgeCount ? this.edgeRest[idx] : fallback;
   }
 
   isAdjacent(u, v) {
@@ -619,10 +644,14 @@ export class PhysicsXPBD {
   _seedFromRing(v, hypergraph) {
     const ring = [];
     let cx = 0, cy = 0, cz = 0, k = 0;
+    const hv = hypergraph.heVert;
     for (const fi of hypergraph.getIncidentFaceIndices(v)) {
-      const f = hypergraph.faces[fi];
-      const at = f.indexOf(v);
-      const p = f[(at + 1) % 3], q = f[(at + 2) % 3];
+      const b = fi * 3;
+      const f0 = hv ? hv[b] : hypergraph.faces[fi][0];
+      const f1 = hv ? hv[b + 1] : hypergraph.faces[fi][1];
+      const f2 = hv ? hv[b + 2] : hypergraph.faces[fi][2];
+      const p = f0 === v ? f1 : f1 === v ? f2 : f0;
+      const q = f0 === v ? f2 : f1 === v ? f0 : f1;
       if (!this.hasVertex(p) || !this.hasVertex(q)) continue;
       ring.push([this._idToIdx[p], this._idToIdx[q]]);
     }
@@ -669,25 +698,146 @@ export class PhysicsXPBD {
     this.prevPz[i] = pzParent;
   }
 
+  seedSplitVertex(newId, parentId, pivotA, pivotB, wNeighbors = [], tropismBias = 0.2, extrude = 0.08) {
+    // True tangent-plane cytokinesis: place daughter `newId` toward its half-ring arc
+    // and gently recoil `parentId` opposite across the (pivotA, pivotB) cleavage plane
+    // so both sealing triangles start flat and outward-oriented with zero fold/crease!
+    const wArc = wNeighbors.filter((id) => id !== parentId && id !== pivotA && id !== pivotB);
+    const anchor = wArc.length >= 2 ? [parentId, ...wArc] : (wNeighbors.length >= 3 ? wNeighbors : [parentId, pivotA, pivotB]);
+    this.seedNewVertex(newId, anchor, extrude, tropismBias);
+    const i = this._idToIdx[newId];
+    const p = this._idToIdx[parentId];
+    if (i >= 0 && p >= 0) {
+      const pxP = this.px[p], pyP = this.py[p], pzP = this.pz[p];
+      this.prevPx[i] = pxP;
+      this.prevPy[i] = pyP;
+      this.prevPz[i] = pzP;
+
+      // Compute tangent vector from parent toward w's arc interior
+      let ax = 0, ay = 0, az = 0, cnt = 0;
+      for (const nbId of wArc) {
+        const nbIdx = this._idToIdx[nbId];
+        if (nbIdx >= 0) {
+          ax += this.px[nbIdx] - pxP;
+          ay += this.py[nbIdx] - pyP;
+          az += this.pz[nbIdx] - pzP;
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        const len = Math.hypot(ax, ay, az);
+        if (len > 1e-5) {
+          const step = this.baseEdgeLength * 0.28 / len;
+          this._clampPointToEnvironment(pxP + ax * step, pyP + ay * step, pzP + az * step, pxP, pyP, pzP);
+          this.px[i] = this._clampedX;
+          this.py[i] = this._clampedY;
+          this.pz[i] = this._clampedZ;
+          if (parentId > 3) {
+            const pStep = step * 0.55;
+            this._clampPointToEnvironment(pxP - ax * pStep, pyP - ay * pStep, pzP - az * pStep, pxP, pyP, pzP);
+            this.px[p] = this._clampedX;
+            this.py[p] = this._clampedY;
+            this.pz[p] = this._clampedZ;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Swap-removes a resorbed/collapsed non-root vertex slot while preserving live
+   * and reference displacements for all surviving vertices. Returns removed slot index or -1.
+   */
+  removeVertex(id) {
+    if (!(id > 3) || id >= this._idToIdx.length) return -1;
+    const idx = this._idToIdx[id];
+    if (idx < 4 || idx >= this.count) return -1;
+
+    const last = this.count - 1;
+    if (idx !== last) {
+      this.px[idx] = this.px[last];
+      this.py[idx] = this.py[last];
+      this.pz[idx] = this.pz[last];
+      this.prevPx[idx] = this.prevPx[last];
+      this.prevPy[idx] = this.prevPy[last];
+      this.prevPz[idx] = this.prevPz[last];
+      this.invMass[idx] = this.invMass[last];
+      this.tropism[idx] = this.tropism[last];
+      this.turgor[idx] = this.turgor[last];
+
+      if (this.reference) {
+        const ref = this.reference;
+        ref.x[idx] = ref.x[last];
+        ref.y[idx] = ref.y[last];
+        ref.z[idx] = ref.z[last];
+        if (ref.lastX) {
+          ref.lastX[idx] = ref.lastX[last];
+          ref.lastY[idx] = ref.lastY[last];
+          ref.lastZ[idx] = ref.lastZ[last];
+        }
+      }
+      if (this.previousReference) {
+        const old = this.previousReference;
+        if (last < old.count) {
+          old.x[idx] = old.x[last];
+          old.y[idx] = old.y[last];
+          old.z[idx] = old.z[last];
+        } else if (idx < old.count) {
+          old.x[idx] = this.prevPx[idx];
+          old.y[idx] = this.prevPy[idx];
+          old.z[idx] = this.prevPz[idx];
+        }
+      }
+
+      const movedId = this.indexToId[last];
+      this.indexToId[idx] = movedId;
+      this._setIdIndex(movedId, idx);
+    }
+
+    if (this.previousReference && last < this.previousReference.count) {
+      this.previousReference.count = Math.min(this.previousReference.count - 1, last);
+    }
+    if (this.reference) {
+      this.reference.count = last;
+    }
+
+    this.indexToId.length = last;
+    this.idToIndex.delete(id);
+    this._idToIdx[id] = -1;
+    this.count = last;
+    this._cellsByIndex.length = last;
+    this._syncedRevision = -1;
+    this._pairTopology = -1;
+    this._poseRevision++;
+    this.wake();
+    return idx;
+  }
+
   /**
    * Synchronizes SoA constraint arrays with hypergraph topology & cell morphogenesis.
    */
-  syncFromFlower(hypergraph, cellsById) {
+  syncFromFlower(hypergraph, cellsById, cellArray = null) {
     this.solveVersion = (this.solveVersion ?? 0) + 1;
-    for (const v of hypergraph.vertexSet) {
-      if (!this.hasVertex(v)) this._seedFromRing(v, hypergraph);
+    for (let i = this.count - 1; i >= 4; i--) {
+      const id = this.indexToId[i];
+      if (!hypergraph.vertexSet.has(id)) this.removeVertex(id);
+    }
+    if (this.count !== hypergraph.vertexSet.size) {
+      for (const v of hypergraph.vertexSet) {
+        if (!this.hasVertex(v)) this._seedFromRing(v, hypergraph);
+      }
     }
 
     const n = this.count;
     this._cellsByIndex.length = n;
     for (let i = 0; i < n; i++) {
       const id = this.indexToId[i];
-      const cell = cellsById.get(id);
+      const cell = cellArray ? (cellArray[id] || cellsById.get(id)) : cellsById.get(id);
       this._cellsByIndex[i] = cell;
-      // Anchor root vertex 0 firmly; give basal frame 1..3 and lignified mature cells
-      // steadier mass so existing stems don't jitter when new shoot tips divide.
-      const ageMass = cell ? Math.min(1.6, cell.age * 0.035) : 0;
-      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + (cell?.structuralMass || 0.3) * 0.7 + ageMass);
+      // Anchor root vertex 0 firmly; derive tissue inertia purely from basal frame + chemistry-driven lignification.
+      const wallMass = cell ? cell.structuralMass : 0.3;
+      const lignMass = cell ? (cell.lignification ?? wallMass) : 0.3;
+      this.invMass[i] = id === 0 ? 0 : id <= 3 ? 0.42 : 1 / (0.85 + wallMass * 0.85 + lignMass * 1.15);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
       this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
     }
@@ -696,9 +846,10 @@ export class PhysicsXPBD {
 
     const topologyChanged = this._syncedRevision !== hypergraph.topologyRevision;
     if (topologyChanged) {
-      const faces = hypergraph.faces;
-      const fCount = faces.length;
-      const halfEdges = hypergraph.halfEdgeToFace;
+      const heVert = hypergraph.heVert;
+      const heTwin = hypergraph.heTwin;
+      const faces = heVert ? null : hypergraph.faces;
+      const fCount = heVert ? hypergraph.faceCount : faces.length;
       const maxEdges = fCount * 3;
       if (this.edgeA.length < maxEdges) {
         let cap = Math.max(64, this.edgeA.length || 64);
@@ -706,6 +857,11 @@ export class PhysicsXPBD {
         this.edgeA = new Uint16Array(cap);
         this.edgeB = new Uint16Array(cap);
         this.edgeRest = new Float32Array(cap);
+        this.edgeWA = new Float32Array(cap);
+        this.edgeWB = new Float32Array(cap);
+      } else if (!this.edgeWA || this.edgeWA.length < this.edgeA.length) {
+        this.edgeWA = new Float32Array(this.edgeA.length);
+        this.edgeWB = new Float32Array(this.edgeA.length);
       }
       if (!this.hingeA || this.hingeA.length < maxEdges) {
         let cap = Math.max(64, this.hingeA?.length || 64);
@@ -714,6 +870,11 @@ export class PhysicsXPBD {
         this.hingeB = new Uint16Array(cap);
         this.hingeC = new Uint16Array(cap);
         this.hingeD = new Uint16Array(cap);
+        this.hingeE0 = new Uint32Array(cap);
+        this.hingeE1 = new Uint32Array(cap);
+        this.hingeE2 = new Uint32Array(cap);
+        this.hingeE3 = new Uint32Array(cap);
+        this.hingeE4 = new Uint32Array(cap);
         this.hingeRest = new Float32Array(cap);
         this.hingeTheta = new Float32Array(cap);
       }
@@ -723,49 +884,97 @@ export class PhysicsXPBD {
       const tmpHB = this.hingeB;
       const tmpHC = this.hingeC;
       const tmpHD = this.hingeD;
+      const tmpHE0 = this.hingeE0;
       let eCount = 0;
       let hCount = 0;
 
       this.faceCount = fCount;
-      if (this.faceIndices.length !== fCount * 3) {
-        this.faceIndices = new Uint16Array(fCount * 3);
+      const neededFaceIdx = fCount * 3;
+      if (!this._faceIndicesBuf || this._faceIndicesBuf.length < neededFaceIdx) {
+        let cap = Math.max(192, this._faceIndicesBuf?.length || 192);
+        while (cap < neededFaceIdx) cap *= 2;
+        this._faceIndicesBuf = new Uint16Array(cap);
       }
+      this.faceIndices = this._faceIndicesBuf.subarray(0, neededFaceIdx);
 
       const idToIdx = this._idToIdx;
       const faceIndices = this.faceIndices;
-      for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
-        const f1 = faces[f1Idx];
-        const v0 = f1[0];
-        const v1 = f1[1];
-        const v2 = f1[2];
-        const i0 = idToIdx[v0];
-        const i1 = idToIdx[v1];
-        const i2 = idToIdx[v2];
-        faceIndices[f1Idx * 3] = i0;
-        faceIndices[f1Idx * 3 + 1] = i1;
-        faceIndices[f1Idx * 3 + 2] = i2;
+      if (heVert && heTwin) {
+        for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+          const fBase = f1Idx * 3;
+          const v0 = heVert[fBase];
+          const v1 = heVert[fBase + 1];
+          const v2 = heVert[fBase + 2];
+          const i0 = idToIdx[v0];
+          const i1 = idToIdx[v1];
+          const i2 = idToIdx[v2];
+          faceIndices[fBase] = i0;
+          faceIndices[fBase + 1] = i1;
+          faceIndices[fBase + 2] = i2;
 
-        for (let k = 0; k < 3; k++) {
-          const a = k === 0 ? v0 : k === 1 ? v1 : v2;
-          const b = k === 0 ? v1 : k === 1 ? v2 : v0;
-          const oppIdx = halfEdges.get(b * 65536 + a);
-          if (a > b && oppIdx !== undefined) continue;
-          const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
-          const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
-          tmpEA[eCount] = ia;
-          tmpEB[eCount] = ib;
-          eCount++;
-          if (oppIdx !== undefined && oppIdx !== f1Idx) {
-            const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
-            const c = k === 0 ? v2 : k === 1 ? v0 : v1;
-            const f2 = faces[oppIdx];
-            const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
-            if (c !== d) {
-              tmpHA[hCount] = ia;
-              tmpHB[hCount] = ib;
-              tmpHC[hCount] = ic;
-              tmpHD[hCount] = idToIdx[d];
-              hCount++;
+          for (let k = 0; k < 3; k++) {
+            const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+            const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+            const twin = heTwin[fBase + k];
+            if (a > b && twin >= 0) continue;
+            const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
+            const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
+            const edgeIdx = eCount++;
+            tmpEA[edgeIdx] = ia;
+            tmpEB[edgeIdx] = ib;
+            if (twin >= 0) {
+              const oppIdx = (twin / 3) | 0;
+              if (oppIdx !== f1Idx) {
+                const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
+                const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+                const prevTwin = twin % 3 === 0 ? twin + 2 : twin - 1;
+                const d = heVert[prevTwin];
+                if (c !== d) {
+                  tmpHA[hCount] = ia;
+                  tmpHB[hCount] = ib;
+                  tmpHC[hCount] = ic;
+                  tmpHD[hCount] = idToIdx[d];
+                  tmpHE0[hCount] = edgeIdx;
+                  hCount++;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        const halfEdges = hypergraph.halfEdgeToFace;
+        for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+          const f1 = faces[f1Idx];
+          const v0 = f1[0], v1 = f1[1], v2 = f1[2];
+          const i0 = idToIdx[v0], i1 = idToIdx[v1], i2 = idToIdx[v2];
+          const fBase = f1Idx * 3;
+          faceIndices[fBase] = i0;
+          faceIndices[fBase + 1] = i1;
+          faceIndices[fBase + 2] = i2;
+          for (let k = 0; k < 3; k++) {
+            const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+            const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+            const m = halfEdges.get(b * 65536 + a);
+            const oppIdx = m === undefined ? -1 : m;
+            if (a > b && oppIdx >= 0) continue;
+            const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
+            const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
+            const edgeIdx = eCount++;
+            tmpEA[edgeIdx] = ia;
+            tmpEB[edgeIdx] = ib;
+            if (oppIdx >= 0 && oppIdx !== f1Idx) {
+              const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
+              const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+              const f2 = faces[oppIdx];
+              const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
+              if (c !== d) {
+                tmpHA[hCount] = ia;
+                tmpHB[hCount] = ib;
+                tmpHC[hCount] = ic;
+                tmpHD[hCount] = idToIdx[d];
+                tmpHE0[hCount] = edgeIdx;
+                hCount++;
+              }
             }
           }
         }
@@ -777,7 +986,7 @@ export class PhysicsXPBD {
       // Build compact CSR vertex adjacency for O(degree) contact exclusion and edge length lookup
       this._adjacentEdgeCount = eCount;
       if (this.adjOffsets.length < n + 1) {
-        this.adjOffsets = new Uint32Array(n + 1);
+        this.adjOffsets = new Uint32Array(Math.max(n + 1, this.capacity + 1));
       } else {
         this.adjOffsets.fill(0, 0, n + 1);
       }
@@ -811,19 +1020,23 @@ export class PhysicsXPBD {
         this.adjEdges[cb] = e;
       }
 
+      this._hingeEdgesResolvedRev = -1;
       this._syncedRevision = hypergraph.topologyRevision;
     }
 
     // Root-distance gradients define a local growth axis. Anisotropy
     // lengthens longitudinal bonds at the expense of transverse bonds.
-    hypergraph.computeRootDistances();
-    const hopArr = hypergraph._cachedRootDistArray;
+    const hopArr = hypergraph.computeRootDistanceArray();
     const cellsByIdx = this._cellsByIndex;
     const turgor = this.turgor;
     const edgeA = this.edgeA;
     const edgeB = this.edgeB;
     const edgeRest = this.edgeRest;
-    for (let e = 0; e < this.edgeCount; e++) {
+    const edgeWA = this.edgeWA;
+    const edgeWB = this.edgeWB;
+    const invMass = this.invMass;
+    const edgeCount = this.edgeCount;
+    for (let e = 0; e < edgeCount; e++) {
       const ia = edgeA[e];
       const ib = edgeB[e];
       const cA = cellsByIdx[ia];
@@ -834,27 +1047,71 @@ export class PhysicsXPBD {
       const ratio = (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) * 0.5;
       const swelling = 0.65 + 0.175 * (turgor[ia] + turgor[ib]);
       edgeRest[e] = L * swelling * (scaleA + scaleB) * 0.5 * (axial ? ratio : 1 / ratio);
+      const wA = invMass[ia];
+      const wB = invMass[ib];
+      const wSum = wA + wB;
+      if (wSum > 0) {
+        const invW = 1 / wSum;
+        edgeWA[e] = wA * invW;
+        edgeWB[e] = wB * invW;
+      } else {
+        edgeWA[e] = 0;
+        edgeWB[e] = 0;
+      }
     }
 
-    // 2. Compute frustration-free cross-hinge rest spans from actual triangle edge lengths!
-    const minBase = L * 0.2;
-    const hingeA = this.hingeA;
-    const hingeB = this.hingeB;
+    // 2. Signed rest dihedral for CPU bending; cross-hinge flatSpan (hingeRest) is computed lazily for WebGPU
     const hingeC = this.hingeC;
     const hingeD = this.hingeD;
-    const hingeRest = this.hingeRest;
     if (!this.hingeTheta || this.hingeTheta.length < this.hingeCount) this.hingeTheta = new Float32Array(this.hingeCount);
     const hingeTheta = this.hingeTheta;
     for (let h = 0; h < this.hingeCount; h++) {
-      const a = hingeA[h];
-      const b = hingeB[h];
-      const c = hingeC[h];
-      const d = hingeD[h];
-      const base = Math.max(minBase, this._getEdgeRest(a, b, L));
-      const ac = this._getEdgeRest(a, c, L);
-      const bc = this._getEdgeRest(b, c, L);
-      const ad = this._getEdgeRest(a, d, L);
-      const bd = this._getEdgeRest(b, d, L);
+      const cC = cellsByIdx[hingeC[h]];
+      const cD = cellsByIdx[hingeD[h]];
+      const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
+      hingeTheta[h] = HINGE_BASE_ANGLE + curve * HINGE_CURVE_GAIN;
+    }
+    this._hingeRestDirty = true;
+  }
+
+  ensureHingeRest() {
+    if (!this._hingeRestDirty) return;
+    if (this._hingeEdgesResolvedRev !== this._syncedRevision) {
+      const tmpHA = this.hingeA, tmpHB = this.hingeB, tmpHC = this.hingeC, tmpHD = this.hingeD;
+      const tmpHE1 = this.hingeE1, tmpHE2 = this.hingeE2, tmpHE3 = this.hingeE3, tmpHE4 = this.hingeE4;
+      for (let h = 0; h < this.hingeCount; h++) {
+        const a = tmpHA[h], b = tmpHB[h], c = tmpHC[h], d = tmpHD[h];
+        tmpHE1[h] = this._findEdgeIndex(a, c);
+        tmpHE2[h] = this._findEdgeIndex(b, c);
+        tmpHE3[h] = this._findEdgeIndex(a, d);
+        tmpHE4[h] = this._findEdgeIndex(b, d);
+      }
+      this._hingeEdgesResolvedRev = this._syncedRevision;
+    }
+    const L = this.baseEdgeLength;
+    const minBase = L * 0.2;
+    const cellsByIdx = this._cellsByIndex;
+    const edgeRest = this.edgeRest;
+    const edgeCount = this.edgeCount;
+    const hingeC = this.hingeC;
+    const hingeD = this.hingeD;
+    const hingeE0 = this.hingeE0;
+    const hingeE1 = this.hingeE1;
+    const hingeE2 = this.hingeE2;
+    const hingeE3 = this.hingeE3;
+    const hingeE4 = this.hingeE4;
+    const hingeRest = this.hingeRest;
+    for (let h = 0; h < this.hingeCount; h++) {
+      const e0 = hingeE0[h];
+      const e1 = hingeE1[h];
+      const e2 = hingeE2[h];
+      const e3 = hingeE3[h];
+      const e4 = hingeE4[h];
+      const base = Math.max(minBase, e0 < edgeCount ? edgeRest[e0] : L);
+      const ac = e1 < edgeCount ? edgeRest[e1] : L;
+      const bc = e2 < edgeCount ? edgeRest[e2] : L;
+      const ad = e3 < edgeCount ? edgeRest[e3] : L;
+      const bd = e4 < edgeCount ? edgeRest[e4] : L;
 
       const inv2Base = 0.5 / base;
       const alongC = (base * base + ac * ac - bc * bc) * inv2Base;
@@ -863,14 +1120,12 @@ export class PhysicsXPBD {
       const dAlong = alongC - alongD;
       const flatSpan = Math.sqrt(hSum * hSum + dAlong * dAlong);
 
-      const cC = cellsByIdx[c];
-      const cD = cellsByIdx[d];
+      const cC = cellsByIdx[hingeC[h]];
+      const cD = cellsByIdx[hingeD[h]];
       const curve = cC && cD ? (cC.morphogenesis.curvature + cD.morphogenesis.curvature) * 0.5 : 0;
-      // Gentle dihedral fold angle without buckling edges
       hingeRest[h] = flatSpan * clamp(0.92 - Math.abs(curve) * 0.22, 0.68, 0.98);
-      // Signed rest dihedral for CPU bending (hingeRest stays for the GPU path).
-      hingeTheta[h] = HINGE_BASE_ANGLE + curve * HINGE_CURVE_GAIN;
     }
+    this._hingeRestDirty = false;
   }
 
   // Establish the next developmental pose before resuming idle integration.
@@ -899,26 +1154,36 @@ export class PhysicsXPBD {
       az = this._anchorZ;
     }
     const { px, py, pz } = this;
-    const totalIters = Math.max(4, iterations * 3);
-    for (let iter = 0; iter < totalIters; iter++) {
-      const progress = iter / Math.max(1, totalIters - 1);
-      const alpha = 1.0 - progress * 0.88;
+    const rawIters = Math.max(4, iterations * 3);
+    // Above 320 vertices, at most 3 cells divide per tick while 60 Hz relax() runs between ticks;
+    // sublinear step scaling prevents O(N) full-mesh iteration spikes on multi-thousand-vertex canopies.
+    const totalIters = n <= 320 ? rawIters : Math.max(4, Math.round(rawIters * Math.sqrt(320 / n)));
+    this._inGrowthStep = true;
+    this._growthStepBuiltContacts = false;
+    try {
+      for (let iter = 0; iter < totalIters; iter++) {
+        const progress = iter / Math.max(1, totalIters - 1);
+        const alpha = 1.0 - progress * 0.88;
 
-      this.applyTropism(alpha * this.baseEdgeLength / 30);
-      if (ax) {
-        // Decay anchor to 0 on the final iterations so constraints finish cleanly.
-        const pull = anchorStrength * Math.max(0, 1 - progress * 1.25);
-        if (pull > 1e-4) {
-          for (let i = 1; i < anchored; i++) {
-            px[i] += (ax[i] - px[i]) * pull;
-            py[i] += (ay[i] - py[i]) * pull;
-            pz[i] += (az[i] - pz[i]) * pull;
+        this.applyTropism(alpha * this.baseEdgeLength / 30);
+        if (ax) {
+          // Decay anchor to 0 on the final iterations so constraints finish cleanly.
+          const pull = anchorStrength * Math.max(0, 1 - progress * 1.25);
+          if (pull > 1e-4) {
+            for (let i = 1; i < anchored; i++) {
+              px[i] += (ax[i] - px[i]) * pull;
+              py[i] += (ay[i] - py[i]) * pull;
+              pz[i] += (az[i] - pz[i]) * pull;
+            }
           }
         }
+        const slowPass = iter % 2 === 0 || iter === totalIters - 1;
+        const bendPass = n <= 320 ? slowPass : (iter % 3 === 0 || iter === totalIters - 1);
+        const edgePasses = iter >= totalIters - 2 ? 3 : 2;
+        this.projectConstraints(alpha, slowPass, 1, edgePasses, 1, bendPass);
       }
-      const slowPass = iter % 2 === 0 || iter === totalIters - 1;
-      const edgePasses = iter >= totalIters - 2 ? 3 : 2;
-      this.projectConstraints(alpha, slowPass, 1, edgePasses, 1, slowPass);
+    } finally {
+      this._inGrowthStep = false;
     }
     this._poseRevision++;
   }
@@ -998,30 +1263,59 @@ export class PhysicsXPBD {
     // 4. Structural edge distance constraints AFTER bending/separation so target
     // edge length always has final authority over mesh geometry.
     const edgeStiff = Math.min(0.95, strength * 0.92);
-    for (let pass = 0; pass < edgePasses; pass++) {
-      for (let e = 0; e < edgeCount; e++) {
-        const a = edgeA[e];
-        const b = edgeB[e];
-        const wA = invMass[a];
-        const wB = invMass[b];
-        const wSum = wA + wB;
-        if (wSum === 0) continue;
+    const edgeWA = this.edgeWA;
+    const edgeWB = this.edgeWB;
+    if (edgeWA && edgeWA.length >= edgeCount) {
+      for (let pass = 0; pass < edgePasses; pass++) {
+        for (let e = 0; e < edgeCount; e++) {
+          const rA = edgeWA[e];
+          const rB = edgeWB[e];
+          if (rA + rB === 0) continue;
+          const a = edgeA[e];
+          const b = edgeB[e];
+          const dx = px[b] - px[a];
+          const dy = py[b] - py[a];
+          const dz = pz[b] - pz[a];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 1e-12) continue;
+          const dist = Math.sqrt(d2);
+          const corr = ((dist - edgeRest[e]) / dist) * edgeStiff;
+          const cA = corr * rA;
+          const cB = corr * rB;
+          px[a] += dx * cA;
+          py[a] += dy * cA;
+          pz[a] += dz * cA;
+          px[b] -= dx * cB;
+          py[b] -= dy * cB;
+          pz[b] -= dz * cB;
+        }
+      }
+    } else {
+      for (let pass = 0; pass < edgePasses; pass++) {
+        for (let e = 0; e < edgeCount; e++) {
+          const a = edgeA[e];
+          const b = edgeB[e];
+          const wA = invMass[a];
+          const wB = invMass[b];
+          const wSum = wA + wB;
+          if (wSum === 0) continue;
 
-        const dx = px[b] - px[a];
-        const dy = py[b] - py[a];
-        const dz = pz[b] - pz[a];
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (dist < 1e-6) continue;
+          const dx = px[b] - px[a];
+          const dy = py[b] - py[a];
+          const dz = pz[b] - pz[a];
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (dist < 1e-6) continue;
 
-        const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
-        const cA = corr * wA;
-        const cB = corr * wB;
-        px[a] += dx * cA;
-        py[a] += dy * cA;
-        pz[a] += dz * cA;
-        px[b] -= dx * cB;
-        py[b] -= dy * cB;
-        pz[b] -= dz * cB;
+          const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
+          const cA = corr * wA;
+          const cB = corr * wB;
+          px[a] += dx * cA;
+          py[a] += dy * cA;
+          pz[a] += dz * cA;
+          px[b] -= dx * cB;
+          py[b] -= dy * cB;
+          pz[b] -= dz * cB;
+        }
       }
     }
 
@@ -1031,14 +1325,40 @@ export class PhysicsXPBD {
     pz[0] = 0;
     const boxCount = this._cullEnvironmentBoxes();
     const boxes = this._localBoxes;
-    const anchorX = this.reference ? this.reference.lastX : this.prevPx;
-    const anchorY = this.reference ? this.reference.lastY : this.prevPy;
-    const anchorZ = this.reference ? this.reference.lastZ : this.prevPz;
-    for (let i = 1; i < n; i++) {
-      this._clampPoint(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i], boxes, boxCount);
-      px[i] = this._clampedX;
-      py[i] = this._clampedY;
-      pz[i] = this._clampedZ;
+    if (boxCount === 0) {
+      const ledgeR = this.ledgeRadius;
+      const ledgeR2 = ledgeR * ledgeR;
+      const wallR = ledgeR + 0.06;
+      const wallR2 = wallR * wallR;
+      const floorY = Math.min(-0.02, this.groundFloorY);
+      for (let i = 1; i < n; i++) {
+        const x = px[i], z = pz[i];
+        let y = py[i];
+        const r2 = x * x + z * z;
+        if (r2 < ledgeR2) {
+          if (y < 0.03) py[i] = 0.03;
+        } else {
+          if (y < floorY) {
+            y = floorY;
+            py[i] = floorY;
+          }
+          if (y < 0.02 && r2 < wallR2) {
+            const scaleOut = wallR / Math.max(1e-4, Math.sqrt(r2));
+            px[i] = x * scaleOut;
+            pz[i] = z * scaleOut;
+          }
+        }
+      }
+    } else {
+      const anchorX = this.reference ? this.reference.lastX : this.prevPx;
+      const anchorY = this.reference ? this.reference.lastY : this.prevPy;
+      const anchorZ = this.reference ? this.reference.lastZ : this.prevPz;
+      for (let i = 1; i < n; i++) {
+        this._clampPoint(px[i], py[i], pz[i], anchorX[i], anchorY[i], anchorZ[i], boxes, boxCount);
+        px[i] = this._clampedX;
+        py[i] = this._clampedY;
+        pz[i] = this._clampedZ;
+      }
     }
 
     // 5b. Structural edge-span collision pushout so triangles drape over stone corners, curbs, and roofs
@@ -1186,6 +1506,8 @@ export class PhysicsXPBD {
   _bendHinges(stiffness, foldStiffness) {
     const { px, py, pz, invMass, hingeA, hingeB, hingeC, hingeD, hingeTheta, hingeCount } = this;
     if (!hingeA || !hingeTheta || (stiffness <= 0 && foldStiffness <= 0)) return;
+    const maxDisp = this.baseEdgeLength * 0.12;
+    const maxDispSq = maxDisp * maxDisp;
     for (let h = 0; h < hingeCount; h++) {
       const x3 = hingeA[h], x4 = hingeB[h], x1 = hingeC[h], x2 = hingeD[h];
       const w1 = invMass[x1], w2 = invMass[x2], w3 = invMass[x3], w4 = invMass[x4];
@@ -1207,7 +1529,7 @@ export class PhysicsXPBD {
 
       const el = Math.sqrt(el2);
       const cx = N1y * N2z - N1z * N2y, cy = N1z * N2x - N1x * N2z, cz = N1x * N2y - N1y * N2x;
-      const theta = Math.atan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
+      const theta = fastAtan2((cx * ex + cy * ey + cz * ez) / el, N1x * N2x + N1y * N2y + N1z * N2z);
 
       let drive = 0;
       if (stiffness > 0) {
@@ -1247,10 +1569,12 @@ export class PhysicsXPBD {
 
       let lambda = (drive / denom) * DIHEDRAL_GRAD_SIGN;
       // Cap per-hinge vertex displacement so sliver triangles never kick/oscillate.
-      const maxGrad = Math.sqrt(Math.max(w1 * w1 * u1sq, w2 * w2 * u2sq, w3 * w3 * u3sq, w4 * w4 * u4sq));
-      const maxDisp = this.baseEdgeLength * 0.12;
-      if (maxGrad > 1e-12 && Math.abs(lambda) * maxGrad > maxDisp) {
-        lambda = Math.sign(lambda) * (maxDisp / maxGrad);
+      const g1 = w1 * w1 * u1sq, g2 = w2 * w2 * u2sq, g3 = w3 * w3 * u3sq, g4 = w4 * w4 * u4sq;
+      const max12 = g1 > g2 ? g1 : g2;
+      const max34 = g3 > g4 ? g3 : g4;
+      const maxGradSq = max12 > max34 ? max12 : max34;
+      if (maxGradSq > 1e-24 && lambda * lambda * maxGradSq > maxDispSq) {
+        lambda = (lambda < 0 ? -maxDisp : maxDisp) / Math.sqrt(maxGradSq);
       }
       const l1 = lambda * w1, l2 = lambda * w2, l3 = lambda * w3, l4 = lambda * w4;
       px[x1] += l1 * u1x; py[x1] += l1 * u1y; pz[x1] += l1 * u1z;
@@ -1269,14 +1593,15 @@ export class PhysicsXPBD {
     const { px, py, pz } = this;
     const repulseR = this.baseEdgeLength * SEPARATION_RADIUS_SCALE;
     const repulseR2 = repulseR * repulseR;
-    if (n <= 96) {
+    if (n <= 56) {
       for (let i = 1; i < n; i++) {
         for (let j = 0; j < i; j++) {
           const dx = px[i] - px[j];
-          if (Math.abs(dx) >= repulseR) continue;
+          if (dx >= repulseR || dx <= -repulseR) continue;
           const dy = py[i] - py[j];
-          if (Math.abs(dy) >= repulseR) continue;
+          if (dy >= repulseR || dy <= -repulseR) continue;
           const dz = pz[i] - pz[j];
+          if (dz >= repulseR || dz <= -repulseR) continue;
           const d2 = dx * dx + dy * dy + dz * dz;
           if (d2 >= repulseR2 || this.isAdjacent(i, j)) continue;
           const d = Math.sqrt(d2);
@@ -1290,7 +1615,14 @@ export class PhysicsXPBD {
       }
       return;
     }
-    if (!this._contactsValid(n, repulseR * CONTACT_SKIN * 0.5)) this._buildContacts(n, repulseR * (1 + CONTACT_SKIN));
+    if (this._inGrowthStep) {
+      if (!this._growthStepBuiltContacts) {
+        this._buildContacts(n, repulseR * (1 + STEP_CONTACT_SKIN));
+        this._growthStepBuiltContacts = true;
+      }
+    } else if (!this._contactsValid(n, repulseR * CONTACT_SKIN * 0.5)) {
+      this._buildContacts(n, repulseR * (1 + CONTACT_SKIN));
+    }
     const pairI = this._pairI, pairJ = this._pairJ, pairCount = this._pairCount;
     for (let k = 0; k < pairCount; k++) {
       const i = pairI[k];
@@ -1324,16 +1656,20 @@ export class PhysicsXPBD {
     return true;
   }
 
-  // Spatial hash with insertion after querying: pairs come out once, ordered
-  // by the later vertex, matching the Gauss-Seidel order of a direct scan.
+  // Spatial grid / hash with insertion after querying: pairs come out once,
+  // ordered by the later vertex, matching the Gauss-Seidel order of a direct scan.
   _buildContacts(n, radius) {
     const { px, py, pz } = this;
     const radius2 = radius * radius;
-    const desiredHeads = 2 ** Math.ceil(Math.log2(Math.max(4, 4 * n)));
-    if (!this._heads || this._heads.length !== desiredHeads) this._heads = new Int32Array(desiredHeads);
     if (!this._next || this._next.length < n) {
       this._next = new Int32Array(this.capacity);
       this._bins = new Int32Array(this.capacity * 3);
+      this._cellOf = new Int32Array(this.capacity);
+      this._adjStamp = new Int32Array(this.capacity).fill(-1);
+    } else if (!this._adjStamp || this._adjStamp.length < n) {
+      this._adjStamp = new Int32Array(this.capacity).fill(-1);
+    } else {
+      this._adjStamp.fill(-1, 0, n);
     }
     if (!this._pairX || this._pairX.length < n) {
       this._pairX = new Float32Array(this.capacity);
@@ -1344,40 +1680,131 @@ export class PhysicsXPBD {
       this._pairI = new Uint16Array(1024);
       this._pairJ = new Uint16Array(1024);
     }
-    const heads = this._heads, next = this._next, bins = this._bins;
+    const next = this._next, bins = this._bins, adjStamp = this._adjStamp;
+    const adjOffsets = this.adjOffsets, adjTargets = this.adjTargets;
+    const hasCsr = adjOffsets.length >= n + 1;
     const inv = 1 / radius;
-    const mask = heads.length - 1;
-    heads.fill(-1);
-    let pairI = this._pairI, pairJ = this._pairJ, count = 0;
+    let minX = 0x7fffffff, minY = 0x7fffffff, minZ = 0x7fffffff;
+    let maxX = -0x7fffffff, maxY = -0x7fffffff, maxZ = -0x7fffffff;
     for (let i = 0; i < n; i++) {
-      const x = bins[3 * i] = Math.floor(px[i] * inv);
-      const y = bins[3 * i + 1] = Math.floor(py[i] * inv);
-      const z = bins[3 * i + 2] = Math.floor(pz[i] * inv);
-      for (let u = x - 1; u <= x + 1; u++) {
-        const hu = Math.imul(u, 73856093);
-        for (let v = y - 1; v <= y + 1; v++) {
-          const huv = hu ^ Math.imul(v, 19349663);
-          for (let w = z - 1; w <= z + 1; w++) {
-            for (let j = heads[(huv ^ Math.imul(w, 83492791)) & mask]; j >= 0; j = next[j]) {
-              if (bins[3 * j] !== u || bins[3 * j + 1] !== v || bins[3 * j + 2] !== w) continue;
-              const dx = px[i] - px[j];
-              const dy = py[i] - py[j];
-              const dz = pz[i] - pz[j];
-              if (dx * dx + dy * dy + dz * dz >= radius2 || this.isAdjacent(i, j)) continue;
-              if (count === pairI.length) {
-                const gi = new Uint16Array(count * 2); gi.set(pairI); pairI = gi;
-                const gj = new Uint16Array(count * 2); gj.set(pairJ); pairJ = gj;
-              }
-              pairI[count] = i;
-              pairJ[count] = j;
-              count++;
-            }
+      const bx = Math.floor(px[i] * inv);
+      const by = Math.floor(py[i] * inv);
+      const bz = Math.floor(pz[i] * inv);
+      bins[3 * i] = bx;
+      bins[3 * i + 1] = by;
+      bins[3 * i + 2] = bz;
+      if (bx < minX) minX = bx;
+      if (bx > maxX) maxX = bx;
+      if (by < minY) minY = by;
+      if (by > maxY) maxY = by;
+      if (bz < minZ) minZ = bz;
+      if (bz > maxZ) maxZ = bz;
+    }
+
+    const nx = maxX - minX + 3;
+    const ny = maxY - minY + 3;
+    const nz = maxZ - minZ + 3;
+    const gridSize = nx * ny * nz;
+    let pairI = this._pairI, pairJ = this._pairJ, count = 0;
+
+    if (gridSize > 0 && gridSize <= 32768) {
+      if (!this._gridHeads) {
+        this._gridHeads = new Int32Array(32768).fill(-1);
+        this._offsets27 = new Int32Array(27);
+      }
+      const gridHeads = this._gridHeads;
+      const offsets27 = this._offsets27;
+      const cellOf = this._cellOf;
+      const ox = minX - 1, oy = minY - 1, oz = minZ - 1;
+      const strideX = ny * nz;
+      let oi = 0;
+      for (let du = -strideX; du <= strideX; du += strideX) {
+        for (let dv = -nz; dv <= nz; dv += nz) {
+          for (let dw = -1; dw <= 1; dw++) {
+            offsets27[oi++] = du + dv + dw;
           }
         }
       }
-      const key = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
-      next[i] = heads[key];
-      heads[key] = i;
+
+      for (let i = 0; i < n; i++) {
+        if (hasCsr) {
+          const s = adjOffsets[i], e = adjOffsets[i + 1];
+          for (let m = s; m < e; m++) adjStamp[adjTargets[m]] = i;
+        }
+        const xi = px[i], yi = py[i], zi = pz[i];
+        const cx = bins[3 * i] - ox;
+        const cy = bins[3 * i + 1] - oy;
+        const cz = bins[3 * i + 2] - oz;
+        const baseCell = cx * strideX + cy * nz + cz;
+        cellOf[i] = baseCell;
+
+        for (let m = 0; m < 27; m++) {
+          for (let j = gridHeads[baseCell + offsets27[m]]; j >= 0; j = next[j]) {
+            if (adjStamp[j] === i) continue;
+            const dx = xi - px[j];
+            if (dx >= radius || dx <= -radius) continue;
+            const dy = yi - py[j];
+            if (dy >= radius || dy <= -radius) continue;
+            const dz = zi - pz[j];
+            if (dx * dx + dy * dy + dz * dz >= radius2) continue;
+            if (!hasCsr && this.isAdjacent(i, j)) continue;
+            if (count === pairI.length) {
+              const gi = new Uint16Array(count * 2); gi.set(pairI); pairI = gi;
+              const gj = new Uint16Array(count * 2); gj.set(pairJ); pairJ = gj;
+            }
+            pairI[count] = i;
+            pairJ[count] = j;
+            count++;
+          }
+        }
+        next[i] = gridHeads[baseCell];
+        gridHeads[baseCell] = i;
+      }
+      for (let i = 0; i < n; i++) gridHeads[cellOf[i]] = -1;
+    } else {
+      const desiredHeads = 2 ** Math.ceil(Math.log2(Math.max(4, 4 * n)));
+      if (!this._heads || this._heads.length !== desiredHeads) this._heads = new Int32Array(desiredHeads);
+      const heads = this._heads;
+      const mask = heads.length - 1;
+      heads.fill(-1);
+      for (let i = 0; i < n; i++) {
+        if (hasCsr) {
+          const s = adjOffsets[i], e = adjOffsets[i + 1];
+          for (let m = s; m < e; m++) adjStamp[adjTargets[m]] = i;
+        }
+        const x = bins[3 * i];
+        const y = bins[3 * i + 1];
+        const z = bins[3 * i + 2];
+        for (let u = x - 1; u <= x + 1; u++) {
+          const hu = Math.imul(u, 73856093);
+          for (let v = y - 1; v <= y + 1; v++) {
+            const huv = hu ^ Math.imul(v, 19349663);
+            for (let w = z - 1; w <= z + 1; w++) {
+              for (let j = heads[(huv ^ Math.imul(w, 83492791)) & mask]; j >= 0; j = next[j]) {
+                if (adjStamp[j] === i) continue;
+                if (bins[3 * j] !== u || bins[3 * j + 1] !== v || bins[3 * j + 2] !== w) continue;
+                const dx = px[i] - px[j];
+                if (dx >= radius || dx <= -radius) continue;
+                const dy = py[i] - py[j];
+                if (dy >= radius || dy <= -radius) continue;
+                const dz = pz[i] - pz[j];
+                if (dx * dx + dy * dy + dz * dz >= radius2) continue;
+                if (!hasCsr && this.isAdjacent(i, j)) continue;
+                if (count === pairI.length) {
+                  const gi = new Uint16Array(count * 2); gi.set(pairI); pairI = gi;
+                  const gj = new Uint16Array(count * 2); gj.set(pairJ); pairJ = gj;
+                }
+                pairI[count] = i;
+                pairJ[count] = j;
+                count++;
+              }
+            }
+          }
+        }
+        const key = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+        next[i] = heads[key];
+        heads[key] = i;
+      }
     }
     this._pairI = pairI;
     this._pairJ = pairJ;

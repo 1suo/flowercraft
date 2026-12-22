@@ -80,12 +80,31 @@ export function updateTissuePositions(physics, mesh, blooms, lift, progress = 1,
 
   const position = mesh.geometry.getAttribute('position');
   const out = position.array;
-  const corners = Math.min(faceIndices.length, out.length / 3);
-  for (let k = 0, o = 0; k < corners; k++, o += 3) {
-    const i = faceIndices[k];
-    out[o] = dx[i];
-    out[o + 1] = dy[i];
-    out[o + 2] = dz[i];
+  const isIndexed = Boolean(mesh.geometry.index);
+  let activeFloats = 0;
+
+  if (isIndexed) {
+    const verts = Math.min(count, (out.length / 3) | 0);
+    for (let i = 0, o = 0; i < verts; i++, o += 3) {
+      out[o] = dx[i];
+      out[o + 1] = dy[i];
+      out[o + 2] = dz[i];
+    }
+    activeFloats = verts * 3;
+  } else {
+    const corners = Math.min(faceIndices.length, (out.length / 3) | 0);
+    for (let k = 0, o = 0; k < corners; k++, o += 3) {
+      const i = faceIndices[k];
+      out[o] = dx[i];
+      out[o + 1] = dy[i];
+      out[o + 2] = dz[i];
+    }
+    activeFloats = corners * 3;
+  }
+
+  if (activeFloats < out.length && position.clearUpdateRanges) {
+    position.clearUpdateRanges();
+    position.addUpdateRange(0, activeFloats);
   }
   position.needsUpdate = true;
   setBoundingSphere(mesh.geometry, minX, minY, minZ, maxX, maxY, maxZ);

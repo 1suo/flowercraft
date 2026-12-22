@@ -1,14 +1,11 @@
 <template>
   <section
-    class="fixed inset-x-0 top-[48px] bottom-[54px] z-20 overflow-y-auto lg:overflow-hidden"
-    style="background: var(--ed-bg-radial), var(--ed-bg)"
+    class="fixed inset-x-0 top-[44px] bottom-[56px] z-20 overflow-y-auto lg:overflow-hidden"
+    style="background: var(--ed-bg)"
   >
     <div class="mx-auto max-w-6xl lg:h-full flex flex-col gap-3 p-3 sm:p-5">
       <div class="flex items-center justify-between gap-3">
-        <div>
-          <div class="ed-kicker">Mesh Ontogenesis // Bio-Lab</div>
-          <h1 class="ed-title">Plant lab</h1>
-        </div>
+        <h1 class="ed-title">Plant lab</h1>
         <div class="ed-tabs">
           <button :aria-pressed="!breeding" @click="store.labMode = 'ontogenesis'">Grow</button>
           <button :aria-pressed="breeding" @click="switchToBreedingMode">Breed</button>
@@ -92,6 +89,14 @@
         <div v-if="!breeding" class="flex flex-wrap gap-2 p-2 items-center">
           <button class="ed-btn ed-btn-lapis" @click="inspect = false; autoGrow = false; store.growLabSpecimen(1)">Grow once</button>
           <button class="ed-btn" :aria-pressed="isRunning" @click="toggleRun">{{ isRunning ? 'Pause' : 'Auto' }}</button>
+          <button
+            class="ed-btn font-mono-num"
+            :class="labSpeed > 1 ? 'ed-btn-lapis' : ''"
+            title="Cycle Lab auto-growth speed (1×, 4×, 24×)"
+            @click="cycleLabSpeed"
+          >
+            {{ labSpeed }}×
+          </button>
           <button class="ed-btn" @click="store.regrowLabSpecimen()">Restart</button>
           <button class="ed-btn ml-auto" @click="store.beginPlantingLineageInGarden()">Plant</button>
         </div>
@@ -334,12 +339,24 @@ const telemetry = computed(() => store.labTelemetry);
 const inspect = ref(false);
 const breeding = computed(() => store.labMode === 'breed');
 const autoGrow = ref(true);
+const LAB_SPEEDS = [1, 4, 24];
+const labSpeed = ref(1);
 const isRunning = computed(() => autoGrow.value && !inspect.value && !breeding.value);
 const cellId = ref(1);
+
+function cycleLabSpeed() {
+  const idx = LAB_SPEEDS.indexOf(labSpeed.value);
+  labSpeed.value = LAB_SPEEDS[(idx + 1) % LAB_SPEEDS.length];
+  if (!isRunning.value) {
+    inspect.value = false;
+    autoGrow.value = true;
+  }
+}
 
 function toggleRun() {
   if (isRunning.value) {
     autoGrow.value = false;
+    store.flushLabUi?.();
   } else {
     inspect.value = false;
     autoGrow.value = true;
@@ -368,11 +385,13 @@ function pickCell(event) {
   ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)*2/rect.width-1,
     1-(event.clientY-rect.top)*2/rect.height), camera);
   const hit = ray.intersectObject(flowerMesh, false)[0];
-  if (!hit) return;
-  const ids = store.labFlowerRef.hypergraph.faces[hit.faceIndex];
+  if (!hit || !hit.face) return;
   const vertices = flowerMesh.geometry.attributes.position;
-  const distances = ids.map((_,i) => new THREE.Vector3().fromBufferAttribute(vertices,hit.faceIndex*3+i).distanceToSquared(hit.point));
-  cellId.value = ids[distances.indexOf(Math.min(...distances))];
+  const cornerAttrs = [hit.face.a, hit.face.b, hit.face.c];
+  const distances = cornerAttrs.map((attrIdx) => new THREE.Vector3().fromBufferAttribute(vertices, attrIdx).distanceToSquared(hit.point));
+  const bestCorner = distances.indexOf(Math.min(...distances));
+  const phys = store.labFlowerRef.physics;
+  cellId.value = phys.indexToId[cornerAttrs[bestCorner]] ?? store.labFlowerRef.hypergraph.getFaceVertices(hit.faceIndex)[bestCorner];
 }
 
 watch(() => store.labFlowerRef, () => {
@@ -504,8 +523,8 @@ function syncStudioSpecimen(now, dt = 0) {
   const flw = store.labFlowerRef;
   if (!flw) return;
 
-  // Auto-growth fires every 2.2 s: unfold over nearly that whole interval.
-  const lerp = growthProgress(flw, now, 2090);
+  // Auto-growth fires every (2.2 / labSpeed) s: unfold over nearly that whole interval.
+  const lerp = growthProgress(flw, now, (2200 / labSpeed.value) * 0.95);
   const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}:${flw._stateMutationRev}`;
   const moved = flw.physics.relax(dt, compute);
   if (sig === lastSignature && flowerMesh) {
@@ -521,7 +540,39 @@ function syncStudioSpecimen(now, dt = 0) {
   lastSignature = sig;
   unfolded = lerp >= 1;
 
-  const buffers = flw.toRenderBuffers(lerp);
+  const existingGeo = flowerMesh?.geometry;
+  const existingPos = existingGeo?.getAttribute('position');
+  const existingCol = existingGeo?.getAttribute('color');
+  const existingIdx = existingGeo?.getIndex();
+  const vFloats = Math.max(12, flw.hypergraph.vertexCount * 3);
+  const cornerCount = flw.hypergraph.faceCount * 3;
+  const canReuse = Boolean(
+    existingPos && existingCol && existingIdx
+    && existingPos.array.length >= vFloats
+    && existingIdx.array.length >= cornerCount,
+  );
+  let targetPos = canReuse ? existingPos.array : null;
+  let targetCol = canReuse ? existingCol.array : null;
+  let targetIdx = canReuse ? existingIdx.array : null;
+  if (!canReuse) {
+    let vCap = Math.max(192, existingPos ? existingPos.array.length : 192);
+    while (vCap < vFloats) vCap *= 2;
+    let iCap = Math.max(384, existingIdx ? existingIdx.array.length : 384);
+    while (iCap < cornerCount) iCap *= 2;
+    targetPos = new Float32Array(vCap);
+    targetCol = new Float32Array(vCap);
+    targetIdx = new Uint16Array(iCap);
+  } else if (cornerCount < targetIdx.length) {
+    const prevDrawn = existingGeo.userData.lastIndexCount || 0;
+    if (cornerCount < prevDrawn) targetIdx.fill(0, cornerCount, prevDrawn);
+  }
+  const buffers = flw.toIndexedRenderBuffers(lerp, {
+    positions: targetPos,
+    colors: targetCol,
+    indices: targetIdx,
+  });
+  const activeVFloats = buffers.vertexCount * 3;
+  const activeIndices = buffers.indexCount;
   flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
@@ -557,24 +608,41 @@ function syncStudioSpecimen(now, dt = 0) {
 
   let geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
-  if (!posAttr || posAttr.array.length !== buffers.positions.length) {
+  const topologySig = `${flw.id}:${flw.hypergraph.topologyRevision}`;
+  if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
-    nextGeo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
-    nextGeo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-    nextGeo.computeVertexNormals();
+    nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
+    nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
+    nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+    nextGeo.setDrawRange(0, activeIndices);
+    nextGeo.userData.lastIndexCount = activeIndices;
+    nextGeo.userData.topologySig = topologySig;
     nextGeo.computeBoundingSphere();
     flowerMesh.geometry = nextGeo;
     if (wire) wire.geometry = nextGeo;
     geo.dispose();
     geo = nextGeo;
   } else {
-    posAttr.array.set(buffers.positions);
-    posAttr.needsUpdate = true;
+    geo.setDrawRange(0, activeIndices);
+    geo.userData.lastIndexCount = activeIndices;
     const colAttr = geo.getAttribute('color');
-    colAttr.array.set(buffers.colors);
+    const idxAttr = geo.getIndex();
+    if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, activeVFloats);
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(0, activeVFloats);
+    }
+    posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
+    if (geo.userData.topologySig !== topologySig) {
+      if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
+        idxAttr.clearUpdateRanges();
+        idxAttr.addUpdateRange(0, activeIndices);
+      }
+      idxAttr.needsUpdate = true;
+      geo.userData.topologySig = topologySig;
+    }
   }
 
   const n = buffers.bloomAnchors.length;
@@ -675,6 +743,7 @@ onMounted(() => {
   let previous = performance.now();
   let elapsed = 0;
   let growing = null;
+  let lastLabHudMs = 0;
   const loop = (now) => {
     const dt = Math.min(.08, (now - previous) / 1000);
     previous = now;
@@ -683,10 +752,13 @@ onMounted(() => {
       elapsed = 0;
     }
     if (isRunning.value && store.labFlowerRef) {
+      const interval = 2.2 / labSpeed.value;
       elapsed += dt;
-      if (elapsed >= 2.2) {
-        elapsed = 0;
-        store.growLabSpecimen(1);
+      if (elapsed >= interval) {
+        elapsed = Math.min(elapsed - interval, interval);
+        const silentUi = labSpeed.value >= 4 && (now - lastLabHudMs < 220);
+        if (!silentUi) lastLabHudMs = now;
+        store.growLabSpecimen(1, { silentUi });
       }
     } else elapsed = 0;
     rafId = requestAnimationFrame(loop);
@@ -696,10 +768,9 @@ onMounted(() => {
       wire.visible = marker.visible = inspect.value;
       if (inspect.value) {
         const physics = store.labFlowerRef.physics;
-        const vIdx = physics._idToIdx ? physics._idToIdx[cellId.value] : physics.idToIndex?.get(cellId.value);
-        const index = vIdx >= 0 ? physics.faceIndices.indexOf(vIdx) : -1;
-        marker.visible = index >= 0;
-        if (marker.visible) marker.position.fromBufferAttribute(flowerMesh.geometry.attributes.position, index);
+        const vIdx = physics._idToIdx ? physics._idToIdx[cellId.value] : (physics.idToIndex?.get(cellId.value) ?? -1);
+        marker.visible = vIdx >= 0 && vIdx < physics.count;
+        if (marker.visible) marker.position.fromBufferAttribute(flowerMesh.geometry.attributes.position, vIdx);
       }
     }
     renderer.render(scene, camera);

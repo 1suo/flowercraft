@@ -12,7 +12,7 @@ import {
 } from '../../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../../src/flower/determinism.js';
 import { createEmptyIntent, evaluatePromoterContract, GeneVM } from '../../src/flower/genevm.js';
-import { Genotype, isCanonicalGenotypeHex } from '../../src/flower/genotype.js';
+import { Gene, Genotype, isCanonicalGenotypeHex } from '../../src/flower/genotype.js';
 
 function atomBag(chemicals: Chemical[]) {
   const counts: Record<string, number> = {};
@@ -227,4 +227,152 @@ it('keeps repressed tissue quiet regardless of age or generation', () => {
     expect(intent.rewriteFamily).toBe('none');
     expect(intent.reactionMode).toBe('none');
   }
+});
+
+it('decouples promoter/repressor/receptor profiles, supports catalyst-selective reactions, and upgrades pseudo-atom pi bonds', () => {
+  const genome = Genotype.createArchetype('star-lotus', 42);
+  const contracts = genome.getCompiledContracts();
+  // Promoters and repressors must not be locked to repressor[(c+3)&7] === 1 - promoter[c]
+  let decoupled = 0;
+  for (const c of contracts) {
+    expect(c.receptor).toHaveLength(8);
+    for (let i = 0; i < 8; i++) {
+      if (Math.abs(c.repressor[(i + 3) & 7] - (1 - c.promoter[i])) > 0.05) decoupled++;
+    }
+  }
+  expect(decoupled).toBeGreaterThan(contracts.length * 4);
+
+  // Adjacent open-valence pseudo-atoms can upgrade single -> double bonds via cyclize
+  const dimer = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  expect(dimer.fingerprint).toHaveLength(8);
+  const upgraded = ChemicalRegistry.react(dimer, null, 'cyclize', 1);
+  expect(upgraded?.products).toHaveLength(1);
+  expect(upgraded!.products[0].edges[0].order).toBe(2);
+  expect(atomBag(upgraded!.products)).toEqual(atomBag([dimer]));
+
+  // Catalyst bias selects distinct bridges/sites while strictly conserving stoichiometry
+  const chain = new Chemical({
+    nodes: [{ type: 259 }, { type: 319 }, { type: 263 }, { type: 303 }, { type: 271 }],
+    edges: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1]],
+  });
+  const cleaveKeys = new Set<string>();
+  for (let bias = 0; bias < 4; bias++) {
+    const res = ChemicalRegistry.react(chain, null, 'cleave', bias);
+    expect(res?.products).toHaveLength(2);
+    expect(atomBag(res!.products)).toEqual(atomBag([chain]));
+    cleaveKeys.add(res!.products.map(p => p.getStructuralKey()).sort().join('+'));
+  }
+  expect(cleaveKeys.size).toBeGreaterThan(1);
+});
+
+it('prunes depleted reactant slots and applies cofactor catalysis and structural epigenetic retention', () => {
+  const cell = new Cell(1, { energy: 0.9, structuralMass: 0.8 });
+  const reagent = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  const key = reagent.getStructuralKey();
+  cell.storeChemical(reagent, 0.09);
+  // Drain reactant across repeated reactions until depleted; slot must be pruned rather than lingering at 0.
+  for (let t = 0; t < 12; t++) cell._runCatalyzedReaction('cyclize', 1, new Map(), 0, 0);
+  const leftover = cell.chemicals.get(key);
+  if (leftover) expect(leftover.amount).toBeGreaterThan(1e-4);
+
+  // Chemistry-driven lignification: rigid ringed polymers lignify & lock epigenetic fate,
+  // while small mobile solutes with high turgor reversibly soften structuralMass.
+  const mobileSolute = new Chemical({ nodes: [{ type: 256 }], edges: [] });
+  const rigidPolymer = new Chemical({
+    nodes: Array.from({ length: 6 }, () => ({ type: 259 })),
+    edges: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1], [0, 3, 1], [1, 4, 1]],
+  });
+  const soft = new Cell(2, { structuralMass: 0.45, epigenetic: [0.8, 0, 0, 0] });
+  const rigid = new Cell(3, { structuralMass: 0.45, epigenetic: [0.8, 0, 0, 0] });
+  soft.storeChemical(mobileSolute, 3.0);
+  rigid.storeChemical(rigidPolymer, 3.0);
+  const idleIntent = createEmptyIntent();
+  for (let t = 0; t < 5; t++) {
+    soft.metabolize(idleIntent);
+    rigid.metabolize(idleIntent);
+  }
+  expect(rigid.lignification).toBeGreaterThan(soft.lignification);
+  expect(rigid.epigenetic[0]).toBeGreaterThan(soft.epigenetic[0]);
+  expect(rigid.structuralMass).toBeGreaterThan(0.45);
+  expect(soft.structuralMass).toBeLessThan(0.45);
+});
+
+it('separates non-coding cis/active-site headers from coding opcodes and supports reversible rings, pi-reductions, and isomerization', () => {
+  // 1. Coding mutations must not perturb non-coding cis-regulatory or active-site pockets
+  const baseSeq = 'AAACAGAATCTC' + 'CATGCGTTACGAACGTTCGA'; // 6 cis words (12 nucs) + 10 coding words (20 nucs)
+  const mutatedCodingSeq = 'AAACAGAATCTC' + 'GGGTTTCCCAAAGGTTCCAA';
+  const c1 = Genotype.fromHexString(new Genotype([baseSeq]).toHexString()).getCompiledContracts()[0];
+  const c2 = Genotype.fromHexString(new Genotype([mutatedCodingSeq]).toHexString()).getCompiledContracts()[0];
+  expect(c1.cisLength).toBe(6);
+  expect(c1.promoter).toEqual(c2.promoter);
+  expect(c1.repressor).toEqual(c2.repressor);
+  expect(c1.receptor).toEqual(c2.receptor);
+  expect(c1.enzyme.s1).toEqual(c2.enzyme.s1);
+  expect(c1.enzyme.s2).toEqual(c2.enzyme.s2);
+  expect(c1.codingOpcodes).not.toEqual(c2.codingOpcodes);
+
+  // 2. Reversible ring closure <-> ring opening with exact state-function energy cancellation
+  const openChain = new Chemical({
+    nodes: [{ type: 259 }, { type: 257 }, { type: 295 }], // middle atom valence 2 (saturated), ends open
+    edges: [[0, 1, 1], [1, 2, 1]],
+  });
+  const closedRing = ChemicalRegistry.react(openChain, null, 'cyclize', c1.enzyme)!;
+  expect(closedRing.products).toHaveLength(1);
+  expect(closedRing.products[0].ringCount).toBe(1);
+  const reopened = ChemicalRegistry.react(closedRing.products[0], null, 'open_ring', c1.enzyme)!;
+  expect(reopened.products).toHaveLength(1);
+  expect(reopened.products[0].ringCount).toBe(0);
+  expect(atomBag(reopened.products)).toEqual(atomBag([openChain]));
+  expect(closedRing.energyDelta + reopened.energyDelta).toBeCloseTo(0, 8);
+
+  // 3. Reversible pi-bond upgrade <-> bond-order reduction
+  const dimer = new Chemical({ nodes: [{ type: 259 }, { type: 279 }], edges: [[0, 1, 1]] });
+  const piUp = ChemicalRegistry.react(dimer, null, 'cyclize', 1)!;
+  expect(piUp.products[0].edges[0].order).toBe(2);
+  const piDown = ChemicalRegistry.react(piUp.products[0], null, 'reduce')!;
+  expect(piDown.products[0].edges[0].order).toBe(1);
+  expect(piUp.energyDelta + piDown.energyDelta).toBeCloseTo(0, 8);
+
+  // 4. Intramolecular 2-bond skeletal isomerization conserving all atoms & valences
+  const branched = new Chemical({
+    nodes: [{ type: 258 }, { type: 273 }, { type: 290 }, { type: 304 }],
+    edges: [[0, 1, 1], [0, 2, 1], [2, 3, 1]],
+  });
+  const isomer = ChemicalRegistry.react(branched, null, 'exchange')!;
+  expect(isomer).toBeTruthy();
+  expect(isomer.products).toHaveLength(1);
+  expect(isomer.products[0].getStructuralKey()).not.toBe(branched.getStructuralKey());
+  expect(atomBag(isomer.products)).toEqual(atomBag([branched]));
+});
+
+it('executes native binary Gene nibbles without string materialization and backs Cell inventories with typed slots', () => {
+  // Odd (5 opcodes) and even (8 opcodes) nibble genes round-trip through canonical hg01 without string parsing
+  const oddOps = Uint8Array.from([0b0001, 0b1011, 0b1100, 0b0110, 0b1111]); // AT, CG, GA, TC, GG
+  const evenOps = Uint8Array.from([0, 3, 5, 8, 10, 12, 14, 15]);
+  const gOdd = Gene.fromOpcodes(oddOps);
+  const gEven = Gene.fromOpcodes(evenOps);
+  const gt = new Genotype([gOdd, gEven]);
+  expect((gt.genes[0] as any)._sequence).toBeNull();
+  const hex = gt.toHexString();
+  expect(isCanonicalGenotypeHex(hex)).toBe(true);
+  // Encoding + compiling contracts must never force lazy ATCG string allocation
+  gt.getCompiledContracts();
+  expect((gt.genes[0] as any)._sequence).toBeNull();
+  const decoded = Genotype.fromHexString(hex);
+  expect(Array.from(decoded.genes[0].opcodes)).toEqual(Array.from(oddOps));
+  expect(Array.from(decoded.genes[1].opcodes)).toEqual(Array.from(evenOps));
+  expect(decoded.genes[0].sequence).toBe('ATCGGATCGG');
+
+  // Cell typed-array chemical slots expose a live Map-compatible facade
+  const cell = new Cell(7);
+  const m1 = ChemicalRegistry.register(new Chemical({ nodes: [{ type: 261 }, { type: 289 }], edges: [[0, 1, 1]] }));
+  const m2 = ChemicalRegistry.register(new Chemical({ nodes: [{ type: 310 }, { type: 333 }, { type: 277 }], edges: [[0, 1, 1], [1, 2, 1]] }));
+  expect(cell.storeChemical(m1, 1.5)).toBeCloseTo(1.5, 6);
+  expect(cell.storeChemical(m2, 0.75)).toBeCloseTo(0.75, 6);
+  expect((cell as any)._chemCount).toBe(2);
+  expect((cell as any)._chemicalsFacade).toBeNull();
+  expect(cell.chemicals.size).toBe(2);
+  expect(cell.chemicals.get(m1.getStructuralKey())?.amount).toBeCloseTo(1.5, 6);
+  expect(cell.chemicals.delete(m1.getStructuralKey())).toBe(true);
+  expect(cell.chemicals.size).toBe(1);
 });
