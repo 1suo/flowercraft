@@ -532,41 +532,66 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     let geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
     const colAttr = geo.getAttribute('color');
-    const cornerCount = slot.flower.hypergraph.faceCount * 3;
-    const expectedLen = cornerCount * 3;
-    const canReuse = Boolean(posAttr && colAttr && posAttr.array.length >= expectedLen);
+    const idxAttr = geo.getIndex();
+    const vFloats = Math.max(12, slot.flower.hypergraph.vertexCount * 3);
+    const indexCount = slot.flower.hypergraph.faceCount * 3;
+    const topologyRev = slot.flower.hypergraph.topologyRevision;
+    const canReuse = Boolean(
+      posAttr && colAttr && idxAttr
+      && posAttr.array.length >= vFloats
+      && idxAttr.array.length >= indexCount,
+    );
     let targetPos = canReuse ? posAttr.array : null;
     let targetCol = canReuse ? colAttr.array : null;
+    let targetIdx = canReuse ? idxAttr.array : null;
     if (!canReuse) {
-      let cap = Math.max(576, posAttr ? posAttr.array.length : 576);
-      while (cap < expectedLen) cap *= 2;
-      targetPos = new Float32Array(cap);
-      targetCol = new Float32Array(cap);
+      let vCap = Math.max(192, posAttr ? posAttr.array.length : 192);
+      while (vCap < vFloats) vCap *= 2;
+      let iCap = Math.max(384, idxAttr ? idxAttr.array.length : 384);
+      while (iCap < indexCount) iCap *= 2;
+      targetPos = new Float32Array(vCap);
+      targetCol = new Float32Array(vCap);
+      targetIdx = new Uint16Array(iCap);
     }
-    const buffers = slot.flower.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
+    const buffers = slot.flower.toIndexedRenderBuffers(lerp, {
+      positions: targetPos,
+      colors: targetCol,
+      indices: targetIdx,
+    });
+    const activeVFloats = buffers.vertexCount * 3;
+    const activeIndices = buffers.indexCount;
     slot.flower.physics.displayProgress = growthEase(lerp);
     if (!canReuse) {
-      // Power-of-2 capacity growth: allocate a fresh BufferGeometry only on capacity doublings
-      // while drawRange bounds active triangles cleanly across main + shadow VAOs.
+      // Power-of-2 capacity growth over indexed vertex + index buffers (6x smaller VBO upload!).
       const nextGeo = new THREE.BufferGeometry();
       nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
       nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
-      nextGeo.setDrawRange(0, cornerCount);
+      nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+      nextGeo.setDrawRange(0, activeIndices);
       nextGeo.computeBoundingSphere();
       handle.mesh.geometry = nextGeo;
+      handle.indexTopologyRev = topologyRev;
       geo.dispose();
       geo = nextGeo;
       shadowDirty = true;
     } else {
-      geo.setDrawRange(0, cornerCount);
-      if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
+      geo.setDrawRange(0, activeIndices);
+      if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
         posAttr.clearUpdateRanges();
-        posAttr.addUpdateRange(0, expectedLen);
+        posAttr.addUpdateRange(0, activeVFloats);
         colAttr.clearUpdateRanges();
-        colAttr.addUpdateRange(0, expectedLen);
+        colAttr.addUpdateRange(0, activeVFloats);
       }
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
+      if (handle.indexTopologyRev !== topologyRev) {
+        if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
+          idxAttr.clearUpdateRanges();
+          idxAttr.addUpdateRange(0, activeIndices);
+        }
+        idxAttr.needsUpdate = true;
+        handle.indexTopologyRev = topologyRev;
+      }
       shadowDirty = true;
     }
 

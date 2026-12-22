@@ -385,11 +385,13 @@ function pickCell(event) {
   ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)*2/rect.width-1,
     1-(event.clientY-rect.top)*2/rect.height), camera);
   const hit = ray.intersectObject(flowerMesh, false)[0];
-  if (!hit) return;
-  const ids = store.labFlowerRef.hypergraph.faces[hit.faceIndex];
+  if (!hit || !hit.face) return;
   const vertices = flowerMesh.geometry.attributes.position;
-  const distances = ids.map((_,i) => new THREE.Vector3().fromBufferAttribute(vertices,hit.faceIndex*3+i).distanceToSquared(hit.point));
-  cellId.value = ids[distances.indexOf(Math.min(...distances))];
+  const cornerAttrs = [hit.face.a, hit.face.b, hit.face.c];
+  const distances = cornerAttrs.map((attrIdx) => new THREE.Vector3().fromBufferAttribute(vertices, attrIdx).distanceToSquared(hit.point));
+  const bestCorner = distances.indexOf(Math.min(...distances));
+  const phys = store.labFlowerRef.physics;
+  cellId.value = phys.indexToId[cornerAttrs[bestCorner]] ?? store.labFlowerRef.hypergraph.getFaceVertices(hit.faceIndex)[bestCorner];
 }
 
 watch(() => store.labFlowerRef, () => {
@@ -541,18 +543,36 @@ function syncStudioSpecimen(now, dt = 0) {
   const existingGeo = flowerMesh?.geometry;
   const existingPos = existingGeo?.getAttribute('position');
   const existingCol = existingGeo?.getAttribute('color');
+  const existingIdx = existingGeo?.getIndex();
+  const vFloats = Math.max(12, flw.hypergraph.vertexCount * 3);
   const cornerCount = flw.hypergraph.faceCount * 3;
-  const expectedLen = cornerCount * 3;
-  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length >= expectedLen);
+  const canReuse = Boolean(
+    existingPos && existingCol && existingIdx
+    && existingPos.array.length >= vFloats
+    && existingIdx.array.length >= cornerCount,
+  );
   let targetPos = canReuse ? existingPos.array : null;
   let targetCol = canReuse ? existingCol.array : null;
+  let targetIdx = canReuse ? existingIdx.array : null;
   if (!canReuse) {
-    let cap = Math.max(576, existingPos ? existingPos.array.length : 576);
-    while (cap < expectedLen) cap *= 2;
-    targetPos = new Float32Array(cap);
-    targetCol = new Float32Array(cap);
+    let vCap = Math.max(192, existingPos ? existingPos.array.length : 192);
+    while (vCap < vFloats) vCap *= 2;
+    let iCap = Math.max(384, existingIdx ? existingIdx.array.length : 384);
+    while (iCap < cornerCount) iCap *= 2;
+    targetPos = new Float32Array(vCap);
+    targetCol = new Float32Array(vCap);
+    targetIdx = new Uint16Array(iCap);
+  } else if (cornerCount < targetIdx.length) {
+    const prevDrawn = existingGeo.userData.lastIndexCount || 0;
+    if (cornerCount < prevDrawn) targetIdx.fill(0, cornerCount, prevDrawn);
   }
-  const buffers = flw.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
+  const buffers = flw.toIndexedRenderBuffers(lerp, {
+    positions: targetPos,
+    colors: targetCol,
+    indices: targetIdx,
+  });
+  const activeVFloats = buffers.vertexCount * 3;
+  const activeIndices = buffers.indexCount;
   flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
@@ -588,27 +608,41 @@ function syncStudioSpecimen(now, dt = 0) {
 
   let geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
+  const topologySig = `${flw.id}:${flw.hypergraph.topologyRevision}`;
   if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
     nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
     nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
-    nextGeo.setDrawRange(0, cornerCount);
+    nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1));
+    nextGeo.setDrawRange(0, activeIndices);
+    nextGeo.userData.lastIndexCount = activeIndices;
+    nextGeo.userData.topologySig = topologySig;
     nextGeo.computeBoundingSphere();
     flowerMesh.geometry = nextGeo;
     if (wire) wire.geometry = nextGeo;
     geo.dispose();
     geo = nextGeo;
   } else {
-    geo.setDrawRange(0, cornerCount);
+    geo.setDrawRange(0, activeIndices);
+    geo.userData.lastIndexCount = activeIndices;
     const colAttr = geo.getAttribute('color');
-    if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
+    const idxAttr = geo.getIndex();
+    if (activeVFloats < posAttr.array.length && posAttr.clearUpdateRanges) {
       posAttr.clearUpdateRanges();
-      posAttr.addUpdateRange(0, expectedLen);
+      posAttr.addUpdateRange(0, activeVFloats);
       colAttr.clearUpdateRanges();
-      colAttr.addUpdateRange(0, expectedLen);
+      colAttr.addUpdateRange(0, activeVFloats);
     }
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
+    if (geo.userData.topologySig !== topologySig) {
+      if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
+        idxAttr.clearUpdateRanges();
+        idxAttr.addUpdateRange(0, activeIndices);
+      }
+      idxAttr.needsUpdate = true;
+      geo.userData.topologySig = topologySig;
+    }
   }
 
   const n = buffers.bloomAnchors.length;
@@ -734,10 +768,9 @@ onMounted(() => {
       wire.visible = marker.visible = inspect.value;
       if (inspect.value) {
         const physics = store.labFlowerRef.physics;
-        const vIdx = physics._idToIdx ? physics._idToIdx[cellId.value] : physics.idToIndex?.get(cellId.value);
-        const index = vIdx >= 0 ? physics.faceIndices.indexOf(vIdx) : -1;
-        marker.visible = index >= 0;
-        if (marker.visible) marker.position.fromBufferAttribute(flowerMesh.geometry.attributes.position, index);
+        const vIdx = physics._idToIdx ? physics._idToIdx[cellId.value] : (physics.idToIndex?.get(cellId.value) ?? -1);
+        marker.visible = vIdx >= 0 && vIdx < physics.count;
+        if (marker.visible) marker.position.fromBufferAttribute(flowerMesh.geometry.attributes.position, vIdx);
       }
     }
     renderer.render(scene, camera);

@@ -1,17 +1,16 @@
 import { config } from '../config.js';
 
-function undirectedEdgeKey(u, v) {
-  return u < v ? `${u}:${v}` : `${v}:${u}`;
+function heNext(h) {
+  return h % 3 === 2 ? h - 2 : h + 1;
 }
 
-// Vertex IDs are bounded by maxVertices (30,000 < 65,536). Integer half-edge
-// keys avoid string allocation on every local mesh edit and adjacency lookup.
-function directedEdgeKey(u, v) {
-  return u * 65536 + v;
+function hePrev(h) {
+  return h % 3 === 0 ? h + 2 : h - 1;
 }
 
 /**
- * Closed, outward-oriented triangular 2-manifold Mesh Hypergraph.
+ * Closed, outward-oriented triangular 2-manifold Mesh Hypergraph backed by
+ * flat half-edge typed arrays (`heVert`, `heTwin`, `vertOutHe`, `vertOutCount`).
  *
  * Invariants maintained across every rewrite:
  * - Single connected surface rooted at vertex 0 (basal tetrahedron [0, 1, 2, 3]).
@@ -23,14 +22,25 @@ export class Hypergraph {
   constructor({ maxVertices = config.hypergraph.maxVertices } = {}) {
     this.maxVertices = maxVertices;
     this.maxDegree = config.hypergraph.maxVertexDegree;
-    this.faces = []; // Array of [a, b, c] outward-oriented triangles
+    this._outStride = Math.max(16, this.maxDegree + 4);
+
+    this._faceCap = 64;
+    this._faceCount = 0;
+    this.heVert = new Uint16Array(this._faceCap * 3);
+    this.heTwin = new Int32Array(this._faceCap * 3).fill(-1);
+
+    this._vertCap = 64;
+    this.vertOutHe = new Int32Array(this._vertCap * this._outStride).fill(-1);
+    this.vertOutCount = new Uint8Array(this._vertCap);
     this.vertexSet = new Set();
-    this.neighborsByVertex = new Map(); // v -> Set<number>
-    this.halfEdgeToFace = new Map(); // (u * 65536 + v) -> faceIndex
-    this.faceOpp = new Int32Array(64).fill(-1);
+
     this.maxVertexId = -1;
     this.rootFrameVertexIds = [0, 1, 2, 3];
     this.topologyRevision = 0;
+
+    this._facesView = null;
+    this._facesViewRev = -1;
+
     this._cachedRootDistances = null;
     this._cachedRootDistArray = new Int16Array(0);
     this._cachedRootDistArrayRev = -1;
@@ -53,114 +63,228 @@ export class Hypergraph {
     this.seedRootTetrahedron();
   }
 
+  get faces() {
+    if (this._facesView === null || this._facesViewRev !== this.topologyRevision) {
+      const fCount = this._faceCount;
+      const hv = this.heVert;
+      const out = new Array(fCount);
+      for (let f = 0; f < fCount; f++) {
+        const b = f * 3;
+        out[f] = [hv[b], hv[b + 1], hv[b + 2]];
+      }
+      this._facesView = out;
+      this._facesViewRev = this.topologyRevision;
+    }
+    return this._facesView;
+  }
+
+  set faces(faceList) {
+    const fCount = Array.isArray(faceList) ? faceList.length : 0;
+    this._ensureFaceCapacity(fCount);
+    this._faceCount = fCount;
+    const hv = this.heVert;
+    let maxV = 3;
+    for (let f = 0; f < fCount; f++) {
+      const tri = faceList[f];
+      const a = Number(tri[0]) || 0;
+      const b = Number(tri[1]) || 0;
+      const c = Number(tri[2]) || 0;
+      const base = f * 3;
+      hv[base] = a;
+      hv[base + 1] = b;
+      hv[base + 2] = c;
+      if (a > maxV) maxV = a;
+      if (b > maxV) maxV = b;
+      if (c > maxV) maxV = c;
+    }
+    if (maxV > this.maxVertexId) this.maxVertexId = maxV;
+    this._rebuildIndexes();
+  }
+
+  getFaceVertices(fIdx) {
+    const b = fIdx * 3;
+    return [this.heVert[b], this.heVert[b + 1], this.heVert[b + 2]];
+  }
+
   seedRootTetrahedron() {
-    this.faces = [
-      [1, 3, 2], // Apical crown cap (+Y normal)
-      [0, 1, 2], // Basal flank 1
-      [0, 2, 3], // Basal flank 2
-      [0, 3, 1], // Basal flank 3
-    ];
+    this._faceCount = 4;
+    this._ensureFaceCapacity(4);
+    // [1, 3, 2], [0, 1, 2], [0, 2, 3], [0, 3, 1]
+    this.heVert.set([
+      1, 3, 2,
+      0, 1, 2,
+      0, 2, 3,
+      0, 3, 1,
+    ], 0);
     this.maxVertexId = 3;
     this.rootFrameVertexIds = [0, 1, 2, 3];
     this._rebuildIndexes();
     this.topologyRevision++;
   }
 
-  _ensureFaceOppCapacity(neededSlots) {
-    if (this.faceOpp.length >= neededSlots) return;
-    let cap = Math.max(64, this.faceOpp.length);
-    while (cap < neededSlots) cap *= 2;
-    const grown = new Int32Array(cap).fill(-1);
-    grown.set(this.faceOpp);
-    this.faceOpp = grown;
+  _ensureFaceCapacity(neededFaces) {
+    if (neededFaces <= this._faceCap) return;
+    let cap = this._faceCap * 2;
+    while (cap < neededFaces) cap *= 2;
+    const grownVert = new Uint16Array(cap * 3);
+    grownVert.set(this.heVert);
+    const grownTwin = new Int32Array(cap * 3).fill(-1);
+    grownTwin.set(this.heTwin);
+    this.heVert = grownVert;
+    this.heTwin = grownTwin;
+    this._faceCap = cap;
   }
 
-  _linkFaceHalfEdge(fIdx, k, u, v) {
-    const oppIdx = this.halfEdgeToFace.get(directedEdgeKey(v, u));
-    const slot = fIdx * 3 + k;
-    if (oppIdx !== undefined) {
-      this.faceOpp[slot] = oppIdx;
-      const f2 = this.faces[oppIdx];
-      const oppK = (f2[0] === v && f2[1] === u) ? 0 : (f2[1] === v && f2[2] === u) ? 1 : 2;
-      this.faceOpp[oppIdx * 3 + oppK] = fIdx;
-    } else {
-      this.faceOpp[slot] = -1;
+  _ensureVertCapacity(vertexId) {
+    if (vertexId < this._vertCap) return;
+    let cap = this._vertCap * 2;
+    while (cap <= vertexId) cap *= 2;
+    const stride = this._outStride;
+    const grownOut = new Int32Array(cap * stride).fill(-1);
+    grownOut.set(this.vertOutHe);
+    const grownCnt = new Uint8Array(cap);
+    grownCnt.set(this.vertOutCount);
+    this.vertOutHe = grownOut;
+    this.vertOutCount = grownCnt;
+    this._vertCap = cap;
+  }
+
+  _ensureVertex(v) {
+    this._ensureVertCapacity(v);
+    if (!this.vertexSet.has(v)) {
+      this.vertexSet.add(v);
+      this.vertOutCount[v] = 0;
+      if (v > this.maxVertexId) this.maxVertexId = v;
     }
+  }
+
+  _setFaceVertices(fIdx, a, b, c) {
+    const base = fIdx * 3;
+    this.heVert[base] = a;
+    this.heVert[base + 1] = b;
+    this.heVert[base + 2] = c;
+  }
+
+  _pushFace(a, b, c) {
+    const fIdx = this._faceCount++;
+    this._ensureFaceCapacity(this._faceCount);
+    const base = fIdx * 3;
+    this.heVert[base] = a;
+    this.heVert[base + 1] = b;
+    this.heVert[base + 2] = c;
+    this.heTwin[base] = -1;
+    this.heTwin[base + 1] = -1;
+    this.heTwin[base + 2] = -1;
+    return fIdx;
+  }
+
+  _attachHalfEdge(h, u, v) {
+    const stride = this._outStride;
+    const uBase = u * stride;
+    let uCnt = this.vertOutCount[u];
+    if (uCnt >= stride) {
+      this._growOutStride(uCnt + 8);
+      return this._attachHalfEdge(h, u, v);
+    }
+    this.vertOutHe[uBase + uCnt] = h;
+    this.vertOutCount[u] = uCnt + 1;
+
+    // Pair with twin half-edge (v -> u) if already attached
+    const vBase = v * stride;
+    const vCnt = this.vertOutCount[v];
+    const hv = this.heVert;
+    for (let i = 0; i < vCnt; i++) {
+      const cand = this.vertOutHe[vBase + i];
+      if (hv[heNext(cand)] === u) {
+        this.heTwin[h] = cand;
+        this.heTwin[cand] = h;
+        return;
+      }
+    }
+    this.heTwin[h] = -1;
+  }
+
+  _growOutStride(minStride) {
+    let nextStride = this._outStride * 2;
+    while (nextStride < minStride) nextStride *= 2;
+    const oldStride = this._outStride;
+    const nextOut = new Int32Array(this._vertCap * nextStride).fill(-1);
+    for (let v = 0; v <= this.maxVertexId && v < this._vertCap; v++) {
+      const cnt = this.vertOutCount[v];
+      for (let i = 0; i < cnt; i++) {
+        nextOut[v * nextStride + i] = this.vertOutHe[v * oldStride + i];
+      }
+    }
+    this.vertOutHe = nextOut;
+    this._outStride = nextStride;
   }
 
   _attachFace(fIdx) {
-    const f = this.faces[fIdx];
-    const a = f[0];
-    const b = f[1];
-    const c = f[2];
+    const base = fIdx * 3;
+    const a = this.heVert[base];
+    const b = this.heVert[base + 1];
+    const c = this.heVert[base + 2];
     this._ensureVertex(a);
     this._ensureVertex(b);
     this._ensureVertex(c);
-    this.neighborsByVertex.get(a).add(b).add(c);
-    this.neighborsByVertex.get(b).add(c).add(a);
-    this.neighborsByVertex.get(c).add(a).add(b);
-    this.halfEdgeToFace.set(directedEdgeKey(a, b), fIdx);
-    this.halfEdgeToFace.set(directedEdgeKey(b, c), fIdx);
-    this.halfEdgeToFace.set(directedEdgeKey(c, a), fIdx);
-    this._ensureFaceOppCapacity((fIdx + 1) * 3);
-    this._linkFaceHalfEdge(fIdx, 0, a, b);
-    this._linkFaceHalfEdge(fIdx, 1, b, c);
-    this._linkFaceHalfEdge(fIdx, 2, c, a);
+    this._attachHalfEdge(base, a, b);
+    this._attachHalfEdge(base + 1, b, c);
+    this._attachHalfEdge(base + 2, c, a);
+  }
+
+  _detachHalfEdge(h, u) {
+    const twin = this.heTwin[h];
+    if (twin >= 0) {
+      this.heTwin[twin] = -1;
+      this.heTwin[h] = -1;
+    }
+    const stride = this._outStride;
+    const uBase = u * stride;
+    const cnt = this.vertOutCount[u];
+    for (let i = 0; i < cnt; i++) {
+      if (this.vertOutHe[uBase + i] === h) {
+        const last = cnt - 1;
+        for (let j = i; j < last; j++) {
+          this.vertOutHe[uBase + j] = this.vertOutHe[uBase + j + 1];
+        }
+        this.vertOutHe[uBase + last] = -1;
+        this.vertOutCount[u] = last;
+        return;
+      }
+    }
   }
 
   _detachFace(fIdx) {
-    const f = this.faces[fIdx];
-    const a = f[0];
-    const b = f[1];
-    const c = f[2];
     const base = fIdx * 3;
-    if (base + 2 < this.faceOpp.length) {
-      for (let k = 0; k < 3; k++) {
-        const opp = this.faceOpp[base + k];
-        if (opp >= 0) {
-          const ob = opp * 3;
-          if (this.faceOpp[ob] === fIdx) this.faceOpp[ob] = -1;
-          else if (this.faceOpp[ob + 1] === fIdx) this.faceOpp[ob + 1] = -1;
-          else if (this.faceOpp[ob + 2] === fIdx) this.faceOpp[ob + 2] = -1;
-          this.faceOpp[base + k] = -1;
-        }
-      }
-    }
-    this.halfEdgeToFace.delete(directedEdgeKey(a, b));
-    this.halfEdgeToFace.delete(directedEdgeKey(b, c));
-    this.halfEdgeToFace.delete(directedEdgeKey(c, a));
-    if (!this.halfEdgeToFace.has(directedEdgeKey(b, a))) {
-      this.neighborsByVertex.get(a)?.delete(b);
-      this.neighborsByVertex.get(b)?.delete(a);
-    }
-    if (!this.halfEdgeToFace.has(directedEdgeKey(c, b))) {
-      this.neighborsByVertex.get(b)?.delete(c);
-      this.neighborsByVertex.get(c)?.delete(b);
-    }
-    if (!this.halfEdgeToFace.has(directedEdgeKey(a, c))) {
-      this.neighborsByVertex.get(c)?.delete(a);
-      this.neighborsByVertex.get(a)?.delete(c);
-    }
+    const a = this.heVert[base];
+    const b = this.heVert[base + 1];
+    const c = this.heVert[base + 2];
+    this._detachHalfEdge(base, a);
+    this._detachHalfEdge(base + 1, b);
+    this._detachHalfEdge(base + 2, c);
   }
 
   _rebuildIndexes() {
     this.vertexSet.clear();
-    this.neighborsByVertex.clear();
-    this.halfEdgeToFace.clear();
-    this._ensureFaceOppCapacity(this.faces.length * 3 + 3);
-    this.faceOpp.fill(-1, 0, this.faces.length * 3);
-
-    for (let fIdx = 0; fIdx < this.faces.length; fIdx++) {
+    this._ensureVertCapacity(Math.max(4, this.maxVertexId + 1));
+    this.vertOutCount.fill(0, 0, Math.min(this._vertCap, this.maxVertexId + 2));
+    this.heTwin.fill(-1, 0, this._faceCount * 3);
+    for (let fIdx = 0; fIdx < this._faceCount; fIdx++) {
       this._attachFace(fIdx);
     }
   }
 
-  _ensureVertex(v) {
-    if (!this.vertexSet.has(v)) {
-      this.vertexSet.add(v);
-      this.neighborsByVertex.set(v, new Set());
-      if (v > this.maxVertexId) this.maxVertexId = v;
+  findHalfEdge(u, v) {
+    if (u < 0 || u >= this._vertCap) return -1;
+    const cnt = this.vertOutCount[u];
+    if (cnt === 0) return -1;
+    const uBase = u * this._outStride;
+    const hv = this.heVert;
+    for (let i = 0; i < cnt; i++) {
+      const h = this.vertOutHe[uBase + i];
+      if (hv[heNext(h)] === v) return h;
     }
+    return -1;
   }
 
   get vertexCount() {
@@ -168,29 +292,49 @@ export class Hypergraph {
   }
 
   get faceCount() {
-    return this.faces.length;
+    return this._faceCount;
   }
 
   degree(v) {
-    return this.neighborsByVertex.get(v)?.size || 0;
+    return (v >= 0 && v < this._vertCap) ? this.vertOutCount[v] : 0;
   }
 
   getNeighbors(v) {
-    const set = this.neighborsByVertex.get(v);
-    return set ? [...set] : [];
+    if (v < 0 || v >= this._vertCap) return [];
+    const cnt = this.vertOutCount[v];
+    if (cnt === 0) return [];
+    const vBase = v * this._outStride;
+    const hv = this.heVert;
+    const out = new Array(cnt);
+    for (let i = 0; i < cnt; i++) {
+      out[i] = hv[heNext(this.vertOutHe[vBase + i])];
+    }
+    return out;
+  }
+
+  markVertexAndNeighbors(v, stampArray, stampValue) {
+    if (v < 0 || v >= this._vertCap) return;
+    stampArray[v] = stampValue;
+    const cnt = this.vertOutCount[v];
+    const vBase = v * this._outStride;
+    const hv = this.heVert;
+    for (let i = 0; i < cnt; i++) {
+      stampArray[hv[heNext(this.vertOutHe[vBase + i])]] = stampValue;
+    }
   }
 
   hasEdge(u, v) {
-    return this.neighborsByVertex.get(u)?.has(v) || false;
+    return this.findHalfEdge(u, v) >= 0;
   }
 
   getIncidentFaceIndices(v) {
-    const nbrs = this.neighborsByVertex.get(v);
-    if (!nbrs || nbrs.size === 0) return [];
-    const out = [];
-    for (const nb of nbrs) {
-      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(v, nb));
-      if (fIdx !== undefined) out.push(fIdx);
+    if (v < 0 || v >= this._vertCap) return [];
+    const cnt = this.vertOutCount[v];
+    if (cnt === 0) return [];
+    const vBase = v * this._outStride;
+    const out = new Array(cnt);
+    for (let i = 0; i < cnt; i++) {
+      out[i] = (this.vertOutHe[vBase + i] / 3) | 0;
     }
     out.sort((a, b) => a - b);
     return out;
@@ -198,26 +342,39 @@ export class Hypergraph {
 
   /**
    * Walks the half-edge fan around vertex `v` in true cyclic angular order
-   * such that consecutive pairs [v, ring[m], ring[(m+1)%d]] form outward triangles.
+   * directly via `heTwin[hePrev(h)]` without Map or Set lookups.
    */
   getOrderedRing(v) {
-    const nbrs = this.neighborsByVertex.get(v);
-    if (!nbrs || nbrs.size === 0) return [];
-    let start = Infinity;
-    for (const nb of nbrs) if (nb < start) start = nb;
-    const d = nbrs.size;
-    const ring = [];
-    let cur = start;
-    for (let step = 0; step < d; step++) {
-      ring.push(cur);
-      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(v, cur));
-      if (fIdx === undefined) break;
-      const f = this.faces[fIdx];
-      const next = f[0] === v ? f[2] : f[1] === v ? f[0] : f[1];
-      if (next === start) break;
-      cur = next;
+    if (v < 0 || v >= this._vertCap) return [];
+    const d = this.vertOutCount[v];
+    if (d === 0) return [];
+    const vBase = v * this._outStride;
+    const hv = this.heVert;
+    const ht = this.heTwin;
+
+    let start = 0x7fffffff;
+    let hStart = -1;
+    for (let i = 0; i < d; i++) {
+      const h = this.vertOutHe[vBase + i];
+      const nb = hv[heNext(h)];
+      if (nb < start) {
+        start = nb;
+        hStart = h;
+      }
     }
-    return ring.length === d ? ring : [...nbrs];
+
+    const ring = [];
+    let h = hStart;
+    for (let step = 0; step < d; step++) {
+      const cur = hv[heNext(h)];
+      ring.push(cur);
+      const prev = hePrev(h);
+      const nextVert = hv[prev];
+      if (nextVert === start) break;
+      h = ht[prev];
+      if (h < 0) break;
+    }
+    return ring.length === d ? ring : this.getNeighbors(v);
   }
 
   /**
@@ -268,8 +425,7 @@ export class Hypergraph {
   /**
    * True 1 -> 2 vertex-local cytokinesis (ΔV = +1, ΔE = +3, ΔF = +2):
    * Splits `vertexId` along an oriented cleavage plane (ring[i], ring[j]) across its
-   * cyclic 1-ring into two adjacent daughter cells sharing edge (vertexId, w),
-   * naturally keeping vertex degrees balanced around 5-6 without multi-cell polling.
+   * cyclic 1-ring into two adjacent daughter cells sharing edge (vertexId, w).
    */
   applyVertexSplit(vertexId, selectorBias = 0.5) {
     if (vertexId === 0 || this.vertexCount + 1 > this.maxVertices) {
@@ -281,7 +437,7 @@ export class Hypergraph {
       return this._applyTipExtrude(vertexId, selectorBias);
     }
 
-    const span = d >> 1; // >= 2, partitions ring into balanced halves
+    const span = d >> 1;
     if (span + 2 > this.maxDegree || (d - span) + 2 > this.maxDegree) {
       return { applied: false, newVertices: [], parentPairs: [] };
     }
@@ -297,14 +453,13 @@ export class Hypergraph {
     if (!axes.length) return { applied: false, newVertices: [], parentPairs: [] };
 
     const pick = axes[Math.min(axes.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * axes.length))];
-    const { i, j, ri, rj } = pick;
+    const { i, ri, rj } = pick;
 
-    // Collect the d ordered face indices [vertexId, ring[m], ring[(m+1)%d]]
-    const ringFaces = new Array(d);
+    const ringFaces = new Int32Array(d);
     for (let m = 0; m < d; m++) {
-      const fIdx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, ring[m]));
-      if (fIdx === undefined) return { applied: false, newVertices: [], parentPairs: [] };
-      ringFaces[m] = fIdx;
+      const h = this.findHalfEdge(vertexId, ring[m]);
+      if (h < 0) return { applied: false, newVertices: [], parentPairs: [] };
+      ringFaces[m] = (h / 3) | 0;
     }
 
     const w = ++this.maxVertexId;
@@ -312,23 +467,22 @@ export class Hypergraph {
       this._detachFace(ringFaces[m]);
     }
 
-    // Arc from i -> j-1 stays on vertexId; complementary arc from j -> i-1 moves to w
     for (let step = 0; step < d; step++) {
       const m = (i + step) % d;
       const fIdx = ringFaces[m];
       const a = ring[m];
       const b = ring[(m + 1) % d];
-      this.faces[fIdx] = step < span ? [vertexId, a, b] : [w, a, b];
+      this._setFaceVertices(fIdx, step < span ? vertexId : w, a, b);
     }
 
-    const fNew1 = this.faces.length;
-    this.faces.push([vertexId, rj, w], [w, ri, vertexId]);
+    const fNew1 = this._pushFace(vertexId, rj, w);
+    const fNew2 = this._pushFace(w, ri, vertexId);
 
     for (let m = 0; m < d; m++) {
       this._attachFace(ringFaces[m]);
     }
     this._attachFace(fNew1);
-    this._attachFace(fNew1 + 1);
+    this._attachFace(fNew2);
     this.topologyRevision++;
 
     return {
@@ -341,27 +495,30 @@ export class Hypergraph {
 
   /**
    * Genome-driven 2 -> 2 T1 edge flip (ΔV = 0, ΔE = 0, ΔF = 0):
-   * Exchanges neighbors across an incident edge (vertexId, b) -> (c, d) for
-   * convergent extension and anisotropic shear relaxation without cell division.
+   * Exchanges neighbors across an incident edge (vertexId, b) -> (c, d).
    */
   applyEdgeFlip(vertexId, selectorBias = 0.5) {
     if (vertexId === 0 || this.degree(vertexId) < 4) {
       return { applied: false, newVertices: [] };
     }
     const ring = this.getOrderedRing(vertexId);
+    const hv = this.heVert;
+    const ht = this.heTwin;
     const candidates = [];
+
     for (let k = 0; k < ring.length; k++) {
       const b = ring[k];
       if (b === 0 || this.degree(b) < 4) continue;
-      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, b));
-      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(b, vertexId));
-      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
-      const f1 = this.faces[f1Idx];
-      const f2 = this.faces[f2Idx];
-      const c = f1[0] !== vertexId && f1[0] !== b ? f1[0] : f1[1] !== vertexId && f1[1] !== b ? f1[1] : f1[2];
-      const d = f2[0] !== vertexId && f2[0] !== b ? f2[0] : f2[1] !== vertexId && f2[1] !== b ? f2[1] : f2[2];
-      if (c === undefined || d === undefined || c === d) continue;
-      if (this.hasEdge(c, d)) continue;
+      const h1 = this.findHalfEdge(vertexId, b);
+      if (h1 < 0) continue;
+      const h2 = ht[h1];
+      if (h2 < 0) continue;
+      const f1Idx = (h1 / 3) | 0;
+      const f2Idx = (h2 / 3) | 0;
+      if (f1Idx === f2Idx) continue;
+      const c = hv[hePrev(h1)];
+      const d = hv[hePrev(h2)];
+      if (c === d || this.hasEdge(c, d)) continue;
       if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
       candidates.push({ b, c, d, f1Idx, f2Idx });
     }
@@ -371,8 +528,8 @@ export class Hypergraph {
     const { b, c, d, f1Idx, f2Idx } = pick;
     this._detachFace(f1Idx);
     this._detachFace(f2Idx);
-    this.faces[f1Idx] = [c, vertexId, d];
-    this.faces[f2Idx] = [d, b, c];
+    this._setFaceVertices(f1Idx, c, vertexId, d);
+    this._setFaceVertices(f2Idx, d, b, c);
     this._attachFace(f1Idx);
     this._attachFace(f2Idx);
     this.topologyRevision++;
@@ -394,31 +551,34 @@ export class Hypergraph {
     if (vertexId <= 3 || this.vertexCount <= 5) {
       return { applied: false, newVertices: [] };
     }
-    const nbrsV = this.neighborsByVertex.get(vertexId);
-    if (!nbrsV || nbrsV.size < 3) return { applied: false, newVertices: [] };
+    const degV = this.degree(vertexId);
+    if (degV < 3) return { applied: false, newVertices: [] };
 
     const ring = this.getOrderedRing(vertexId);
+    const hv = this.heVert;
+    const ht = this.heTwin;
     const candidates = [];
+
     for (let k = 0; k < ring.length; k++) {
       const u = ring[k];
       if (u === 0) continue;
-      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, u));
-      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(u, vertexId));
-      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
-      const f1 = this.faces[f1Idx];
-      const f2 = this.faces[f2Idx];
-      const c = f1[0] !== vertexId && f1[0] !== u ? f1[0] : f1[1] !== vertexId && f1[1] !== u ? f1[1] : f1[2];
-      const d = f2[0] !== vertexId && f2[0] !== u ? f2[0] : f2[1] !== vertexId && f2[1] !== u ? f2[1] : f2[2];
-      if (c === undefined || d === undefined || c === d) continue;
+      const h1 = this.findHalfEdge(vertexId, u);
+      if (h1 < 0) continue;
+      const h2 = ht[h1];
+      if (h2 < 0) continue;
+      const f1Idx = (h1 / 3) | 0;
+      const f2Idx = (h2 / 3) | 0;
+      if (f1Idx === f2Idx) continue;
+      const c = hv[hePrev(h1)];
+      const d = hv[hePrev(h2)];
+      if (c === d) continue;
       if (this.degree(c) - 1 < 3 || this.degree(d) - 1 < 3) continue;
-      if (this.degree(u) + nbrsV.size - 4 > this.maxDegree) continue;
+      if (this.degree(u) + degV - 4 > this.maxDegree) continue;
 
       // Strict PL-manifold link condition: common neighbors of (v, u) must be {c, d} only!
-      const nbrsU = this.neighborsByVertex.get(u);
-      if (!nbrsU) continue;
       let shared = 0;
-      for (const x of nbrsV) {
-        if (nbrsU.has(x)) shared++;
+      for (let m = 0; m < ring.length; m++) {
+        if (this.hasEdge(u, ring[m])) shared++;
       }
       if (shared !== 2) continue;
       candidates.push({ u, f1Idx, f2Idx });
@@ -429,34 +589,36 @@ export class Hypergraph {
     const { u, f1Idx, f2Idx } = pick;
 
     const incident = this.getIncidentFaceIndices(vertexId);
-    for (const idx of incident) {
-      this._detachFace(idx);
+    for (let k = 0; k < incident.length; k++) {
+      this._detachFace(incident[k]);
     }
-    for (const idx of incident) {
+    for (let k = 0; k < incident.length; k++) {
+      const idx = incident[k];
       if (idx === f1Idx || idx === f2Idx) continue;
-      const f = this.faces[idx];
-      this.faces[idx] = [
-        f[0] === vertexId ? u : f[0],
-        f[1] === vertexId ? u : f[1],
-        f[2] === vertexId ? u : f[2],
-      ];
+      const base = idx * 3;
+      const f0 = hv[base] === vertexId ? u : hv[base];
+      const f1 = hv[base + 1] === vertexId ? u : hv[base + 1];
+      const f2 = hv[base + 2] === vertexId ? u : hv[base + 2];
+      this._setFaceVertices(idx, f0, f1, f2);
       this._attachFace(idx);
     }
 
-    const hi = Math.max(f1Idx, f2Idx);
-    const lo = Math.min(f1Idx, f2Idx);
-    for (const delIdx of [hi, lo]) {
-      const lastIdx = this.faces.length - 1;
+    const hi = f1Idx > f2Idx ? f1Idx : f2Idx;
+    const lo = f1Idx > f2Idx ? f2Idx : f1Idx;
+    for (let pass = 0; pass < 2; pass++) {
+      const delIdx = pass === 0 ? hi : lo;
+      const lastIdx = this._faceCount - 1;
       if (delIdx !== lastIdx) {
         this._detachFace(lastIdx);
-        this.faces[delIdx] = this.faces[lastIdx];
+        const lb = lastIdx * 3;
+        this._setFaceVertices(delIdx, hv[lb], hv[lb + 1], hv[lb + 2]);
         this._attachFace(delIdx);
       }
-      this.faces.pop();
+      this._faceCount--;
     }
 
+    this.vertOutCount[vertexId] = 0;
     this.vertexSet.delete(vertexId);
-    this.neighborsByVertex.delete(vertexId);
     this.topologyRevision++;
 
     return {
@@ -474,24 +636,34 @@ export class Hypergraph {
     if (this.vertexCount + 3 > this.maxVertices) return null;
     let selected = -1;
     let best = -Infinity;
+    const hv = this.heVert;
     for (const index of this.getIncidentFaceIndices(vertexId)) {
-      const face = this.faces[index];
-      if (face.some(v => this.degree(v) + 2 > this.maxDegree)) continue;
-      const weight = face.reduce((sum,v) => sum + score(v), 0);
+      const b = index * 3;
+      const v0 = hv[b], v1 = hv[b + 1], v2 = hv[b + 2];
+      if (
+        this.degree(v0) + 2 > this.maxDegree
+        || this.degree(v1) + 2 > this.maxDegree
+        || this.degree(v2) + 2 > this.maxDegree
+      ) {
+        continue;
+      }
+      const weight = score(v0) + score(v1) + score(v2);
       if (weight > best) { best = weight; selected = index; }
     }
     if (selected < 0) return null;
-    const sources = this.faces[selected];
-    const newVertices = sources.map(() => ++this.maxVertexId);
+    const sb = selected * 3;
+    const sources = [hv[sb], hv[sb + 1], hv[sb + 2]];
+    const newVertices = [++this.maxVertexId, ++this.maxVertexId, ++this.maxVertexId];
     this._detachFace(selected);
-    this.faces[selected] = newVertices;
-    const baseIdx = this.faces.length;
-    for (let i=0; i<3; i++) {
-      const j = (i+1)%3;
-      this.faces.push([sources[i],sources[j],newVertices[j]], [sources[i],newVertices[j],newVertices[i]]);
+    this._setFaceVertices(selected, newVertices[0], newVertices[1], newVertices[2]);
+    const baseIdx = this._faceCount;
+    for (let i = 0; i < 3; i++) {
+      const j = (i + 1) % 3;
+      this._pushFace(sources[i], sources[j], newVertices[j]);
+      this._pushFace(sources[i], newVertices[j], newVertices[i]);
     }
     this._attachFace(selected);
-    for (let k = baseIdx; k < this.faces.length; k++) {
+    for (let k = baseIdx; k < this._faceCount; k++) {
       this._attachFace(k);
     }
     this.topologyRevision++;
@@ -502,37 +674,35 @@ export class Hypergraph {
     if (this.vertexCount + 1 > this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
     const candidates = [];
     const incident = this.getIncidentFaceIndices(vertexId);
+    const hv = this.heVert;
     for (let k = 0; k < incident.length; k++) {
       const i = incident[k];
-      const f = this.faces[i];
-      // Avoid subdividing root-anchor triangles directly touching fixed root 0 when upper faces exist
-      const touchesRoot = f[0] === 0 || f[1] === 0 || f[2] === 0;
-      if (
-        this.degree(f[0]) >= this.maxDegree
-        || this.degree(f[1]) >= this.maxDegree
-        || this.degree(f[2]) >= this.maxDegree
-      ) {
+      const base = i * 3;
+      const f0 = hv[base], f1 = hv[base + 1], f2 = hv[base + 2];
+      const touchesRoot = f0 === 0 || f1 === 0 || f2 === 0;
+      const d0 = this.degree(f0), d1 = this.degree(f1), d2 = this.degree(f2);
+      if (d0 >= this.maxDegree || d1 >= this.maxDegree || d2 >= this.maxDegree) {
         continue;
       }
-      const valenceSum = this.degree(f[0]) + this.degree(f[1]) + this.degree(f[2]);
-      candidates.push({ idx: i, score: (touchesRoot ? -5 : 5) - valenceSum * 0.3 });
+      candidates.push({ idx: i, score: (touchesRoot ? -5 : 5) - (d0 + d1 + d2) * 0.3 });
     }
 
     if (!candidates.length) return { applied: false, newVertices: [], parentPairs: [] };
     candidates.sort((x, y) => y.score - x.score);
     const pickIdx = Math.min(candidates.length - 1, Math.floor(Math.max(0, Math.min(0.999999, selectorBias)) * candidates.length));
     const targetIdx = candidates[pickIdx].idx;
-    const [a, b, c] = this.faces[targetIdx];
+    const tb = targetIdx * 3;
+    const a = hv[tb], b = hv[tb + 1], c = hv[tb + 2];
     const w = ++this.maxVertexId;
 
     // Replace [a, b, c] with [a, b, w], [b, c, w], [c, a, w]
     this._detachFace(targetIdx);
-    this.faces[targetIdx] = [a, b, w];
-    const f2Idx = this.faces.length;
-    this.faces.push([b, c, w], [c, a, w]);
+    this._setFaceVertices(targetIdx, a, b, w);
+    const f2Idx = this._pushFace(b, c, w);
+    const f3Idx = this._pushFace(c, a, w);
     this._attachFace(targetIdx);
     this._attachFace(f2Idx);
-    this._attachFace(f2Idx + 1);
+    this._attachFace(f3Idx);
     this._regularizeAround(w);
     this.topologyRevision++;
 
@@ -546,24 +716,33 @@ export class Hypergraph {
 
   _applyRidgeSplit(vertexId, selectorBias) {
     if (this.vertexCount + 1 > this.maxVertices) return { applied: false, newVertices: [], parentPairs: [] };
-    const nbrSet = this.neighborsByVertex.get(vertexId);
-    if (!nbrSet || nbrSet.size === 0) return { applied: false, newVertices: [], parentPairs: [] };
+    if (vertexId < 0 || vertexId >= this._vertCap) return { applied: false, newVertices: [], parentPairs: [] };
+    const cnt = this.vertOutCount[vertexId];
+    if (cnt === 0) return { applied: false, newVertices: [], parentPairs: [] };
+
+    const vBase = vertexId * this._outStride;
+    const hv = this.heVert;
+    const ht = this.heTwin;
     const candidates = [];
 
-    for (const nb of nbrSet) {
+    for (let i = 0; i < cnt; i++) {
+      const h1 = this.vertOutHe[vBase + i];
+      const nb = hv[heNext(h1)];
       if (vertexId === 0 && nb === 0) continue;
-      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(vertexId, nb));
-      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(nb, vertexId));
-      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
-      const f1 = this.faces[f1Idx];
-      const f2 = this.faces[f2Idx];
-      const c = f1[0] !== vertexId && f1[0] !== nb ? f1[0] : f1[1] !== vertexId && f1[1] !== nb ? f1[1] : f1[2];
-      const d = f2[0] !== vertexId && f2[0] !== nb ? f2[0] : f2[1] !== vertexId && f2[1] !== nb ? f2[1] : f2[2];
-      if (c === undefined || d === undefined || c === d) continue;
-      if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
+      const h2 = ht[h1];
+      if (h2 < 0) continue;
+      const f1Idx = (h1 / 3) | 0;
+      const f2Idx = (h2 / 3) | 0;
+      if (f1Idx === f2Idx) continue;
+      const c = hv[hePrev(h1)];
+      const d = hv[hePrev(h2)];
+      if (c === d) continue;
+      const dc = this.degree(c);
+      const dd = this.degree(d);
+      if (dc >= this.maxDegree || dd >= this.maxDegree) continue;
 
       const touchesRoot = vertexId === 0 || nb === 0;
-      const score = (touchesRoot ? -4 : 4) + (this.degree(vertexId) + this.degree(nb)) * 0.4 - (this.degree(c) + this.degree(d)) * 0.25;
+      const score = (touchesRoot ? -4 : 4) + (cnt + this.degree(nb)) * 0.4 - (dc + dd) * 0.25;
       candidates.push({ a: vertexId, b: nb, c, d, f1Idx, f2Idx, score });
     }
 
@@ -573,17 +752,16 @@ export class Hypergraph {
     const { a, b, c, d, f1Idx, f2Idx } = candidates[pickIdx];
     const w = ++this.maxVertexId;
 
-    // f1 had half-edge a -> b (so oriented [a, b, c]); f2 had half-edge b -> a (so oriented [b, a, d])
     this._detachFace(f1Idx);
     this._detachFace(f2Idx);
-    this.faces[f1Idx] = [a, w, c];
-    this.faces[f2Idx] = [b, w, d];
-    const f3Idx = this.faces.length;
-    this.faces.push([w, b, c], [w, a, d]);
+    this._setFaceVertices(f1Idx, a, w, c);
+    this._setFaceVertices(f2Idx, b, w, d);
+    const f3Idx = this._pushFace(w, b, c);
+    const f4Idx = this._pushFace(w, a, d);
     this._attachFace(f1Idx);
     this._attachFace(f2Idx);
     this._attachFace(f3Idx);
-    this._attachFace(f3Idx + 1);
+    this._attachFace(f4Idx);
     this.topologyRevision++;
 
     return {
@@ -594,10 +772,6 @@ export class Hypergraph {
     };
   }
 
-  /**
-   * Flared corolla fan: splits up to 2 non-overlapping faces around a crown vertex in one bloom pulse,
-   * creating symmetric multi-petal star whorls without violating degree caps.
-   */
   _applyPetalFan(vertexId, selectorBias) {
     if (vertexId === 0 || this.vertexCount + 1 > this.maxVertices) {
       return { applied: false, newVertices: [], parentPairs: [] };
@@ -625,35 +799,37 @@ export class Hypergraph {
     };
   }
 
-  /**
-   * Optional valence-regularizing diagonal edge flip around newly subdivided neighborhoods.
-   * Strictly preserves Euler characteristic, manifoldness, and outward orientation.
-   */
   _regularizeAround(centerVertex) {
     const nbrs = this.getOrderedRing(centerVertex);
+    const hv = this.heVert;
+    const ht = this.heTwin;
     for (let i = 0; i < nbrs.length; i++) {
       const a = nbrs[i];
       const b = nbrs[(i + 1) % nbrs.length];
-      if (!this.hasEdge(a, b)) continue;
       if (a === 0 || b === 0) continue;
-      if (this.degree(a) <= 4 || this.degree(b) <= 4) continue;
+      const da = this.degree(a);
+      const db = this.degree(b);
+      if (da <= 4 || db <= 4) continue;
 
-      const f1Idx = this.halfEdgeToFace.get(directedEdgeKey(a, b));
-      const f2Idx = this.halfEdgeToFace.get(directedEdgeKey(b, a));
-      if (f1Idx === undefined || f2Idx === undefined || f1Idx === f2Idx) continue;
-      const f1 = this.faces[f1Idx];
-      const f2 = this.faces[f2Idx];
-      const c = f1[0] !== a && f1[0] !== b ? f1[0] : f1[1] !== a && f1[1] !== b ? f1[1] : f1[2];
-      const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
-      if (c === undefined || d === undefined || c === d) continue;
-      if (this.hasEdge(c, d)) continue; // Crucial: never create duplicate edge!
-      if (this.degree(c) >= this.maxDegree || this.degree(d) >= this.maxDegree) continue;
+      const h1 = this.findHalfEdge(a, b);
+      if (h1 < 0) continue;
+      const h2 = ht[h1];
+      if (h2 < 0) continue;
+      const f1Idx = (h1 / 3) | 0;
+      const f2Idx = (h2 / 3) | 0;
+      if (f1Idx === f2Idx) continue;
+      const c = hv[hePrev(h1)];
+      const d = hv[hePrev(h2)];
+      if (c === d || this.hasEdge(c, d)) continue;
+      const dc = this.degree(c);
+      const dd = this.degree(d);
+      if (dc >= this.maxDegree || dd >= this.maxDegree) continue;
 
-      if (this.degree(a) + this.degree(b) > this.degree(c) + this.degree(d) + 3) {
+      if (da + db > dc + dd + 3) {
         this._detachFace(f1Idx);
         this._detachFace(f2Idx);
-        this.faces[f1Idx] = [c, a, d];
-        this.faces[f2Idx] = [d, b, c];
+        this._setFaceVertices(f1Idx, c, a, d);
+        this._setFaceVertices(f2Idx, d, b, c);
         this._attachFace(f1Idx);
         this._attachFace(f2Idx);
         return true;
@@ -664,8 +840,8 @@ export class Hypergraph {
 
   /**
    * Revision-cached flat undirected edge table `[u0, v0, u1, v1, ...]` (`u < v`),
-   * per-vertex `degrees`, and CSR adjacency built directly from `faces` + `faceOpp`
-   * without Map/Set iteration.
+   * per-vertex `degrees`, and CSR adjacency built directly from `heVert` + `heTwin`
+   * without materializing `[a, b, c]` triangle arrays or Maps/Sets.
    */
   getUndirectedEdgeTable() {
     if (this._cachedEdgeTableRev === this.topologyRevision) {
@@ -680,7 +856,7 @@ export class Hypergraph {
     } else {
       this._cachedDegrees.fill(0, 0, maxV);
     }
-    const fCount = this.faces.length;
+    const fCount = this._faceCount;
     const maxEdges = Math.max(16, fCount * 3);
     if (this._cachedEdgePairs.length < maxEdges * 2) {
       this._cachedEdgePairs = new Int32Array(Math.max(128, maxEdges * 2));
@@ -688,24 +864,23 @@ export class Hypergraph {
     }
     const degrees = this._cachedDegrees;
     const pairs = this._cachedEdgePairs;
-    const faces = this.faces;
-    const faceOpp = this.faceOpp;
+    const hv = this.heVert;
+    const ht = this.heTwin;
     let k = 0;
     for (let fIdx = 0; fIdx < fCount; fIdx++) {
-      const f = faces[fIdx];
-      const v0 = f[0], v1 = f[1], v2 = f[2];
       const base = fIdx * 3;
-      if (v0 < v1 || faceOpp[base] < 0) {
+      const v0 = hv[base], v1 = hv[base + 1], v2 = hv[base + 2];
+      if (v0 < v1 || ht[base] < 0) {
         const lo = v0 < v1 ? v0 : v1, hi = v0 < v1 ? v1 : v0;
         pairs[k++] = lo; pairs[k++] = hi;
         degrees[lo]++; degrees[hi]++;
       }
-      if (v1 < v2 || faceOpp[base + 1] < 0) {
+      if (v1 < v2 || ht[base + 1] < 0) {
         const lo = v1 < v2 ? v1 : v2, hi = v1 < v2 ? v2 : v1;
         pairs[k++] = lo; pairs[k++] = hi;
         degrees[lo]++; degrees[hi]++;
       }
-      if (v2 < v0 || faceOpp[base + 2] < 0) {
+      if (v2 < v0 || ht[base + 2] < 0) {
         const lo = v2 < v0 ? v2 : v0, hi = v2 < v0 ? v0 : v2;
         pairs[k++] = lo; pairs[k++] = hi;
         degrees[lo]++; degrees[hi]++;
@@ -780,9 +955,6 @@ export class Hypergraph {
     return arr;
   }
 
-  /**
-   * Computes unweighted BFS topological hop distances from root vertex 0 as a Map.
-   */
   computeRootDistances() {
     if (this._cachedRootDistances && this._cachedRootDistRev === this.topologyRevision) {
       return this._cachedRootDistances;
@@ -798,27 +970,28 @@ export class Hypergraph {
     return dist;
   }
 
-  /**
-   * Extracts unique undirected edge pairs and hinge quads for the XPBD solver.
-   */
   extractConstraintTopology() {
     const edges = [];
     const hinges = [];
+    const hv = this.heVert;
+    const ht = this.heTwin;
+    const fCount = this._faceCount;
 
-    for (let f1Idx = 0; f1Idx < this.faces.length; f1Idx++) {
-      const f1 = this.faces[f1Idx];
+    for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+      const base = f1Idx * 3;
+      const v0 = hv[base], v1 = hv[base + 1], v2 = hv[base + 2];
       for (let k = 0; k < 3; k++) {
-        const a = f1[k];
-        const b = f1[(k + 1) % 3];
-        const oppIdx = this.halfEdgeToFace.get(directedEdgeKey(b, a));
-        if (a > b && oppIdx !== undefined) continue;
+        const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+        const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+        const twin = ht[base + k];
+        if (a > b && twin >= 0) continue;
         edges.push([a, b]);
-        if (oppIdx !== undefined && oppIdx !== f1Idx) {
-          const c = f1[(k + 2) % 3];
-          const f2 = this.faces[oppIdx];
-          const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
-          if (c !== d) {
-            hinges.push([a, b, c, d]);
+        if (twin >= 0) {
+          const oppIdx = (twin / 3) | 0;
+          if (oppIdx !== f1Idx) {
+            const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+            const d = hv[hePrev(twin)];
+            if (c !== d) hinges.push([a, b, c, d]);
           }
         }
       }
@@ -826,31 +999,36 @@ export class Hypergraph {
     return { edges, hinges };
   }
 
-  /**
-   * Verifies closed orientable 2-manifold invariants for diagnostics and tests.
-   */
   validateManifold() {
     const V = this.vertexCount;
-    const F = this.faces.length;
+    const F = this._faceCount;
+    const hv = this.heVert;
+    const ht = this.heTwin;
     const undirectedCounts = new Map();
 
-    for (const [a, b, c] of this.faces) {
+    for (let f = 0; f < F; f++) {
+      const base = f * 3;
+      const a = hv[base], b = hv[base + 1], c = hv[base + 2];
       if (a === b || b === c || c === a) {
         return { valid: false, reason: 'degenerate-face' };
       }
-      for (const [u, v] of [[a, b], [b, c], [c, a]]) {
-        const opp = this.halfEdgeToFace.get(directedEdgeKey(v, u));
-        if (opp === undefined) {
+      for (let k = 0; k < 3; k++) {
+        const u = k === 0 ? a : k === 1 ? b : c;
+        const v = k === 0 ? b : k === 1 ? c : a;
+        const twin = ht[base + k];
+        if (twin < 0 || hv[twin] !== v || hv[heNext(twin)] !== u) {
           return { valid: false, reason: `open-half-edge:${u}>${v}` };
         }
-        const uKey = undirectedEdgeKey(u, v);
+        const uKey = u < v ? u * 65536 + v : v * 65536 + u;
         undirectedCounts.set(uKey, (undirectedCounts.get(uKey) || 0) + 1);
       }
     }
 
     for (const [uKey, count] of undirectedCounts.entries()) {
       if (count !== 2) {
-        return { valid: false, reason: `non-manifold-edge:${uKey}:${count}` };
+        const u = (uKey / 65536) | 0;
+        const v = uKey & 65535;
+        return { valid: false, reason: `non-manifold-edge:${u}:${v}:${count}` };
       }
     }
 
@@ -869,20 +1047,26 @@ export class Hypergraph {
   }
 
   serialize() {
+    const fCount = this._faceCount;
+    const hv = this.heVert;
+    const faces = new Array(fCount);
+    for (let f = 0; f < fCount; f++) {
+      const b = f * 3;
+      faces[f] = [hv[b], hv[b + 1], hv[b + 2]];
+    }
     return {
       maxVertexId: this.maxVertexId,
       rootFrameVertexIds: [...this.rootFrameVertexIds],
-      faces: this.faces.map((f) => [f[0], f[1], f[2]]),
+      faces,
     };
   }
 
   static deserialize(data) {
     const hg = new Hypergraph();
     if (Array.isArray(data?.faces) && data.faces.length >= 4) {
-      hg.faces = data.faces.map((f) => [Number(f[0]) || 0, Number(f[1]) || 0, Number(f[2]) || 0]);
       hg.maxVertexId = Math.max(3, Number(data.maxVertexId) || 3);
       hg.rootFrameVertexIds = Array.isArray(data.rootFrameVertexIds) ? [...data.rootFrameVertexIds] : [0, 1, 2, 3];
-      hg._rebuildIndexes();
+      hg.faces = data.faces;
       hg.topologyRevision++;
     }
     return hg;

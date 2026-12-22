@@ -16,6 +16,7 @@ export const OPCODE_TABLE = Object.freeze([
 ]);
 
 const NUC_TO_BITS = Object.freeze({ A: 0, T: 1, C: 2, G: 3 });
+const HEX_NIBBLE_CHAR = '0123456789abcdef';
 const REACTION_MODES = Object.freeze(['none', 'condense', 'cyclize', 'exchange', 'cleave']);
 const REWRITE_FAMILIES = Object.freeze(['none', 'vertex-split', 'ridge-split', 'tip-extrude', 'edge-flip', 'collapse']);
 
@@ -23,6 +24,31 @@ let _nextEnzymeCompactId = 4;
 const _cisHeaderCache = new Map();
 const _compiledTemplateCache = new Map();
 const MAX_TEMPLATE_CACHE = 4096;
+
+function instantiateContractFromTemplate(tpl, geneIndex) {
+  return {
+    index: geneIndex,
+    cisLength: tpl.cisLength,
+    opcodes: tpl.opcodes,
+    codingOpcodes: tpl.codingOpcodes,
+    promoter: tpl.promoter,
+    repressor: tpl.repressor,
+    receptor: tpl.receptor,
+    catalystBias: tpl.catalystBias,
+    enzyme: tpl.enzyme,
+    sharpness: tpl.sharpness,
+    sharpnessHalfSteps: tpl.sharpnessHalfSteps,
+    threshold: tpl.threshold,
+    thresholdPower: tpl.thresholdPower,
+    _affCache: tpl._affCache,
+  };
+}
+
+function opcodesNibbleKey(ops) {
+  let key = '';
+  for (let i = 0; i < ops.length; i++) key += HEX_NIBBLE_CHAR[ops[i] & 15];
+  return key;
+}
 
 // Hardware-exact power for half-integer exponents 1.5..4.0 (halfSteps = 3..8), avoiding slow libm Math.pow.
 function powHalfSteps(x, halfSteps) {
@@ -63,43 +89,49 @@ export function codeToOpcode(code) {
 }
 
 /**
- * Precompiles a nucleotide sequence into zero-alloc typed arrays:
+ * Precompiles a binary 4-bit opcode sequence (or legacy nucleotide string) into zero-alloc typed arrays:
  * - promoter (Float32Array(8)): cis-regulatory affinity profile over the 8 cell state channels
  * - repressor (Float32Array(8)): inhibitory profile
  * - opcodes (Uint8Array): executable register-VM bytecode
  */
 export function compileGeneContract(gene, geneIndex = 0) {
-  const raw = String(gene?.sequence || 'AAATTAAC');
-  const cachedTemplate = _compiledTemplateCache.get(raw);
+  if (gene && typeof gene === 'object' && gene._template) {
+    return instantiateContractFromTemplate(gene._template, geneIndex);
+  }
+
+  let opcodes;
+  if (gene instanceof Uint8Array || gene?.opcodes instanceof Uint8Array) {
+    const src = gene instanceof Uint8Array ? gene : gene.opcodes;
+    if (src.length >= 2) {
+      opcodes = new Uint8Array(src.length);
+      for (let i = 0; i < src.length; i++) opcodes[i] = src[i] & 15;
+    } else if (src.length === 1) {
+      opcodes = Uint8Array.from([src[0] & 15, 0]);
+    } else {
+      opcodes = Uint8Array.from([0, 1, 4, 2]); // 'AAATTAAC'
+    }
+  } else {
+    const raw = String(gene?.sequence ?? gene ?? 'AAATTAAC');
+    const cleanLength = Math.max(4, raw.length - (raw.length % 2));
+    const count = cleanLength >> 1;
+    opcodes = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      const a = NUC_TO_BITS[raw[i * 2]] ?? 0;
+      const b = NUC_TO_BITS[raw[i * 2 + 1]] ?? 0;
+      opcodes[i] = ((a << 2) | b) & 15;
+    }
+  }
+
+  const cacheKey = opcodesNibbleKey(opcodes);
+  const cachedTemplate = _compiledTemplateCache.get(cacheKey);
   if (cachedTemplate !== undefined) {
-    return {
-      index: geneIndex,
-      cisLength: cachedTemplate.cisLength,
-      opcodes: cachedTemplate.opcodes,
-      codingOpcodes: cachedTemplate.codingOpcodes,
-      promoter: cachedTemplate.promoter,
-      repressor: cachedTemplate.repressor,
-      receptor: cachedTemplate.receptor,
-      catalystBias: cachedTemplate.catalystBias,
-      enzyme: cachedTemplate.enzyme,
-      sharpness: cachedTemplate.sharpness,
-      sharpnessHalfSteps: cachedTemplate.sharpnessHalfSteps,
-      threshold: cachedTemplate.threshold,
-      thresholdPower: cachedTemplate.thresholdPower,
-      _affCache: cachedTemplate._affCache,
-    };
+    if (gene && typeof gene === 'object' && '_template' in gene) {
+      gene._template = cachedTemplate;
+    }
+    return instantiateContractFromTemplate(cachedTemplate, geneIndex);
   }
 
-  const cleanLength = Math.max(4, raw.length - (raw.length % 2));
-  const count = cleanLength >> 1;
-  const opcodes = new Uint8Array(count);
-
-  for (let i = 0; i < count; i++) {
-    const a = NUC_TO_BITS[raw[i * 2]] ?? 0;
-    const b = NUC_TO_BITS[raw[i * 2 + 1]] ?? 0;
-    opcodes[i] = ((a << 2) | b) & 15;
-  }
-
+  const count = opcodes.length;
   // Partition sequence into a non-coding cis-regulatory + active-site header
   // and an independent executable coding region so regulatory/binding mutations
   // and VM instruction mutations evolve orthogonally.
@@ -109,13 +141,13 @@ export function compileGeneContract(gene, geneIndex = 0) {
 
   // Intern cis-regulatory & enzymatic active-site descriptors across identical cis headers
   // so unmutated or homologous genes share transitionCache & receptor affinity entries collision-free.
-  let cisSignature = '';
+  let cisSignature;
   if (cisSpan <= 6) {
     let packed = cisSpan;
     for (let i = 0; i < cisSpan; i++) packed = (packed << 4) | opcodes[i];
     cisSignature = packed;
   } else {
-    cisSignature = raw.slice(0, cisSpan * 2);
+    cisSignature = cacheKey.slice(0, cisSpan);
   }
 
   let cisBundle = _cisHeaderCache.get(cisSignature);
@@ -216,7 +248,10 @@ export function compileGeneContract(gene, geneIndex = 0) {
     const oldest = _compiledTemplateCache.keys().next().value;
     _compiledTemplateCache.delete(oldest);
   }
-  _compiledTemplateCache.set(raw, contract);
+  _compiledTemplateCache.set(cacheKey, contract);
+  if (gene && typeof gene === 'object' && '_template' in gene) {
+    gene._template = contract;
+  }
   return contract;
 }
 

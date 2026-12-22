@@ -644,10 +644,14 @@ export class PhysicsXPBD {
   _seedFromRing(v, hypergraph) {
     const ring = [];
     let cx = 0, cy = 0, cz = 0, k = 0;
+    const hv = hypergraph.heVert;
     for (const fi of hypergraph.getIncidentFaceIndices(v)) {
-      const f = hypergraph.faces[fi];
-      const at = f.indexOf(v);
-      const p = f[(at + 1) % 3], q = f[(at + 2) % 3];
+      const b = fi * 3;
+      const f0 = hv ? hv[b] : hypergraph.faces[fi][0];
+      const f1 = hv ? hv[b + 1] : hypergraph.faces[fi][1];
+      const f2 = hv ? hv[b + 2] : hypergraph.faces[fi][2];
+      const p = f0 === v ? f1 : f1 === v ? f2 : f0;
+      const q = f0 === v ? f2 : f1 === v ? f0 : f1;
       if (!this.hasVertex(p) || !this.hasVertex(q)) continue;
       ring.push([this._idToIdx[p], this._idToIdx[q]]);
     }
@@ -842,10 +846,10 @@ export class PhysicsXPBD {
 
     const topologyChanged = this._syncedRevision !== hypergraph.topologyRevision;
     if (topologyChanged) {
-      const faces = hypergraph.faces;
-      const fCount = faces.length;
-      const faceOpp = hypergraph.faceOpp;
-      const halfEdges = hypergraph.halfEdgeToFace;
+      const heVert = hypergraph.heVert;
+      const heTwin = hypergraph.heTwin;
+      const faces = heVert ? null : hypergraph.faces;
+      const fCount = heVert ? hypergraph.faceCount : faces.length;
       const maxEdges = fCount * 3;
       if (this.edgeA.length < maxEdges) {
         let cap = Math.max(64, this.edgeA.length || 64);
@@ -895,48 +899,82 @@ export class PhysicsXPBD {
 
       const idToIdx = this._idToIdx;
       const faceIndices = this.faceIndices;
-      const hasFaceOpp = faceOpp && faceOpp.length >= fCount * 3;
-      for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
-        const f1 = faces[f1Idx];
-        const v0 = f1[0];
-        const v1 = f1[1];
-        const v2 = f1[2];
-        const i0 = idToIdx[v0];
-        const i1 = idToIdx[v1];
-        const i2 = idToIdx[v2];
-        const fBase = f1Idx * 3;
-        faceIndices[fBase] = i0;
-        faceIndices[fBase + 1] = i1;
-        faceIndices[fBase + 2] = i2;
+      if (heVert && heTwin) {
+        for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+          const fBase = f1Idx * 3;
+          const v0 = heVert[fBase];
+          const v1 = heVert[fBase + 1];
+          const v2 = heVert[fBase + 2];
+          const i0 = idToIdx[v0];
+          const i1 = idToIdx[v1];
+          const i2 = idToIdx[v2];
+          faceIndices[fBase] = i0;
+          faceIndices[fBase + 1] = i1;
+          faceIndices[fBase + 2] = i2;
 
-        for (let k = 0; k < 3; k++) {
-          const a = k === 0 ? v0 : k === 1 ? v1 : v2;
-          const b = k === 0 ? v1 : k === 1 ? v2 : v0;
-          let oppIdx;
-          if (hasFaceOpp) {
-            oppIdx = faceOpp[fBase + k];
-          } else {
-            const m = halfEdges.get(b * 65536 + a);
-            oppIdx = m === undefined ? -1 : m;
+          for (let k = 0; k < 3; k++) {
+            const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+            const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+            const twin = heTwin[fBase + k];
+            if (a > b && twin >= 0) continue;
+            const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
+            const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
+            const edgeIdx = eCount++;
+            tmpEA[edgeIdx] = ia;
+            tmpEB[edgeIdx] = ib;
+            if (twin >= 0) {
+              const oppIdx = (twin / 3) | 0;
+              if (oppIdx !== f1Idx) {
+                const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
+                const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+                const prevTwin = twin % 3 === 0 ? twin + 2 : twin - 1;
+                const d = heVert[prevTwin];
+                if (c !== d) {
+                  tmpHA[hCount] = ia;
+                  tmpHB[hCount] = ib;
+                  tmpHC[hCount] = ic;
+                  tmpHD[hCount] = idToIdx[d];
+                  tmpHE0[hCount] = edgeIdx;
+                  hCount++;
+                }
+              }
+            }
           }
-          if (a > b && oppIdx >= 0) continue;
-          const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
-          const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
-          const edgeIdx = eCount++;
-          tmpEA[edgeIdx] = ia;
-          tmpEB[edgeIdx] = ib;
-          if (oppIdx >= 0 && oppIdx !== f1Idx) {
-            const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
-            const c = k === 0 ? v2 : k === 1 ? v0 : v1;
-            const f2 = faces[oppIdx];
-            const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
-            if (c !== d) {
-              tmpHA[hCount] = ia;
-              tmpHB[hCount] = ib;
-              tmpHC[hCount] = ic;
-              tmpHD[hCount] = idToIdx[d];
-              tmpHE0[hCount] = edgeIdx;
-              hCount++;
+        }
+      } else {
+        const halfEdges = hypergraph.halfEdgeToFace;
+        for (let f1Idx = 0; f1Idx < fCount; f1Idx++) {
+          const f1 = faces[f1Idx];
+          const v0 = f1[0], v1 = f1[1], v2 = f1[2];
+          const i0 = idToIdx[v0], i1 = idToIdx[v1], i2 = idToIdx[v2];
+          const fBase = f1Idx * 3;
+          faceIndices[fBase] = i0;
+          faceIndices[fBase + 1] = i1;
+          faceIndices[fBase + 2] = i2;
+          for (let k = 0; k < 3; k++) {
+            const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+            const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+            const m = halfEdges.get(b * 65536 + a);
+            const oppIdx = m === undefined ? -1 : m;
+            if (a > b && oppIdx >= 0) continue;
+            const ia = k === 0 ? i0 : k === 1 ? i1 : i2;
+            const ib = k === 0 ? i1 : k === 1 ? i2 : i0;
+            const edgeIdx = eCount++;
+            tmpEA[edgeIdx] = ia;
+            tmpEB[edgeIdx] = ib;
+            if (oppIdx >= 0 && oppIdx !== f1Idx) {
+              const ic = k === 0 ? i2 : k === 1 ? i0 : i1;
+              const c = k === 0 ? v2 : k === 1 ? v0 : v1;
+              const f2 = faces[oppIdx];
+              const d = f2[0] !== a && f2[0] !== b ? f2[0] : f2[1] !== a && f2[1] !== b ? f2[1] : f2[2];
+              if (c !== d) {
+                tmpHA[hCount] = ia;
+                tmpHB[hCount] = ib;
+                tmpHC[hCount] = ic;
+                tmpHD[hCount] = idToIdx[d];
+                tmpHE0[hCount] = edgeIdx;
+                hCount++;
+              }
             }
           }
         }

@@ -12,7 +12,7 @@ import {
 } from '../../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../../src/flower/determinism.js';
 import { createEmptyIntent, evaluatePromoterContract, GeneVM } from '../../src/flower/genevm.js';
-import { Genotype, isCanonicalGenotypeHex } from '../../src/flower/genotype.js';
+import { Gene, Genotype, isCanonicalGenotypeHex } from '../../src/flower/genotype.js';
 
 function atomBag(chemicals: Chemical[]) {
   const counts: Record<string, number> = {};
@@ -343,4 +343,36 @@ it('separates non-coding cis/active-site headers from coding opcodes and support
   expect(isomer.products).toHaveLength(1);
   expect(isomer.products[0].getStructuralKey()).not.toBe(branched.getStructuralKey());
   expect(atomBag(isomer.products)).toEqual(atomBag([branched]));
+});
+
+it('executes native binary Gene nibbles without string materialization and backs Cell inventories with typed slots', () => {
+  // Odd (5 opcodes) and even (8 opcodes) nibble genes round-trip through canonical hg01 without string parsing
+  const oddOps = Uint8Array.from([0b0001, 0b1011, 0b1100, 0b0110, 0b1111]); // AT, CG, GA, TC, GG
+  const evenOps = Uint8Array.from([0, 3, 5, 8, 10, 12, 14, 15]);
+  const gOdd = Gene.fromOpcodes(oddOps);
+  const gEven = Gene.fromOpcodes(evenOps);
+  const gt = new Genotype([gOdd, gEven]);
+  expect((gt.genes[0] as any)._sequence).toBeNull();
+  const hex = gt.toHexString();
+  expect(isCanonicalGenotypeHex(hex)).toBe(true);
+  // Encoding + compiling contracts must never force lazy ATCG string allocation
+  gt.getCompiledContracts();
+  expect((gt.genes[0] as any)._sequence).toBeNull();
+  const decoded = Genotype.fromHexString(hex);
+  expect(Array.from(decoded.genes[0].opcodes)).toEqual(Array.from(oddOps));
+  expect(Array.from(decoded.genes[1].opcodes)).toEqual(Array.from(evenOps));
+  expect(decoded.genes[0].sequence).toBe('ATCGGATCGG');
+
+  // Cell typed-array chemical slots expose a live Map-compatible facade
+  const cell = new Cell(7);
+  const m1 = ChemicalRegistry.register(new Chemical({ nodes: [{ type: 261 }, { type: 289 }], edges: [[0, 1, 1]] }));
+  const m2 = ChemicalRegistry.register(new Chemical({ nodes: [{ type: 310 }, { type: 333 }, { type: 277 }], edges: [[0, 1, 1], [1, 2, 1]] }));
+  expect(cell.storeChemical(m1, 1.5)).toBeCloseTo(1.5, 6);
+  expect(cell.storeChemical(m2, 0.75)).toBeCloseTo(0.75, 6);
+  expect((cell as any)._chemCount).toBe(2);
+  expect((cell as any)._chemicalsFacade).toBeNull();
+  expect(cell.chemicals.size).toBe(2);
+  expect(cell.chemicals.get(m1.getStructuralKey())?.amount).toBeCloseTo(1.5, 6);
+  expect(cell.chemicals.delete(m1.getStructuralKey())).toBe(true);
+  expect(cell.chemicals.size).toBe(1);
 });

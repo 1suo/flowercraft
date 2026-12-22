@@ -58,6 +58,8 @@ export class Flower {
     this._vColScratch = new Float32Array(0);
     this._energySnap = new Float32Array(0);
     this._energyDelta = new Float32Array(0);
+    this._usedStamp = new Uint32Array(0);
+    this._usedStampGen = 0;
     this._cellById = [];
 
     this.fitness = {
@@ -247,29 +249,43 @@ export class Flower {
       // 3. Apply top purely vertex-local closed-manifold hypergraph rewrites
       let appliedRewrites = 0;
       if (rewriteRequests.length > 0) {
-        // Compare peers at the same tick boundary. Earlier cells must not
-        // compete with neighbors that have yet to absorb or metabolize.
-        for (const request of rewriteRequests) {
+        // Compare peers at the same tick boundary over CSR adjacency (zero Set lookups).
+        const { adjOffsets, adjTargets } = edgeTable;
+        for (let r = 0; r < rewriteRequests.length; r++) {
+          const request = rewriteRequests[r];
           if (request.family === 'collapse' || request.family === 'edge-flip') continue;
-          const energy = cellById[request.vertexId].energy;
+          const vId = request.vertexId;
+          const energy = cellById[vId].energy;
           let stronger = 0;
-          const nbrSet = this.hypergraph.neighborsByVertex.get(request.vertexId);
-          if (nbrSet) {
-            for (const id of nbrSet) {
-              if (cellById[id].energy > energy + 0.04) stronger++;
-            }
+          const start = adjOffsets[vId];
+          const end = adjOffsets[vId + 1];
+          for (let m = start; m < end; m++) {
+            const nbCell = cellById[adjTargets[m]];
+            if (nbCell && nbCell.energy > energy + 0.04) stronger++;
           }
           request.priority /= 1 + stronger * 0.65;
         }
         rewriteRequests.sort((a, b) => b.priority - a.priority);
-        const usedNeighborhood = new Set();
+
+        const neededStamp = this.hypergraph.maxVertexId + 16;
+        if (this._usedStamp.length < neededStamp) {
+          this._usedStamp = new Uint32Array(Math.max(64, neededStamp * 2));
+          this._usedStampGen = 0;
+        }
+        let stampVal = ++this._usedStampGen;
+        if (stampVal >= 0x7fffffff) {
+          this._usedStamp.fill(0);
+          stampVal = this._usedStampGen = 1;
+        }
+        let usedStamp = this._usedStamp;
         let appliedCount = 0;
 
-        for (const req of rewriteRequests) {
+        for (let r = 0; r < rewriteRequests.length; r++) {
+          const req = rewriteRequests[r];
           if (req.priority <= 0.14 || appliedCount >= maxRewritesPerTick) break;
-          if (usedNeighborhood.has(req.vertexId)) continue;
+          if (usedStamp[req.vertexId] === stampVal) continue;
 
-          const parentCell = this.cells.get(req.vertexId);
+          const parentCell = cellById[req.vertexId] || this.cells.get(req.vertexId);
           if (!parentCell) continue;
 
           if (req.family === 'collapse') {
@@ -277,10 +293,8 @@ export class Flower {
             const res = this.hypergraph.applyEdgeCollapse(req.vertexId, req.selectorBias);
             if (!res.applied) continue;
             appliedCount++;
-            usedNeighborhood.add(res.mergedInto);
-            const mergedNbrs = this.hypergraph.neighborsByVertex.get(res.mergedInto);
-            if (mergedNbrs) for (const nb of mergedNbrs) usedNeighborhood.add(nb);
-            const survivor = this.cells.get(res.mergedInto);
+            this.hypergraph.markVertexAndNeighbors(res.mergedInto, usedStamp, stampVal);
+            const survivor = cellById[res.mergedInto] || this.cells.get(res.mergedInto);
             if (survivor) parentCell.resorbInto(survivor, this.exudateBuffer);
             this.cells.delete(res.removedVertex);
             cellById[res.removedVertex] = undefined;
@@ -294,10 +308,10 @@ export class Flower {
             if (!res.applied) continue;
             appliedCount++;
             parentCell.energy = clamp01(parentCell.energy - 0.015);
-            usedNeighborhood.add(req.vertexId);
+            usedStamp[req.vertexId] = stampVal;
             if (res.flippedEdge) {
-              usedNeighborhood.add(res.flippedEdge[0]);
-              usedNeighborhood.add(res.flippedEdge[1]);
+              usedStamp[res.flippedEdge[0]] = stampVal;
+              usedStamp[res.flippedEdge[1]] = stampVal;
             }
             continue;
           }
@@ -309,11 +323,12 @@ export class Flower {
           if (!res.applied) continue;
 
           appliedCount++;
-          usedNeighborhood.add(req.vertexId);
-          const reqNbrs = this.hypergraph.neighborsByVertex.get(req.vertexId);
-          if (reqNbrs) {
-            for (const nb of reqNbrs) usedNeighborhood.add(nb);
+          if (res.newVertices.length + this.hypergraph.maxVertexId + 4 >= usedStamp.length) {
+            const grown = new Uint32Array((this.hypergraph.maxVertexId + 32) * 2);
+            grown.set(usedStamp);
+            this._usedStamp = usedStamp = grown;
           }
+          this.hypergraph.markVertexAndNeighbors(req.vertexId, usedStamp, stampVal);
 
           for (let k = 0; k < res.newVertices.length; k++) {
             const newId = res.newVertices[k];
@@ -366,54 +381,75 @@ export class Flower {
   }
 
   _transferSolutes(source, sink) {
-    const srcList = source.getChemEntries();
-    const srcLen = srcList.length;
+    const srcLen = source._chemCount;
     if (srcLen === 0) return;
-    const sinkList = sink.getChemEntries();
     const importCap = config.chemistry.maxCellSpecies - 2;
+    const srcIds = source._chemIds;
+    const srcAmts = source._chemAmts;
+    const srcRefs = source._chemRefs;
+    const sinkIds = sink._chemIds;
+    const sinkAmts = sink._chemAmts;
+
     let moved = 0;
     let sourceChanged = false;
-    let sourceDeleted = false;
+    let hasDepleted = false;
     let sinkChanged = false;
+
     for (let i = 0; i < srcLen; i++) {
-      const entry = srcList[i];
-      const srcAmt = entry.amount;
+      const srcAmt = srcAmts[i];
       if (srcAmt <= 0.04) continue;
-      const chem = entry.chemical;
-      let sinkEntry = null;
-      for (let j = 0; j < sinkList.length; j++) {
-        if (sinkList[j].chemical === chem) {
-          sinkEntry = sinkList[j];
+      const chemId = srcIds[i];
+      const chem = srcRefs[i];
+
+      let sinkSlot = -1;
+      const sinkLen = sink._chemCount;
+      for (let j = 0; j < sinkLen; j++) {
+        if (sinkIds[j] === chemId) {
+          sinkSlot = j;
           break;
         }
       }
-      if (!sinkEntry && sink.chemicals.size >= importCap) continue;
-      const delta = srcAmt - (sinkEntry ? sinkEntry.amount : 0);
+      if (sinkSlot < 0 && sinkLen >= importCap) continue;
+
+      const sinkAmt = sinkSlot >= 0 ? sinkAmts[sinkSlot] : 0;
+      const delta = srcAmt - sinkAmt;
       if (delta <= 0.03) continue;
       const flux = delta * chem.traits.mobility;
       if (flux <= 0.025) continue;
+
       let accepted;
-      if (sinkEntry) {
-        accepted = Math.min(12 - sinkEntry.amount, flux * 0.12);
+      if (sinkSlot >= 0) {
+        accepted = Math.min(12 - sinkAmt, flux * 0.12);
         if (accepted > 0) {
-          sinkEntry.amount += accepted;
+          sinkAmts[sinkSlot] = sinkAmt + accepted;
           sinkChanged = true;
         }
       } else {
         accepted = sink.importChemical(chem, flux * 0.12);
-        if (accepted > 0) sink.getChemEntries();
       }
       if (accepted > 0) {
-        entry.amount = srcAmt - accepted;
-        if (entry.amount <= 1e-4) {
-          source.chemicals.delete(entry.key ?? chem.getStructuralKey());
-          sourceDeleted = true;
-        }
+        const rem = srcAmt - accepted;
+        srcAmts[i] = rem;
+        if (rem <= 1e-4) hasDepleted = true;
         sourceChanged = true;
         if (++moved >= 4) break;
       }
     }
-    if (sourceDeleted) source._structureRev++;
+
+    if (hasDepleted) {
+      let w = 0;
+      for (let i = 0; i < srcLen; i++) {
+        if (srcAmts[i] > 1e-4) {
+          srcIds[w] = srcIds[i];
+          srcAmts[w] = srcAmts[i];
+          srcRefs[w] = srcRefs[i];
+          w++;
+        }
+      }
+      srcRefs.length = w;
+      source._chemCount = w;
+      source._structureRev++;
+    }
     if (sourceChanged) source._chemRevision++;
     if (sinkChanged) sink._chemRevision++;
   }
@@ -465,11 +501,11 @@ export class Flower {
 
       // Alternate solute direction order by tick parity so neither vertex ID end is favored.
       if (reverseSoluteOrder) {
-        if (nb.chemicals.size > 0) this._transferSolutes(nb, cell);
-        if (cell.chemicals.size > 0) this._transferSolutes(cell, nb);
+        if (nb._chemCount > 0) this._transferSolutes(nb, cell);
+        if (cell._chemCount > 0) this._transferSolutes(cell, nb);
       } else {
-        if (cell.chemicals.size > 0) this._transferSolutes(cell, nb);
-        if (nb.chemicals.size > 0) this._transferSolutes(nb, cell);
+        if (cell._chemCount > 0) this._transferSolutes(cell, nb);
+        if (nb._chemCount > 0) this._transferSolutes(nb, cell);
       }
     }
 
@@ -706,19 +742,26 @@ export class Flower {
       if (r > maxR) maxR = r;
 
       energy += cell.energy;
-      for (const [sk, entry] of cell.chemicals.entries()) {
-        const existing = speciesTotals.get(sk);
+      const cCount = cell._chemCount;
+      const cAmts = cell._chemAmts;
+      const cRefs = cell._chemRefs;
+      const cIds = cell._chemIds;
+      for (let i = 0; i < cCount; i++) {
+        const regId = cIds[i];
+        const amt = cAmts[i];
+        const existing = speciesTotals.get(regId);
         if (existing) {
-          existing.amount += entry.amount;
+          existing.amount += amt;
         } else {
-          speciesTotals.set(sk, {
-            id: entry.chemical.id,
-            name: entry.chemical.name,
-            formula: entry.chemical.formula,
-            rgb: entry.chemical.optics.rgb,
-            chromophore: entry.chemical.optics.chromophore,
-            luminescence: entry.chemical.optics.luminescence,
-            amount: entry.amount,
+          const chem = cRefs[i];
+          speciesTotals.set(regId, {
+            id: chem.id,
+            name: chem.name,
+            formula: chem.formula,
+            rgb: chem.optics.rgb,
+            chromophore: chem.optics.chromophore,
+            luminescence: chem.optics.luminescence,
+            amount: amt,
           });
         }
       }
@@ -825,6 +868,69 @@ export class Flower {
       faceCount: fCount,
       positions,
       colors,
+      bloomAnchors,
+    };
+  }
+
+  /**
+   * Writes indexed WebGL buffers (3*V vertex positions + 3*V vertex colors + 3*F Uint16 face indices)
+   * directly into overallocated BufferAttribute backing arrays without 6x corner duplication.
+   */
+  toIndexedRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null, indices: targetIdx = null } = {}) {
+    const t = clamp01(lerp);
+    const invT = 1 - t;
+
+    if (this.physics._syncedRevision !== this.hypergraph.topologyRevision) {
+      this.physics.syncFromFlower(this.hypergraph, this.cells);
+    }
+
+    const phys = this.physics;
+    const vCount = phys.count;
+    const fCount = phys.faceCount;
+    const vFloats = vCount * 3;
+    const indexCount = fCount * 3;
+
+    const positions = targetPos && targetPos.length >= vFloats ? targetPos : new Float32Array(vFloats);
+    const colors = targetCol && targetCol.length >= vFloats ? targetCol : new Float32Array(vFloats);
+    const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
+    const cellsByIdx = phys._cellsByIndex;
+    const bloomAnchors = [];
+
+    for (let i = 0; i < vCount; i++) {
+      const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
+      const o = i * 3;
+      positions[o] = prevPx[i] * invT + px[i] * t;
+      positions[o + 1] = prevPy[i] * invT + py[i] * t;
+      positions[o + 2] = prevPz[i] * invT + pz[i] * t;
+
+      if (cell) {
+        const app = cell.getAppearance();
+        const lift = 1 + app.luminescence * 0.35;
+        colors[o] = Math.min(1, app.r * lift);
+        colors[o + 1] = Math.min(1, app.g * lift);
+        colors[o + 2] = Math.min(1, app.b * lift);
+      } else {
+        colors[o] = 0.52;
+        colors[o + 1] = 0.52;
+        colors[o + 2] = 0.52;
+      }
+    }
+
+    let indices;
+    if (targetIdx && targetIdx.length >= indexCount) {
+      targetIdx.set(faceIndices.subarray(0, indexCount), 0);
+      indices = targetIdx;
+    } else {
+      indices = faceIndices.slice(0, indexCount);
+    }
+
+    return {
+      vertexCount: vCount,
+      faceCount: fCount,
+      indexCount,
+      positions,
+      colors,
+      indices,
       bloomAnchors,
     };
   }
