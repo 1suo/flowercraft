@@ -33,7 +33,7 @@ Uptake and membrane transfer debit only accepted amounts; vascular transport use
 
 ## Selection and verification
 
-`phenotypeSelection.js` evaluates offspring for viability and diversity. Run `npm run test:core` for invariants and `npm run test:mvp` for chemistry, mesh and snapshot regressions.
+`phenotypeSelection.js` evaluates offspring for viability, mesh-graph aesthetic traits, and 12D phenotypic diversity. `aestheticFitness.js` implements a strictly coordinate-free mesh-graph and cellular-optics aesthetic fitness landscape (`evaluateMeshAestheticFitness`, `evaluateGenotypeOntogenyGraph`) plus zero-physics ontogenesis (`GraphTopologyPoseProxy`, `createGraphOnlyFlower`), intrinsic topological disk harmonic embedding (`computeTopologicalAzimuth`, `buildIntrinsicGraphEmbedding`), discrete Reeb super-level organ decomposition (`analyzeReebOrganTopology`), OKLab Fisher spatial color coherence & virtual pollinator salience, and a 64-niche Quality-Diversity breeder (`runMeshAestheticEvolution`). Run `npm run test:core` for invariants, `npm run evolve:beauty` for automated headless evolution, and `npm run test:mvp` for chemistry, mesh and snapshot regressions.
 
 ## Related Components
 - [`../world/README.md`](../world/README.md)

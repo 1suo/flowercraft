@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
+*** Agent Notes
+    [2026-12-22] Implement coordinate-free mesh-graph aesthetic fitness landscape and zero-physics MAP-Elites breeder
+    Files changed: src/flower/aestheticFitness.js, src/flower/phenotypeSelection.js, scripts/evolve-beauty.mjs, scripts/core-invariants.mjs, package.json
+    Docs updated: src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
+    Notes: Built `GraphTopologyPoseProxy` / `createGraphOnlyFlower` to decouple `hg01` GeneVM, molecular reactions, vascular diffusion, and genus-0 `Hypergraph` rewrites from `PhysicsXPBD` (~11.6 ms per 34-tick ontogenetic evaluation, 86.2 evals/s). Designed coordinate-free mesh-graph criteria combining anti-pimple / Gaussian-curvature cleanliness gating, discrete Reeb super-level stalk-to-corolla flare and persistent multi-cell organ lobes, harmonic punctured-disk azimuth Fourier + whorl symmetry, OKLab Fisher spatial color zonation + stem-to-crown contrast, and distal pollinator salience across a 64-niche (4x4x4) MAP-Elites archive (`82.8%` archive coverage, top-8 mean aesthetic score `0.8589` vs `0.4816` random `ATCG` founder mean, `+78.3%`). Verified `npm run test:core` and `babylonSelectionEcology.spec.ts` (24/24). No build or dev server run.
+
 ** WAITING Merge layout controls and restore stacked courts
 *** Agent Notes
     [2026-12-21] Remove the relief selector and solve galleries above playable lower courts
