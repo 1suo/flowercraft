@@ -17,8 +17,10 @@ export function growthEase(progress) {
 // Views low-pass the drawn pose with this time constant. Vertex slots are
 // append-only, so the filter state survives divisions and topology rebuilds.
 export const DISPLAY_SMOOTHING_SEC = 0.12;
-export function displaySmoothing(dt) {
-  return dt > 0 ? 1 - Math.exp(-dt / DISPLAY_SMOOTHING_SEC) : 1;
+export function displaySmoothing(dt, rate = 1) {
+  if (!(dt > 0)) return 1;
+  const speedScale = rate > 1 ? Math.min(2.2, 1 + Math.log2(rate) * 0.26) : 1;
+  return 1 - Math.exp((-dt * speedScale) / DISPLAY_SMOOTHING_SEC);
 }
 
 // Topology and pigments are unchanged between biological steps. Stream only

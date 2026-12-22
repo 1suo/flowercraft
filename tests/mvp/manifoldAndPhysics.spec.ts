@@ -606,3 +606,120 @@ it('streams indexed WebGL buffers matching unindexed triangle corners at 1/6th v
   }
   geo.dispose();
 });
+
+it('inflates closed manifold volume with turgor pressure and matches relaxation pace during rapid 24x growth', async () => {
+  const { displaySmoothing } = await import('../../src/components/diorama/tissueMotion.js');
+  expect(displaySmoothing(1 / 60, 24)).toBeGreaterThan(displaySmoothing(1 / 60, 1) * 1.8);
+
+  const measureVolumeAndArea = (p: any) => {
+    let vol6 = 0;
+    let area2 = 0;
+    for (let f = 0; f < p.faceCount; f++) {
+      const i0 = p.faceIndices[f * 3];
+      const i1 = p.faceIndices[f * 3 + 1];
+      const i2 = p.faceIndices[f * 3 + 2];
+      const x0 = p.px[i0], y0 = p.py[i0], z0 = p.pz[i0];
+      const x1 = p.px[i1], y1 = p.py[i1], z1 = p.pz[i1];
+      const x2 = p.px[i2], y2 = p.py[i2], z2 = p.pz[i2];
+      vol6 += x0 * (y1 * z2 - z1 * y2) + y0 * (z1 * x2 - x1 * z2) + z0 * (x1 * y2 - y1 * x2);
+      const ax = x1 - x0, ay = y1 - y0, az = z1 - z0;
+      const bx = x2 - x0, by = y2 - y0, bz = z2 - z0;
+      area2 += Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+    }
+    return { vol: Math.abs(vol6) / 6, area: area2 / 2 };
+  };
+
+  // Compare recovery of a pinched/deflated closed manifold under flaccid vs turgid hydrostatic pressure
+  const basePlant = new Flower({
+    genotype: Genotype.createArchetype('star-lotus', 5150),
+    context: BABYLON_AQUEDUCT_PRESETS[2],
+    ledgeRadius: 0.42,
+  });
+  basePlant.grow(55, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 4 });
+  const snapJson = JSON.stringify(basePlant.toSnapshot());
+  const turgid = Flower.fromSnapshot(JSON.parse(snapJson), { ledgeRadius: 0.42 });
+  const flaccid = Flower.fromSnapshot(JSON.parse(snapJson), { ledgeRadius: 0.42 });
+
+  // Identical vertex ordering from the same snapshot: pinch both into a deflated ribbon along Z
+  for (let i = 1; i < turgid.physics.count; i++) {
+    turgid.physics.pz[i] *= 0.18;
+    flaccid.physics.pz[i] = turgid.physics.pz[i];
+  }
+  turgid.physics.turgor.fill(0.95, 0, turgid.physics.count);
+  flaccid.physics.turgor.fill(0.16, 0, flaccid.physics.count);
+  flaccid.physics.edgeRest.set(turgid.physics.edgeRest);
+  // Solve purely with turgor inflation + edge metric (no bending assistance) to isolate hydrostatic inflation
+  for (let it = 0; it < 26; it++) {
+    const a = 1 - (it / 25) * 0.75;
+    (turgid.physics as any)._applyTurgorInflation(a * turgid.physics.baseEdgeLength * 0.08);
+    turgid.physics.projectConstraints(a, false, 1, 3, 1, false);
+    (flaccid.physics as any)._applyTurgorInflation(a * flaccid.physics.baseEdgeLength * 0.08);
+    flaccid.physics.projectConstraints(a, false, 1, 3, 1, false);
+  }
+
+  const mTurgid = measureVolumeAndArea(turgid.physics);
+  const mFlaccid = measureVolumeAndArea(flaccid.physics);
+  expect(mTurgid.vol / mTurgid.area).toBeGreaterThan((mFlaccid.vol / mFlaccid.area) * 1.25);
+
+  // Rapid 24x growth (6 frames between ticks at rate: 24) tracks 1x relaxation without deep folds or heavy drift lag
+  const rapid = new Flower({
+    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.42,
+  });
+  rapid.grow(35, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 4 });
+  for (let tick = 0; tick < 25; tick++) {
+    rapid.grow(1, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 3 });
+    for (let f = 0; f < 6; f++) rapid.physics.relax(1 / 60, undefined, { rate: 24 });
+  }
+  const rp = rapid.physics;
+  let deepFolds = 0;
+  for (let h = 0; h < rp.hingeCount; h++) {
+    if (rp.hingeAngle(h) < -3 * Math.PI / 4) deepFolds++;
+  }
+  expect(deepFolds / rp.hingeCount).toBeLessThan(0.01);
+
+  // WebGPU cross-hinge rest spans match smooth rest dihedrals rather than 0.72..0.92 accordion folds
+  rp.ensureHingeRest();
+  for (let h = 0; h < rp.hingeCount; h++) {
+    expect(rp.hingeRest[h]).toBeGreaterThan(rp.baseEdgeLength * 0.8);
+  }
+
+  const snapX = rp.px.slice(0, rp.count);
+  const snapY = rp.py.slice(0, rp.count);
+  const snapZ = rp.pz.slice(0, rp.count);
+  for (let f = 0; f < 180; f++) rp.relax(1 / 60, undefined, { rate: 1 });
+  let meanPostDrift = 0;
+  for (let i = 1; i < rp.count; i++) {
+    meanPostDrift += Math.hypot(rp.px[i] - snapX[i], rp.py[i] - snapY[i], rp.pz[i] - snapZ[i]);
+  }
+  meanPostDrift /= Math.max(1, rp.count - 1);
+  expect(meanPostDrift).toBeLessThan(rp.baseEdgeLength * 0.35);
+
+  // Pipe-Model vascular cambium thickens load-bearing basal trunks into self-supporting wood
+  // while keeping distal canopy foliage soft and keeping trunks above the planter base
+  const spire = new Flower({
+    genotype: Genotype.createArchetype('balanced', 2026),
+    context: BABYLON_AQUEDUCT_PRESETS[0],
+    ledgeRadius: 0.52,
+  });
+  spire.grow(150, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 3 });
+  const hopArr = spire.hypergraph.computeRootDistanceArray();
+  let basalWood = 0, basalCnt = 0, crownWood = 0, crownCnt = 0, basalMeanY = 0;
+  for (let i = 1; i < spire.physics.count; i++) {
+    const id = spire.physics.indexToId[i];
+    const h = hopArr[id];
+    if (h >= 1 && h <= 2) {
+      basalWood += (spire.physics as any).woody[i];
+      basalMeanY += spire.physics.py[i];
+      basalCnt++;
+    } else if (h >= 8) {
+      crownWood += (spire.physics as any).woody[i];
+      crownCnt++;
+    }
+  }
+  if (basalCnt > 0 && crownCnt > 0) {
+    expect(basalWood / basalCnt).toBeGreaterThan(crownWood / crownCnt + 0.15);
+    expect(basalMeanY / basalCnt).toBeGreaterThan(0.03);
+  }
+});

@@ -1629,6 +1629,7 @@ export const useStore = defineStore('edenica', () => {
       generation: item.generation,
       parentIds: item.parentNodeIds,
       ledgeRadius: 0.5,
+      maxCascadeDrop: 0.28,
     });
     if (initialAge) flw.grow(initialAge, { terraceLight: 0.9, terraceMoisture: 0.88, physicsStepsPerGrow: 10 });
     labFlowerRef.value = markRaw(flw);
@@ -1667,6 +1668,7 @@ export const useStore = defineStore('edenica', () => {
       generation: labFlowerRef.value.generation,
       parentIds: labFlowerRef.value.parentIds,
       ledgeRadius: 0.5,
+      maxCascadeDrop: 0.28,
     });
     labFlowerRef.value = markRaw(fresh);
     bumpSim();

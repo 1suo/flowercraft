@@ -524,15 +524,16 @@ function syncStudioSpecimen(now, dt = 0) {
   if (!flw) return;
 
   // Auto-growth fires every (2.2 / labSpeed) s: unfold over nearly that whole interval.
+  const activeRate = isRunning.value ? labSpeed.value : 1;
   const lerp = growthProgress(flw, now, (2200 / labSpeed.value) * 0.95);
   const sig = `${flw.id}:${flw.age}:${flw.hypergraph.topologyRevision}:${flw._stateMutationRev}`;
-  const moved = flw.physics.relax(dt, compute);
+  const moved = flw.physics.relax(dt, compute, { rate: activeRate });
   if (sig === lastSignature && flowerMesh) {
     // Keep easing a few frames after motion stops so the low-pass settles.
     if (moved || !unfolded) easeFrames = 30;
     if (easeFrames > 0) {
       easeFrames--;
-      updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt));
+      updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt, activeRate));
     }
     unfolded = lerp >= 1;
     return;
@@ -672,7 +673,7 @@ function syncStudioSpecimen(now, dt = 0) {
     bloomPoints.visible = false;
   }
   // Draw through the per-vertex low-pass so divisions stay continuous.
-  updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt));
+  updateTissuePositions(flw.physics, flowerMesh, bloomPoints, .03, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
 }
 

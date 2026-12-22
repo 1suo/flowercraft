@@ -7,7 +7,13 @@ import {
   updateTissuePositions,
 } from '../components/diorama/tissueMotion.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
-import { evaluateMeshAestheticFitness } from '../flower/aestheticFitness.js';
+import {
+  buildPresetSelectionConfig,
+  cloneSelectionConfig,
+  evaluateMeshAestheticFitness,
+  linearRgbToOklab,
+  normalizeSelectionConfig,
+} from '../flower/aestheticFitness.js';
 import { elementInfo } from '../flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
@@ -21,19 +27,28 @@ import { createIdleCompute } from '../flower/idleCompute.js';
 
 const compute = createIdleCompute();
 const LAB_SPEEDS = [1, 4, 24];
-const COLOR_MODES = ['Pigments', 'Hop Rings', 'Degree'];
+const CELL_CAPS = [3000, 8000, 24000];
+const COLOR_MODES = ['Pigments', 'Territories', 'Folding K', 'Gems & Veins', 'Hop Rings', 'Degree'];
 
 let speedIdx = 1; // 4x default when pressing Auto
+let capIdx = 1; // 8,000 cells default (lifted from 900; click to cycle up to 24k)
 let autoGrow = false;
 let colorMode = 0;
 let showWire = false;
 let isDark = true;
 let activeChemTab = 'spring';
 
+let activeSelectionConfig = buildPresetSelectionConfig('balanced-climax-masterpiece');
+let configRevision = 1;
+const expandedGroupIds = new Set(['group_territories_and_blades', 'group_folding_venation_gems']);
+let breedWorkers = null;
+let breedingInFlight = false;
+let breedRound = 0;
+
 let catalog = []; // [{ group, label, record, isBaseline }]
 let activeIndex = 0;
 let flower = null;
-let matureAgeTarget = 185;
+let matureAgeTarget = 560;
 let springKeys = new Set();
 
 let renderer = null;
@@ -226,23 +241,160 @@ function rebuildPedestal() {
   lastSignature = '';
 }
 
+const TERRITORY_PALETTE = [
+  [0.24, 0.62, 0.92],
+  [0.92, 0.44, 0.36],
+  [0.22, 0.80, 0.56],
+  [0.95, 0.75, 0.24],
+  [0.68, 0.42, 0.92],
+  [0.92, 0.38, 0.68],
+  [0.28, 0.82, 0.84],
+  [0.86, 0.58, 0.26],
+];
+
+function territoryRgb(geneIdx) {
+  if (!(geneIdx >= 0)) return [0.42, 0.46, 0.54];
+  return TERRITORY_PALETTE[geneIdx % TERRITORY_PALETTE.length];
+}
+
+function foldingRgb(kSmooth) {
+  // Positive kSmooth (>0): convex cupped dome (warm gold/coral)
+  // Near 0: silky flat/cylindrical lamina (emerald/slate)
+  // Negative kSmooth (<0): hyperbolic saddle waist / ruffled flare (lapis/violet)
+  const t = Math.max(-1, Math.min(1, kSmooth * 2.4));
+  if (t >= 0) {
+    return [
+      0.20 * (1 - t) + 0.96 * t,
+      0.66 * (1 - t) + 0.58 * t,
+      0.56 * (1 - t) + 0.24 * t,
+    ];
+  }
+  const s = -t;
+  return [
+    0.20 * (1 - s) + 0.46 * s,
+    0.66 * (1 - s) + 0.34 * s,
+    0.56 * (1 - s) + 0.94 * s,
+  ];
+}
+
+function formatCapLabel(cap) {
+  return cap >= 1000 ? `Cap ${+(cap / 1000).toFixed(cap % 1000 === 0 ? 0 : 1)}k` : `Cap ${cap}`;
+}
+
 function writeDiagnosticColors(flw, targetCol) {
   const hg = flw.hypergraph;
   const phys = flw.physics;
   const { faceIndices, indexToId } = phys;
   const cornerCount = phys.faceCount * 3;
   const hopArr = hg.computeRootDistanceArray();
-  const degrees = hg.getUndirectedEdgeTable().degrees;
+  const edgeTable = hg.getUndirectedEdgeTable();
+  const { degrees, adjOffsets, adjTargets } = edgeTable;
   let maxHop = 1;
   for (const v of hg.vertexSet) {
     if (hopArr[v] > maxHop) maxHop = hopArr[v];
   }
+
+  let kSmooth2 = null;
+  let gemVeinRole = null; // 0 = host sheet, 1 = vascular vein rib, 2 = focal gem ocellus
+  if (colorMode === 2) {
+    const maxId = hg.maxVertexId + 2;
+    const k1 = new Float32Array(maxId);
+    kSmooth2 = new Float32Array(maxId);
+    for (const v of hg.vertexSet) {
+      if (v === 0) continue;
+      let sum = 6 - (degrees[v] || 6);
+      let cnt = 1;
+      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+        const u = adjTargets[m];
+        if (u !== 0) {
+          sum += 6 - (degrees[u] || 6);
+          cnt++;
+        }
+      }
+      k1[v] = sum / cnt;
+    }
+    for (const v of hg.vertexSet) {
+      if (v === 0) continue;
+      let sum = k1[v];
+      let cnt = 1;
+      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+        const u = adjTargets[m];
+        if (u !== 0) {
+          sum += k1[u];
+          cnt++;
+        }
+      }
+      kSmooth2[v] = sum / cnt;
+    }
+  } else if (colorMode === 3) {
+    const maxId = hg.maxVertexId + 2;
+    gemVeinRole = new Uint8Array(maxId);
+    const vasc = new Float32Array(maxId);
+    const labs = new Array(maxId);
+    const geneSum = new Map();
+    for (const [v, cell] of flw.cells.entries()) {
+      const app = cell.getAppearance();
+      const lab = linearRgbToOklab(app.r, app.g, app.b);
+      labs[v] = lab;
+      vasc[v] = cell.lignification * 0.42 + Math.abs(cell.polarPump) * 0.36 + cell.structuralMass * 0.22;
+      const g = cell.lastGeneIndex;
+      if (g >= 0) {
+        const cur = geneSum.get(g) || [0, 0, 0, 0];
+        cur[0] += lab[0]; cur[1] += lab[1]; cur[2] += lab[2]; cur[3]++;
+        geneSum.set(g, cur);
+      }
+    }
+    for (const v of hg.vertexSet) {
+      const h = hopArr[v];
+      const lv = labs[v];
+      if (v === 0 || !lv) continue;
+      if (h >= 2 && h < maxHop) {
+        let transSum = 0, transN = 0, bestB = Infinity, bestA = Infinity;
+        for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+          const u = adjTargets[m];
+          const lu = labs[u];
+          if (u === 0 || !lu) continue;
+          const d = Math.abs(vasc[v] - vasc[u]) + 0.65 * Math.hypot(lv[0] - lu[0], lv[1] - lu[1], lv[2] - lu[2]);
+          const dh = hopArr[u] - h;
+          if (dh === 0) { transSum += d; transN++; }
+          else if (dh === -1 && d < bestB) bestB = d;
+          else if (dh === 1 && d < bestA) bestA = d;
+        }
+        if (transN > 0 && bestB < Infinity && bestA < Infinity) {
+          const tm = transSum / transN;
+          const lm = 0.5 * (bestB + bestA);
+          if (tm >= 0.026 && tm / (lm + 0.012) >= 1.42) gemVeinRole[v] = 1;
+        }
+      }
+      const cell = flw.cells.get(v);
+      const gs = cell && geneSum.get(cell.lastGeneIndex);
+      const host = gs ? [gs[0] / gs[3], gs[1] / gs[3], gs[2] / gs[3]] : [0.5, 0, 0];
+      const dHost = Math.hypot(lv[0] - host[0], lv[1] - host[1], lv[2] - host[2]);
+      if (dHost >= 0.145 && lv[3] >= 0.065) gemVeinRole[v] = 2;
+    }
+  }
+
   for (let k = 0; k < cornerCount; k++) {
     const vId = indexToId[faceIndices[k]];
     const dst = k * 3;
-    const [r, g, b] = colorMode === 1
-      ? hopRgb(hopArr[vId] >= 0 ? hopArr[vId] : 0, maxHop)
-      : degreeRgb(degrees[vId] || 5);
+    let r, g, b;
+    if (colorMode === 1) {
+      const cell = flw.cells.get(vId);
+      [r, g, b] = territoryRgb(cell ? cell.lastGeneIndex : -1);
+    } else if (colorMode === 2) {
+      [r, g, b] = foldingRgb(kSmooth2 ? kSmooth2[vId] : 0);
+    } else if (colorMode === 3) {
+      const role = gemVeinRole ? gemVeinRole[vId] : 0;
+      [r, g, b] = role === 2
+        ? [0.98, 0.24, 0.34] // Ruby gem ocellus
+        : role === 1
+          ? [0.20, 0.88, 0.78] // Vascular venation rib
+          : [0.22, 0.27, 0.38]; // Host lamina sheet
+    } else if (colorMode === 4) {
+      [r, g, b] = hopRgb(hopArr[vId] >= 0 ? hopArr[vId] : 0, maxHop);
+    } else {
+      [r, g, b] = degreeRgb(degrees[vId] || 5);
+    }
     targetCol[dst] = r;
     targetCol[dst + 1] = g;
     targetCol[dst + 2] = b;
@@ -252,15 +404,16 @@ function writeDiagnosticColors(flw, targetCol) {
 function syncSpecimen(now, dt = 0) {
   if (!scene || !flower) return;
   const speed = LAB_SPEEDS[speedIdx];
+  const activeRate = autoGrow ? speed : 1;
   const lerp = growthProgress(flower, now, (2200 / speed) * 0.95);
   const sig = `${flower.id}:${flower.age}:${flower.hypergraph.topologyRevision}:${flower._stateMutationRev}:${colorMode}`;
-  const moved = flower.physics.relax(dt, compute);
+  const moved = flower.physics.relax(dt, compute, { rate: activeRate });
 
   if (sig === lastSignature && flowerMesh) {
     if (moved || !unfolded) easeFrames = 30;
     if (easeFrames > 0) {
       easeFrames--;
-      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt));
+      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
     }
     unfolded = lerp >= 1;
     updateStagePills();
@@ -346,7 +499,7 @@ function syncSpecimen(now, dt = 0) {
     colAttr.needsUpdate = true;
   }
 
-  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt));
+  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
   updateStagePills();
   refreshSidebarTelemetry();
@@ -368,43 +521,140 @@ function updateStagePills() {
     `Energy ${Math.round((sumE / n) * 100)}% · Turgor ${Math.round((sumT / n) * 100)}% · Genes ${flower.expressedGenes.size}/${flower.genotype.genes.length}`;
 }
 
+function findConfigNodeById(node, targetId) {
+  if (!node) return null;
+  if (node.id === targetId || node.criterion === targetId) return node;
+  if (Array.isArray(node.children)) {
+    for (const ch of node.children) {
+      const hit = findConfigNodeById(ch, targetId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function syncJsonEditorText() {
+  const ta = document.getElementById('json-config-text');
+  if (ta && document.activeElement !== ta) {
+    ta.value = JSON.stringify(activeSelectionConfig, null, 2);
+  }
+}
+
+function renderCriteriaNodeHtml(evalNode) {
+  if (!evalNode) return '';
+  const nodeId = evalNode.id;
+  const pct = Math.round(Math.max(0, Math.min(1, evalNode.score || 0)) * 100);
+  const isGate = evalNode.role === 'gate';
+  const checkedAttr = evalNode.enabled !== false ? 'checked' : '';
+  const offClass = evalNode.enabled === false ? 'off' : '';
+  const weightVal = Number(evalNode.weight ?? 1).toFixed(2);
+  const controlCell = isGate
+    ? `<span class="gate-tag" title="Multiplicative gate (power ${Number(evalNode.gatePower ?? 1).toFixed(2)})">GATE</span>`
+    : `<input class="crit-weight" type="range" min="0.05" max="1" step="0.05" value="${weightVal}" data-weight-id="${nodeId}" title="Weight: ${weightVal}" />`;
+
+  if (evalNode.isGroup && Array.isArray(evalNode.children)) {
+    const openAttr = expandedGroupIds.has(nodeId) ? 'open' : '';
+    const childrenHtml = evalNode.children.map((ch) => renderCriteriaNodeHtml(ch)).join('');
+    return `
+      <details class="crit-group" data-group-id="${nodeId}" ${openAttr}>
+        <summary title="${evalNode.description || evalNode.mode || ''}">
+          <input type="checkbox" ${checkedAttr} data-enable-id="${nodeId}" />
+          <span class="crit-name ${offClass}"><span class="caret">▶</span>${evalNode.label}</span>
+          <div class="bar-track"><div class="bar-fill ${isGate ? 'gate' : ''}" style="width:${pct}%"></div></div>
+          ${controlCell}
+          <span class="metric-num">${Number(evalNode.score || 0).toFixed(2)}</span>
+        </summary>
+        <div class="crit-children">${childrenHtml}</div>
+      </details>
+    `;
+  }
+
+  return `
+    <div class="crit-leaf" title="${evalNode.description || evalNode.criterion || ''}">
+      <input type="checkbox" ${checkedAttr} data-enable-id="${nodeId}" />
+      <span class="crit-name ${offClass}">${evalNode.label}</span>
+      <div class="bar-track"><div class="bar-fill ${isGate ? 'gate' : ''}" style="width:${pct}%"></div></div>
+      ${controlCell}
+      <span class="metric-num">${Number(evalNode.score || 0).toFixed(2)}</span>
+    </div>
+  `;
+}
+
+function bindCriteriaTreeEvents(container) {
+  container.querySelectorAll('details.crit-group').forEach((det) => {
+    det.addEventListener('toggle', () => {
+      const gid = det.getAttribute('data-group-id');
+      if (!gid) return;
+      if (det.open) expandedGroupIds.add(gid);
+      else expandedGroupIds.delete(gid);
+    });
+  });
+
+  container.querySelectorAll('input[data-enable-id]').forEach((chk) => {
+    chk.addEventListener('click', (e) => e.stopPropagation());
+    chk.addEventListener('change', (e) => {
+      const id = e.currentTarget.getAttribute('data-enable-id');
+      const target = findConfigNodeById(activeSelectionConfig.criteriaTree, id);
+      if (target) {
+        target.enabled = e.currentTarget.checked;
+        configRevision++;
+        syncJsonEditorText();
+        refreshSidebarTelemetry(true);
+      }
+    });
+  });
+
+  container.querySelectorAll('input[data-weight-id]').forEach((rngEl) => {
+    rngEl.addEventListener('click', (e) => e.stopPropagation());
+    rngEl.addEventListener('change', (e) => {
+      const id = e.currentTarget.getAttribute('data-weight-id');
+      const target = findConfigNodeById(activeSelectionConfig.criteriaTree, id);
+      if (target) {
+        target.weight = Number(e.currentTarget.value);
+        configRevision++;
+        syncJsonEditorText();
+        refreshSidebarTelemetry(true);
+      }
+    });
+  });
+}
+
 function refreshSidebarTelemetry(force = false) {
   const item = catalog[activeIndex];
   if (!item || !flower) return;
-  const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}`;
+  const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}:${configRevision}`;
   if (!force && rev === lastTelemetryRev) return;
   lastTelemetryRev = rev;
 
   const rec = item.record;
-  const liveEval = evaluateMeshAestheticFitness(flower, { initialContextKeys: springKeys });
+  const liveEval = evaluateMeshAestheticFitness(flower, {
+    targetMinVertices: flower.age >= 450 ? 950 : 480,
+    idealVertices: flower.age >= 450 ? 1550 : 980,
+    maxCleanVertices: Math.max(12000, CELL_CAPS[capIdx]),
+    initialContextKeys: springKeys,
+    selectionConfig: activeSelectionConfig,
+    ontogenyTrace: rec.ontogenyTrace || null,
+  });
   const diag = liveEval.diagnostics;
 
   document.getElementById('info-title').textContent = item.title;
-  document.getElementById('info-niche').textContent = item.subtitle;
+  document.getElementById('info-niche').textContent = liveEval.niche?.label || item.subtitle;
 
   const badge = document.getElementById('info-score');
   const shownScore = flower.age >= 120 ? liveEval.aestheticScore : rec.score;
   badge.textContent = `F = ${Number(shownScore).toFixed(3)}`;
   badge.classList.toggle('warn', item.isBaseline || shownScore < 0.25);
 
-  const rows = [
-    ['Anti-Cabbage (3D Pack)', liveEval.euclideanGate],
-    ['Cleanliness & Maturity', liveEval.cleanlinessGate],
-    ['Contour-Tree Organs', liveEval.architectureScore],
-    ['Reeb Whorl Symmetry', liveEval.symmetryScore],
-    ['Manifold Regularity', liveEval.regularityScore],
-    ['OKLab Chromatics', liveEval.chromaticScore],
-  ];
-  document.getElementById('criteria-list').innerHTML = rows.map(([label, val]) => `
-    <div class="metric-row">
-      <span class="metric-label">${label}</span>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.round((val || 0) * 100)}%"></div></div>
-      <span class="metric-num">${Number(val || 0).toFixed(2)}</span>
-    </div>
-  `).join('');
+  const treeContainer = document.getElementById('criteria-list');
+  const topChildren = liveEval.criteriaTree?.children || [];
+  treeContainer.innerHTML = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
+  bindCriteriaTreeEvents(treeContainer);
+  syncJsonEditorText();
 
+  const gemTag = diag.gemClusterCount ? ` · ${diag.gemClusterCount} gems` : '';
+  const chambTag = diag.chamberCount ? `${diag.chamberCount} chamb · ` : '';
   document.getElementById('hop-summary').textContent =
-    `H=${diag.maxHop} hops · ${diag.lobeCount} qualified organs · pack κ=${diag.ballPackingDensity}`;
+    `H=${diag.maxHop} · ${chambTag}${diag.lobeCount} org · ${diag.effectiveTerritories ?? 1} terr${gemTag} · κ=${diag.ballPackingDensity}`;
 
   const levels = diag.levelCounts || [1];
   const maxL = Math.max(1, ...levels);
@@ -511,7 +761,8 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
   flower = new Flower({
     genotype: Genotype.fromHexString(rec.genotypeHex),
     context: normCtx,
-    maxVertices: 900,
+    maxVertices: CELL_CAPS[capIdx],
+    maxCascadeDrop: 0.28,
   });
   if (flowerMesh) {
     flowerMesh.userData.tissueDisplay = null;
@@ -521,8 +772,9 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
     flower.grow(matureAgeTarget, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: 2,
+      physicsStepsPerGrow: matureAgeTarget > 240 ? 3 : 4,
     });
+    flower.physics.step(14);
     flower.lastGrowAt = 0;
     flower.physics.wake();
     autoGrow = false;
@@ -557,15 +809,15 @@ function mountThreeStage() {
   renderer.toneMappingExposure = 1.08;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
-  camera.position.set(1.85, 1.38, 1.95);
+  camera = new THREE.PerspectiveCamera(36, 1, 0.1, 48);
+  camera.position.set(2.35, 1.66, 2.45);
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.38, 0);
+  controls.target.set(0, 0.48, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.8;
-  controls.maxDistance = 16;
+  controls.maxDistance = 22;
   controls.maxPolarAngle = Math.PI * 0.495;
   controls.update();
 
@@ -606,7 +858,7 @@ function mountThreeStage() {
       growAccum = 0;
     }
 
-    if (autoGrow && flower) {
+    if (autoGrow && flower && flower.cells.size < flower.hypergraph.maxVertices) {
       const interval = 2.2 / LAB_SPEEDS[speedIdx];
       growAccum += dt;
       if (growAccum >= interval) {
@@ -614,7 +866,7 @@ function mountThreeStage() {
         flower.grow(1, {
           terraceLight: 0.9,
           terraceMoisture: 0.9,
-          physicsStepsPerGrow: 4,
+          physicsStepsPerGrow: flower.cells.size > 1400 ? 4 : 5,
         });
       }
     } else {
@@ -665,6 +917,18 @@ document.getElementById('btn-mature').addEventListener('click', () => {
   loadSpecimenAt(activeIndex, { startFromSeed: false });
 });
 
+document.getElementById('btn-cap').addEventListener('click', (e) => {
+  capIdx = (capIdx + 1) % CELL_CAPS.length;
+  const nextCap = CELL_CAPS[capIdx];
+  e.currentTarget.textContent = formatCapLabel(nextCap);
+  if (flower) {
+    flower.hypergraph.maxVertices = nextCap;
+    lastTelemetryRev = '';
+    updateStagePills();
+    refreshSidebarTelemetry(true);
+  }
+});
+
 document.getElementById('btn-color').addEventListener('click', (e) => {
   colorMode = (colorMode + 1) % COLOR_MODES.length;
   e.currentTarget.textContent = COLOR_MODES[colorMode];
@@ -698,6 +962,167 @@ document.getElementById('tab-cells').addEventListener('click', (e) => {
   refreshSidebarTelemetry(true);
 });
 
+function rebuildSpecimenSelect() {
+  const sel = document.getElementById('specimen-select');
+  sel.innerHTML = '';
+  const groups = new Map();
+  catalog.forEach((item, idx) => {
+    if (!groups.has(item.group)) {
+      const og = document.createElement('optgroup');
+      og.label = item.group;
+      groups.set(item.group, og);
+      sel.appendChild(og);
+    }
+    const opt = document.createElement('option');
+    opt.value = String(idx);
+    opt.textContent = item.optionLabel;
+    groups.get(item.group).appendChild(opt);
+  });
+}
+
+function ensureBreedWorkerPool() {
+  if (breedWorkers) return breedWorkers;
+  const count = Math.max(2, Math.min(4, navigator.hardwareConcurrency || 4));
+  breedWorkers = Array.from(
+    { length: count },
+    () => new Worker(new URL('./beautyBreedWorker.js', import.meta.url), { type: 'module' }),
+  );
+  return breedWorkers;
+}
+
+async function breedVariantsFromCurrent() {
+  if (breedingInFlight || !catalog[activeIndex]) return;
+  const parentItem = catalog[activeIndex];
+  const parentRec = parentItem.record;
+  if (!parentRec?.genotypeHex) return;
+
+  breedingInFlight = true;
+  breedRound++;
+  const btn = document.getElementById('btn-breed');
+  btn.classList.add('active');
+  btn.textContent = 'Breeding 0/8…';
+
+  const pool = ensureBreedWorkerPool();
+  const nonBaselinePeers = catalog.filter((c, i) => !c.isBaseline && i !== activeIndex && c.record?.genotypeHex);
+  const cfgSnapshot = cloneSelectionConfig(activeSelectionConfig);
+  const contextObj = flower ? toCanonicalContextObject(flower.context) : parentRec.context;
+  const seedBase = Date.now() ^ (breedRound * 0x9e3779b1);
+
+  let completed = 0;
+  const jobs = Array.from({ length: 8 }, (_, variantIndex) => {
+    const peer = nonBaselinePeers.length
+      ? nonBaselinePeers[(variantIndex * 3 + breedRound) % nonBaselinePeers.length].record.genotypeHex
+      : null;
+    return {
+      jobId: `${breedRound}:${variantIndex}`,
+      parentHex: parentRec.genotypeHex,
+      mateHex: peer,
+      context: contextObj,
+      selectionConfig: cfgSnapshot,
+      variantIndex,
+      seed: seedBase,
+    };
+  });
+
+  const results = await new Promise((resolve) => {
+    const out = [];
+    let nextIdx = 0;
+    const assign = (worker) => {
+      if (nextIdx >= jobs.length) return;
+      const job = jobs[nextIdx++];
+      worker.onmessage = (ev) => {
+        out.push(ev.data);
+        completed++;
+        btn.textContent = `Breeding ${completed}/8…`;
+        if (out.length === jobs.length) resolve(out);
+        else assign(worker);
+      };
+      worker.postMessage(job);
+    };
+    for (const w of pool) assign(w);
+  });
+
+  results.sort((a, b) => b.score - a.score);
+  const topChildren = results.slice(0, 4);
+  const newItems = topChildren.map((r, rank) => {
+    const d = r.mature.diagnostics || {};
+    const rec = {
+      id: `live_r${breedRound}_${rank + 1}`,
+      generation: (parentRec.generation || 0) + 1,
+      origin: r.origin,
+      score: r.score,
+      nicheLabel: r.mature.niche?.label || 'Live Bred Variant',
+      genotypeHex: r.genotypeHex,
+      context: r.context,
+      diagnostics: d,
+      ontogenyTrace: r.ontogenyTrace,
+    };
+    return {
+      group: '★ Live Bred Offspring',
+      optionLabel: `★ R${breedRound}.${rank + 1} [F=${r.score.toFixed(2)}] ${rec.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.gemClusterCount || 0} gem)`,
+      title: `Live Bred #${rank + 1} (Round ${breedRound} · ${r.origin})`,
+      subtitle: rec.nicheLabel,
+      record: rec,
+      isBaseline: false,
+    };
+  });
+
+  catalog = [...newItems, ...catalog];
+  rebuildSpecimenSelect();
+  breedingInFlight = false;
+  btn.classList.remove('active');
+  btn.textContent = 'Breed 8';
+  loadSpecimenAt(0, { startFromSeed: false });
+}
+
+document.getElementById('btn-breed').addEventListener('click', () => {
+  breedVariantsFromCurrent();
+});
+
+document.getElementById('preset-select').addEventListener('change', (e) => {
+  activeSelectionConfig = buildPresetSelectionConfig(e.target.value);
+  const cps = activeSelectionConfig.ontogeny?.checkpoints;
+  if (Array.isArray(cps) && cps.length) {
+    matureAgeTarget = cps[cps.length - 1];
+    document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
+  }
+  configRevision++;
+  syncJsonEditorText();
+  refreshSidebarTelemetry(true);
+});
+
+document.getElementById('btn-toggle-json').addEventListener('click', (e) => {
+  const drawer = document.getElementById('json-drawer');
+  const open = drawer.classList.toggle('open');
+  e.currentTarget.classList.toggle('active', open);
+  if (open) syncJsonEditorText();
+});
+
+document.getElementById('btn-apply-config').addEventListener('click', () => {
+  const statusEl = document.getElementById('json-status');
+  try {
+    const parsed = JSON.parse(document.getElementById('json-config-text').value);
+    activeSelectionConfig = normalizeSelectionConfig(parsed);
+    const cps = activeSelectionConfig.ontogeny?.checkpoints;
+    if (Array.isArray(cps) && cps.length) {
+      matureAgeTarget = cps[cps.length - 1];
+      document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
+    }
+    configRevision++;
+    statusEl.textContent = `Applied "${activeSelectionConfig.title || activeSelectionConfig.id}"`;
+    refreshSidebarTelemetry(true);
+  } catch (err) {
+    statusEl.textContent = `Invalid JSON: ${err.message}`;
+  }
+});
+
+document.getElementById('btn-copy-config').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  await navigator.clipboard.writeText(JSON.stringify(activeSelectionConfig, null, 2));
+  btn.textContent = 'Copied!';
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1000);
+});
+
 document.getElementById('btn-copy-dna').addEventListener('click', async (e) => {
   const rec = catalog[activeIndex]?.record;
   if (!rec?.genotypeHex) return;
@@ -727,7 +1152,12 @@ async function boot() {
   catalog = [];
 
   if (data) {
-    matureAgeTarget = data.benchmark?.matureAge || 185;
+    if (data.selectionConfig) {
+      activeSelectionConfig = normalizeSelectionConfig(data.selectionConfig);
+      const presetSel = document.getElementById('preset-select');
+      if (presetSel && data.selectionConfig.id) presetSel.value = data.selectionConfig.id;
+    }
+    matureAgeTarget = data.benchmark?.matureAge || activeSelectionConfig.ontogeny?.checkpoints?.slice(-1)[0] || 560;
     document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
     document.getElementById('archive-summary').textContent =
       `${data.benchmark?.occupiedNiches || 0}/64 niches · Gen ${data.benchmark?.generations || 0}`;
@@ -789,22 +1219,8 @@ async function boot() {
     });
   }
 
-  const sel = document.getElementById('specimen-select');
-  sel.innerHTML = '';
-  const groups = new Map();
-  catalog.forEach((item, idx) => {
-    if (!groups.has(item.group)) {
-      const og = document.createElement('optgroup');
-      og.label = item.group;
-      groups.set(item.group, og);
-      sel.appendChild(og);
-    }
-    const opt = document.createElement('option');
-    opt.value = String(idx);
-    opt.textContent = item.optionLabel;
-    groups.get(item.group).appendChild(opt);
-  });
-
+  rebuildSpecimenSelect();
+  syncJsonEditorText();
   loadSpecimenAt(0, { startFromSeed: false });
 }
 

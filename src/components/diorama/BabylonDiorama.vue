@@ -524,13 +524,15 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     // Background beds are small on screen: relax them at a third of the rate
     // (one solver step every third frame, staggered by bed) and let them sleep
     // at a coarser speed. Same trajectory and equilibrium, just slower.
+    const seasonSec = secondsPerSeason(store.simSpeed);
+    const activeRate = Number.isFinite(seasonSec) && seasonSec > 0 ? Math.max(1, 2.4 / seasonSec) : 1;
     let moved = false;
     handle.relaxDt = (handle.relaxDt || 0) + dt;
     if (focused || (slot.flower === computeOwner && compute.isReady)) {
-      moved = slot.flower.physics.relax(handle.relaxDt, compute);
+      moved = slot.flower.physics.relax(handle.relaxDt, compute, { rate: activeRate });
       handle.relaxDt = 0;
     } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
-      moved = slot.flower.physics.relax(handle.relaxDt, undefined, BACKGROUND_RELAX);
+      moved = slot.flower.physics.relax(handle.relaxDt, undefined, { ...BACKGROUND_RELAX, rate: activeRate });
       handle.relaxDt = 0;
     }
     if (handle.stateKey === stateKey) {
@@ -538,7 +540,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (moved || !handle.unfolded) handle.easeFrames = 30;
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
-        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
+        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
       }
       handle.unfolded = lerp >= 1;
       continue;
@@ -642,7 +644,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     }
 
     // Draw through the per-vertex low-pass so divisions stay continuous.
-    updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt));
+    updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
     handle.easeFrames = 30;
     handle.stateKey = stateKey;
     handle.unfolded = lerp >= 1.0;

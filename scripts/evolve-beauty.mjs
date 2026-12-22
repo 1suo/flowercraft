@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { buildFounderLineages } from '../src/data/babylonSeeds.js';
 import {
+  buildPresetSelectionConfig,
   buildRegulatorySeedGenotype,
   evaluateGenotypeOntogenyGraph,
+  normalizeSelectionConfig,
 } from '../src/flower/aestheticFitness.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
@@ -28,6 +30,7 @@ if (!isMainThread) {
     const res = evaluateGenotypeOntogenyGraph({
       genotype,
       context,
+      selectionConfig: task.selectionConfig,
       juvenileAge: task.juvenileAge,
       matureAge: task.matureAge,
       maxVertices: task.maxVertices,
@@ -41,6 +44,7 @@ if (!isMainThread) {
       earlyRejected: res.earlyRejected,
       score: res.score,
       unfoldingBonus: res.unfoldingBonus,
+      ontogenyTrace: res.ontogenyTrace,
       mature: res.mature,
     });
   });
@@ -53,18 +57,38 @@ if (!isMainThread) {
     const idx = args.indexOf(flag);
     return idx >= 0 && idx + 1 < args.length ? Number(args[idx + 1]) : fallback;
   };
-  const outIdx = args.indexOf('--out');
-  const outPath = outIdx >= 0 && outIdx + 1 < args.length ? args[outIdx + 1] : null;
-  const resumeIdx = args.indexOf('--resume');
-  const resumePath = resumeIdx >= 0 && resumeIdx + 1 < args.length ? args[resumeIdx + 1] : null;
+  const readStrArg = (flag, fallback = null) => {
+    const idx = args.indexOf(flag);
+    return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : fallback;
+  };
+  const outPath = readStrArg('--out', null);
+  const resumePath = readStrArg('--resume', null);
+  const presetId = readStrArg('--preset', 'balanced-climax-masterpiece');
+  const configPath = readStrArg('--config', null);
+
+  let selectionConfig = buildPresetSelectionConfig(presetId);
+  if (configPath && existsSync(configPath)) {
+    selectionConfig = normalizeSelectionConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+  }
+
+  const ont = selectionConfig.ontogeny;
+  const defaultClimaxAge = ont.checkpoints?.[ont.checkpoints.length - 1] || 560;
+  const defaultJuvAge = ont.checkpoints?.[0] || 120;
 
   const workerCount = Math.max(2, Math.min(14, readArg('--workers', Math.max(2, os.cpus().length - 2))));
-  const initialPopulation = readArg('--init', 168);
+  const initialPopulation = readArg('--init', 96);
   const generations = readArg('--generations', 28);
-  const batchPerGeneration = readArg('--batch', 56);
-  const juvenileAge = readArg('--juvenile-age', 85);
-  const matureAge = readArg('--age', 185);
-  const maxVertices = readArg('--max-vertices', 680);
+  const batchPerGeneration = readArg('--batch', 42);
+  const hasExplicitJuv = args.includes('--juvenile-age');
+  const hasExplicitAge = args.includes('--age');
+  const juvenileAge = hasExplicitJuv ? readArg('--juvenile-age', defaultJuvAge) : null;
+  const matureAge = hasExplicitAge ? readArg('--age', defaultClimaxAge) : null;
+  const reportMatureAge = matureAge ?? defaultClimaxAge;
+  const reportJuvenileAge = juvenileAge ?? defaultJuvAge;
+  const maxVertices = readArg('--max-vertices', ont.maxVertices || 2150);
+  const physSteps = args.includes('--physics-steps')
+    ? readArg('--physics-steps', 0)
+    : (ont.physicsStepsPerGrow ?? 0);
   const seed = readArg('--seed', 20261222);
 
   const selfPath = fileURLToPath(import.meta.url);
@@ -106,10 +130,11 @@ if (!isMainThread) {
           jobId,
           genotypeHex: item.genotypeHex,
           context: item.contextObj,
+          selectionConfig,
           juvenileAge,
           matureAge,
           maxVertices,
-          physicsStepsPerGrow: 1,
+          physicsStepsPerGrow: physSteps,
           earlyReject: item.earlyReject,
         },
       });
@@ -180,6 +205,12 @@ if (!isMainThread) {
           nicheLabel: r.mature.niche.label,
           cleanlinessGate: r.mature.cleanlinessGate,
           euclideanGate: r.mature.euclideanGate,
+          macroTissueScore: r.mature.macroTissueScore,
+          territoryScore: r.mature.territoryScore,
+          bladeChiralityScore: r.mature.bladeChiralityScore,
+          foldingScore: r.mature.foldingScore,
+          venationGemScore: r.mature.venationGemScore,
+          ontogenySculptScore: r.mature.ontogenySculptScore,
           architectureScore: r.mature.architectureScore,
           symmetryScore: r.mature.symmetryScore,
           regularityScore: r.mature.regularityScore,
@@ -187,6 +218,8 @@ if (!isMainThread) {
           pollinatorScore: r.mature.pollinatorScore,
           ontogenyVitalityScore: r.mature.ontogenyVitalityScore,
           bestSymmetryOrder: r.mature.bestSymmetryOrder,
+          ontogenyTrace: r.ontogenyTrace,
+          criteriaTree: r.mature.criteriaTree,
           diagnostics: r.mature.diagnostics,
           geneCount: r.meta.geneCount,
           genotypeHex: r.meta.genotypeHex,
@@ -237,14 +270,17 @@ if (!isMainThread) {
       earlyReject: false,
     });
 
-    // Radiate extra neighborhood refinements around high-regularity, deep-hop sculptures (like #10!)
-    if ((prev.diagnostics?.maxHop >= 17 && prev.diagnostics?.regularRatio >= 0.86) || prev.id?.includes('3-1-2')) {
-      for (let k = 0; k < 8; k++) {
+    // Radiate neighborhood refinements around high-regularity macro-sculptures (including 0-2-0 coiled bonsai, 0-0-1, 1-0-3, 2-1-3!)
+    const isFavSculpture = prev.id?.includes('0-2-0') || prev.id?.includes('0-0-1') || prev.id?.includes('1-0-3') || prev.id?.includes('2-1-3')
+      || (prev.diagnostics?.regularRatio >= 0.89 && prev.score >= 0.65);
+    if (isFavSculpture) {
+      const radCount = prev.id?.includes('0-2-0') ? 10 : 5;
+      for (let k = 0; k < radCount; k++) {
         const radRng = rng.fork(`rad:${prev.id}:${k}`);
         const lockShape = k % 3 === 0;
         const lockColor = k % 3 === 1;
         const mut = g.mutate({
-          stride: k < 5 ? 'refine' : 'explore',
+          stride: k < Math.ceil(radCount * 0.55) ? 'refine' : 'explore',
           lockShape,
           lockColor,
           rng: radRng,
@@ -388,12 +424,15 @@ if (!isMainThread) {
   const totalGenerations = startGenerationOffset + generations;
 
   const report = {
+    selectionConfig,
     benchmark: {
-      mode: `multi-worker-mature-contour-tree-map-elites (${workerCount} workers, age ${matureAge})`,
+      mode: `nested-criteria-climax-map-elites (${workerCount} workers, preset=${selectionConfig.id}, climaxAge=${reportMatureAge})`,
       seed,
+      presetId: selectionConfig.id,
       workers: workerCount,
-      matureAge,
-      juvenileAge,
+      matureAge: reportMatureAge,
+      juvenileAge: reportJuvenileAge,
+      checkpoints: selectionConfig.ontogeny.checkpoints,
       maxVertices,
       generations: totalGenerations,
       totalEvaluations,
@@ -434,7 +473,7 @@ if (!isMainThread) {
       packing: f.diagnostics.ballPackingDensity,
       organs: f.diagnostics.lobeCount,
     })),
-    topChampions: diverseChampions.slice(0, 8).map((c) => ({
+    topChampions: diverseChampions.slice(0, 10).map((c) => ({
       id: c.id,
       gen: c.generation,
       origin: c.origin,
@@ -443,16 +482,22 @@ if (!isMainThread) {
       V: c.diagnostics.vertexCount,
       maxHop: c.diagnostics.maxHop,
       packing: c.diagnostics.ballPackingDensity,
-      stalkHops: c.diagnostics.basalStalkHops,
+      chambers: c.diagnostics.chamberCount,
+      tiers: c.diagnostics.hierarchyDepth,
       neckProm: c.diagnostics.serialNeckProminence,
       organs: c.diagnostics.lobeCount,
-      organIso: c.diagnostics.meanOrganIsoperimetric,
-      euclid: c.euclideanGate,
-      clean: c.cleanlinessGate,
+      bladeFlare: c.diagnostics.meanBladeFlare,
+      territories: c.diagnostics.effectiveTerritories,
+      helixTwist: c.diagnostics.cumulativeHelicalTwist,
+      gems: c.diagnostics.gemClusterCount,
+      veins: c.diagnostics.veinCellFraction,
+      collapses: c.diagnostics.apoptoticCollapseCount,
+      t1Flips: c.diagnostics.t1EdgeFlipCount,
+      macroTissue: c.macroTissueScore,
+      terrBlade: c.territoryScore,
       arch: c.architectureScore,
-      sym: c.symmetryScore,
-      chroma: c.chromaticScore,
-      poll: c.pollinatorScore,
+      venGem: c.venationGemScore,
+      ontSculpt: c.ontogenySculptScore,
       levels: c.diagnostics.levelCounts.join(','),
     })),
     historyTail: history.filter((_, i) => i === 0 || i % 7 === 0 || i === history.length - 1),

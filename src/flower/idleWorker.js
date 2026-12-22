@@ -24,20 +24,26 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   let x=state[i].pos.xyz;
   let w=traits[i].pos.w;
   let t=traits[i].prev.xy;
+  let wood=traits[i].prev.z;
   let delta=traits[i].pos.xyz-x;
   let strain=delta/env.params.x;
-  var p=x+.16*(x-state[i].prev.xyz)+delta*((.18+.35*t.x+.75*dot(strain,strain))/3600.);
+  let pace=max(1.,env.extra.w);
+  let carry=min(.20,.16+(pace-1.)*.011);
+  var p=x+carry*(x-state[i].prev.xyz)+delta*(((.18+.35*t.x+.85*wood+.75*dot(strain,strain))*pace)/3600.);
   if(i>0u && w>0.){
-    let f=env.params.x/277.;
+    let f=(env.params.x/277.)*pace;
     let r=length(p.xz);
-    let grav=.09+.14*(1.-t.x)+.11*r;
+    let effTrop=select(t.y,t.y*(1.-wood*.92)+wood*.52,wood>0.);
+    let flex=1.-wood*.82;
+    let grav=(.09+.14*(1.-t.x)*flex+.11*r*flex)*(1.-wood*.45);
     let head=1./(1.+max(0.,p.y)*.55);
-    let upLift=(.42+max(0.,t.y)*.96)*env.params.w*(.40+.60*t.x)*min(1.12,w)*head;
-    let weeping=select(0.,min(1.,-t.y*8.5),t.y<0.);
+    let liftMass=select(min(1.12,w),min(1.12,w+wood*(.95-w)),wood>0.);
+    let upLift=(.42+max(0.,effTrop)*.96)*env.params.w*(.40+.60*t.x)*liftMass*head;
+    let weeping=select(0.,min(1.,-effTrop*8.5)*flex,effTrop<0.);
     if(weeping<=0.){
       p.y+=f*(upLift-grav);
       if(r>.0001){
-        let spread=(f*.12/(1.+r*1.1))/r;
+        let spread=(f*.12*flex/(1.+r*1.1))/r;
         p.x+=p.x*spread;
         p.z+=p.z*spread;
       }
@@ -55,7 +61,7 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
       }
       if(outer>0.){
         let s=(.08/(1.+(r-rim)*2.5))/r*outer;
-        weepV+=vec3f(p.x*s,(t.y*1.05-grav)*outer,p.z*s);
+        weepV+=vec3f(p.x*s,(effTrop*1.05-grav)*outer,p.z*s);
       }
       p.x+=f*weeping*weepV.x;
       p.z+=f*weeping*weepV.z;
@@ -86,7 +92,7 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     let delta=predicted[j].xyz-x;
     let d=length(delta);
     if(d>.000001){
-      correction+=delta*((d-link.y)/d*.10*mix(.06,.92,link.z)*mass/(mass+traits[j].pos.w));
+      correction+=delta*((d-link.y)/d*.10*mix(.06+.10*link.w,.92,link.z)*mass/(mass+traits[j].pos.w));
     }
   }
   let cell=bin(x);
@@ -107,6 +113,17 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     }
   }
   var p=x+correction;
+  if(i<=3u && arrayLength(&state)>=4u){
+    let cWood=(traits[1u].prev.z+traits[2u].prev.z+traits[3u].prev.z)*.33333334;
+    if(cWood>.02){
+      let cPull=min(.22,.16*cWood);
+      let yC=.02+env.params.x*.68;
+      let cXZ=(predicted[1u].xz+predicted[2u].xz+predicted[3u].xz)*.33333334*cPull;
+      p.x-=cXZ.x;
+      p.z-=cXZ.y;
+      p.y=max(.044,p.y+(yC-p.y)*cPull);
+    }
+  }
   let r=length(p.xz);
   p.y=max(p.y,select(env.extra.x,.03,r<env.params.y));
   if(p.y<.02 && r<env.params.y+.06){
