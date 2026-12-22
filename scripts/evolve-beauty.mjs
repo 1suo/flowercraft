@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,8 @@ if (!isMainThread) {
   };
   const outIdx = args.indexOf('--out');
   const outPath = outIdx >= 0 && outIdx + 1 < args.length ? args[outIdx + 1] : null;
+  const resumeIdx = args.indexOf('--resume');
+  const resumePath = resumeIdx >= 0 && resumeIdx + 1 < args.length ? args[resumeIdx + 1] : null;
 
   const workerCount = Math.max(2, Math.min(14, readArg('--workers', Math.max(2, os.cpus().length - 2))));
   const initialPopulation = readArg('--init', 168);
@@ -208,8 +210,62 @@ if (!isMainThread) {
   }
 
   const initTasks = [];
+
+  // Warm-start from prior mature MAP-Elites archive when --resume is provided,
+  // re-evaluating every prior elite under the latest fitness function AND seeding
+  // targeted refine/color-polish/morph-polish radiation around the highest-regularity spires!
+  let resumedElites = [];
+  let startGenerationOffset = 0;
+  let priorHistory = [];
+  if (resumePath && existsSync(resumePath)) {
+    try {
+      const prevData = JSON.parse(readFileSync(resumePath, 'utf8'));
+      resumedElites = prevData.archiveElites || prevData.diverseChampions || [];
+      startGenerationOffset = prevData.benchmark?.generations || 0;
+      priorHistory = Array.isArray(prevData.history) ? prevData.history : [];
+    } catch {}
+  }
+
+  for (const prev of resumedElites) {
+    if (!prev?.genotypeHex || !prev?.context) continue;
+    const g = Genotype.fromHexString(prev.genotypeHex);
+    initTasks.push({
+      origin: `resumed-g${prev.generation || 0}`,
+      geneCount: g.genes.length,
+      genotypeHex: prev.genotypeHex,
+      contextObj: prev.context,
+      earlyReject: false,
+    });
+
+    // Radiate extra neighborhood refinements around high-regularity, deep-hop sculptures (like #10!)
+    if ((prev.diagnostics?.maxHop >= 17 && prev.diagnostics?.regularRatio >= 0.86) || prev.id?.includes('3-1-2')) {
+      for (let k = 0; k < 8; k++) {
+        const radRng = rng.fork(`rad:${prev.id}:${k}`);
+        const lockShape = k % 3 === 0;
+        const lockColor = k % 3 === 1;
+        const mut = g.mutate({
+          stride: k < 5 ? 'refine' : 'explore',
+          lockShape,
+          lockColor,
+          rng: radRng,
+        });
+        let ctxRuntime = normalizeContext(prev.context);
+        if (lockShape || radRng.chance(0.45)) {
+          ctxRuntime = mutateContextChemistry(ctxRuntime, radRng.int(1, 0x7fffffff), 0.18);
+        }
+        initTasks.push({
+          origin: lockShape ? 'elite-color-radiate' : lockColor ? 'elite-morph-radiate' : 'elite-refine',
+          geneCount: mut.genes.length,
+          genotypeHex: mut.toHexString(),
+          contextObj: toCanonicalContextObject(ctxRuntime),
+          earlyReject: true,
+        });
+      }
+    }
+  }
+
   for (let i = 0; i < initialPopulation; i++) {
-    const br = rng.fork(`init:${i}`);
+    const br = rng.fork(`init:${startGenerationOffset}:${i}`);
     const geno = buildRegulatorySeedGenotype(br);
     const baseCtx = canonicalContexts[i % canonicalContexts.length].runtime;
     const ctx = br.chance(0.4)
@@ -223,11 +279,13 @@ if (!isMainThread) {
       earlyReject: true,
     });
   }
-  ingestBatchResults(await evaluateBatchParallel(initTasks), 0);
+  for (const hRow of priorHistory) history.push(hRow);
+  ingestBatchResults(await evaluateBatchParallel(initTasks), startGenerationOffset);
 
   // 3. Parallel Generational MAP-Elites + Homologous Crossover + Trait-Locked Polishing
-  for (let gen = 1; gen <= generations; gen++) {
-    const progress = gen / Math.max(1, generations);
+  for (let genStep = 1; genStep <= generations; genStep++) {
+    const gen = startGenerationOffset + genStep;
+    const progress = genStep / Math.max(1, generations);
     const elites = [...archive.values()];
     const genTasks = [];
 
@@ -315,16 +373,19 @@ if (!isMainThread) {
       diverseChampions.push(e);
       seenHabitSym.add(hs);
     }
-    if (diverseChampions.length >= 10) break;
+    if (diverseChampions.length >= 14) break;
   }
   for (const e of sortedElites) {
-    if (diverseChampions.length >= 10) break;
+    if (diverseChampions.length >= 14) break;
     if (!diverseChampions.includes(e)) diverseChampions.push(e);
   }
+  diverseChampions.sort((a, b) => b.score - a.score);
 
   const baselineMean = founderBaseline.reduce((s, f) => s + f.score, 0) / Math.max(1, founderBaseline.length);
   const baselineBest = Math.max(...founderBaseline.map((f) => f.score));
   const top8Mean = diverseChampions.slice(0, 8).reduce((s, e) => s + e.score, 0) / Math.max(1, Math.min(8, diverseChampions.length));
+
+  const totalGenerations = startGenerationOffset + generations;
 
   const report = {
     benchmark: {
@@ -334,7 +395,7 @@ if (!isMainThread) {
       matureAge,
       juvenileAge,
       maxVertices,
-      generations,
+      generations: totalGenerations,
       totalEvaluations,
       earlyRejectedCount,
       promotedToMaturity: totalEvaluations - earlyRejectedCount,

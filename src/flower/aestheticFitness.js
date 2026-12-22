@@ -423,16 +423,38 @@ export function buildGeodesicContourTree(hypergraph, hopArr, oklabByVertex = nul
  */
 function decomposeContourOrgans(tree, totalVertices) {
   const { nodes, maxHop, levelCounts } = tree;
-  const minOrganVertices = Math.max(22, Math.floor(totalVertices * 0.045));
-  const minPersistence = Math.max(5, Math.min(7, Math.floor(maxHop * 0.28)));
-  const minIsoperimetric = 2.75;
+  const minOrganVertices = Math.max(20, Math.floor(totalVertices * 0.04));
+  const minPersistence = Math.max(4, Math.min(7, Math.floor(maxHop * 0.22)));
+  const minIsoperimetric = 2.65;
 
-  // 1. Measure tubular stem / stalk segments: consecutive degree-1 or narrow-ring hops from base
-  //    or serial peduncle constrictions between lower foliage and upper blossom.
+  // Count significant active branches (>= 8 subtree vertices) at each geodesic hop
+  // to reward clean single-trunk stalks and penalize chaotic 8-12 finger shredding.
+  const branchesAtHop = new Int32Array(maxHop + 1);
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    if (nd.subtreeVertices >= 8) branchesAtHop[nd.hop]++;
+  }
+  let maxActiveBranches = 1;
+  for (let h = 1; h <= maxHop; h++) {
+    if (branchesAtHop[h] > maxActiveBranches) maxActiveBranches = branchesAtHop[h];
+  }
+
+  // 1. Measure continuous single-trunk tubular stalk (allows gentle basal/waist modulation up to 28 cells,
+  //    like Champion #10's 6 -> 16 -> 22 -> 25 -> 20 -> 20 -> 20 -> 20 -> 22 -> 27 waisted stem!).
   let basalStalkHops = 0;
   let stalkVertexCount = 0;
   for (let h = 1; h <= maxHop; h++) {
-    if (levelCounts[h] <= 24) {
+    if (levelCounts[h] <= 28 && branchesAtHop[h] <= 1) {
+      basalStalkHops++;
+      stalkVertexCount += levelCounts[h];
+    } else if (
+      h <= 5
+      && levelCounts[h] <= 32
+      && h + 1 <= maxHop
+      && levelCounts[h + 1] <= 26
+      && branchesAtHop[h] <= 1
+    ) {
+      // Permit a single gentle basal bulb/node that immediately tapers back into a slender stem
       basalStalkHops++;
       stalkVertexCount += levelCounts[h];
     } else {
@@ -440,21 +462,21 @@ function decomposeContourOrgans(tree, totalVertices) {
     }
   }
 
-  // Detect serial neck constriction (e.g. basal rosette -> slender peduncle -> flared corolla)
+  // Detect serial neck / waist constriction (e.g. basal swell -> slender waist -> flared corolla bell)
   let bestSerialNeckProminence = 1.0;
   let serialNeckHop = -1;
-  if (maxHop >= 7) {
+  if (maxHop >= 8) {
     let lowerPeak = 0;
     for (let h = 2; h <= maxHop - 3; h++) {
       if (levelCounts[h - 1] > lowerPeak) lowerPeak = levelCounts[h - 1];
       const neck = levelCounts[h];
-      if (lowerPeak >= 24 && neck >= 4 && lowerPeak / neck >= 1.35) {
+      if (lowerPeak >= 18 && neck >= 4 && lowerPeak / neck >= 1.18) {
         let upperPeak = 0;
         for (let h2 = h + 1; h2 <= maxHop; h2++) {
           if (levelCounts[h2] > upperPeak) upperPeak = levelCounts[h2];
         }
-        if (upperPeak / neck >= 1.35) {
-          const prom = Math.min(lowerPeak / neck, upperPeak / neck);
+        if (upperPeak / neck >= 1.45) {
+          const prom = Math.sqrt((lowerPeak / neck) * (upperPeak / neck));
           if (prom > bestSerialNeckProminence) {
             bestSerialNeckProminence = prom;
             serialNeckHop = h;
@@ -463,6 +485,19 @@ function decomposeContourOrgans(tree, totalVertices) {
       }
     }
   }
+
+  // Measure axial contour-profile smoothness (penalizing jagged accordion girth jumps)
+  let secondDiffSum = 0;
+  let secondDiffCount = 0;
+  for (let h = 2; h < maxHop; h++) {
+    const d2 = Math.abs(levelCounts[h + 1] - 2 * levelCounts[h] + levelCounts[h - 1]);
+    const scale = Math.max(10, levelCounts[h]);
+    secondDiffSum += d2 / scale;
+    secondDiffCount++;
+  }
+  const profileSmoothness = secondDiffCount > 0
+    ? clamp01(1 - (secondDiffSum / secondDiffCount) * 1.15)
+    : 0.5;
 
   // 2. Find disjoint lateral/distal Reeb organs at bifurcation whorls OR constricted pedicel necks
   const qualifiedOrgans = [];
@@ -585,6 +620,8 @@ function decomposeContourOrgans(tree, totalVertices) {
     stalkVertexCount,
     serialNeckHop,
     bestSerialNeckProminence,
+    profileSmoothness,
+    maxActiveBranches,
     qualifiedOrgans,
     organVerticesTotal,
     classifiedRatio,
@@ -764,11 +801,12 @@ export function evaluateMeshAestheticFitness(flower, {
   }
   const meanHyperbolicExcess = weightedMass > 0 ? weightedExcessSum / weightedMass : 1.0;
 
-  const packingOverBudget = Math.max(0, ballPackingDensity - 1.18) * 1.05
-    + Math.max(0, maxBandCrowding - 1.35) * 0.65
-    + Math.max(0, maxHyperbolicExcess - 1.30) * 0.55
-    + Math.max(0, meanHyperbolicExcess - 0.95) * 0.55;
-  const euclideanGate = clamp01(Math.exp(-1.45 * packingOverBudget * packingOverBudget));
+  const packingOverBudget = Math.max(0, ballPackingDensity - 0.98) * 1.18
+    + Math.max(0, maxBandCrowding - 1.12) * 0.78
+    + Math.max(0, (maxSingleLoopSize - 60) / 36) * 0.62
+    + Math.max(0, maxHyperbolicExcess - 1.22) * 0.60
+    + Math.max(0, meanHyperbolicExcess - 0.88) * 0.60;
+  const euclideanGate = clamp01(Math.exp(-1.55 * packingOverBudget * packingOverBudget));
 
   // 2. MATURITY & MANIFOLD VALENCE REGULARITY GATE (P_clean)
   let edgeDegreeJumpSum = 0;
@@ -808,9 +846,9 @@ export function evaluateMeshAestheticFitness(flower, {
   const hubRatio = hubCount / nonRoot;
 
   const regularityScore = clamp01(
-    regularRatio * 0.65
-    + clamp01(1 - (meanEdgeDegJump - 0.85) * 0.45) * 0.35
-    - pimpleClusterRatio * 0.65,
+    Math.pow(clamp01((regularRatio - 0.45) / 0.48), 1.35) * 0.68
+    + clamp01(1 - (meanEdgeDegJump - 0.75) * 0.52) * 0.32
+    - pimpleClusterRatio * 0.85,
   );
 
   const maturityRamp = n < targetMinVertices
@@ -821,27 +859,44 @@ export function evaluateMeshAestheticFitness(flower, {
         ? 1.0
         : clamp01(1 - (n - maxCleanVertices) / 350);
 
-  const antiDefectFactor = clamp01(1 - excessDeg3Ratio * 2.5 - pimpleClusterRatio * 1.8 - hubRatio * 2.4);
+  // Anti-shredding penalty: 2..6 clean petals/branches are sculptural; >6 ragged fingers look chaotic
+  const antiShredFactor = decomp.maxActiveBranches <= 6
+    ? 1.0
+    : clamp01(1 - (decomp.maxActiveBranches - 6) * 0.11);
+  // Silky lamina bonus/gate: strongly favor >85% degree 5-6-7 smooth curvature sheets like Champion #10 (90.2%)
+  const silkinessFactor = clamp01(0.55 + 0.45 * clamp01((regularRatio - 0.62) / 0.28));
+  const antiDefectFactor = clamp01(1 - excessDeg3Ratio * 2.7 - pimpleClusterRatio * 2.1 - hubRatio * 2.6)
+    * antiShredFactor
+    * silkinessFactor;
   const cleanlinessGate = clamp01(maturityRamp * antiDefectFactor * euclideanGate);
 
-  // 3. CONTOUR-TREE ARCHITECTURAL & ORGAN SCORE (S_arch)
+  // 3. CONTOUR-TREE ARCHITECTURAL & SCULPTED ORGAN SCORE (S_arch)
   const reachIndex = maxHop / Math.sqrt(n);
-  // At 550 vertices (sqrt = 23.5): cabbage blob has maxHop=7..8 (reachIndex=0.32);
-  // differentiated stalked/branched plant has maxHop=13..26 (reachIndex=0.55..1.15)!
-  const axialReachScore = clamp01((reachIndex - 0.34) / 0.48);
+  // At 540 vertices (sqrt = 23.2): Champion #10 hits maxHop=21 (reachIndex=0.905, packing=0.50)!
+  const axialReachScore = clamp01((reachIndex - 0.36) / 0.54);
 
   const stalkScore = clamp01(
-    clamp01((decomp.basalStalkHops - 1) / 5) * 0.65
-    + clamp01((decomp.bestSerialNeckProminence - 1.15) / 1.45) * 0.55,
+    clamp01((decomp.basalStalkHops - 1) / 8) * 0.62
+    + clamp01((decomp.bestSerialNeckProminence - 1.12) / 1.25) * 0.38,
   );
 
   const organCount = decomp.qualifiedOrgans.length;
   const meanOrganIso = organCount > 0
     ? decomp.qualifiedOrgans.reduce((s, o) => s + o.isoperimetricRatio, 0) / organCount
     : 1.0;
+  // Sweet spot is 2..6 clean distal petals/lobes/branches (or 1 sculpted long-stalked bell)
+  const organMultiplicityPref = organCount === 0
+    ? 0
+    : organCount === 1
+      ? 0.72
+      : organCount <= 6
+        ? 1.0
+        : clamp01(1 - (organCount - 6) * 0.14);
   const organQuality = organCount === 0
     ? 0
-    : clamp01((meanOrganIso - 2.0) / 3.5) * (organCount >= 2 ? 1.0 : 0.72) * clamp01(decomp.classifiedRatio * 1.45);
+    : clamp01((meanOrganIso - 2.0) / 4.2)
+      * organMultiplicityPref
+      * clamp01(0.35 + decomp.classifiedRatio * 0.95);
 
   let geneSpatialDivergence = 0;
   if (basalGeneCounts.size > 0 && distalGeneCounts.size > 0) {
@@ -864,10 +919,11 @@ export function evaluateMeshAestheticFitness(flower, {
   );
 
   const architectureScore = clamp01(
-    axialReachScore * 0.30
-    + stalkScore * 0.22
-    + organQuality * 0.34
-    + tissueDiffScore * 0.14,
+    axialReachScore * 0.28
+    + stalkScore * 0.24
+    + organQuality * 0.26
+    + decomp.profileSmoothness * 0.12
+    + tissueDiffScore * 0.10,
   );
 
   // 4. REEB-TREE WHORL & CONTOUR SYMMETRY (S_sym — zero harmonic angle collapse!)
@@ -974,11 +1030,11 @@ export function evaluateMeshAestheticFitness(flower, {
   );
 
   const rawWeightedBeauty = (
-    architectureScore * 0.34
-    + symmetryScore * 0.20
-    + regularityScore * 0.14
-    + chromaticScore * 0.20
-    + pollinatorScore * 0.12
+    architectureScore * 0.32
+    + symmetryScore * 0.18
+    + regularityScore * 0.20
+    + chromaticScore * 0.19
+    + pollinatorScore * 0.11
   );
 
   const vitalityGate = Math.pow(Math.max(0.01, ontogenyVitalityScore), 0.45);
@@ -1048,6 +1104,8 @@ export function evaluateMeshAestheticFitness(flower, {
       maxSingleLoopSize,
       basalStalkHops: decomp.basalStalkHops,
       serialNeckProminence: Number(decomp.bestSerialNeckProminence.toFixed(3)),
+      profileSmoothness: Number(decomp.profileSmoothness.toFixed(3)),
+      maxActiveBranches: decomp.maxActiveBranches,
       classifiedRatio: Number(decomp.classifiedRatio.toFixed(3)),
       lobeCount: organCount,
       meanOrganIsoperimetric: Number(meanOrganIso.toFixed(2)),
@@ -1109,14 +1167,15 @@ export function evaluateGenotypeOntogenyGraph({
     initialContextKeys: initialKeys,
   });
 
-  // Fast anti-cabbage / anti-stump filter during large population sweeps
+  // Fast anti-cabbage / anti-shred / anti-stump filter at mid-ontogeny checkpoint (~40 ms vs 260 ms!)
   if (
     earlyReject
     && (
-      juvVertices < 55
-      || juvEval.diagnostics.ballPackingDensity > 2.35
-      || juvEval.diagnostics.maxBandCrowding > 2.25
-      || juvEval.euclideanGate < 0.08
+      juvVertices < 60
+      || juvEval.diagnostics.ballPackingDensity > 1.72
+      || juvEval.diagnostics.maxBandCrowding > 1.65
+      || juvEval.diagnostics.regularRatio < 0.68
+      || juvEval.euclideanGate < 0.18
     )
   ) {
     return {
