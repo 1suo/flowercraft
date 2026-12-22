@@ -21,9 +21,11 @@ import { createIdleCompute } from '../flower/idleCompute.js';
 
 const compute = createIdleCompute();
 const LAB_SPEEDS = [1, 4, 24];
-const COLOR_MODES = ['Pigments', 'Hop Rings', 'Degree'];
+const CELL_CAPS = [3000, 8000, 24000];
+const COLOR_MODES = ['Pigments', 'Territories', 'Folding K', 'Hop Rings', 'Degree'];
 
 let speedIdx = 1; // 4x default when pressing Auto
+let capIdx = 1; // 8,000 cells default (lifted from 900; click to cycle up to 24k)
 let autoGrow = false;
 let colorMode = 0;
 let showWire = false;
@@ -33,7 +35,7 @@ let activeChemTab = 'spring';
 let catalog = []; // [{ group, label, record, isBaseline }]
 let activeIndex = 0;
 let flower = null;
-let matureAgeTarget = 185;
+let matureAgeTarget = 330;
 let springKeys = new Set();
 
 let renderer = null;
@@ -226,23 +228,106 @@ function rebuildPedestal() {
   lastSignature = '';
 }
 
+const TERRITORY_PALETTE = [
+  [0.24, 0.62, 0.92],
+  [0.92, 0.44, 0.36],
+  [0.22, 0.80, 0.56],
+  [0.95, 0.75, 0.24],
+  [0.68, 0.42, 0.92],
+  [0.92, 0.38, 0.68],
+  [0.28, 0.82, 0.84],
+  [0.86, 0.58, 0.26],
+];
+
+function territoryRgb(geneIdx) {
+  if (!(geneIdx >= 0)) return [0.42, 0.46, 0.54];
+  return TERRITORY_PALETTE[geneIdx % TERRITORY_PALETTE.length];
+}
+
+function foldingRgb(kSmooth) {
+  // Positive kSmooth (>0): convex cupped dome (warm gold/coral)
+  // Near 0: silky flat/cylindrical lamina (emerald/slate)
+  // Negative kSmooth (<0): hyperbolic saddle waist / ruffled flare (lapis/violet)
+  const t = Math.max(-1, Math.min(1, kSmooth * 2.4));
+  if (t >= 0) {
+    return [
+      0.20 * (1 - t) + 0.96 * t,
+      0.66 * (1 - t) + 0.58 * t,
+      0.56 * (1 - t) + 0.24 * t,
+    ];
+  }
+  const s = -t;
+  return [
+    0.20 * (1 - s) + 0.46 * s,
+    0.66 * (1 - s) + 0.34 * s,
+    0.56 * (1 - s) + 0.94 * s,
+  ];
+}
+
+function formatCapLabel(cap) {
+  return cap >= 1000 ? `Cap ${+(cap / 1000).toFixed(cap % 1000 === 0 ? 0 : 1)}k` : `Cap ${cap}`;
+}
+
 function writeDiagnosticColors(flw, targetCol) {
   const hg = flw.hypergraph;
   const phys = flw.physics;
   const { faceIndices, indexToId } = phys;
   const cornerCount = phys.faceCount * 3;
   const hopArr = hg.computeRootDistanceArray();
-  const degrees = hg.getUndirectedEdgeTable().degrees;
+  const edgeTable = hg.getUndirectedEdgeTable();
+  const { degrees, adjOffsets, adjTargets } = edgeTable;
   let maxHop = 1;
   for (const v of hg.vertexSet) {
     if (hopArr[v] > maxHop) maxHop = hopArr[v];
   }
+
+  let kSmooth2 = null;
+  if (colorMode === 2) {
+    const maxId = hg.maxVertexId + 2;
+    const k1 = new Float32Array(maxId);
+    kSmooth2 = new Float32Array(maxId);
+    for (const v of hg.vertexSet) {
+      if (v === 0) continue;
+      let sum = 6 - (degrees[v] || 6);
+      let cnt = 1;
+      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+        const u = adjTargets[m];
+        if (u !== 0) {
+          sum += 6 - (degrees[u] || 6);
+          cnt++;
+        }
+      }
+      k1[v] = sum / cnt;
+    }
+    for (const v of hg.vertexSet) {
+      if (v === 0) continue;
+      let sum = k1[v];
+      let cnt = 1;
+      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
+        const u = adjTargets[m];
+        if (u !== 0) {
+          sum += k1[u];
+          cnt++;
+        }
+      }
+      kSmooth2[v] = sum / cnt;
+    }
+  }
+
   for (let k = 0; k < cornerCount; k++) {
     const vId = indexToId[faceIndices[k]];
     const dst = k * 3;
-    const [r, g, b] = colorMode === 1
-      ? hopRgb(hopArr[vId] >= 0 ? hopArr[vId] : 0, maxHop)
-      : degreeRgb(degrees[vId] || 5);
+    let r, g, b;
+    if (colorMode === 1) {
+      const cell = flw.cells.get(vId);
+      [r, g, b] = territoryRgb(cell ? cell.lastGeneIndex : -1);
+    } else if (colorMode === 2) {
+      [r, g, b] = foldingRgb(kSmooth2 ? kSmooth2[vId] : 0);
+    } else if (colorMode === 3) {
+      [r, g, b] = hopRgb(hopArr[vId] >= 0 ? hopArr[vId] : 0, maxHop);
+    } else {
+      [r, g, b] = degreeRgb(degrees[vId] || 5);
+    }
     targetCol[dst] = r;
     targetCol[dst + 1] = g;
     targetCol[dst + 2] = b;
@@ -376,7 +461,12 @@ function refreshSidebarTelemetry(force = false) {
   lastTelemetryRev = rev;
 
   const rec = item.record;
-  const liveEval = evaluateMeshAestheticFitness(flower, { initialContextKeys: springKeys });
+  const liveEval = evaluateMeshAestheticFitness(flower, {
+    targetMinVertices: 480,
+    idealVertices: 980,
+    maxCleanVertices: Math.max(8000, CELL_CAPS[capIdx]),
+    initialContextKeys: springKeys,
+  });
   const diag = liveEval.diagnostics;
 
   document.getElementById('info-title').textContent = item.title;
@@ -388,12 +478,12 @@ function refreshSidebarTelemetry(force = false) {
   badge.classList.toggle('warn', item.isBaseline || shownScore < 0.25);
 
   const rows = [
-    ['Anti-Cabbage (3D Pack)', liveEval.euclideanGate],
-    ['Cleanliness & Maturity', liveEval.cleanlinessGate],
-    ['Contour-Tree Organs', liveEval.architectureScore],
-    ['Reeb Whorl Symmetry', liveEval.symmetryScore],
-    ['Manifold Regularity', liveEval.regularityScore],
-    ['OKLab Chromatics', liveEval.chromaticScore],
+    ['Macro-Tissue Sheet', liveEval.macroTissueScore ?? liveEval.cleanlinessGate],
+    ['Gene Territories', liveEval.territoryScore ?? liveEval.ontogenyVitalityScore],
+    ['Chambers & Blades', liveEval.architectureScore],
+    ['Gaussian Folding', liveEval.foldingScore ?? liveEval.regularityScore],
+    ['Motif & Homology', liveEval.symmetryScore],
+    ['Multi-Zone Chroma', liveEval.chromaticScore],
   ];
   document.getElementById('criteria-list').innerHTML = rows.map(([label, val]) => `
     <div class="metric-row">
@@ -403,8 +493,10 @@ function refreshSidebarTelemetry(force = false) {
     </div>
   `).join('');
 
+  const terrTag = diag.effectiveTerritories ? `${diag.effectiveTerritories} terr · ` : '';
+  const chambTag = diag.chamberCount ? `${diag.chamberCount} chamb · ` : '';
   document.getElementById('hop-summary').textContent =
-    `H=${diag.maxHop} hops · ${diag.lobeCount} qualified organs · pack κ=${diag.ballPackingDensity}`;
+    `H=${diag.maxHop} · ${chambTag}${diag.lobeCount} org · ${terrTag}κ=${diag.ballPackingDensity}`;
 
   const levels = diag.levelCounts || [1];
   const maxL = Math.max(1, ...levels);
@@ -511,7 +603,7 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
   flower = new Flower({
     genotype: Genotype.fromHexString(rec.genotypeHex),
     context: normCtx,
-    maxVertices: 900,
+    maxVertices: CELL_CAPS[capIdx],
   });
   if (flowerMesh) {
     flowerMesh.userData.tissueDisplay = null;
@@ -521,8 +613,9 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
     flower.grow(matureAgeTarget, {
       terraceLight: 0.9,
       terraceMoisture: 0.9,
-      physicsStepsPerGrow: 2,
+      physicsStepsPerGrow: matureAgeTarget > 240 ? 1 : 2,
     });
+    flower.physics.step(14);
     flower.lastGrowAt = 0;
     flower.physics.wake();
     autoGrow = false;
@@ -557,15 +650,15 @@ function mountThreeStage() {
   renderer.toneMappingExposure = 1.08;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
-  camera.position.set(1.85, 1.38, 1.95);
+  camera = new THREE.PerspectiveCamera(36, 1, 0.1, 48);
+  camera.position.set(2.35, 1.66, 2.45);
 
   controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.38, 0);
+  controls.target.set(0, 0.48, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 0.8;
-  controls.maxDistance = 16;
+  controls.maxDistance = 22;
   controls.maxPolarAngle = Math.PI * 0.495;
   controls.update();
 
@@ -606,7 +699,7 @@ function mountThreeStage() {
       growAccum = 0;
     }
 
-    if (autoGrow && flower) {
+    if (autoGrow && flower && flower.cells.size < flower.hypergraph.maxVertices) {
       const interval = 2.2 / LAB_SPEEDS[speedIdx];
       growAccum += dt;
       if (growAccum >= interval) {
@@ -614,7 +707,7 @@ function mountThreeStage() {
         flower.grow(1, {
           terraceLight: 0.9,
           terraceMoisture: 0.9,
-          physicsStepsPerGrow: 4,
+          physicsStepsPerGrow: flower.cells.size > 1400 ? 2 : 3,
         });
       }
     } else {
@@ -663,6 +756,18 @@ document.getElementById('btn-restart').addEventListener('click', () => {
 
 document.getElementById('btn-mature').addEventListener('click', () => {
   loadSpecimenAt(activeIndex, { startFromSeed: false });
+});
+
+document.getElementById('btn-cap').addEventListener('click', (e) => {
+  capIdx = (capIdx + 1) % CELL_CAPS.length;
+  const nextCap = CELL_CAPS[capIdx];
+  e.currentTarget.textContent = formatCapLabel(nextCap);
+  if (flower) {
+    flower.hypergraph.maxVertices = nextCap;
+    lastTelemetryRev = '';
+    updateStagePills();
+    refreshSidebarTelemetry(true);
+  }
 });
 
 document.getElementById('btn-color').addEventListener('click', (e) => {

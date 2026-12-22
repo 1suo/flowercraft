@@ -59,12 +59,12 @@ if (!isMainThread) {
   const resumePath = resumeIdx >= 0 && resumeIdx + 1 < args.length ? args[resumeIdx + 1] : null;
 
   const workerCount = Math.max(2, Math.min(14, readArg('--workers', Math.max(2, os.cpus().length - 2))));
-  const initialPopulation = readArg('--init', 168);
-  const generations = readArg('--generations', 28);
-  const batchPerGeneration = readArg('--batch', 56);
-  const juvenileAge = readArg('--juvenile-age', 85);
-  const matureAge = readArg('--age', 185);
-  const maxVertices = readArg('--max-vertices', 680);
+  const initialPopulation = readArg('--init', 140);
+  const generations = readArg('--generations', 32);
+  const batchPerGeneration = readArg('--batch', 48);
+  const juvenileAge = readArg('--juvenile-age', 120);
+  const matureAge = readArg('--age', 330);
+  const maxVertices = readArg('--max-vertices', 1450);
   const seed = readArg('--seed', 20261222);
 
   const selfPath = fileURLToPath(import.meta.url);
@@ -180,6 +180,9 @@ if (!isMainThread) {
           nicheLabel: r.mature.niche.label,
           cleanlinessGate: r.mature.cleanlinessGate,
           euclideanGate: r.mature.euclideanGate,
+          macroTissueScore: r.mature.macroTissueScore,
+          territoryScore: r.mature.territoryScore,
+          foldingScore: r.mature.foldingScore,
           architectureScore: r.mature.architectureScore,
           symmetryScore: r.mature.symmetryScore,
           regularityScore: r.mature.regularityScore,
@@ -237,14 +240,17 @@ if (!isMainThread) {
       earlyReject: false,
     });
 
-    // Radiate extra neighborhood refinements around high-regularity, deep-hop sculptures (like #10!)
-    if ((prev.diagnostics?.maxHop >= 17 && prev.diagnostics?.regularRatio >= 0.86) || prev.id?.includes('3-1-2')) {
-      for (let k = 0; k < 8; k++) {
+    // Radiate neighborhood refinements around high-regularity macro-sculptures (including voluminous 0-0-1 & 3-1-2 lineages!)
+    const isFavSculpture = prev.id?.includes('0-0-1') || prev.id?.includes('3-1-2')
+      || (prev.diagnostics?.regularRatio >= 0.87 && (prev.diagnostics?.geneSpatialDivergence >= 0.82 || prev.diagnostics?.maxHop >= 18));
+    if (isFavSculpture) {
+      const radCount = prev.id?.includes('0-0-1') ? 14 : 6;
+      for (let k = 0; k < radCount; k++) {
         const radRng = rng.fork(`rad:${prev.id}:${k}`);
         const lockShape = k % 3 === 0;
         const lockColor = k % 3 === 1;
         const mut = g.mutate({
-          stride: k < 5 ? 'refine' : 'explore',
+          stride: k < Math.ceil(radCount * 0.55) ? 'refine' : 'explore',
           lockShape,
           lockColor,
           rng: radRng,
@@ -434,7 +440,7 @@ if (!isMainThread) {
       packing: f.diagnostics.ballPackingDensity,
       organs: f.diagnostics.lobeCount,
     })),
-    topChampions: diverseChampions.slice(0, 8).map((c) => ({
+    topChampions: diverseChampions.slice(0, 10).map((c) => ({
       id: c.id,
       gen: c.generation,
       origin: c.origin,
@@ -443,16 +449,18 @@ if (!isMainThread) {
       V: c.diagnostics.vertexCount,
       maxHop: c.diagnostics.maxHop,
       packing: c.diagnostics.ballPackingDensity,
-      stalkHops: c.diagnostics.basalStalkHops,
+      chambers: c.diagnostics.chamberCount,
       neckProm: c.diagnostics.serialNeckProminence,
       organs: c.diagnostics.lobeCount,
-      organIso: c.diagnostics.meanOrganIsoperimetric,
-      euclid: c.euclideanGate,
-      clean: c.cleanlinessGate,
+      bladeFlare: c.diagnostics.meanBladeFlare,
+      territories: c.diagnostics.effectiveTerritories,
+      assort: c.diagnostics.territoryAssortativity,
+      macroTissue: c.macroTissueScore,
+      terrScore: c.territoryScore,
+      foldScore: c.foldingScore,
       arch: c.architectureScore,
       sym: c.symmetryScore,
       chroma: c.chromaticScore,
-      poll: c.pollinatorScore,
       levels: c.diagnostics.levelCounts.join(','),
     })),
     historyTail: history.filter((_, i) => i === 0 || i % 7 === 0 || i === history.length - 1),
