@@ -2,6 +2,11 @@
 
 ** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
 *** Agent Notes
+    [2026-12-22] Make worker evolution settings shared and focus per-worker controls and Randomize Criteria strictly on nested selection criteria
+    Files changed: beauty-evolution.html, src/dev/beautyEvolution.js
+    Docs updated: src/dev/README.md (COMPONENT level), TODO.org
+    Notes: Moved parent source, mutation stride, trait lock, eval climax age, and chemistry mutation rate into one common `sharedEvoSettings` bar shared across all workers. Focused each worker card (`W1..Wk`) strictly on its independent Nested Criteria Tree (`preset` / `Random Mix`, live top-3 weighted criteria summary, `View` button to load a worker's criteria into the main tree editor, and `🎲` single-worker criteria randomizer), plus `Randomize Criteria` (all workers) and `🎲` on the active UI criteria bar. Verified `node --check` and `npm run test:core`. No build or dev server run.
+
     [2026-12-22] Add live Start/Stop heterogeneous multi-worker Evolution engine with per-worker settings and randomization to /beauty-evolution.html
     Files changed: src/flower/selectionCriteriaConfig.js, src/flower/aestheticFitness.js, src/dev/beautyBreedWorker.js, src/dev/beautyEvolution.js, beauty-evolution.html
     Docs updated: src/dev/README.md (COMPONENT level), TODO.org
