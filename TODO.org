@@ -2,6 +2,11 @@
 
 ** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
 *** Agent Notes
+    [2026-12-22] Add /beauty-evolution.html Three.js dev server studio and pre-evolved 64-niche MAP-Elites archive
+    Files changed: beauty-evolution.html, src/dev/beautyEvolution.js, scripts/evolve-beauty.mjs, public/evolution/beauty-archive.json
+    Docs updated: src/dev/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
+    Notes: Built `/beauty-evolution.html` using a single shared scissor-tested Three.js WebGLRenderer (`src/dev/beautyEvolution.js`), displaying the 64-niche MAP-Elites matrix (click any cell to grow & inspect its `hg01` genome in ~11 ms), 40-generation trajectory plot, 8 evolved champions vs 6 random `ATCG` founders, color modes (`Pigments`, `Geodesic Hop Rings`, `Degree Curvature`), 1-click toggle between pure coordinate-free graph embeddings and live `PhysicsXPBD` 3D tissue meshes, and live in-browser `+6 Gens` stepping. No build or dev server run.
+
     [2026-12-22] Implement coordinate-free mesh-graph aesthetic fitness landscape and zero-physics MAP-Elites breeder
     Files changed: src/flower/aestheticFitness.js, src/flower/phenotypeSelection.js, scripts/evolve-beauty.mjs, scripts/core-invariants.mjs, package.json
     Docs updated: src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org

@@ -1,6 +1,6 @@
 # Diagnostic & Verification Scripts (`scripts/`)
 
-Open [idle-gpu.html](idle-gpu.html) in a secure context with module worker access. It compares 11 idle steps on triangulated tubes against CPU positions, checks coincident vertex separation, and reports elapsed milliseconds per step including GPU readback. The diagnostic permits software adapters.
+Open [idle-gpu.html](idle-gpu.html) in a secure context with module worker access. It compares 11 idle steps on triangulated tubes against CPU positions, checks coincident vertex separation, and reports elapsed milliseconds per step including GPU readback. The diagnostic permits software adapters. Open [`/beauty-evolution.html`](../beauty-evolution.html) ([`src/dev/`](../src/dev/README.md)) on the Vite dev server to inspect the 64-niche MAP-Elites aesthetic archive in Three.js and step live generations.
 
 ## Overview
 Node-side deterministic invariant, performance benchmark, and deployment readiness scripts for **Edenica**.
