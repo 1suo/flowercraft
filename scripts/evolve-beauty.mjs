@@ -142,6 +142,7 @@ const report = {
   founderBaseline,
   history: evo.history,
   diverseChampions: diverseChampions.map((e) => serializeElite(e, true)),
+  archiveElites: evo.elites.map((e) => serializeElite(e, false)),
   archiveSummary: topOverall.map((e) => serializeElite(e, false)),
 };
 
