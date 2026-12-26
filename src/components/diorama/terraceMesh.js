@@ -6,19 +6,20 @@ import { CARDINAL_DIRS } from '../../world/wfcGenerator.js';
 export const TILE_SIZE = 1.32;
 export const TIER_HEIGHT = 0.94;
 export const BASE_FOUNDATION = 0.52;
+export const CLOUD_Y = -1.78;
 const half = TILE_SIZE / 2;
 const wall = half - .102;
-const channelRadius = TILE_SIZE * .235;
+export const channelRadius = TILE_SIZE * .235;
 const bridgeDepth = channelRadius * 1.4;
 const plazaInset = half * .65;
-const springRadius = channelRadius * .65;
+export const springRadius = channelRadius * .65;
 const curb = TILE_SIZE * .09;
-const waterLevel = -.04;
-const springLevel = .15;
-const waterHeight = tile => BASE_FOUNDATION + tile.elevation*TIER_HEIGHT
+export const waterLevel = -.04;
+export const springLevel = .15;
+export const waterHeight = tile => BASE_FOUNDATION + tile.elevation*TIER_HEIGHT
   + (tile.blockType === 'shrine' ? springLevel : waterLevel);
 // Leave clearance between the impact and the closest possible bridge rail.
-const fallRun = drop => Math.min(half-channelRadius-.06,Math.sqrt(drop)*.22);
+export const fallRun = drop => Math.min(half-channelRadius-.06,Math.sqrt(drop)*.22);
 const tau = Math.PI * 2;
 
 function neighbor(world, tile, { dx, dz }) {
@@ -68,6 +69,57 @@ function waterNeighbor(world, tile, { dx, dz }) {
   if (conductive(bestAtOrBelow)) return bestAtOrBelow;
   return bestAbove;
 }
+// Pressure bottoms out at 0.35 on long runs. Resolve ties by downhill
+// distance from a spring without adding derived fields to saved tiles.
+function springDistance(world, start) {
+  const queue = [start];
+  const distance = new Map([[start.index, 0]]);
+  for (const tile of queue) {
+    const steps = distance.get(tile.index);
+    if (tile.blockType === 'shrine') return steps;
+    for (const dir of CARDINAL_DIRS) {
+      if (!tile.waterConnections?.[dir.dir]) continue;
+      const upstream = waterNeighbor(world, tile, dir);
+      if (!upstream?.waterFlow || upstream.elevation < tile.elevation || distance.has(upstream.index)) continue;
+      distance.set(upstream.index, steps + 1);
+      queue.push(upstream);
+    }
+  }
+  return Infinity;
+}
+
+export function computeTileFlows(world, tile) {
+  const pool = tile.blockType === 'canal';
+  const portTargets = CARDINAL_DIRS.map(d => waterNeighbor(world, tile, d) || neighbor(world, tile, d));
+  const portFlows = CARDINAL_DIRS.map((d, i) => {
+    if (!tile.waterFlow || !tile.waterConnections?.[i]) return [0, 0];
+
+    const tgt = portTargets[i];
+    if (!tgt) return [0, 0];
+    // A flat reach at the flow floor still has one shared direction.
+    const delta = waterHeight(tile) - waterHeight(tgt);
+    const sign = Math.sign(delta || tile.waterFlow - tgt.waterFlow
+      || springDistance(world, tgt) - springDistance(world, tile) || tgt.index - tile.index);
+    const speed = sign * (delta ? 1.28 : 0.98);
+    return [d.dx * speed, d.dz * speed];
+  });
+  let cfx = 0, cfz = 0, flowCount = 0;
+  for (let i = 0; i < 4; i++) {
+    const [fx, fz] = portFlows[i];
+    if (fx !== 0 || fz !== 0) { cfx += fx; cfz += fz; flowCount++; }
+  }
+  const cLen = Math.hypot(cfx, cfz);
+  if (cLen > 0.001) {
+    const targetSpd = Math.min(1.15, Math.max(pool ? 0.48 : 0.72, cLen / Math.max(1, flowCount)));
+    cfx = (cfx / cLen) * targetSpd;
+    cfz = (cfz / cLen) * targetSpd;
+  } else if (tile.waterFlow) {
+    cfx = 0.25;
+    cfz = 0.25;
+  }
+  return { portTargets, portFlows, centerFlow: [cfx, cfz] };
+}
+
 function hasBridge(world,tile) {
   if (!tile?.waterFlow || !['aqueduct','sluice'].includes(tile.blockType)) return false;
   const ports = tile.waterConnections;
@@ -79,18 +131,371 @@ function hasBridge(world,tile) {
   });
 }
 
+// World-space waterfall landing & spillway lip coordinates matching exact `terraceMesh` geometry.
+export function collectWaterfalls(world) {
+  if (!world?.tiles) return [];
+  const halfOffset = ((world.size - 1) * TILE_SIZE) * 0.5;
+  const falls = [];
+  for (const tile of world.tiles) {
+    if (!tile?.unlocked || !tile.waterFlow) continue;
+    const kind = tile.blockType;
+    if (kind !== 'shrine' && kind !== 'aqueduct' && kind !== 'sluice' && kind !== 'canal') continue;
+    const spring = kind === 'shrine';
+    const pool = kind === 'canal';
+    const w = pool ? half : spring ? springRadius : channelRadius;
+    const y = waterHeight(tile);
+    const wx = tile.x * TILE_SIZE - halfOffset;
+    const wz = tile.z * TILE_SIZE - halfOffset;
+    const ports = tile.waterConnections || [];
+    for (let d = 0; d < 4; d++) {
+      if (!ports[d]) continue;
+      const cd = CARDINAL_DIRS[d];
+      const target = waterNeighbor(world, tile, cd) || neighbor(world, tile, cd);
+      if (!target) continue;
+      const targetY = waterHeight(target);
+      const drop = y - targetY;
+      if (drop < 0.001) continue;
+      const width = Math.min(w, target.blockType === 'shrine' ? springRadius : target.blockType === 'canal' ? half - curb : channelRadius);
+      const run = fallRun(drop);
+      falls.push({
+        tileIndex: tile.index,
+        x: wx + cd.dx * (half + run),
+        y: targetY,
+        z: wz + cd.dz * (half + run),
+        lipX: wx + cd.dx * half,
+        lipY: y,
+        lipZ: wz + cd.dz * half,
+        dx: cd.dx,
+        dz: cd.dz,
+        width: width * 0.91,
+        drop,
+        isShrine: spring,
+      });
+    }
+  }
+  return falls;
+}
+
+// Internal deterministic selector for dramatic outer-perimeter sky-edge spillways,
+// shared between `collectEdgeSpillways(world)` and `terraceMesh()` bronze spill notches.
+function selectEdgeSpillways(world) {
+  if (!world?.tiles) return [];
+  const halfOffset = ((world.size - 1) * TILE_SIZE) * 0.5;
+  const seed = world.seed || 0;
+  const candidates = [];
+
+  for (const tile of world.tiles) {
+    if (!tile?.unlocked || !(tile.waterFlow > 0)) continue;
+    const kind = tile.blockType;
+    if (kind !== 'aqueduct' && kind !== 'sluice' && kind !== 'canal' && kind !== 'shrine') continue;
+    const ports = tile.waterConnections || [];
+    const wx = tile.x * TILE_SIZE - halfOffset;
+    const wz = tile.z * TILE_SIZE - halfOffset;
+    const topY = waterHeight(tile);
+    const kindScore = kind === 'sluice' ? 30 : kind === 'canal' ? 26 : kind === 'aqueduct' ? 22 : 8;
+
+    for (let d = 0; d < 4; d++) {
+      if (ports[d]) continue;
+      if (kind === 'shrine' && d === tile.facing) continue;
+      const cd = CARDINAL_DIRS[d];
+      // Must face a locked or out-of-bounds outer sky edge (no unlocked neighbor on that face).
+      if (neighbor(world, tile, cd)) continue;
+      const h = wallFaceHash(seed, tile.x, tile.elevation + 41, tile.z, d);
+      const drop = topY - CLOUD_Y;
+      const baseW = kind === 'shrine' ? 0.26 : 0.34;
+      const width = baseW + ((h >>> 10) % 42) * 0.001;
+      const sx = wx + cd.dx * half;
+      const sz = wz + cd.dz * half;
+      if (
+        !Number.isFinite(sx) || !Number.isFinite(sz) || !Number.isFinite(topY)
+        || !Number.isFinite(drop) || !Number.isFinite(width)
+      ) continue;
+      candidates.push({
+        tileIndex: tile.index,
+        dir: d,
+        x: sx,
+        z: sz,
+        topY,
+        drop,
+        width,
+        dx: cd.dx,
+        dz: cd.dz,
+        score: kindScore + ((h >>> 20) % 100) * 0.04,
+        hash: h,
+      });
+    }
+  }
+
+  candidates.sort((a, b) => (b.score - a.score) || (a.hash - b.hash));
+  const selected = [];
+  const usedTiles = new Set();
+  for (const c of candidates) {
+    if (selected.length >= 4) break;
+    if (usedTiles.has(c.tileIndex)) continue;
+    usedTiles.add(c.tileIndex);
+    selected.push(c);
+  }
+  if (selected.length < 2) {
+    for (const c of candidates) {
+      if (selected.length >= 2) break;
+      if (selected.includes(c)) continue;
+      selected.push(c);
+    }
+  }
+  return selected;
+}
+
+// World-space outer sky-edge spillway coordinates for cascading edge ribbons into the clouds below.
+export function collectEdgeSpillways(world) {
+  return selectEdgeSpillways(world).map(({ tileIndex, dir, x, z, topY, drop, width, dx, dz }) => ({
+    tileIndex, dir, x, z, topY, drop, width, dx, dz,
+  }));
+}
+
+// Stable facade pattern independent of build order.
+function wallFaceHash(seed, x, y, z, d) {
+  let h = ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ (d * 2654435761) ^ ((seed | 0) * 1597334677)) >>> 0;
+  h = Math.imul((h >>> 16) ^ h, 0x45d9f3b) >>> 0;
+  h = Math.imul((h >>> 16) ^ h, 0x45d9f3b) >>> 0;
+  return ((h >>> 16) ^ h) >>> 0;
+}
+
+const WARM_WINDOW_HEXES = [0xffcf6e, 0xffd77b, 0xffe29a];
+
+function wallWindowSpec(seed, x, y, z, d) {
+  const h = wallFaceHash(seed, x, y, z, d);
+  const slot = h % 10;
+  const type = slot < 2 ? 'arched'
+    : slot < 4 ? 'twin'
+      : slot < 6 ? 'coffered'
+        : slot < 8 ? 'relief'
+          : slot === 8 ? 'frieze'
+            : 'plain';
+  return {
+    type,
+    isWindow: slot < 6,
+    isLit: slot < 6 && (h >>> 12) % 10 < 3,
+    phase: ((h >>> 8) % 1000) / 1000,
+    warmHex: WARM_WINDOW_HEXES[(h >>> 4) % WARM_WINDOW_HEXES.length],
+  };
+}
+
+function partitionColumnVoxels(world, tile) {
+  const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
+  if (!Array.isArray(rawVoxels)) return null;
+  const colTiles = (world?.tiles || [])
+    .filter((t) => t?.unlocked && t.x === tile.x && t.z === tile.z)
+    .sort((a, b) => a.elevation - b.elevation);
+  const myPos = colTiles.findIndex((t) => t.index === tile.index);
+  if (myPos === -1) {
+    return rawVoxels.filter((v) => v.x === tile.x && v.z === tile.z && (tile.isUpperLayer ? v.y === tile.elevation : v.y <= tile.elevation));
+  }
+  const lowerBound = myPos === 0 ? -Infinity : colTiles[myPos - 1].elevation;
+  const isHighestTile = myPos === colTiles.length - 1;
+  return rawVoxels.filter((v) => {
+    if (v.x !== tile.x || v.z !== tile.z) return false;
+    if (v.y <= lowerBound) return false;
+    return isHighestTile ? true : v.y <= tile.elevation;
+  });
+}
+
+function courtOrder(seed) {
+  const order = new DeterministicRng('order:' + seed);
+  const flutes = order.int(6, 9);
+  const taper = order.range(0.69, 0.94);
+  const bayWidth = order.range(0.47, 0.96);
+  const springRatio = order.range(0.55, 0.93);
+  return { order, flutes, taper, bayWidth, springRatio };
+}
+
+function hasArcade(world, tile, dir, height) {
+  return height > .8 && (tile.blockType === 'aqueduct' || tile.blockType === 'sluice'
+    || height > 1.5 || wallFaceHash(world.seed, tile.x, tile.elevation, tile.z, dir + 31) % 100 < 38);
+}
+
+function arcadeLayout(bottom, ceiling, bayWidth, springRatio) {
+  const height = ceiling - bottom;
+  const bays = Math.max(1, Math.round(2 * wall / bayWidth / Math.sqrt(height)));
+  const pitch = 2 * wall / bays;
+  const radius = Math.min(pitch * .36, height * .46);
+  const rise = radius * springRatio;
+  const rim = Math.min(radius * .32, .085);
+  const spring = ceiling - rise - rim;
+  const pane = spring - bottom >= .16 && radius >= .10 ? {
+    x: (Math.floor(bays / 2) + .5) * pitch - wall,
+    y: bottom + Math.max(.06, (spring - bottom) * .22),
+  } : null;
+  return { bays, pitch, radius, rise, rim, spring, pane };
+}
+
+// Only luminous wall bays and the spring portal contribute halos.
+
+export function collectLitWindows(world) {
+  if (!world?.tiles) return [];
+  const halfOffset = ((world.size - 1) * TILE_SIZE) * 0.5;
+  const seed = world.seed || 0;
+
+  const { bayWidth, springRatio } = courtOrder(world.seed);
+  const windows = [];
+
+  for (const tile of world.tiles) {
+    if (!tile?.unlocked) continue;
+    const { x, z, elevation, blockType: kind } = tile;
+    const top = BASE_FOUNDATION + elevation * TIER_HEIGHT;
+    const pool = kind === 'canal';
+    const channel = kind === 'aqueduct' || kind === 'sluice';
+    const floor = top - (pool || channel ? 0.14 : 0);
+    const wx = x * TILE_SIZE - halfOffset;
+    const wz = z * TILE_SIZE - halfOffset;
+
+    const pushLocal = (dirIdx, u, ly, v, normalMode, size, intensity, phase, isPortal) => {
+      const { dx, dz } = CARDINAL_DIRS[dirIdx & 3];
+      const gx = wx + u * dz + v * dx;
+      const gz = wz + v * dz - u * dx;
+      const ndx = normalMode === 1 ? dx : normalMode === -1 ? -dx : 0;
+      const ndz = normalMode === 1 ? dz : normalMode === -1 ? -dz : 0;
+      if (
+        Number.isFinite(gx) && Number.isFinite(ly) && Number.isFinite(gz)
+        && Number.isFinite(ndx) && Number.isFinite(ndz)
+        && Number.isFinite(size) && Number.isFinite(intensity) && Number.isFinite(phase)
+      ) {
+        windows.push({
+          x: gx,
+          y: ly,
+          z: gz,
+          dx: ndx,
+          dz: ndz,
+          size,
+          intensity,
+          phase,
+          isPortal: Boolean(isPortal),
+        });
+      }
+    };
+
+    const colVoxels = partitionColumnVoxels(world, tile);
+    if (colVoxels && colVoxels.length > 0) {
+      for (const v of colVoxels) {
+        const mod = v.module || v.kind || 'wall';
+        const isTopPlayable = v.y === elevation;
+        const vTop = isTopPlayable ? floor : BASE_FOUNDATION + v.y * TIER_HEIGHT;
+        const vBase = v.y === 0 ? 0 : BASE_FOUNDATION + (v.y - 1) * TIER_HEIGHT;
+
+        if (mod === 'wall') {
+          const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
+          const bodyH = Math.max(0.12, bodyTop - vBase);
+          if (bodyH < 0.42) continue;
+          const winH = Math.min(0.46, bodyH * 0.58);
+          const winMidY = vBase + (bodyH - winH) * 0.48 + winH * 0.5;
+          for (let d = 0; d < 4; d++) {
+            if (!(v.cap6 & (1 << d))) continue;
+            const spec = wallWindowSpec(seed, v.x, v.y, v.z, d);
+            if (!spec.isLit) continue;
+            pushLocal(
+              d,
+              0,
+              winMidY,
+              wall + 0.036,
+              1,
+              spec.type === 'twin' ? 0.50 : spec.type === 'coffered' ? 0.46 : 0.44,
+              0.86,
+              spec.phase,
+              false,
+            );
+          }
+        }
+
+      }
+    } else {
+      const neighbors = CARDINAL_DIRS.map((d) => neighbor(world, tile, d));
+      const stair = kind === 'stair';
+      const tallerDirs = [];
+      let mountsLowerBalcony = false;
+      for (let d = 0; d < 4; d++) {
+        const nb = neighbors[d];
+        if (!nb) continue;
+        if (nb.elevation > elevation) tallerDirs.push(d);
+        if (nb.elevation < elevation && nb.elevation >= 2 && nb.blockType !== 'stair') {
+          mountsLowerBalcony = true;
+        }
+      }
+      const hasLowerEdge = neighbors.some((n) => !n || n.elevation < elevation);
+      const cantilevered = elevation >= 2 && !stair && tallerDirs.length > 0 && hasLowerEdge;
+      const vaultedTower = elevation >= 2 && !stair && !cantilevered && !mountsLowerBalcony && hasLowerEdge;
+      if (!cantilevered && !vaultedTower) {
+        for (let d = 0; d < 4; d++) {
+          const n = neighbors[d];
+          if (n && n.elevation >= elevation) continue;
+          if (tile.waterConnections?.[d] || n?.blockType === 'stair') continue;
+          const bottom = n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0;
+          if (hasArcade(world, tile, d, floor - bottom)) {
+            const stories = Math.ceil((floor - bottom) / (2 * TIER_HEIGHT));
+            const pitch = (floor - bottom) / stories;
+            for (let level = 0; level < stories; level++) {
+              const spec = wallWindowSpec(seed, x, (n?.elevation ?? 0) + level, z, d);
+              if (!spec.isLit) continue;
+              const base = bottom + level * pitch;
+              const { pane, spring } = arcadeLayout(base + .08, base + pitch - .17, bayWidth, springRatio);
+              if (pane) pushLocal(d, pane.x, (pane.y + spring) / 2, wall + .029, 1, .40, .78, spec.phase, false);
+            }
+            continue;
+          }
+          const wallH = floor - bottom - 0.14;
+          if (wallH < 0.42) continue;
+          const stories = Math.max(1, Math.round(wallH / TIER_HEIGHT));
+          const storyH = wallH / stories;
+          if (storyH < 0.40) continue;
+          const baseTier = n ? n.elevation : 0;
+          for (let s = 0; s < stories; s++) {
+            const spec = wallWindowSpec(seed, x, baseTier + s, z, d);
+            if (!spec.isLit) continue;
+            const sBase = bottom + s * storyH;
+            const winH = Math.min(0.44, storyH * 0.58);
+            const winMidY = sBase + (storyH - winH) * 0.48 + winH * 0.5;
+            pushLocal(
+              d,
+              0,
+              winMidY,
+              wall + 0.036,
+              1,
+              spec.type === 'twin' ? 0.50 : spec.type === 'coffered' ? 0.46 : 0.44,
+              0.85,
+              spec.phase,
+              false,
+            );
+          }
+        }
+      }
+    }
+
+    if (kind === 'shrine') {
+      const detail = new DeterministicRng('shrine:' + world.seed + ':' + tile.index);
+      const h = detail.range(0.98, 1.28);
+      const frontWet = Boolean(tile.waterConnections?.[tile.facing]);
+      const doorY = top + (frontWet ? 0.235 : 0.125);
+      const doorH = frontWet ? Math.max(0.28, h * 0.72 - 0.10) : h * 0.72;
+      const phase = ((wallFaceHash(seed, x, elevation, z, 11) >>> 8) % 1000) / 1000;
+      pushLocal(tile.facing, 0, doorY + doorH * 0.48, 0.29, 1, 0.72, 1.22, phase, true);
+    }
+
+  }
+
+  return windows;
+}
+
 // One colored triangle buffer per parcel. Local +Z points out of the selected edge.
-export function terraceMesh(world, tile, palette, occupied, material) {
+export function terraceMesh(world, tile, palette, occupied, material, options = {}) {
+  const skipWater = Boolean(options?.skipWater);
   const { x, z, elevation, blockType: kind } = tile;
   const rng = new DeterministicRng(world.seed + ':' + tile.index);
   // Share the architectural order across a court. Parcel detail has an
   // independent stream so editing a neighboring wall cannot change the roof.
-  const order = new DeterministicRng('order:' + world.seed);
+  const { order, flutes, taper, bayWidth, springRatio } = courtOrder(world.seed);
   const detail = new DeterministicRng(kind + ':' + world.seed + ':' + tile.index);
-  const flutes = order.int(6, 9);
-  const taper = order.range(0.69, 0.94);
-  const position = [], color = [], surface = [];
+
+  const position = [], color = [], surface = [], flow = [];
   let finish = 0;
+  let wetStone = 0;
   const top = BASE_FOUNDATION + elevation * TIER_HEIGHT;
   const stone = new THREE.Color(palette.stoneMain);
   const course = new THREE.Color(palette.stoneCourse);
@@ -98,31 +503,92 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const cap = new THREE.Color(palette.stoneCap);
   const ivory = new THREE.Color(palette.pillarStone);
   const water = new THREE.Color(tile.waterFlow ? palette.water : palette.stoneCourse);
-  function waterPlane(width,start,end,y,source = null,outerWidth = width) {
-    if (!tile.waterFlow) return;
+  const pool = kind === 'canal';
+  const channel = kind === 'aqueduct' || kind === 'sluice';
+  const { portTargets, portFlows, centerFlow } = computeTileFlows(world, tile);
+  function waterPlane(width, start, end, y, source = null, outerWidth = width, opts = null) {
+    if (!tile.waterFlow || skipWater) return;
     const drop = source ? waterHeight(source)-y : 0;
     const run = drop > .001 ? fallRun(drop) : 0;
     const spread = (source?.blockType === 'shrine' ? springRadius : channelRadius)*.91;
-    const point = (u,v) => [u,y,v,run ? half-v-run : 1, u/spread];
+    const inFlow = opts?.innerFlow || centerFlow;
+    const outFlow = opts?.outerFlow || centerFlow;
+    const inSide = opts?.innerSideEdge ?? 0;
+    const outSide = opts?.outerSideEdge ?? 0;
+    const endEdge = opts?.endEdge ?? 0;
+    const point = (u, v, atEnd, sideSign) => {
+      const fl = atEnd ? outFlow : inFlow;
+      if (run) return [u, y, v, half - v - run, u / spread, fl[0], fl[1]];
+      return [u, y, v, 1 + (atEnd ? endEdge : 0), sideSign * (atEnd ? outSide : inSide), fl[0], fl[1]];
+    };
     finish = 1;
-    quad(point(-width,start),point(-outerWidth,end),point(outerWidth,end),point(width,start),water);
+    quad(
+      point(-width, start, false, -1),
+      point(-outerWidth, end, true, -1),
+      point(outerWidth, end, true, 1),
+      point(width, start, false, 1),
+      water,
+    );
     finish = 0;
   }
   const shade = (c, f) => c.clone().multiplyScalar(f);
   const neighbors = CARDINAL_DIRS.map(d => neighbor(world,tile,d));
   const landings = neighbors.map((n,i) => hasBridge(world,n) && !n.waterConnections[(i+2)%4]);
   let dir = 2;
-  function vertex([u, y, v, progress = 0, across = 0], c) {
+  function vertex([u, y, v, progress, across = 0, fx = 0, fz = 0], c) {
     const { dx, dz } = CARDINAL_DIRS[dir];
     position.push(u * dz + v * dx, y, v * dz - u * dx);
     color.push(c.r, c.g, c.b);
-    surface.push(finish, finish === 3 ? Math.max(0,y-top-0.05) : progress, across);
+    const surfY = finish === 3
+      ? (progress !== undefined ? progress : Math.max(0, y - top - 0.05))
+      : (progress !== undefined ? progress : (finish === 0 ? wetStone : 0));
+    surface.push(finish, surfY, across);
+    flow.push(fx, fz);
   }
   function tri(a, b, c, tint) {
     vertex(a, tint); vertex(b, tint); vertex(c, tint);
   }
   function quad(a, b, c, d, tint) {
     tri(a, b, c, tint); tri(c, d, a, tint);
+  }
+  const glowAmber = new THREE.Color(0xffd274);
+  const glowPortal = new THREE.Color(0xffdc85);
+  const glowHoney = new THREE.Color(0xffbd4a);
+  // Warm emissive window / lantern / portal geometry using finish = 5 with surface.y = 1.0, surface.z = phase.
+  function glowTri(a, b, c, phase = 0.5, tint = glowAmber) {
+    const prev = finish;
+    if (phase === null) {
+      finish = 0;
+      tri(a, b, c, new THREE.Color(0x162431));
+      finish = prev;
+      return;
+    }
+    finish = 5;
+    vertex([...a, 1, phase, -1, -1], tint);
+    vertex([...b, 1, phase, 1, -1], tint);
+    vertex([...c, 1, phase, 0, 1], tint);
+    finish = prev;
+  }
+  function glowQuad(a, b, c, d, phase = 0.5, tint = glowAmber) {
+    if (phase === null) return quad(a, b, c, d, new THREE.Color(0x162431));
+    const prev = finish;
+    finish = 5;
+    const pane = (v, s, t) => vertex([...v, 1, phase, s, t], tint);
+    pane(a,-1,-1); pane(b,1,-1); pane(c,1,1);
+    pane(c,1,1); pane(d,-1,1); pane(a,-1,-1);
+    finish = prev;
+  }
+  function glowBox(u, y, v, w, h, d, phase = 0.5, tint = glowAmber, closeBottom = true) {
+    const corners = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+    const ring = (lvl) => corners.map(([i, j]) => [u + (i * w) / 2, lvl, v + (j * d) / 2]);
+    const low = ring(y);
+    const high = ring(y + h);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      glowQuad(low[i], low[j], high[j], high[i], phase, tint);
+    }
+    if (closeBottom) glowQuad(low[3], low[2], low[1], low[0], phase, tint);
+    glowQuad(high[0], high[1], high[2], high[3], phase, tint);
   }
   // Loft successive rings. Square profiles have cut corners, round ones use
   // alternating radii for fluting. Each pair of rings can have a different finish.
@@ -164,74 +630,303 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     loft(u, v, [[y, w/2, d/2, tint, bevel], [y+h, w/2, d/2, tint, bevel],
       [y+h+bevel, w/2-bevel, d/2-bevel, shade(tint, 1.08), bevel]]);
   }
-  function column(u, v, y, h, radius) {
-    const profile = [[0,1.52],[0.06,1.52],[0.09,1.2],[0.12,1.3],[0.15,1],[0.72,taper],
-      [0.79,0.86],[0.82,1.1],[0.85,1],[0.91,1.42],[0.94,1.42]];
-    loft(u, v, profile.map(([f, r], i) => [y+f*h,r*radius,i === 5 || i === 6 ? 0.90 : 1,
-      i === 3 || i === 7 ? trim : ivory]), flutes*2);
-    slab(u, y+0.94*h, v, 3*radius, 0.06*h, 3*radius, cap);
+  // Continuous facade band (cornice/plinth/stringcourse) that bridges seamlessly
+  // across connected same-height neighbors and miters cleanly at outside corners.
+  function edgeBand(y, z, h, depth, tint, bevel = 0.012, extNext = false, extPrev = false, miterNext = false, miterPrev = false) {
+    const uMin = extNext ? -half : -(miterNext ? (z - depth * 0.5) : wall);
+    const uMax = extPrev ? half : (miterPrev ? (z + depth * 0.5) : wall);
+    const len = uMax - uMin;
+    if (len <= 0.004) return;
+    slab((uMin + uMax) * 0.5, y, z, len, h, depth, tint, bevel);
   }
-  function palm(u,v,h) {
-    const lean = rng.range(-.085,.085);
+  function column(u, v, y, h, radius) {
+    // Stepped chamfered base pedestal
+    slab(u, y, v, 3.05 * radius, 0.055 * h, 3.05 * radius, course, 0.005);
+    // Fluted Babylonian shaft with carved lotus/echinus capital
+    const profile = [
+      [0.05, 1.34], [0.09, 1.18], [0.14, 1.02], [0.74, taper],
+      [0.80, 0.90], [0.86, 1.18], [0.91, 1.44], [0.94, 1.44],
+    ];
+    loft(u, v, profile.map(([f, r], i) => [y + f * h, r * radius, i === 2 || i === 3 ? 0.90 : 1,
+      i === 5 ? cap : ivory]), flutes * 2);
+    // Burnished bronze lower collar & upper astragal necking ring
+    finish = 5;
+    loft(u, v, [
+      [y + 0.105 * h, 1.16 * radius, 1, parts.bronze],
+      [y + 0.135 * h, 1.20 * radius, 1, parts.bronze],
+    ], 10);
+    loft(u, v, [
+      [y + 0.79 * h, (taper * 0.98 + 0.06) * radius, 1, parts.bronze],
+      [y + 0.835 * h, 1.14 * radius, 1, parts.bronze],
+    ], 10);
+    finish = 0;
+    // Alternating glazed petals wrap the flared capitals of the sanctuary.
+    if (kind === 'shrine') {
+      finish = 6;
+      for (let i=0; i<10; i++) {
+        const petal = (angle, height, r) => [
+          u + Math.sin(angle)*r*radius, y + height*h, v + Math.cos(angle)*r*radius,
+        ];
+        const a = i*tau/10;
+        tri(petal(a-.29,.923,1.48),petal(a+.29,.923,1.48),petal(a,.831,1.18),
+          shade(parts.glaze,i%2 ? 1.25 : .89));
+      }
+      finish = 0;
+    }
+    // Beveled stone abacus slab meeting arch/lintel cleanly
+    slab(u, y + 0.94 * h, v, 3.0 * radius, 0.058 * h, 3.0 * radius, cap, 0.005);
+  }
+  function palm(u, v, h) {
+    const leanX = rng.range(-0.075, 0.075);
+    const leanZ = rng.range(-0.075, 0.075);
     const trunk = new THREE.Color(palette.palmTrunk);
     const leaf = new THREE.Color(palette.palmLeaf);
-    for (let i=0; i<10; i++) {
-      const y = top + i*h/10;
-      const r = 0.048 - i*0.0016;
-      loft(u+lean*(i/10)**2,v,[[y,r,1,trunk],[y+h/10+0.016,r*1.22,1,shade(trunk,0.75+rng.next()*0.55)]],8);
-    }
-    for (let i=0; i<14; i++) {
-      const a = i*2.39996;
-      let reach = h*rng.range(.38,.60);
-      for (const {dx,dz} of CARDINAL_DIRS) {
-        const toward = dx*Math.sin(a)+dz*Math.cos(a);
-        if (toward <= 0) continue;
-        const clearance = half-.045-dx*(u+lean)-dz*v;
-        reach = Math.min(reach,clearance/(toward+.15));
-      }
-      const lift = 0.7 - 0.039*i;
-      function frond(t, side) {
-        const w = Math.sin(Math.PI*t)*side*reach*0.13;
-        return [u+lean+Math.sin(a)*t*reach+Math.cos(a)*w,
-          top+h+reach*(lift*t+0.28*Math.sin(t*Math.PI)-0.58*t*t)-Math.abs(w)*0.65,
-          v+Math.cos(a)*t*reach-Math.sin(a)*w];
-      }
-      const green = leaf.clone().lerp(new THREE.Color(0xc5c65b),rng.range(0,0.48));
-      const segments = reach < .37 ? 3 : 5;
-      for (let j=0; j<segments; j++) for (const s of [-1,1]) {
-        const t = j/segments, dt = 1/segments;
-        if (j === segments-1) {
-          tri(frond(t,0),frond(t+.55*dt,s),frond(1,0),green);
-          continue;
+    const deepGreen = leaf.clone().multiplyScalar(0.68);
+    const sunlitTip = leaf.clone().lerp(new THREE.Color(0xc9c856), 0.46);
+    const barkDark = shade(trunk, 0.74);
+    const clampBound = (val) => Math.max(-(half - 0.015), Math.min(half - 0.015, val));
+
+    // Gently curved segmented ringed Babylonian date palm trunk (8 tapered bark rings)
+    const trunkSegs = 8;
+    const baseY = top + 0.038;
+    for (let i = 0; i < trunkSegs; i++) {
+      const f0 = i / trunkSegs;
+      const f1 = (i + 1) / trunkSegs;
+      const y0 = baseY + f0 * (h - 0.04);
+      const y1 = baseY + f1 * (h - 0.04);
+      const cx0 = u + leanX * f0 * f0;
+      const cz0 = v + leanZ * f0 * f0;
+      const cx1 = u + leanX * f1 * f1;
+      const cz1 = v + leanZ * f1 * f1;
+      const r0 = (0.060 - f0 * 0.022) * (i === 0 ? 1.12 : 1.0);
+      const r1 = (0.060 - f1 * 0.022);
+      const segTint = i % 2 ? shade(trunk, 0.92 + rng.next() * 0.14) : shade(trunk, 0.80 + rng.next() * 0.14);
+      loft(cx0, cz0, [
+        [y0, r0, 1, barkDark],
+        [y0 + (y1 - y0) * 0.76, r1 * 1.09, 1, segTint],
+        [y1 + 0.004, r1 * 0.96, 1, barkDark],
+      ], 8);
+      // Connect smoothly with slight mid-ring overlap when leaning
+      if (i === trunkSegs - 1) {
+        // Sculpted leafy crownshaft / fibrous palm heart
+        loft(cx1, cz1, [
+          [y1 - 0.01, r1 * 1.04, 1, barkDark],
+          [y1 + 0.028, r1 * 1.38, 1, deepGreen],
+          [y1 + 0.068, r1 * 0.72, 1, leaf],
+        ], 8);
+        // Subtle tucked golden-amber Babylonian date clusters beneath the crown
+        const dateCol = new THREE.Color(0xd29438);
+        for (let d = 0; d < 3; d++) {
+          const da = d * (tau / 3) + rng.range(0, 0.5);
+          const dx = cx1 + Math.sin(da) * (r1 * 1.25);
+          const dz = cz1 + Math.cos(da) * (r1 * 1.25);
+          loft(dx, dz, [
+            [y1 - 0.055, 0.014, 1, shade(dateCol, 0.82)],
+            [y1 - 0.022, 0.028, 1, dateCol],
+            [y1 + 0.008, 0.012, 1, shade(dateCol, 0.9)],
+          ], 6);
         }
-        quad(frond(t,0),frond(t+.55*dt,s),frond(t+1.18*dt,s*.74),
-          frond(t+dt,0),shade(green,s<0?0.68:1));
+      }
+    }
+
+    const tipX = u + leanX;
+    const tipZ = v + leanZ;
+    const crownY = top + h + 0.02;
+
+    // 12 gracefully arching, V-folded multi-segment palm fronds in two natural whorls
+    const totalFronds = 12;
+    for (let i = 0; i < totalFronds; i++) {
+      const isUpper = i < 5;
+      const a = i * 2.39996 + rng.range(-0.14, 0.14);
+      const dirX = Math.sin(a);
+      const dirZ = Math.cos(a);
+      let reach = h * (isUpper ? rng.range(0.35, 0.46) : rng.range(0.46, 0.60));
+      if (dirX > 0.001) reach = Math.min(reach, (half - 0.048 - tipX) / (dirX + 0.16));
+      if (dirX < -0.001) reach = Math.min(reach, (half - 0.048 + tipX) / (-dirX + 0.16));
+      if (dirZ > 0.001) reach = Math.min(reach, (half - 0.048 - tipZ) / (dirZ + 0.16));
+      if (dirZ < -0.001) reach = Math.min(reach, (half - 0.048 + tipZ) / (-dirZ + 0.16));
+      reach = Math.max(0.14, reach);
+
+      const lift = isUpper ? rng.range(0.64, 0.80) : rng.range(0.32, 0.48);
+      const droop = isUpper ? 0.62 : 0.72;
+      const maxW = reach * (isUpper ? 0.155 : 0.175);
+      const frondY0 = crownY + (isUpper ? 0.022 : -0.006);
+      const baseGreen = leaf.clone().lerp(sunlitTip, rng.range(0, isUpper ? 0.25 : 0.12));
+
+      const frondPt = (t, side) => {
+        const envelope = Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.94 + 0.03)), 0.72) * (1 - 0.16 * t);
+        const w = side * maxW * envelope;
+        const along = t * reach;
+        const archY = reach * (lift * t + 0.24 * Math.sin(t * Math.PI) - droop * t * t);
+        const vFold = Math.abs(w) * 0.56;
+        return [
+          clampBound(tipX + dirX * along + dirZ * w),
+          frondY0 + archY - vFold,
+          clampBound(tipZ + dirZ * along - dirX * w),
+        ];
+      };
+
+      const segments = 7;
+      for (let j = 0; j < segments; j++) {
+        const t0 = j / segments;
+        const t1 = (j + 1) / segments;
+        const segGreen = deepGreen.clone().lerp(baseGreen, Math.min(1, t0 * 1.45))
+          .lerp(sunlitTip, Math.max(0, (t0 - 0.35) * 1.15));
+        for (const s of [-1, 1]) {
+          const lit = shade(segGreen, s < 0 ? 0.78 : 1.04);
+          if (j === segments - 1) {
+            tri(frondPt(t0, 0), frondPt(t0, s), frondPt(1, 0), shade(sunlitTip, s < 0 ? 0.86 : 1.04));
+          } else {
+            // Split leaflets sweep forward off a continuous central rib.
+            const sweep = .065 + .015*Math.sin(i*3+j*5+s);
+            const blade = s*(j%2 ? 1.08 : .96);
+            quad(frondPt(t0, 0), frondPt(t0+sweep, blade),
+              frondPt(t1+sweep-.035, blade), frondPt(t1, 0), shade(lit,j%2 ? 1.07 : .96));
+          }
+        }
+      }
+    }
+
+    // Lush basal fern rosette tucked cleanly around the trunk base inside the planter
+    const fernCount = 6;
+    for (let f = 0; f < fernCount; f++) {
+      const fa = f * (tau / fernCount) + rng.range(-0.25, 0.25);
+      const fx = Math.sin(fa);
+      const fz = Math.cos(fa);
+      let fReach = rng.range(0.13, 0.19);
+      const maxInner = 0.44;
+      if (fx > 0.001) fReach = Math.min(fReach, (maxInner - u) / fx);
+      if (fx < -0.001) fReach = Math.min(fReach, (maxInner + u) / -fx);
+      if (fz > 0.001) fReach = Math.min(fReach, (maxInner - v) / fz);
+      if (fz < -0.001) fReach = Math.min(fReach, (maxInner + v) / -fz);
+      if (fReach < 0.07) continue;
+      const fCol = deepGreen.clone().lerp(leaf, rng.range(0.25, 0.75));
+      const fernPt = (t, s) => {
+        const w = s * fReach * 0.24 * Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.04));
+        return [
+          clampBound(u + fx * (0.04 + t * fReach) + fz * w),
+          top + 0.048 + fReach * (0.58 * t - 0.48 * t * t) - Math.abs(w) * 0.35,
+          clampBound(v + fz * (0.04 + t * fReach) - fx * w),
+        ];
+      };
+      for (let j = 0; j < 3; j++) {
+        const t0 = j / 3, t1 = (j + 1) / 3;
+        for (const s of [-1, 1]) {
+          const c = shade(fCol, s < 0 ? 0.76 : 1.02);
+          if (j === 2) tri(fernPt(t0, 0), fernPt(t0, s), fernPt(1, 0), shade(c, 1.08));
+          else quad(fernPt(t0, 0), fernPt(t0, s), fernPt(t1, s), fernPt(t1, 0), c);
+        }
       }
     }
   }
 
   const parts = architecturalParts(world.seed, {
-    quad, tri, slab, finish: value => { finish = value; }, ivory, trim,
+    quad, tri, slab, glowTri, glowQuad, glowBox,
+    finish: value => { finish = value; },
+    ivory, trim, stone, course, cap,
+    leaf: new THREE.Color(palette.palmLeaf),
   });
+
+  // One dressed collar above four uninterrupted stone faces.
+  function buildFloatingUnderKeel(connMask) {
+    const prevDir = dir;
+    dir = 2;
+    const connCount = ((connMask & 1) ? 1 : 0) + ((connMask & 2) ? 1 : 0)
+      + ((connMask & 4) ? 1 : 0) + ((connMask & 8) ? 1 : 0);
+    const centerCoord = (world.size - 1) * 0.5;
+    const maxDist = Math.max(1, centerCoord * 1.414);
+    const distNorm = Math.min(1, Math.hypot(x - centerCoord, z - centerCoord) / maxDist);
+    const hSeed = wallFaceHash(world.seed || 0, x, 99, z, 0);
+    const jitter = (hSeed % 1000) / 1000;
+    const towerBonus = (kind === 'shrine' || elevation >= 3) ? 0.14 : (elevation >= 2 ? 0.07 : 0);
+    const coreWeight = Math.min(1, (connCount / 4) * 0.48 + (1 - distNorm) * 0.28 + Math.min(1, elevation / 5) * 0.24 + towerBonus);
+
+    const keelDepth = Math.min(1.42, 0.56 + coreWeight * 0.72 + jitter * 0.14);
+
+    // Match adjoining collars at the shared boundary.
+    const c0H = 0.095;
+    const eN0 = (connMask & 1) ? half : wall + 0.022;
+    const eE0 = (connMask & 2) ? half : wall + 0.022;
+    const eS0 = (connMask & 4) ? half : wall + 0.022;
+    const eW0 = (connMask & 8) ? half : wall + 0.022;
+    slab((eE0 - eW0) * 0.5, -c0H, (eS0 - eN0) * 0.5, eE0 + eW0, c0H, eS0 + eN0, shade(course, 0.84), 0.004, true);
+
+    const tip = [0, -keelDepth, 0];
+    const r = wall;
+    const ring = [[-r,-r],[r,-r],[r,r],[-r,r]].map(([u,v]) => [u,-c0H,v]);
+    for (let i = 0; i < 4; i++) {
+      tri(ring[i], ring[(i+1)%4], tip, shade(course, 0.88));
+    }
+    dir = prevDir;
+  }
+
+  function emitEdgeVines(faceDir, topY, dropAvail, strength = 1.0) {
+    if (dropAvail < 0.18) return;
+    const prevDir = dir;
+    dir = faceDir;
+    const vineRng = new DeterministicRng(
+      'vines:' + (world.seed || 0) + ':' + tile.index + ':' + faceDir + ':' + Math.round(topY * 100),
+    );
+    const maxDrop = Math.min(0.86, Math.max(0.24, dropAvail * (0.42 + 0.34 * strength)));
+    const offset = vineRng.next() < 0.5 ? -0.36 : 0.36;
+    parts.hangingVines(offset - 0.15, offset + 0.15, topY, 0.62, maxDrop, vineRng);
+    dir = prevDir;
+  }
+  const hasWetOrGroveNeighbor = neighbors.some((n) => n && (
+    n.waterFlow > 0
+    || n.blockType === 'grove'
+    || n.blockType === 'canal'
+    || n.blockType === 'aqueduct'
+    || n.blockType === 'sluice'
+    || n.blockType === 'shrine'
+  ));
   const spans = new DeterministicRng('frame:' + world.seed + ':' + tile.index);
   const links = neighbors.map(n => n?.elevation === elevation && n.blockType === kind);
   // Divide each exposed elevation into bays. Stone voussoirs follow a
   // half ellipse, with the inset and both jambs sized to the remaining wall.
-  const bayWidth = order.range(0.47,0.96);
-  const springRatio = order.range(.55,.93);
-  function arcade(bottom, ceiling) {
-    const height = ceiling-bottom;
-    const bays = Math.max(1,Math.round((2*wall) / bayWidth / Math.sqrt(height)));
-    const pitch = (2*wall)/bays;
-    const radius = Math.min(pitch*.36,height*.46);
-    const rise = radius*springRatio;
-    const rim = Math.min(radius*.32,.085);
-    const spring = ceiling-rise-rim;
+
+  function arcade(bottom, ceiling, litSpec = null) {
+    const { bays, pitch, radius, rise, rim, spring, pane } = arcadeLayout(bottom, ceiling, bayWidth, springRatio);
     const shadow = shade(course,.34);
     const blocks = 2*Math.ceil(radius*9)+1;
+    const litBay = Math.floor(bays / 2);
     for (let b=0;b<bays;b++) {
       const center = (b+.5)*pitch-wall;
       slab(center,bottom,wall+.018,2*radius,spring-bottom,.013,shadow,.002);
+      if (litSpec?.isWindow && b === litBay && pane) {
+        // Warm glowing arched lantern window recessed cleanly inside the central arcade bay
+        const wCol = new THREE.Color(litSpec.warmHex);
+        const pw = radius * 1.44;
+        const wy0 = pane.y;
+        const zGlow = wall + 0.029;
+        glowQuad(
+          [center - pw * 0.5, wy0, zGlow],
+          [center + pw * 0.5, wy0, zGlow],
+          [center + pw * 0.5, spring, zGlow],
+          [center - pw * 0.5, spring, zGlow],
+          litSpec.isLit ? litSpec.phase : null,
+          wCol,
+        );
+        const rx = pw * 0.5;
+        const ry = rise * 0.72;
+        for (let k = 0; k < 4; k++) {
+          const a0 = (k / 4) * Math.PI;
+          const a1 = ((k + 1) / 4) * Math.PI;
+          glowTri(
+            [center, spring, zGlow],
+            [center + Math.cos(a0) * rx, spring + Math.sin(a0) * ry, zGlow],
+            [center + Math.cos(a1) * rx, spring + Math.sin(a1) * ry, zGlow],
+            litSpec.isLit ? litSpec.phase : null,
+            wCol,
+          );
+        }
+        // Carved stone sill + crisp bronze mullion crossbars in front of the arched glow
+        slab(center, wy0 - 0.026, wall + 0.032, pw + 0.05, 0.026, 0.044, ivory, 0.002);
+        finish = 5;
+        slab(center, wy0, wall + 0.035, 0.012, (spring + ry) - wy0 - 0.006, 0.008, parts.bronze, 0.001);
+        slab(center, spring - 0.005, wall + 0.035, pw, 0.012, 0.008, parts.bronze, 0.001);
+        finish = 0;
+      }
       for (const sign of [-1,1]) {
         const offset = center+sign*(radius+rim/2);
         slab(offset,bottom,wall+.036,rim,spring-bottom,.075,stone,.005);
@@ -252,8 +947,6 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     }
   }
 
-  const pool = kind === 'canal';
-  const channel = kind === 'aqueduct' || kind === 'sluice';
   const stair = kind === 'stair';
   const floor = top - (pool || channel ? 0.14 : 0);
   // Only exposed faces receive masonry joints, plinths and perimeter moulding.
@@ -262,27 +955,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
   const extent = neighbors.map(n => n && n.elevation >= elevation ? half : wall);
   const [north,east,south,west] = extent;
   const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
-  // Exact partition of column voxels across stacked playable tiles in `(tile.x, tile.z)`:
-  // sorted unlocked tiles e_0 < e_1 < ... < e_k own disjoint elevation bands so EVERY voxel
-  // in `rawVoxels` is rendered EXACTLY ONCE (zero dropped mid-column voxels, zero double-draws!).
-  const colVoxels = Array.isArray(rawVoxels)
-    ? (() => {
-      const colTiles = (world?.tiles || [])
-        .filter((t) => t?.unlocked && t.x === tile.x && t.z === tile.z)
-        .sort((a, b) => a.elevation - b.elevation);
-      const myPos = colTiles.findIndex((t) => t.index === tile.index);
-      if (myPos === -1) {
-        return rawVoxels.filter((v) => v.x === tile.x && v.z === tile.z && (tile.isUpperLayer ? v.y === elevation : v.y <= elevation));
-      }
-      const lowerBound = myPos === 0 ? -Infinity : colTiles[myPos - 1].elevation;
-      const isHighestTile = myPos === colTiles.length - 1;
-      return rawVoxels.filter((v) => {
-        if (v.x !== tile.x || v.z !== tile.z) return false;
-        if (v.y <= lowerBound) return false;
-        return isHighestTile ? true : v.y <= elevation;
-      });
-    })()
-    : null;
+  const colVoxels = partitionColumnVoxels(world, tile);
 
   // Helper: render one crisp 3D stone voussoir arch portal along the current `dir` face.
   function renderArchPortal(yBot, yTop, pierW) {
@@ -295,22 +968,36 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     const voussoirs = 9;
     slab(0, yTop - 0.09, wall - pierW * 0.5, 2 * wall, 0.09, pierW * 0.94, cap, 0.003);
     for (const sx of [-1, 1]) {
-      slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.16, 0.065, pierW + 0.04, ivory, 0.002);
+      slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.16, 0.065, pierW + 0.045, ivory, 0.002);
+      finish = 5;
+      slab(sx * (archR + 0.05), springY - 0.056, wall - pierW * 0.5, 0.15, 0.016, pierW + 0.036, parts.bronze, 0.002);
+      finish = 0;
     }
     const zOut = wall + 0.015;
     const zIn = wall - pierW;
     for (let k = 0; k < voussoirs; k++) {
       const a0 = (k / voussoirs) * Math.PI;
       const a1 = ((k + 1) / voussoirs) * Math.PI;
+      const isKey = k === 4;
+      const zFront = isKey ? zOut + 0.018 : zOut;
+      const rimOut = isKey ? 0.135 : 0.11;
       const p0i = [Math.cos(a0) * archR, springY + Math.sin(a0) * archRise];
       const p1i = [Math.cos(a1) * archR, springY + Math.sin(a1) * archRise];
-      const p0o = [Math.cos(a0) * (archR + 0.11), Math.min(yTop - 0.08, springY + Math.sin(a0) * (archRise + 0.11))];
-      const p1o = [Math.cos(a1) * (archR + 0.11), Math.min(yTop - 0.08, springY + Math.sin(a1) * (archRise + 0.11))];
-      const vCol = k === 4 ? trim : k % 2 ? cap : ivory;
-      quad([p0i[0], p0i[1], zOut], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p0o[0], p0o[1], zOut], vCol);
+      const p0o = [Math.cos(a0) * (archR + rimOut), Math.min(yTop - 0.065, springY + Math.sin(a0) * (archRise + rimOut))];
+      const p1o = [Math.cos(a1) * (archR + rimOut), Math.min(yTop - 0.065, springY + Math.sin(a1) * (archRise + rimOut))];
+      const vCol = isKey ? trim : k % 2 ? cap : ivory;
+      quad([p0i[0], p0i[1], zFront], [p1i[0], p1i[1], zFront], [p1o[0], p1o[1], zFront], [p0o[0], p0o[1], zFront], vCol);
       quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.65));
-      quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zOut], [p0i[0], p0i[1], zOut], shade(course, 0.45));
+      quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zFront], [p0i[0], p0i[1], zFront], shade(course, 0.45));
       quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], yTop - 0.08, zOut], [p0o[0], yTop - 0.08, zOut], stone);
+      if (isKey) {
+        // Side returns and subtle bronze capstone accent on the recessed arch keystone
+        quad([p0i[0], p0i[1], zOut], [p0i[0], p0i[1], zFront], [p0o[0], p0o[1], zFront], [p0o[0], p0o[1], zOut], shade(trim, 0.86));
+        quad([p1i[0], p1i[1], zFront], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], p1o[1], zFront], shade(trim, 0.86));
+        finish = 5;
+        slab(0, Math.min(yTop - 0.055, springY + archRise + 0.11), zFront - 0.008, 0.085, 0.022, 0.036, parts.bronze, 0.002);
+        finish = 0;
+      }
     }
   }
 
@@ -339,6 +1026,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       const wZ = eS + eN;
       const cX = (eE - eW) / 2;
       const cZ = (eS - eN) / 2;
+
+      // Only the lowest voxel owns the stone foundation.
+      if (v.y === 0) {
+        buildFloatingUnderKeel(v.conn6 & 0x0f);
+      }
 
       const floatingDeck = mod === 'bridge' || mod === 'platform';
       const stairEntry = (d) => rawVoxels.some((o) =>
@@ -376,7 +1068,7 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       } else if (mod === 'column') {
         // Open monumental colonnade shaft bay dictated downwards by an `arcade` (or another `column`) above!
         // Single 1-block columns use classic round fluted columns; multi-story long columns use clean
-        // continuous square/regular masonry piers (plinth only at bottom, capital only at top).
+        // continuous chamfered masonry piers with stepped pedestals, bronze astragals, and bracket capitals.
         const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
         const bodyH = Math.max(0.18, bodyTop - vBase);
         const hasColAbove = colVoxels.some((o) => o.y === v.y + 1 && (o.module === 'column' || o.kind === 'column'));
@@ -387,22 +1079,37 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         const pz = wall - pierW * 0.5;
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
+            const cx = sx * px;
+            const cz = sz * pz;
             if (isLongColumn) {
-              // Regular continuous square masonry pier (clean vertical shaft, no beaded rings per floor!)
-              slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.003);
+              // Regular continuous chamfered masonry pier (plinth only at bottom, capital only at top)
+              slab(cx, vBase, cz, pierW, bodyH, pierW, stone, 0.008);
               if (!hasColBelow) {
-                slab(sx * px, vBase, sz * pz, pierW + 0.07, 0.11, pierW + 0.07, course, 0.003);
+                slab(cx, vBase, cz, pierW + 0.09, 0.08, pierW + 0.09, course, 0.006);
+                slab(cx, vBase + 0.082, cz, pierW + 0.055, 0.048, pierW + 0.055, cap, 0.005);
+                finish = 5;
+                slab(cx, vBase + 0.132, cz, pierW + 0.025, 0.022, pierW + 0.025, parts.bronze, 0.003);
+                finish = 0;
               }
               if (!hasColAbove) {
-                slab(sx * px, bodyTop - 0.07, sz * pz, pierW + 0.05, 0.07, pierW + 0.05, cap, 0.002);
+                // Burnished bronze astragal collar + flaring sculpted lotus/bracket capital
+                finish = 5;
+                slab(cx, bodyTop - 0.135, cz, pierW + 0.032, 0.024, pierW + 0.032, parts.bronze, 0.003);
+                finish = 0;
+                loft(cx, cz, [
+                  [bodyTop - 0.11, pierW * 0.52, pierW * 0.52, ivory, 0.012],
+                  [bodyTop - 0.055, pierW * 0.64, pierW * 0.64, ivory, 0.014],
+                  [bodyTop - 0.048, pierW * 0.68, pierW * 0.68, cap, 0.010],
+                ]);
+                slab(cx, bodyTop - 0.048, cz, pierW + 0.075, 0.044, pierW + 0.075, cap, 0.004);
               }
             } else {
-              // Single 1-block height: classic round fluted column with plinth & gold astragal!
-              column(sx * px, sz * pz, vBase + (v.y === 0 ? 0.10 : 0), bodyH - (v.y === 0 ? 0.10 : 0), pierW * 0.44);
-              if (v.y === 0) {
-                slab(sx * px, vBase, sz * pz, pierW + 0.08, 0.10, pierW + 0.08, course, 0.003);
-              }
-              slab(sx * px, bodyTop - 0.055, sz * pz, pierW + 0.03, 0.045, pierW + 0.03, trim, 0.002);
+              // Single 1-block height: stepped chamfered pedestal + fluted column + bronze astragal + bracket abacus
+              const pedH = v.y === 0 ? 0.11 : 0.055;
+              slab(cx, vBase, cz, pierW + 0.085, pedH * 0.65, pierW + 0.085, course, 0.006);
+              slab(cx, vBase + pedH * 0.65, cz, pierW + 0.045, pedH * 0.35, pierW + 0.045, cap, 0.004);
+              column(cx, cz, vBase + pedH, Math.max(0.12, bodyH - pedH - 0.04), pierW * 0.44);
+              slab(cx, bodyTop - 0.044, cz, pierW + 0.065, 0.04, pierW + 0.065, cap, 0.004);
             }
           }
         }
@@ -483,8 +1190,10 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           const z1 = half;
           const y0 = yStart - carriageThick;
           const y1 = yEnd - carriageThick;
-          // Sloped stone soffit underside
+          // Sloped stone soffit underside + watertight downhill/uphill carriage end caps
           quad([-halfStairW, y0, z0], [halfStairW, y0, z0], [halfStairW, y1, z1], [-halfStairW, y1, z1], shade(course, 0.62));
+          quad([-halfStairW, y0, z0], [-halfStairW, yStart, z0], [halfStairW, yStart, z0], [halfStairW, y0, z0], shade(course, 0.72));
+          quad([halfStairW, y1, z1], [halfStairW, yEnd, z1], [-halfStairW, yEnd, z1], [-halfStairW, y1, z1], shade(course, 0.72));
           // Sloped side stringer fascia beams
           for (const sx of [-1, 1]) {
             const xOut = sx * (half - 0.015);
@@ -519,11 +1228,20 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           // Outer & inner sloped balustrade walls
           quad([xR, yBot0, z0], [xR, yBot1, z1], [xR, yTop1, z1], [xR, yTop0, z0], stone);
           quad([xL, yBot1, z1], [xL, yBot0, z0], [xL, yTop0, z0], [xL, yTop1, z1], shade(stone, 0.88));
-          // Sloped warm ivory handrail cap
+          // Sloped warm ivory handrail cap & underside closure when floating
           quad([xL - 0.01, yTop0, z0], [xR + 0.01, yTop0, z0], [xR + 0.01, yTop1, z1], [xL - 0.01, yTop1, z1], ivory);
-          // Crisp square stone newel posts at downhill entry and uphill landing
-          slab(cx, yBot0, z0, balW + 0.02, yTop0 - yBot0 + 0.05, balW + 0.02, cap, 0.002);
-          slab(cx, yBot1, z1, balW + 0.02, yTop1 - yBot1 + 0.05, balW + 0.02, cap, 0.002);
+          if (!grounded) {
+            quad([xL, yBot0, z0], [xR, yBot0, z0], [xR, yBot1, z1], [xL, yBot1, z1], shade(course, 0.64));
+          }
+          // Crisp square stone newel posts with beveled capitals & bronze finial caps (strictly <= ±half)
+          slab(cx, yBot0, z0, balW + 0.02, yTop0 - yBot0 + 0.04, balW + 0.02, cap, 0.003);
+          slab(cx, yTop0 + 0.04, z0, balW + 0.024, 0.022, balW + 0.024, ivory, 0.003);
+          slab(cx, yBot1, z1, balW + 0.02, yTop1 - yBot1 + 0.04, balW + 0.02, cap, 0.003);
+          slab(cx, yTop1 + 0.04, z1, balW + 0.024, 0.022, balW + 0.024, ivory, 0.003);
+          finish = 5;
+          slab(cx, yTop0 + 0.064, z0, balW * 0.62, 0.018, balW * 0.62, parts.bronze, 0.002);
+          slab(cx, yTop1 + 0.064, z1, balW * 0.62, 0.018, balW * 0.62, parts.bronze, 0.002);
+          finish = 0;
         }
         dir = 2;
       } else if (mod === 'buttress') {
@@ -574,9 +1292,15 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         for (let d = 0; d < 4; d++) {
           dir = d;
           if (d === backDir) {
-            // Back wall anchor: solid stone backing + bronze lattice screen
+            // Back wall anchor: solid stone backing + bronze lattice screen + warm wall-niche lantern sconces
             slab(0, vBase + deckH, half - 0.06, 2 * wall, colH, 0.12, stone, 0.004);
             if (colH >= 0.35) parts.screen(-wall * 0.72, vBase + deckH + 0.05, half - 0.14, wall * 1.44, colH - 0.10);
+            if (colH >= 0.34) {
+              const sPhase = ((wallFaceHash(world.seed || 0, v.x, v.y, v.z, backDir) >>> 8) % 1000) / 1000;
+              for (const su of [-0.24, 0.24]) {
+                parts.wallSconce(su, vBase + deckH + colH * 0.56, half - 0.125, sPhase, glowAmber, -1);
+              }
+            }
           } else if (v.cap6 & (1 << d)) {
             // Open panoramic side: glazed lapis & bronze frieze under entablature!
             parts.frieze(bodyTop - 0.16, wall - 0.02, 2 * wall * 0.92, 0.11);
@@ -584,32 +1308,90 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         }
         dir = 2;
       } else if (mod === 'arcade') {
-        // Open vaulted gallery (single-story curved stone arches on exterior faces, never mounts a balcony).
+        // Open vaulted gallery with sculpted piers, carved arch keystones, recessed coffered vault
+        // soffit, and a complete Babylonian entablature + glazed frieze + parapet crown when openUp!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
         const slabH = 0.18;
         const slabY = deckTop - slabH;
         slab(cX, slabY, cZ, wX, slabH, wZ, stone, 0.004, true);
+        // Coffered stone underside ceiling panel with subtle recessed bronze molding
+        slab(0, slabY - 0.018, 0, Math.min(wX, 2 * wall) * 0.72, 0.02, Math.min(wZ, 2 * wall) * 0.72, shade(course, 0.62), 0.003, true);
+        finish = 5;
+        slab(0, slabY - 0.022, 0, Math.min(wX, 2 * wall) * 0.56, 0.012, Math.min(wZ, 2 * wall) * 0.56, parts.bronze, 0.002, true);
+        finish = 0;
         const pierW = 0.22;
         const px = wall - pierW * 0.5;
         const pz = wall - pierW * 0.5;
         const bodyH = Math.max(0.14, slabY - vBase);
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            slab(sx * px, vBase, sz * pz, pierW, bodyH, pierW, stone, 0.004);
-            if (v.y === 0) slab(sx * px, vBase, sz * pz, pierW + 0.05, 0.09, pierW + 0.05, course, 0.003);
-            slab(sx * px, slabY - 0.08, sz * pz, pierW + 0.04, 0.08, pierW + 0.04, cap, 0.003);
+            const cx = sx * px;
+            const cz = sz * pz;
+            slab(cx, vBase, cz, pierW, bodyH, pierW, stone, 0.006);
+            if (v.y === 0) {
+              slab(cx, vBase, cz, pierW + 0.075, 0.09, pierW + 0.075, course, 0.004);
+              slab(cx, vBase + 0.092, cz, pierW + 0.04, 0.036, pierW + 0.04, cap, 0.003);
+            }
+            // Bronze astragal collar + molded impost capital beneath arch springing
+            finish = 5;
+            slab(cx, slabY - 0.105, cz, pierW + 0.028, 0.022, pierW + 0.028, parts.bronze, 0.002);
+            finish = 0;
+            slab(cx, slabY - 0.082, cz, pierW + 0.055, 0.08, pierW + 0.055, cap, 0.004);
           }
         }
         for (let d = 0; d < 4; d++) {
           dir = d;
           if (v.cap6 & (1 << d)) {
             renderArchPortal(vBase, slabY, pierW);
+            if (openUp) {
+              // Sculpted Babylonian entablature crown: glazed Ishtar frieze + rhythmic dentils
+              parts.frieze(slabY + 0.015, wall + 0.012, 2 * wall * 0.92, 0.076);
+              const dentils = 6;
+              for (let k = -dentils; k <= dentils; k++) {
+                const du = (k / (dentils + 0.6)) * (wall - 0.06);
+                slab(du, slabY + 0.105, wall + 0.024, 0.044, 0.036, 0.042, ivory, 0.002);
+              }
+              // When lower-level exposed arcade roof (!isTopPlayable), finish with low merlon balustrade parapet
+              if (!isTopPlayable) {
+                const pBase = vTop;
+                const nextFace = (d + 1) % 4;
+                const extNextF = Boolean(v.conn6 & (1 << nextFace));
+                const miterNextF = !extNextF && Boolean(v.cap6 & (1 << nextFace));
+                const pDepth = curb;
+                const pInset = miterNextF ? pDepth : 0;
+                slab(pInset / 2, pBase, half - pDepth / 2, TILE_SIZE - pInset, 0.088, pDepth, stone, 0.004);
+                slab(pInset / 2, pBase + 0.09, half - pDepth / 2, TILE_SIZE - pInset, 0.024, pDepth, cap, 0.004);
+                // Crisp merlon coping accents along exposed arcade balustrade
+                for (const mu of [-0.36, 0, 0.36]) {
+                  slab(mu, pBase + 0.114, half - pDepth / 2, 0.12, 0.032, pDepth * 0.88, ivory, 0.003);
+                }
+                // Corner stone coping pillar cap + subtle bronze finial at exterior corners (flush to ±half)
+                if (miterNextF) {
+                  const cornerU = -half + pDepth / 2;
+                  const cornerV = half - pDepth / 2;
+                  slab(cornerU, pBase + 0.09, cornerV, pDepth, 0.052, pDepth, cap, 0.004);
+                  finish = 5;
+                  slab(cornerU, pBase + 0.144, cornerV, pDepth * 0.56, 0.016, pDepth * 0.56, parts.bronze, 0.002);
+                  finish = 0;
+                }
+              }
+            }
           } else {
             // Interior connected face: open passage with stone tie-lintel + engaged pilaster responds.
             slab(0, slabY - 0.10, wall - pierW * 0.5, 2 * wall, 0.10, pierW * 0.8, course, 0.003);
             for (const sx of [-1, 1]) {
               slab(sx * (wall - pierW * 0.5), vBase, half - 0.045, pierW, bodyH, 0.09, course, 0.003);
             }
+          }
+        }
+        // Warm glowing lantern sconces mounted on diagonally opposite interior arcade piers
+        if (bodyH >= 0.42) {
+          const arcHash = wallFaceHash(world.seed || 0, v.x, v.y, v.z, 5);
+          const sDir0 = arcHash & 1;
+          const sPhase = ((arcHash >>> 8) % 1000) / 1000;
+          for (const sd of [sDir0, (sDir0 + 2) & 3]) {
+            dir = sd;
+            parts.wallSconce(wall - pierW * 0.5, vBase + bodyH * 0.56, wall - pierW, sPhase, glowAmber, -1);
           }
         }
         dir = 2;
@@ -633,26 +1415,33 @@ export function terraceMesh(world, tile, palette, occupied, material) {
             }
           }
           // Architectural corner pilasters + warm stringcourse band on exposed wall faces
+          const nextW = (d + 1) % 4;
+          const prevW = (d + 3) % 4;
+          const extNextW = Boolean(v.conn6 & (1 << nextW));
+          const extPrevW = Boolean(v.conn6 & (1 << prevW));
+          const miterNextW = !extNextW && Boolean(v.cap6 & (1 << nextW));
+          const miterPrevW = !extPrevW && Boolean(v.cap6 & (1 << prevW));
           if (bodyH >= 0.36) {
             for (const sx of [-1, 1]) {
               slab(sx * (wall - 0.06), vBase, wall + 0.015, 0.11, bodyH, 0.04, course, 0.003);
             }
-            slab(0, bodyTop - 0.065, wall + 0.018, 2 * wall, 0.048, 0.048, cap, 0.002);
-            // Seeded bronze lattice window or arched blind niche on mid/upper wall faces
-            const hash = ((v.x * 31 + v.y * 17 + v.z * 13 + d * 7 + (world.seed || 0)) >>> 0) % 5;
-            if (hash === 0 && bodyH >= 0.48) {
-              const winH = Math.min(0.42, bodyH * 0.54);
-              const winY = vBase + (bodyH - winH) * 0.5;
-              slab(0, winY, wall + 0.012, 0.44, winH, 0.022, shade(course, 0.36), 0.002);
-              parts.screen(-0.19, winY + 0.02, wall + 0.026, 0.38, winH - 0.04);
-              slab(0, winY - 0.035, wall + 0.024, 0.50, 0.038, 0.05, ivory, 0.002);
-              slab(0, winY + winH, wall + 0.024, 0.50, 0.042, 0.05, trim, 0.002);
-            } else if (hash === 1 && bodyH >= 0.48) {
-              // Glazed lapis & gold frieze band
-              parts.frieze(bodyTop - 0.17, wall + 0.02, 2 * wall * 0.82, 0.09);
+            edgeBand(bodyTop - 0.065, wall + 0.018, 0.048, 0.048, cap, 0.002, extNextW, extPrevW, miterNextW, miterPrevW);
+            // Recessed bays (30% illuminated), stepped coffered reliefs (20%), or Ishtar frieze (10%)
+            if (bodyH >= 0.42) {
+              const spec = wallWindowSpec(world.seed || 0, v.x, v.y, v.z, d);
+              const winH = Math.min(0.46, bodyH * 0.58);
+              const winY = vBase + (bodyH - winH) * 0.48;
+              if (spec.isWindow) {
+                const winW = spec.type === 'twin' ? 0.62 : spec.type === 'coffered' ? 0.58 : 0.48;
+                parts.windowBay(0, winY, wall, winW, winH, spec.type, spec.isLit ? spec.phase : null, new THREE.Color(spec.warmHex));
+              } else if (spec.type === 'relief') {
+                parts.cofferedRelief(0, winY, wall, 0.56, winH);
+              } else if (spec.type === 'frieze') {
+                parts.frieze(bodyTop - 0.17, wall + 0.02, 2 * wall * 0.82, 0.09);
+              }
             }
           }
-          if (v.y === 0) slab(0, vBase, wall, 2 * wall, 0.065, 0.095, course, 0.003);
+          if (v.y === 0) edgeBand(vBase, wall, 0.065, 0.095, course, 0.003, extNextW, extPrevW, miterNextW, miterPrevW);
         }
         dir = 2;
       }
@@ -665,18 +1454,40 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops
       // (skip flat plaza rim curbs on sloped `buttress`, `stair`, `bridge`, `platform`, and `column`).
       if (openUp && mod !== 'buttress' && mod !== 'stair' && mod !== 'column') {
+        const hasRim = (face) => Boolean(v.cap6 & (1 << face)) && !(isTopPlayable && tile.waterConnections[face]);
         for (let d = 0; d < 4; d++) {
-          if (!(v.cap6 & (1 << d))) continue;
-          if (isTopPlayable && tile.waterConnections[d]) continue;
+          if (!hasRim(d)) continue;
           dir = d;
-          slab(0, vTop - 0.14, wall, 2 * wall, 0.05, 0.055, trim);
-          slab(0, vTop - 0.085, wall, 2 * wall, 0.065, 0.085, cap);
+          const next = (d + 1) % 4;
+          const prev = (d + 3) % 4;
+          const extNext = Boolean(v.conn6 & (1 << next));
+          const extPrev = Boolean(v.conn6 & (1 << prev));
+          const miterNext = !extNext && hasRim(next);
+          const miterPrev = !extPrev && hasRim(prev);
+          edgeBand(vTop - 0.14, wall, 0.05, 0.055, trim, 0.012, extNext, extPrev, miterNext, miterPrev);
+          edgeBand(vTop - 0.085, wall, 0.065, 0.085, cap, 0.012, extNext, extPrev, miterNext, miterPrev);
           if (isTopPlayable && !pool && !channel && !floatingDeck && !stairEntry(d)) {
             const depth = curb;
-            const next = (d + 1) % 4;
-            const inset = (v.cap6 & (1 << next)) && !stairEntry(next) ? depth : 0;
+            const inset = hasRim(next) && !stairEntry(next) ? depth : 0;
             slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.082, depth, stone, 0.004);
             slab(inset / 2, top + 0.074, half - depth / 2, TILE_SIZE - inset, 0.022, depth, cap, 0.004);
+            // On exposed playable arcades, add crisp corner stone coping caps with subtle bronze inlay (flush to ±half)
+            if (mod === 'arcade' && miterNext && !stairEntry(next)) {
+              const cornerU = -half + depth / 2;
+              const cornerV = half - depth / 2;
+              slab(cornerU, top + 0.074, cornerV, depth, 0.042, depth, ivory, 0.003);
+              finish = 5;
+              slab(cornerU, top + 0.118, cornerV, depth * 0.54, 0.014, depth * 0.54, parts.bronze, 0.002);
+              finish = 0;
+            }
+          }
+          // Cascading hanging vines on lower exposed 3D balcony / arcade / platform ledges near wet tiles or groves
+          if (!isTopPlayable && (mod === 'balcony' || mod === 'arcade' || mod === 'platform')
+            && (hasWetOrGroveNeighbor || kind === 'grove') && !stairEntry(d)) {
+            const vh = wallFaceHash(world.seed || 0, v.x, v.y + 53, v.z, d);
+            if ((vh % 4) === 0) {
+              emitEdgeVines(d, vTop - 0.018, Math.max(0.32, vTop - vBase - 0.06), 0.58);
+            }
           }
         }
         dir = 2;
@@ -740,6 +1551,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
         deckBottom - 0.1,
         ...neighbors.map(n => (n ? BASE_FOUNDATION + n.elevation * TIER_HEIGHT : 0)),
       );
+      if (pierBottom <= 0.01) {
+        let lowConn = 0;
+        for (let d = 0; d < 4; d++) if (neighbors[d]) lowConn |= (1 << d);
+        buildFloatingUnderKeel(lowConn);
+      }
       const totalH = deckBottom - pierBottom;
       if (totalH > 0.15) {
         const pierW = 0.24;
@@ -767,27 +1583,45 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       }
     } else {
       slab((east-west)/2,0,(south-north)/2,east+west,floor-.06,south+north,stone,.004);
+      let lowConn = 0;
+      for (let d = 0; d < 4; d++) if (neighbors[d]) lowConn |= (1 << d);
+      buildFloatingUnderKeel(lowConn);
     }
   }
   const surfaceVoxel = colVoxels?.find(v => v.y === elevation);
   const surfaceKind = surfaceVoxel?.module || surfaceVoxel?.kind || tile.voxelKind;
   const isSculpted3DTop = handledByVoxel3D && (surfaceKind === 'buttress' || surfaceKind === 'stair');
   if (!isSculpted3DTop) {
-    slab(0,floor-.06,0,TILE_SIZE,.028,TILE_SIZE,stone,.004,handledByVoxel3D);
+    if (pool) {
+      // Deeper sunken basin floor for canal pools (top at floor - 0.044) so transparent water reveals stonework
+      slab(0, floor - 0.06, 0, TILE_SIZE, 0.012, TILE_SIZE, shade(course, 0.62), 0.004, handledByVoxel3D);
+    } else {
+      slab(0, floor - 0.06, 0, TILE_SIZE, 0.028, TILE_SIZE, channel ? shade(course, 0.64) : stone, 0.004, handledByVoxel3D);
+    }
   }
+  const hasLowCornice = (face) => {
+    const nb = neighbors[face];
+    return (!nb || nb.elevation < elevation) && !tile.waterConnections[face];
+  };
   for (dir=0; dir<4; dir++) {
     if (handledByVoxel3D) break;
     const n = neighbors[dir];
     if (n && n.elevation >= elevation) continue;
     const bottom = n ? BASE_FOUNDATION + n.elevation*TIER_HEIGHT : 0;
+    const next = (dir + 1) % 4;
+    const prev = (dir + 3) % 4;
+    const extNext = Boolean(neighbors[next] && neighbors[next].elevation >= elevation);
+    const extPrev = Boolean(neighbors[prev] && neighbors[prev].elevation >= elevation);
+    const miterNext = !extNext && hasLowCornice(next);
+    const miterPrev = !extPrev && hasLowCornice(prev);
     if (cantilevered || vaultedTower) {
       if (tile.waterConnections[dir]) continue;
-      slab(0, floor - 0.14, wall, 2 * wall, 0.05, 0.055, trim);
-      slab(0, floor - 0.085, wall, 2 * wall, 0.065, 0.085, cap);
+      edgeBand(floor - 0.14, wall, 0.05, 0.055, trim, 0.012, extNext, extPrev, miterNext, miterPrev);
+      edgeBand(floor - 0.085, wall, 0.065, 0.085, cap, 0.012, extNext, extPrev, miterNext, miterPrev);
       if (!stair && !pool && !channel && n?.blockType !== 'stair') {
         const depth = curb;
         const exposed = nb => !nb || (nb.elevation < elevation && nb.blockType !== 'stair');
-        const inset = exposed(neighbors[(dir+1)%4]) ? depth : 0;
+        const inset = exposed(neighbors[next]) ? depth : 0;
         slab(inset/2,top-.012,half-depth/2,TILE_SIZE-inset,.082,depth,stone,.004);
         slab(inset/2,top+.074,half-depth/2,TILE_SIZE-inset,.022,depth,cap,.004);
       }
@@ -804,30 +1638,54 @@ export function terraceMesh(world, tile, palette, occupied, material) {
           shade(stone,rng.range(0.82,1.02)),0.003);
       }
     }
-    if (floor-bottom > .8 && !tile.waterConnections[dir] && n?.blockType !== 'stair'
-      && (channel || floor-bottom > 1.5 || detail.chance(.38))) {
+    const canDecorateWall = !tile.waterConnections[dir] && n?.blockType !== 'stair';
+    const hasRetainingArcade = canDecorateWall && hasArcade(world, tile, dir, floor - bottom);
+    if (hasRetainingArcade) {
       const stories = Math.max(1,Math.ceil((floor-bottom)/(2*TIER_HEIGHT)));
       const pitch = (floor-bottom)/stories;
+      const baseTier = n ? n.elevation : 0;
       for (let level=0; level<stories; level++) {
         const base=bottom+level*pitch;
-        arcade(base+.08,base+pitch-.17);
+        const spec = wallWindowSpec(world.seed || 0, x, baseTier + level, z, dir);
+        arcade(base+.08,base+pitch-.17, spec);
         if (level) slab(0,base-.06,wall,2*wall,.09,.09,course);
+      }
+    } else if (canDecorateWall && (floor - bottom - 0.14) >= 0.42) {
+      const wallH = floor - bottom - 0.14;
+      const stories = Math.max(1, Math.round(wallH / TIER_HEIGHT));
+      const storyH = wallH / stories;
+      const baseTier = n ? n.elevation : 0;
+      if (storyH >= 0.40) {
+        for (let s = 0; s < stories; s++) {
+          const sBase = bottom + s * storyH;
+          const spec = wallWindowSpec(world.seed || 0, x, baseTier + s, z, dir);
+          const winH = Math.min(0.44, storyH * 0.58);
+          const winY = sBase + (storyH - winH) * 0.48;
+          if (spec.isWindow) {
+            const winW = spec.type === 'twin' ? 0.60 : spec.type === 'coffered' ? 0.56 : 0.46;
+            parts.windowBay(0, winY, wall, winW, winH, spec.type, spec.isLit ? spec.phase : null, new THREE.Color(spec.warmHex));
+          } else if (spec.type === 'relief') {
+            parts.cofferedRelief(0, winY, wall, 0.54, winH);
+          } else if (spec.type === 'frieze') {
+            parts.frieze(sBase + storyH - 0.14, wall + 0.02, 2 * wall * 0.82, 0.085);
+          }
+        }
       }
     }
     // Keep the projecting foot and cornice out of the falling sheet.
     if (tile.waterConnections[dir]) continue;
-    slab(0,bottom,wall,2*wall,0.065,0.10,course);
+    edgeBand(bottom, wall, 0.065, 0.10, course, 0.012, extNext, extPrev, miterNext, miterPrev);
     if (floor-bottom >= 2.1*TIER_HEIGHT && !stair && !pool && !channel) {
       // Cantilevered corbel bracket ledge for dramatic hanging-platform drops.
-      slab(0,floor-0.23,wall,2*wall,0.075,0.135,course);
-      slab(0,floor-0.16,wall,2*wall,0.065,0.165,cap);
+      edgeBand(floor-0.23, wall, 0.075, 0.135, course, 0.012, extNext, extPrev, miterNext, miterPrev);
+      edgeBand(floor-0.16, wall, 0.065, 0.165, cap, 0.012, extNext, extPrev, miterNext, miterPrev);
     }
-    slab(0,floor-0.14,wall,2*wall,0.05,0.055,trim);
-    slab(0,floor-0.085,wall,2*wall,0.065,0.085,cap);
+    edgeBand(floor-0.14, wall, 0.05, 0.055, trim, 0.012, extNext, extPrev, miterNext, miterPrev);
+    edgeBand(floor-0.085, wall, 0.065, 0.085, cap, 0.012, extNext, extPrev, miterNext, miterPrev);
     if (!tile.waterConnections[dir] && !stair && !pool && !channel && n?.blockType !== 'stair') {
       const depth = curb;
-      const exposed = n => !n || (n.elevation < elevation && n.blockType !== 'stair');
-      const inset = exposed(neighbors[(dir+1)%4]) ? depth : 0;
+      const exposed = nb => !nb || (nb.elevation < elevation && nb.blockType !== 'stair');
+      const inset = exposed(neighbors[next]) ? depth : 0;
       slab(inset/2,top-.012,half-depth/2,TILE_SIZE-inset,.082,depth,stone,.004);
       slab(inset/2,top+.074,half-depth/2,TILE_SIZE-inset,.022,depth,cap,.004);
     }
@@ -847,6 +1705,33 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       slab(0,top-.039,0,inset*2-.005,.035,inset*2-.005,cap,.004);
     }
   }
+  // Living hanging trailing ivy cascades along exposed exterior ledges of groves
+  // and irrigated plaza / arcade / balcony / platform decks adjacent to wet tiles or groves.
+  const isVineEligibleDeck = (tile.irrigation >= 0.45 || neighbors.some(n => n?.waterFlow > 0))
+    && (kind === 'grove' || kind === 'pavilion' || surfaceKind === 'balcony');
+  if (isVineEligibleDeck && !isSculpted3DTop) {
+    const stairEntryTop = (d) => handledByVoxel3D && Array.isArray(rawVoxels) && rawVoxels.some((o) =>
+      (o.module || o.kind) === 'stair' && o.y === elevation + 1 && (o.facing & 3) === d
+      && o.x === x + CARDINAL_DIRS[d].dx && o.z === z + CARDINAL_DIRS[d].dz);
+    for (let d = 0; d < 4; d++) {
+      const nb = neighbors[d];
+      if (nb && nb.elevation >= elevation) continue;
+      if (tile.waterConnections?.[d] || nb?.blockType === 'stair' || landings[d]) continue;
+      if (handledByVoxel3D) {
+        if (surfaceVoxel && !(surfaceVoxel.cap6 & (1 << d))) continue;
+        if (stairEntryTop(d)) continue;
+      }
+      if (wallFaceHash(world.seed || 0, x, elevation + 31, z, d) % 10 >= 4) continue;
+      const bottom = nb ? BASE_FOUNDATION + nb.elevation * TIER_HEIGHT : 0;
+      const dropAvail = Math.max(0.36, (top - bottom) - 0.08);
+      const topY = kind === 'grove' ? top - 0.012 : top - 0.016; // strictly < top - 0.003 (preserves plazaNormal)
+      const strength = kind === 'grove'
+        ? 0.58 + 0.42 * (tile.irrigation || 0.5)
+        : 0.45 + 0.38 * Math.max(tile.irrigation || 0, hasWetOrGroveNeighbor ? 0.65 : 0);
+      emitEdgeVines(d, topY, dropAvail, strength);
+    }
+    dir = 2;
+  }
   if (kind === 'shrine' || kind === 'pavilion') {
     dir = tile.facing;
     const temple = kind === 'shrine';
@@ -856,15 +1741,26 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     const timber = roofType === 'awning' || (!temple && spans.chance(.4));
     const h = temple ? detail.range(.98,1.28) : parts.joinHeight;
     const radius = temple ? 0.10 : 0.087;
-    slab(0,top,0,1.24,0.055,1.24,course);
-    slab(0,top+0.06,0,1.15,0.055,1.15,cap);
+    // Stepped travertine sanctuary dais with corner plinth moldings
+    slab(0,top,0,1.24,0.055,1.24,course,0.007);
+    slab(0,top+0.058,0,1.15,0.058,1.15,cap,0.007);
+    if (temple) {
+      finish = 5;
+      slab(0, top + 0.054, 0, 1.19, 0.014, 1.19, parts.bronze, 0.002);
+      finish = 0;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          slab(sx * 0.535, top, sz * 0.535, 0.15, 0.122, 0.15, ivory, 0.005);
+        }
+      }
+    }
     // Neighboring halls share a landing. Corner columns stay inside their own footprint.
     const inset = half - radius*1.6 - .075;
     const bays = Math.max(1,Math.round(2*inset/bayWidth));
     const roof = top+h+0.12;
     const support = x => {
       if (!timber) return column(x,inset,top+.12,h,radius);
-      slab(x,top+.12,inset,.21,.11,.21,course);
+      slab(x,top+.12,inset,.21,.11,.21,course,0.005);
       parts.beam([x,top+.23,inset],[x,roof,inset],.095,.095);
       for (const y of [top+.24,roof-.13]) parts.beam([x,y,inset],[x,y+.055,inset],.12,.12,parts.bronze);
     };
@@ -873,10 +1769,11 @@ export function terraceMesh(world, tile, palette, occupied, material) {
       const joined = !temple && n?.blockType === 'pavilion' && n.elevation === elevation;
       const entrance = tile.waterConnections[dir] || landings[dir] || n?.blockType === 'stair' || dir === tile.facing;
       if (joined) {
+        slab(0,top,.62,1.24,.055,.08,course,.004);
         slab(0,top+.06,.60,1.14,.055,.12,cap);
       }
       support(-inset);
-      parts.beam([-.56,roof,inset],[.56,roof,inset],.085,.11);
+      parts.beam([-.54,roof,inset],[.54,roof,inset],.085,.11,temple ? parts.bronze : undefined);
       if (entrance && !temple) parts.arch(roof-.24,inset,inset*2,.24,.082);
       if (timber) {
         for (const side of [-1,1]) {
@@ -892,99 +1789,370 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     }
     dir = tile.facing;
     if (temple) {
-      slab(0,top+.12,0,.49,h,.49,course);
-      slab(0,top+0.12,0.25,0.39,h*0.78,0.05,shade(course,0.25));
-      slab(0,top+0.12,0.28,0.26,h*0.7,0.04,new THREE.Color(0xffbf57));
-      for (dir=0;dir<4;dir++) {
-        if (!tile.waterConnections[dir]) continue;
-        waterPlane(springRadius,.245,half,top+springLevel);
-        slab(0,top+.09,.60,springRadius*2,.05,.12,course,.004);
-        for (const side of [-1,1]) slab(side*(springRadius+.024),top+.12,.4525,.048,.045,.415,trim,.004);
+      const frontWet = Boolean(tile.waterConnections[tile.facing]);
+      // Sculpted inner sanctuary cella with corner stone pilasters & glazed frieze collar
+      slab(0, top + 0.12, 0, 0.49, h, 0.49, course, 0.006);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          slab(sx * 0.225, top + 0.12, sz * 0.225, 0.075, h, 0.075, ivory, 0.003);
+        }
+      }
+      for (let fd = 0; fd < 4; fd++) {
+        dir = fd;
+        parts.frieze(top + 0.12 + h - 0.11, 0.252, 0.46, 0.072);
+        // Deep clerestory recesses keep the focus on the luminous portal.
+
+        const clY = top + 0.12 + h - 0.176;
+        slab(0, clY - 0.006, 0.248, 0.29, 0.052, 0.016, shade(course, 0.24), 0.001);
+        glowQuad(
+          [-0.132, clY, 0.258],
+          [0.132, clY, 0.258],
+          [0.132, clY + 0.040, 0.258],
+          [-0.132, clY + 0.040, 0.258],
+          null,
+          glowAmber,
+        );
+        finish = 5;
+        for (const mu of [-0.046, 0.046]) {
+          slab(mu, clY, 0.262, 0.010, 0.040, 0.008, parts.bronze, 0.001);
+        }
+        slab(0, clY - 0.010, 0.258, 0.30, 0.011, 0.022, parts.bronze, 0.001);
+        finish = 0;
       }
       dir = tile.facing;
+
+      // Recessed arched golden sanctuary portal strictly above the spring spout
+      const doorY = top + (frontWet ? 0.235 : 0.125);
+      const doorH = frontWet ? Math.max(0.28, h * 0.72 - 0.10) : h * 0.72;
+      const archBaseY = doorY + doorH - 0.11;
+      const portalPhase = ((wallFaceHash(world.seed || 0, x, elevation, z, 11) >>> 8) % 1000) / 1000;
+      // Framed dark portal recess & paired carved stone pilasters with bronze capitals
+      slab(0, doorY, 0.252, 0.36, doorH, 0.044, shade(course, 0.20), 0.002);
+      for (const sx of [-1, 1]) {
+        slab(sx * 0.175, doorY, 0.268, 0.056, doorH, 0.056, ivory, 0.003);
+        finish = 5;
+        slab(sx * 0.175, archBaseY - 0.015, 0.272, 0.068, 0.024, 0.066, parts.bronze, 0.002);
+        finish = 0;
+      }
+      // Carved arched stone lintel & stepped bronze tympanum over portal
+      slab(0, doorY + doorH - 0.01, 0.272, 0.42, 0.046, 0.068, cap, 0.003);
+      finish = 6;
+      slab(0, doorY + doorH + 0.004, 0.288, 0.28, 0.022, 0.036, parts.glaze, 0.002);
+      finish = 5;
+      slab(0, doorY + doorH + 0.038, 0.270, 0.34, 0.024, 0.058, parts.bronze, 0.002);
+      finish = 0;
+      // Warm radiant glowing golden sanctuary doorway (finish = 5, surface.y = 1.0)
+      // framed by crisp burnished bronze mullion filigree (finish = 5, surface.y = 0.0)
+      const panelH = Math.max(0.20, doorH - 0.055);
+      glowBox(0, doorY + 0.012, 0.270, 0.265, panelH, 0.022, portalPhase, glowPortal, true);
+      finish = 5;
+      // Crisp bronze double-door frame, central meeting stile, transoms & filigree boss rings
+      slab(0, doorY + 0.012, 0.285, 0.016, panelH, 0.010, parts.bronze, 0.001);
+      for (const sx of [-1, 1]) {
+        slab(sx * 0.130, doorY + 0.012, 0.285, 0.014, panelH, 0.010, parts.bronze, 0.001);
+        slab(sx * 0.065, doorY + 0.012, 0.285, 0.010, panelH, 0.008, parts.bronze, 0.001);
+        slab(sx * 0.042, doorY + panelH * 0.48, 0.289, 0.022, 0.022, 0.010, parts.bronze, 0.001);
+      }
+      for (const fy of [0.28, 0.62, 0.86]) {
+        slab(0, doorY + 0.012 + panelH * fy, 0.285, 0.270, 0.012, 0.010, parts.bronze, 0.001);
+      }
+      finish = 0;
+
+      // Carved recessed stone & bronze-rimmed spring spout trough on every wet port
+      for (dir=0;dir<4;dir++) {
+        if (!tile.waterConnections[dir]) continue;
+        waterPlane(springRadius, 0.245, half, top + springLevel, null, springRadius, {
+          innerFlow: portFlows[dir], outerFlow: portFlows[dir],
+          innerSideEdge: 1, outerSideEdge: 1, endEdge: 0,
+        });
+        // Solid dressed spillway apron flush to tile edge + darkened wet trough bed (caustics-enabled when flowing)
+        slab(0, top, 0.595, springRadius * 2 + 0.104, 0.125, 0.13, course, 0.004);
+        wetStone = tile.waterFlow > 0 ? 1 : 0;
+        slab(0, top + 0.108, 0.445, springRadius * 2, 0.018, 0.41, shade(course, 0.54), 0.003);
+        wetStone = 0;
+        // Dark recessed spring mouth + carved stone & bronze spout hood arch
+        slab(0, top + 0.122, 0.248, springRadius * 1.82, 0.082, 0.026, shade(course, 0.16), 0.002);
+        slab(0, top + 0.204, 0.264, springRadius * 2.28, 0.028, 0.052, ivory, 0.003);
+        finish = 5;
+        slab(0, top + 0.194, 0.268, springRadius * 2.16, 0.018, 0.044, parts.bronze, 0.002);
+        // Burnished bronze lip sill right beneath the falling water crest
+        slab(0, top + 0.126, half - 0.022, springRadius * 2.02, 0.018, 0.042, parts.bronze, 0.002);
+        finish = 0;
+        // Beveled stone & bronze-rimmed side cheeks framing the spring trough cleanly to tile edge
+        for (const side of [-1, 1]) {
+          slab(side * (springRadius + 0.026), top + 0.118, 0.4525, 0.052, 0.048, 0.415, cap, 0.004);
+          finish = 5;
+          slab(side * (springRadius + 0.026), top + 0.168, 0.4525, 0.038, 0.014, 0.405, parts.bronze, 0.002);
+          finish = 0;
+        }
+      }
+      dir = tile.facing;
+    } else {
+      // Delicate warm glowing bronze-and-amber sanctuary lanterns tucked inside the pavilion eave bays
+      const pPhase = ((wallFaceHash(world.seed || 0, x, elevation, z, 13) >>> 8) % 1000) / 1000;
+      const lanOff = Math.max(0.20, inset - 0.14);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          parts.hangingLantern(sx * lanOff, roof - 0.01, sz * lanOff, 0.145, pPhase, glowAmber);
+        }
+      }
     }
     if (roofType === 'awning') {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          parts.beam([sx * inset, roof + 0.02, sz * inset], [sx * inset, roof + 0.122, sz * inset], 0.042, 0.042, parts.bronze);
+        }
+      }
       parts.cover(roof+.115,inset,inset,spans.range(.05,.068),true);
     } else if (roofType === 'vault') {
-      slab(0,roof,0,1.17,.085,1.17,cap);
-      parts.cover(roof+.1,.54,.56,spans.range(.25,.49),false);
-      for (dir=0;dir<4;dir++) parts.frieze(roof,.59,1.12,.09);
+      const vaultRise = spans.range(.25, .49);
+      if (temple) {
+        // Stepped Babylonian temple cornice + glazed Ishtar frieze + dentils + ribbed glazed vault + corner finials
+        loft(0, 0, [
+          [roof, 0.55, 0.55, course, 0.014],
+          [roof + 0.065, 0.585, 0.585, stone, 0.014],
+          [roof + 0.11, 0.61, 0.61, ivory, 0.012],
+          [roof + 0.155, 0.618, 0.618, cap, 0.012],
+        ]);
+        for (dir = 0; dir < 4; dir++) {
+          for (let i = -5; i <= 5; i++) {
+            slab(i * 0.095, roof + 0.012, 0.58, 0.042, 0.044, 0.038, ivory, 0.002);
+          }
+          parts.frieze(roof + 0.068, 0.602, 1.16, 0.072);
+        }
+        dir = tile.facing;
+        parts.cover(roof + 0.158, 0.52, 0.53, Math.min(0.32, vaultRise), false);
+        finish = 5;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            loft(sx * 0.565, sz * 0.565, [
+              [roof + 0.158, 0.044, 1, parts.bronze],
+              [roof + 0.215, 0.028, 1, parts.bronze],
+              [roof + 0.255, 0.008, 1, parts.bronze],
+            ], 6);
+          }
+        }
+        finish = 0;
+      } else {
+        slab(0,roof,0,1.17,.085,1.17,cap,0.006);
+        parts.cover(roof+.095,.54,.56,Math.min(0.30, vaultRise),false);
+        for (dir=0;dir<4;dir++) parts.frieze(roof,.59,1.12,.085);
+      }
     } else {
-      loft(0,0,[[roof,0.55,0.55,course],[roof+0.08,0.59,0.59,stone],
-        [roof+0.115,0.6,0.6,trim],[roof+0.155,half-.025,half-.025,ivory],
-        [roof+0.21,half-.025,half-.025,cap],[roof+0.21,0.54,0.54,cap],[roof+0.17,0.51,0.51,course]]);
-      const tiers = detail.int(0, temple ? 4 : 2);
+      const corniceW = temple ? 0.618 : 0.602;
+      loft(0,0,[[roof,0.545,0.545,course,0.014],[roof+0.07,0.58,0.58,stone,0.014],
+        [roof+0.11,0.595,0.595,trim,0.012],[roof+0.15,corniceW,corniceW,ivory,0.012],
+        [roof+0.195,corniceW,corniceW,cap,0.012],[roof+0.195,0.53,0.53,cap,0.012],[roof+0.16,0.50,0.50,course,0.012]]);
+      const rawTiers = detail.int(0, temple ? 4 : 2);
+      const tiers = temple ? Math.max(2, Math.min(3, rawTiers + 1)) : rawTiers;
       for (let k=0;k<tiers;k++) {
-        const span = 0.96 - k*0.17;
-        slab(0,roof+0.18+k*0.085,0,span,0.08,span,k===tiers-1 ? cap : stone);
+        const span = (temple ? 0.90 : 0.92) - k * (temple ? 0.21 : 0.19);
+        const tierY = roof + 0.165 + k * 0.068;
+        slab(0, tierY, 0, span, 0.064, span, k === tiers - 1 ? cap : stone, 0.006);
+        finish = 5;
+        slab(0, tierY + 0.056, 0, span + 0.014, 0.010, span + 0.014, parts.bronze, 0.002);
+        finish = 0;
+        if (k === tiers - 1) {
+          if (temple) {
+            // Glazed turquoise crown collar & gilded Babylonian solar finial spire
+            finish = 6;
+            slab(0, tierY + 0.068, 0, span * 0.72, 0.040, span * 0.72, parts.glaze, 0.004);
+            finish = 5;
+            const crown = tierY + .111;
+            const gold = shade(parts.bronze,1.65);
+            loft(0,0,[[crown,span*.31,1,parts.bronze],[crown+.021,span*.28,1,gold]],12);
+            finish = 6;
+            loft(0,0,[[crown+.021,span*.25,.87,parts.glaze],
+              [crown+.059,span*.22,.84,parts.glaze],[crown+.105,span*.10,.87,parts.glaze]],16);
+            finish = 5;
+            loft(0,0,[[crown+.10,.049,1,gold],[crown+.132,.031,1,gold],
+              [crown+.19,.005,1,gold]],8);
+            finish = 0;
+          } else {
+            // Clean stepped pavilion capstone + subtle low bronze finial (strictly <= roof + 0.39)
+            slab(0, tierY + 0.066, 0, span * 0.64, 0.036, span * 0.64, ivory, 0.004);
+            finish = 5;
+            loft(0, 0, [
+              [tierY + 0.104, span * 0.16, 1, parts.bronze],
+              [tierY + 0.145, 0.010, 1, parts.bronze],
+            ], 6);
+            finish = 0;
+          }
+        }
       }
       const teeth = detail.int(4,8);
-      for (dir=0;dir<4;dir++) for(let i=-teeth;i<=teeth;i++) {
-        slab(i*.51/teeth,roof+.015,.59,.25/teeth,.055,.045,ivory,.004);
+      for (dir=0;dir<4;dir++) {
+        for(let i=-teeth;i<=teeth;i++) {
+          slab(i*.50/teeth,roof+.012,.58,.24/teeth,.048,.040,ivory,.003);
+        }
+        parts.frieze(roof+.122,corniceW+0.002,corniceW*1.94,.072);
+        // Crenellated Babylonian merlon parapet along temple cornice rim
+        if (temple) {
+          for (const mu of [-0.36, -0.12, 0.12, 0.36]) {
+            slab(mu, roof + 0.195, corniceW - 0.036, 0.11, 0.042, 0.056, cap, 0.003);
+            slab(mu, roof + 0.238, corniceW - 0.036, 0.062, 0.026, 0.048, ivory, 0.002);
+          }
+        }
       }
-      for (dir=0;dir<4;dir++) parts.frieze(roof+.14,half-.016,1.21,.078);
+      dir = tile.facing;
+      if (temple) {
+        finish = 5;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            loft(sx * (corniceW - 0.045), sz * (corniceW - 0.045), [
+              [roof + 0.195, 0.042, 1, parts.bronze],
+              [roof + 0.252, 0.024, 1, parts.bronze],
+              [roof + 0.292, 0.008, 1, parts.bronze],
+            ], 6);
+          }
+        }
+        finish = 0;
+      }
     }
   } else if (kind === 'apiary') {
     dir = tile.facing;
-    // Stepped stone plinth with a cedar-and-bronze louvered skep cabinet
-    slab(0,top,0,.78,.08,.78,course);
-    slab(0,top+.08,0,.64,.05,.64,cap);
-    slab(0,top+.13,0,.46,.42,.46,course);
-    // Warm bronze bands & recessed flight slots
-    for (let k=0;k<3;k++) {
-      const y = top+.20+k*.11;
-      slab(0,y,.235,.32,.032,.03,trim);
-      slab(0,y,-.235,.32,.032,.03,trim);
+    // Refined Mesopotamian terracotta-and-cedar beehive pavilion on stepped stone plinth
+    slab(0, top, 0, 0.76, 0.072, 0.76, course, 0.007);
+    slab(0, top + 0.074, 0, 0.64, 0.048, 0.64, cap, 0.006);
+    // Corner cedar pavilion posts & cedar-framed terracotta hive box
+    const postOff = 0.245;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        parts.beam([sx * postOff, top + 0.122, sz * postOff], [sx * postOff, top + 0.53, sz * postOff], 0.052, 0.052);
+        parts.beam([sx * postOff, top + 0.125, sz * postOff], [sx * postOff, top + 0.165, sz * postOff], 0.064, 0.064, parts.bronze);
+      }
     }
-    slab(0,top+.55,0,.58,.06,.58,cap);
-    loft(0,0,[[top+.61,.24,1,trim],[top+.71,.16,.8,ivory],[top+.79,.05,1,trim]],8);
+    // Warm cedar & terracotta skep cabinet core
+    finish = 4;
+    slab(0, top + 0.128, 0, 0.44, 0.39, 0.44, parts.wood, 0.005);
+    finish = 0;
+    slab(0, top + 0.15, 0, 0.40, 0.34, 0.456, trim, 0.004);
+    slab(0, top + 0.15, 0, 0.456, 0.34, 0.40, shade(trim, 0.94), 0.004);
+    // Warm honey-amber glowing louvered comb flight slots with burnished bronze landing sills on front & back
+    const apiaryPhase = ((wallFaceHash(world.seed || 0, x, elevation, z, 17) >>> 8) % 1000) / 1000;
+    for (let k = 0; k < 3; k++) {
+      const y = top + 0.195 + k * 0.105;
+      for (const sz of [-1, 1]) {
+        glowBox(0, y + 0.016, sz * 0.228, 0.27, 0.022, 0.018, apiaryPhase, glowHoney, true);
+        finish = 5;
+        for (const mu of [-0.072, 0, 0.072]) {
+          slab(mu, y + 0.016, sz * 0.237, 0.010, 0.022, 0.008, parts.bronze, 0.001);
+        }
+        slab(0, y, sz * 0.236, 0.31, 0.018, 0.036, parts.bronze, 0.002);
+        finish = 0;
+      }
+    }
+    // Pitched bronze-trimmed overhanging canopy roof + delicate bronze finial (strictly <= top + 0.79)
+    slab(0, top + 0.525, 0, 0.64, 0.044, 0.64, cap, 0.006);
+    finish = 5;
+    slab(0, top + 0.558, 0, 0.66, 0.016, 0.66, parts.bronze, 0.003);
+    finish = 0;
+    loft(0, 0, [
+      [top + 0.576, 0.295, 0.295, trim, 0.016],
+      [top + 0.648, 0.205, 0.205, shade(trim, 0.90), 0.014],
+      [top + 0.715, 0.105, 0.105, ivory, 0.010],
+    ]);
+    finish = 6;
+    loft(0, 0, [
+      [top + 0.642, 0.218, 0.218, parts.glaze, 0.010],
+      [top + 0.668, 0.185, 0.185, parts.glaze, 0.010],
+    ]);
+    finish = 5;
+    loft(0, 0, [
+      [top + 0.718, 0.075, 1, parts.bronze],
+      [top + 0.758, 0.042, 1, parts.bronze],
+      [top + 0.792, 0.010, 1, parts.bronze],
+    ], 8);
+    finish = 0;
   } else if (kind === 'pillar') {
-    slab(0,top,0,0.54,0.1,0.54,stone);
-    const shaft = links.some(Boolean) ? parts.joinHeight : detail.range(.76,1.46);
+    slab(0, top, 0, 0.54, 0.07, 0.54, course, 0.006);
+    slab(0, top + 0.072, 0, 0.44, 0.038, 0.44, cap, 0.005);
+    const hasLinks = links.some(Boolean);
+    const shaft = hasLinks ? parts.joinHeight : detail.range(.76,1.46);
     column(0,0,top+.11,shaft,detail.range(.106,.156));
-    for (dir=0;dir<4;dir++) {
-      if (!links[dir]) continue;
-      slab(0,top+.12+shaft,half/2,.27,.12,half,course);
-      for (const side of [-1,1]) slab(side*.14,top+.17+shaft,half/2,.032,.06,half,trim);
+    if (hasLinks) {
+      slab(0,top+.12+shaft,0,.28,.12,.28,course,.004);
+      finish = 5;
+      slab(0,top+.17+shaft,0,.295,.055,.295,parts.bronze,.003);
+      finish = 0;
+      const armLen = half - 0.14;
+      const armCenter = 0.14 + armLen * 0.5;
+      for (dir=0;dir<4;dir++) {
+        if (!links[dir]) continue;
+        slab(0,top+.12+shaft,armCenter,.27,.12,armLen,course,.004);
+        finish = 5;
+        for (const side of [-1,1]) slab(side*.14,top+.17+shaft,armCenter,.032,.055,armLen,parts.bronze,.003);
+        finish = 0;
+      }
     }
     dir=tile.facing;
     const facets = detail.int(4,9)*2;
-    const crown = top+shaft+(links.some(Boolean) ? .25 : .12);
-    loft(0,0,[[crown,.14,1,course],[crown+.09,.17,.7,trim],[crown+.19,.05,1,ivory]],facets);
+    const crown = top+shaft+(hasLinks ? .25 : .12);
+    loft(0,0,[[crown,.145,1,course],[crown+.042,.158,1,cap]],facets);
+    finish = 6;
+    loft(0,0,[[crown+.042,.148,1,parts.glaze],[crown+.082,.162,1,parts.glaze]],facets);
+    finish = 0;
+    loft(0,0,[[crown+.082,.166,1,ivory],[crown+.105,.138,1,cap]],facets);
+    finish = 5;
+    loft(0,0,[[crown+.105,.152,.78,parts.bronze],[crown+.152,.092,.86,parts.bronze],[crown+.198,.014,1,parts.bronze]],facets);
+    finish = 0;
   } else if (kind === 'plaza' && !isButtressTop) {
-    // Derive every dimension from the inset, including the angular
-    // clearance between petals. Keep one design across the court.
+    // Crisp sun-rosette mosaic medallion slightly elevated at top + 0.002 with flat upward normals (> 0.95)
     const petals = 2*order.int(4,6);
     const radius = plazaInset - curb*.5;
     const step = tau/petals;
     // Keep mortar width constant as petal count changes.
     const shoulder = step/2 - Math.asin(.006/(.49*radius));
-    const point = (angle,r) => [r*radius*Math.cos(angle),top+.002,r*radius*Math.sin(angle)];
+    const point = (angle,r,dy=0.002) => [r*radius*Math.cos(angle),top+dy,r*radius*Math.sin(angle)];
     for (let k=0;k<petals;k++) {
       const a = step*k;
       const tip = point(a,.85), root = point(a,.18);
       tri(root,tip,point(a-shoulder,.49),trim);
       tri(root,point(a+shoulder,.49),tip,course);
-      tri(point(0,0),point(a+step,.14),point(a,.14),trim);
+      // Burnished bronze solar center disk (flat upward-facing)
+      finish = 5;
+      tri(point(0,0,0.0022),point(a+step,.145,0.0022),point(a,.145,0.0022),parts.bronze);
+      finish = 0;
       const segments = Math.ceil(24/petals);
       for (let i=0;i<segments;i++) {
         const left=a+i*step/segments, right=left+step/segments;
-        quad(point(left,.94),point(right,.94),point(right,1),point(left,1),course);
+        const isGlazeAccent = (k % 2 === 0) && (i === 0);
+        if (isGlazeAccent) finish = 6;
+        quad(point(left,.935),point(right,.935),point(right,1),point(left,1),isGlazeAccent ? parts.glaze : course);
+        if (isGlazeAccent) finish = 0;
       }
     }
   } else if (kind === 'grove') {
-    slab(0,top,0,1.03,0.05,1.03,new THREE.Color(palette.soil));
-    for(dir=0;dir<4;dir++) {
+    // Subtly sculpted dark loamy soil bed (strictly <= top + 0.050 for zero plant-mesh intersections!)
+    const soilCol = new THREE.Color(palette.soil);
+    slab(0, top, 0, 1.00, 0.042, 1.00, soilCol, 0.003);
+    slab(0, top + 0.042, 0, 0.84, 0.005, 0.84, shade(soilCol, 0.88), 0.002);
+    slab(0, top + 0.045, 0, 0.56, 0.004, 0.56, shade(soilCol, 1.06), 0.001);
+    // Double-beveled mitered stone planter rims preserving exact ±0.485 inner opening & bridge sill
+    for (dir = 0; dir < 4; dir++) {
       if (!landings[dir]) {
-        slab(.045,top,.535,1.07,.09,.09,course,.004);
-        continue;
+        slab(0, top, 0.535, 0.98, 0.066, 0.09, course, 0.004);
+        slab(0, top + 0.066, 0.535, 0.98, 0.022, 0.084, cap, 0.004);
+      } else {
+        const gap = bridgeDepth / 2;
+        for (const end of [-0.49, 0.49]) {
+          const start = Math.sign(end) * gap;
+          const segLen = Math.abs(end - start);
+          if (segLen > 0.004) {
+            slab((start + end) / 2, top, 0.535, segLen, 0.066, 0.09, course, 0.004);
+            slab((start + end) / 2, top + 0.066, 0.535, segLen, 0.022, 0.084, cap, 0.004);
+          }
+        }
+        // Exact bridge landing sill flush to tile edge (preserves terraceAssembly bridge-sill invariant)
+        slab(0, top, half - 0.1, bridgeDepth, 0.064, 0.2, cap, 0.004);
       }
-      const gap = bridgeDepth/2;
-      for (const end of [-.49,.58]) {
-        const start = Math.sign(end)*gap;
-        slab((start+end)/2,top,.535,Math.abs(end-start),.09,.09,course,.004);
-      }
-      slab(0,top,half-.1,bridgeDepth,.064,.2,cap,.004);
+      // Carved corner cap medallions with flush glazed/bronze inlay (strictly within [0.486, 0.584], y <= top + 0.092)
+      slab(0.535, top, 0.535, 0.094, 0.086, 0.094, cap, 0.004);
+      finish = 6;
+      slab(0.535, top + 0.087, 0.535, 0.050, 0.003, 0.050, parts.glaze, 0.001);
+      finish = 5;
+      slab(0.535, top + 0.089, 0.535, 0.022, 0.002, 0.022, parts.bronze, 0.001);
+      finish = 0;
     }
     dir=2;
     for (dir=0;dir<4;dir++) {
@@ -1032,81 +2200,352 @@ export function terraceMesh(world, tile, palette, occupied, material) {
     for (let i=0;i<steps;i++) {
       const run=TILE_SIZE/steps;
       const h=rise*(1-i/steps);
-      slab(0,base+0.005,start+(i+0.5)*run,0.88,h+0.014,run,cap,0.006);
+      const zCenter = start + (i + 0.5) * run;
+      // Recessed stone riser body + crisp overhanging bullnose stone tread (strictly within ±half)
+      const bodyH = Math.max(0.004, h - 0.018);
+      slab(0, base + 0.004, zCenter, 0.86, bodyH, run - 0.004, i % 2 ? stone : shade(course, 0.88), 0.003);
+      const treadD = run + 0.006;
+      const treadZ = Math.min(half - treadD * 0.5, zCenter + 0.004);
+      slab(0, base + bodyH + 0.004, treadZ, 0.89, 0.024, treadD, i % 2 ? cap : ivory, 0.004);
     }
     for(const s of [-1,1]) {
       const u=s*0.50;
       const line=(t,off,dy)=>[u+off,base+rise*(1-t)+dy,start+t*TILE_SIZE];
-      for(const side of [-0.08,0.08]) quad(line(0,side,-0.04),line(1,side,-0.04),line(1,side,0.15),line(0,side,0.15),course);
-      quad(line(0,-0.08,0.15),line(1,-0.08,0.15),line(1,0.08,0.15),line(0,0.08,0.15),stone);
+      const bot=(t,off)=>[u+off,base-0.01,start+t*TILE_SIZE];
+      // Grounded spandrel side stringer walls, sloped ivory coping rail, and vertical end-caps
+      quad(bot(0,-0.08),bot(1,-0.08),line(1,-0.08,0.145),line(0,-0.08,0.145),shade(course,0.90));
+      quad(bot(1,0.08),bot(0,0.08),line(0,0.08,0.145),line(1,0.08,0.145),course);
+      quad(line(0,-0.085,0.145),line(1,-0.085,0.145),line(1,0.085,0.145),line(0,0.085,0.145),ivory);
+      quad(bot(0,0.08),bot(0,-0.08),line(0,-0.08,0.145),line(0,0.08,0.145),shade(course,0.85));
+      quad(bot(1,-0.08),bot(1,0.08),line(1,0.08,0.145),line(1,-0.08,0.145),shade(course,0.85));
+      // Carved stone & bronze-capped newel posts at top and bottom landings (strictly within collider)
+      for (const [tz, yNewel] of [[start + 0.075, base + rise], [start + TILE_SIZE - 0.075, base]]) {
+        slab(u, yNewel + 0.125, tz, 0.16, 0.032, 0.13, cap, 0.003);
+        finish = 5;
+        slab(u, yNewel + 0.158, tz, 0.085, 0.014, 0.075, parts.bronze, 0.002);
+        finish = 0;
+      }
     }
   }
   if (pool || channel || kind === 'shrine') {
     const spring = kind === 'shrine';
     const w = pool ? half : spring ? springRadius : channelRadius;
     const y = waterHeight(tile);
+    const submerge = tile.waterFlow > 0 ? 1 : 0;
+    const wetTop = y - 0.002; // strictly below waterHeight(tile) so underwater caustics stay submerged
+    const tileSpillways = selectEdgeSpillways(world).filter((s) => s.tileIndex === tile.index);
+    const ports = tile.waterConnections;
+    // Sculpted submerged basin stonework (marked surface.y = 1.0 on finish = 0 for live underwater caustics)
+    if (pool) {
+      dir = 2;
+      const bedY = floor - 0.044;
+      const wetSand = shade(stone, 0.66);
+      const wetAshlar = shade(course, 0.60);
+      const wetBronze = shade(parts.bronze, 0.72);
+      const wetGlaze = shade(parts.glaze, 0.86);
+      // Submerged wet sandstone basin floor reaching open canal seams cleanly, inset on closed curbs
+      const pN = ports[0] ? half : half - curb;
+      const pE = ports[1] ? half : half - curb;
+      const pS = ports[2] ? half : half - curb;
+      const pW = ports[3] ? half : half - curb;
+      wetStone = submerge;
+      slab((pE - pW) * 0.5, bedY - 0.002, (pS - pN) * 0.5, pE + pW, 0.005, pS + pN, wetAshlar, 0.001);
+      // Warm wet sandstone geometric border frame
+      slab(0, bedY + 0.001, 0, TILE_SIZE - 0.16, 0.004, TILE_SIZE - 0.16, wetSand, 0.002);
+      wetStone = 0;
+      finish = 6;
+      for (let pd = 0; pd < 4; pd++) {
+        dir = pd;
+        slab(0, bedY + 0.004, 0.42, 0.90, 0.004, 0.064, wetGlaze, 0.001);
+      }
+      dir = 2;
+      // Central 8-point Babylonian submerged star mosaic medallion on the sunken pool floor
+      const medR = 0.27;
+      const mp = (ang, rad, dy = 0.008) => [rad * Math.cos(ang), bedY + dy, rad * Math.sin(ang)];
+      for (let k = 0; k < 8; k++) {
+        const a = (k * tau) / 8;
+        const aPrev = a - tau / 16;
+        const aNext = a + tau / 16;
+        tri(mp(0, 0), mp(aPrev, medR * 0.44), mp(a, medR), wetGlaze);
+        tri(mp(0, 0), mp(a, medR), mp(aNext, medR * 0.44), shade(wetGlaze, 0.84));
+        finish = 0;
+        wetStone = submerge;
+        tri(mp(aPrev, medR * 0.44), mp(aNext, medR * 0.44), mp(a, medR * 0.18), wetSand);
+        wetStone = 0;
+        finish = 6;
+      }
+      finish = 5;
+      for (let k = 0; k < 8; k++) {
+        const a0 = (k * tau) / 8;
+        const a1 = ((k + 1) * tau) / 8;
+        tri(mp(0, 0, 0.010), mp(a1, 0.065, 0.010), mp(a0, 0.065, 0.010), wetBronze);
+      }
+      finish = 0;
+    }
     // Each quadrant owns its corner. Open arms share a fixed throat width
     // across plots, while the central crossing stays clear of masonry.
     if (channel) {
       const reach = half-w;
       const middle = (half+w)/2;
+      const bedY = floor - 0.028;
+      // Wet dressed stone trough flagstones (caustics-enabled) + glazed turquoise center runner inlay
+      dir = 2;
+      wetStone = submerge;
+      slab(0, bedY, 0, w * 1.98, 0.006, w * 1.98, shade(course, 0.58), 0.002);
+      wetStone = 0;
+      finish = 6;
+      slab(0, bedY + 0.006, 0, w * 0.64, 0.004, w * 0.64, shade(parts.glaze, 0.82), 0.001);
+      finish = 0;
+      const wetCheekH = Math.max(0.02, wetTop - bedY);
+      const dampCheekH = Math.max(0.006, (top - 0.024) - wetTop);
       for (dir=0;dir<4;dir++) {
-        slab(middle,floor,middle,reach,.14,reach,stone,.004);
+        // Seat channel corner masonry flush onto the basin bed slab (floor - 0.032..top + 0.004)
+        slab(middle,floor-.032,middle,reach,.172,reach,stone,.004);
+        // Submerged wet inner channel cheek liners (below waterHeight -> live caustics) + dry damp top band
+        wetStone = submerge;
+        slab(w + 0.008, bedY, middle, 0.018, wetCheekH, reach - 0.004, shade(course, 0.52), 0.002);
+        slab(middle, bedY, w + 0.008, reach - 0.004, wetCheekH, 0.018, shade(course, 0.52), 0.002);
+        wetStone = 0;
+        slab(w + 0.008, wetTop, middle, 0.018, dampCheekH, reach - 0.004, shade(course, 0.58), 0.001);
+        slab(middle, wetTop, w + 0.008, reach - 0.004, dampCheekH, 0.018, shade(course, 0.58), 0.001);
         if (!tile.waterConnections[dir] || !tile.waterConnections[(dir+3)%4]) continue;
-        slab(middle,top,middle,reach-0.02,0.06,reach-0.02,cap);
-        loft(middle,middle,[[top+0.06,0.13,1,course],[top+0.19,0.10,1,trim],
-          [top+0.23,0.12,1,ivory]],8);
+        // Sleek flush chamfered stone corner coping cap with recessed bronze & glazed tile inlay
+        slab(middle, top, middle, reach - 0.008, 0.074, reach - 0.008, course, 0.005);
+        slab(middle, top + 0.076, middle, reach - 0.024, 0.028, reach - 0.024, cap, 0.008);
+        finish = 5;
+        slab(middle, top + 0.108, middle, reach * 0.48, 0.007, reach * 0.48, parts.bronze, 0.002);
+        finish = 6;
+        slab(middle, top + 0.114, middle, reach * 0.34, 0.005, reach * 0.34, parts.glaze, 0.001);
+        finish = 0;
       }
     }
-    const ports = tile.waterConnections;
     const crossing = hasBridge(world,tile);
     if (crossing) {
       dir = ports[0] ? 0 : 1;
       parts.bridge(top+.004,2*(w+curb*.7),bridgeDepth);
     }
+    // Each corner belongs to the higher of its two runs. For equal runs
+    // the clockwise edge owns the corner. Open ports never claim a corner.
+    const rims = neighbors.map((bank, face) => {
+      if (spring) return 0;
+      if (ports[face]) return pool && portTargets[face] && portTargets[face].blockType !== 'canal' ? 2 : 0;
+      if (bank?.elevation === elevation && !tileSpillways.some(s => s.dir === face)) return 1;
+      return 2;
+    });
+    function rimBounds(face) {
+      const level = rims[face];
+      return [
+        -half + (rims[(face+1)%4] >= level ? curb : 0),
+         half - (rims[(face+3)%4] > level ? curb : 0),
+      ];
+    }
+    function waterRim(a,b,base) {
+      if (b-a < .004) return;
+      const mid = (a+b)/2;
+      if (rims[dir] === 1) {
+        // Channel masonry already reaches the walking surface. A basin
+        // needs a flush sill to retain the water at a shared plaza edge.
+        if (pool) slab(mid,base,half-curb/2,b-a,top-base-.004,curb,cap,.004);
+        return;
+      }
+      slab(mid,base,half-curb/2,b-a,top+.070-base,curb,stone,.004);
+      slab(mid,top+.074,half-curb/2,b-a,.022,curb,cap,.004);
+    }
     dir=2;
-    if (!spring) waterPlane(channelRadius,-channelRadius,channelRadius,y);
+    if (!spring) {
+      waterPlane(channelRadius,-channelRadius,channelRadius,y,null,channelRadius,{
+        innerFlow: centerFlow, outerFlow: centerFlow,
+        innerSideEdge: channel ? 0.42 : 0, outerSideEdge: channel ? 0.42 : 0, endEdge: 0,
+      });
+    }
     for(dir=0;dir<4;dir++) {
-      if (pool) waterPlane(channelRadius,channelRadius,half,y,ports[dir] ? neighbors[dir] : null,half);
+      const target = portTargets[dir];
+      const [rimStart,rimEnd] = rimBounds(dir);
+      const spill = tileSpillways.find((s) => s.dir === dir);
+      if (pool) {
+        const isClosed = !ports[dir];
+        const isCheek = !isClosed && target && target.blockType !== 'canal';
+        waterPlane(channelRadius, channelRadius, half, y, ports[dir] ? target : null, half, {
+          innerFlow: centerFlow,
+          outerFlow: isClosed ? [centerFlow[0] * 0.4, centerFlow[1] * 0.4] : portFlows[dir],
+          innerSideEdge: 0,
+          outerSideEdge: isCheek ? 0.92 : 0,
+          endEdge: isClosed && !spill ? 1 : 0,
+        });
+      }
       if (!ports[dir]) {
-        if (spring) continue;
-        if (channel) slab(0,floor,(half+w)/2,w*2,.14,half-w,stone,.004);
-        const gap = crossing ? bridgeDepth/2+curb*.4 : 0;
-        const length = crossing ? half-gap : TILE_SIZE;
-        const base = pool ? floor-.028 : top;
-        for (const side of crossing ? [-1,1] : [0]) {
-          const u = side*(gap+length/2);
-          slab(u,base,half-curb/2,length,top+.09-base,curb,course,.004);
-          slab(u,top+.094,half-curb/2,length,.026,curb,cap,.004);
+        if (spring) {
+          if (spill) {
+            // Compact bronze-rimmed outer sky-spillway spout on a perimeter shrine face
+            const nw = Math.min(springRadius * 0.85, Math.max(0.072, spill.width * 0.52));
+            const spoutY = top + springLevel - 0.022;
+            const cd = CARDINAL_DIRS[dir];
+            waterPlane(nw * 0.90, 0.24, half, top + springLevel, null, nw * 0.90, {
+              innerFlow: [cd.dx * 1.0, cd.dz * 1.0], outerFlow: [cd.dx * 1.2, cd.dz * 1.2],
+              innerSideEdge: 1, outerSideEdge: 1, endEdge: 0,
+            });
+            wetStone = submerge;
+            slab(0, spoutY - 0.016, 0.45, nw * 2.0, 0.016, 0.42, shade(course, 0.54), 0.002);
+            wetStone = 0;
+            finish = 5;
+            slab(0, spoutY, half - 0.028, nw * 2.04, 0.014, 0.056, parts.bronze, 0.002);
+            for (const side of [-1, 1]) {
+              slab(side * (nw + 0.014), spoutY, 0.53, 0.028, 0.044, 0.26, parts.bronze, 0.002);
+            }
+            finish = 0;
+          }
+          continue;
+        }
+        const base = pool ? floor - 0.046 : top;
+        if (spill && !crossing) {
+          // Carved bronze-rimmed outer sky-spillway notch matching `collectEdgeSpillways(world)`!
+          const nw = Math.min(channelRadius * 0.72, Math.max(0.074, spill.width * 0.52));
+          const cd = CARDINAL_DIRS[dir];
+          if (channel) {
+            const runLen = half - w;
+            const runMid = (half + w) * 0.5;
+            const sideW = Math.max(0.01, w - nw);
+            for (const side of [-1, 1]) {
+              const su = side * (nw + sideW * 0.5);
+              slab(su, floor - 0.032, runMid, sideW, 0.172, runLen, stone, 0.004);
+              // Submerged wet side cheeks flanking the overflow runnel
+              wetStone = submerge;
+              slab(side * (nw + 0.007), floor - 0.028, runMid, 0.014, Math.max(0.02, wetTop - (floor - 0.028)), runLen - 0.004, shade(course, 0.50), 0.002);
+              wetStone = 0;
+            }
+            // Submerged wet stone runnel bed + water stream leading to the outer sky lip
+            wetStone = submerge;
+            slab(0, floor - 0.028, runMid, nw * 2.0, 0.008, runLen, shade(stone, 0.62), 0.002);
+            wetStone = 0;
+            waterPlane(nw * 0.92, w, half, y, null, nw * 0.92, {
+              innerFlow: centerFlow, outerFlow: [cd.dx * 1.15, cd.dz * 1.15],
+              innerSideEdge: 1, outerSideEdge: 1, endEdge: 0,
+            });
+          } else if (pool) {
+            // Split submerged wet inner canal liner around the spillway notch
+            const wetH = Math.max(0.02, wetTop - base);
+            const dampH = Math.max(0.006, (top - 0.022) - wetTop);
+            const leftLim = -(half - curb);
+            const rightLim = half - curb;
+            for (const [uA, uB] of [[leftLim, -nw], [nw, rightLim]]) {
+              const segLen = uB - uA;
+              if (segLen <= 0.008) continue;
+              const uMid = (uA + uB) * 0.5;
+              wetStone = submerge;
+              slab(uMid, base, half - curb - 0.009, segLen, wetH, 0.018, shade(course, 0.52), 0.002);
+              wetStone = 0;
+              slab(uMid, wetTop, half - curb - 0.009, segLen, dampH, 0.018, shade(course, 0.58), 0.001);
+            }
+          }
+          // Split outer stone curb cleanly left & right of the bronze-rimmed sky-spillway notch
+          waterRim(rimStart,-nw-.024,base);
+          waterRim(nw+.024,rimEnd,base);
+          // Submerged stone spillway sill + crisp U-shaped burnished bronze spout lip (strictly <= ±half)
+          const sillTop = y - 0.018;
+          const sillBase = pool ? floor - 0.046 : floor - 0.032;
+          wetStone = submerge;
+          slab(0, sillBase, half - curb * 0.50, nw * 2.04, Math.max(0.016, sillTop - sillBase), curb * 0.96, shade(course, 0.58), 0.003);
+          wetStone = 0;
+          finish = 5;
+          slab(0, sillTop, half - curb * 0.48, nw * 2.04, 0.014, curb * 0.96, parts.bronze, 0.002);
+          for (const side of [-1, 1]) {
+            slab(side * (nw + 0.012), sillTop, half - curb * 0.48, 0.024, (top + 0.096) - sillTop, curb * 0.96, parts.bronze, 0.002);
+          }
+          finish = 0;
+          continue;
+        }
+        if (channel) {
+          slab(0,floor-.032,(half+w)/2,w*2,.172,half-w,stone,.004);
+          // Submerged wet stone liner facing into the closed channel end (below waterHeight -> live caustics)
+          const wetEndH = Math.max(0.02, wetTop - (floor - 0.028));
+          const dampEndH = Math.max(0.006, (top - 0.024) - wetTop);
+          wetStone = submerge;
+          slab(0, floor - 0.028, w + 0.008, w * 2, wetEndH, 0.018, shade(course, 0.50), 0.002);
+          wetStone = 0;
+          slab(0, wetTop, w + 0.008, w * 2, dampEndH, 0.018, shade(course, 0.58), 0.001);
+        }
+        if (pool) {
+          // Submerged wet inner ashlar basin liner along closed canal walls (strictly below waterHeight)
+          const wetPoolH = Math.max(0.02, wetTop - base);
+          const dampPoolH = Math.max(0.006, (top - 0.022) - wetTop);
+          wetStone = submerge;
+          slab(0, base, half - curb - 0.009, TILE_SIZE - curb * 2, wetPoolH, 0.018, shade(course, 0.52), 0.002);
+          wetStone = 0;
+          slab(0, wetTop, half - curb - 0.009, TILE_SIZE - curb * 2, dampPoolH, 0.018, shade(course, 0.58), 0.001);
+        }
+        if (crossing) {
+          const gap = bridgeDepth/2+curb*.4;
+          waterRim(rimStart,-gap,base);
+          waterRim(gap,rimEnd,base);
+        } else {
+          waterRim(rimStart,rimEnd,base);
         }
         continue;
       }
-      const target = waterNeighbor(world, tile, CARDINAL_DIRS[dir]) || neighbors[dir];
       if (!target) continue;
-      if (channel) waterPlane(w, w, half, y, target);
+      if (channel) {
+        // Wet dressed stone arm pavers (caustics-enabled) + glazed center runner tile on the submerged trough bed
+        const armLen = half - w;
+        const armMid = (half + w) * 0.5;
+        wetStone = submerge;
+        slab(0, floor - 0.028, armMid, w * 1.98, 0.006, armLen, shade(stone, 0.64), 0.002);
+        wetStone = 0;
+        finish = 6;
+        slab(0, floor - 0.022, armMid, w * 0.42, 0.004, armLen - 0.02, shade(parts.glaze, 0.82), 0.001);
+        finish = 0;
+        waterPlane(w, w, half, y, target, w, {
+          innerFlow: centerFlow, outerFlow: portFlows[dir],
+          innerSideEdge: 1, outerSideEdge: 1, endEdge: 0,
+        });
+      }
       if (pool && target.blockType !== 'canal') {
-        const length = half - channelRadius;
-        for (const side of [-1, 1]) slab(side * (half - length / 2), floor - .028, half - curb / 2,
-          length, top + .12 - floor + .028, curb, cap, .004);
+
+        const wetCheekH = Math.max(0.02, wetTop - (floor - 0.046));
+        for (const side of [-1, 1]) {
+          const len = (side === -1 ? -rimStart : rimEnd) - channelRadius;
+          if (len <= 0.004) continue;
+          const uCenter = side === -1
+            ? -(channelRadius + len * 0.5)
+            : (channelRadius + len * 0.5);
+          waterRim(uCenter-len/2,uCenter+len/2,floor-.046);
+          // Submerged inner cheek wall liner below waterHeight for live caustics
+          wetStone = submerge;
+          slab(uCenter, floor - 0.046, half - curb - 0.009, Math.max(0.01, len - 0.004), wetCheekH, 0.018, shade(course, 0.52), 0.002);
+          wetStone = 0;
+        }
       }
       const drop = y - waterHeight(target);
       if (!tile.waterFlow || drop < .001) continue;
-      const width = Math.min(w,target.blockType === 'shrine' ? springRadius : channelRadius);
-      const run = fallRun(drop);
-      const point=(side,t)=>[side*width*(1-.09*t),y-drop*t*t,half+run*t,t*t,side];
-      finish = 2;
-      const segments = Math.ceil(4*Math.sqrt(drop/TIER_HEIGHT));
-      for(let i=0;i<segments;i++) {
-        const a=i/segments, b=(i+1)/segments;
-        quad(point(-1,a),point(-1,b),point(1,b),point(1,a),water);
+      const width = Math.min(w,target.blockType === 'shrine' ? springRadius : target.blockType === 'canal' ? half - curb : channelRadius);
+      if (channel || pool) {
+        // Dressed submerged stone spillway weir sill (caustics-enabled) + burnished bronze lip step
+        const weirBase = pool ? floor - 0.046 : floor - 0.032;
+        wetStone = submerge;
+        slab(0, weirBase, half - 0.034, width * 2, (top - 0.056) - weirBase, 0.068, shade(course, 0.62), 0.004);
+        wetStone = 0;
+        finish = 5;
+        slab(0, top - 0.056, half - 0.022, width * 1.96, 0.011, 0.042, parts.bronze, 0.002);
+        finish = 0;
       }
-      finish = 0;
+      if (!skipWater) {
+        const run = fallRun(drop);
+        const cd = CARDINAL_DIRS[dir];
+        const point=(side,t)=>[side*width*(1-.09*t),y-drop*t*t,half+run*t,t*t,side,cd.dx*1.4,cd.dz*1.4];
+        finish = 2;
+        const segments = Math.max(8, Math.ceil(7*Math.sqrt(drop/TIER_HEIGHT)));
+        for(let i=0;i<segments;i++) {
+          const a=i/segments, b=(i+1)/segments;
+          quad(point(-1,a),point(-1,b),point(1,b),point(1,a),water);
+        }
+        finish = 0;
+      }
     }
   }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
   geo.setAttribute('surface',new THREE.Float32BufferAttribute(surface,3));
+  geo.setAttribute('flow',new THREE.Float32BufferAttribute(flow,2));
   geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,material);
   mesh.castShadow=mesh.receiveShadow=true;

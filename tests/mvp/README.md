@@ -4,6 +4,8 @@ The physics suite grows a vine above 200 cells, tests coincident non-neighbor se
 
 babylonSelectionEcology.spec.ts checks feeding costs, rejected doses and persistence.
 
+[Terrace interactions](terraceInteraction.spec.ts) cover level sluice/plaza joins, brush sampling, seeded wind continuity through layout application, window halo placement, the ten-edit history limit, equal-pressure flow, spillway lip continuity, cloud height, volume density, disposal and depth cache invalidation, shared sun direction, terrace shadow flags, theme changes and undo after direct parcel edits. See [garden rendering](../../src/components/diorama/README.md).
+
 ## Scope
 
 The physics suite checks sustained relaxation at 10 and 30 seconds, bounded frame displacement, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds, upward water and rose normals, bridge clearances and paired grove entrances.

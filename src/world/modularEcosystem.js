@@ -41,7 +41,8 @@ function restoreArchitecture(world, savedTiles) {
     }
   }
   if (voxels.length) {
-    if (verify3DWfcConvergence(voxels).length) return;
+    const hasCustomStacked = world.tiles.length > world.size ** 2;
+    if (!hasCustomStacked && verify3DWfcConvergence(voxels).length) return;
     world.voxels = sync3DVoxelsWithTiles(voxels, []);
   } else {
     // Older saves only identify playable surfaces. Never overlay a different seed layout.
@@ -467,6 +468,173 @@ export class EdenicaModularEcosystem {
   }
 
   /**
+   * Non-mutating placement & hydrology predictor for build previews and hover hints.
+   */
+  previewBlockPlacement(tileIndex, blockType) {
+    const tile = this.tiles[tileIndex];
+    if (!tile) {
+      return {
+        ok: false,
+        reason: 'Invalid tile',
+        isWaterBlock: false,
+        willConnectWater: false,
+        willIrrigate: false,
+        nearbyWaterCount: 0,
+        waterHint: '',
+        flowFrom: null,
+      };
+    }
+
+    const def = getBlockDef(blockType);
+    if (!def) {
+      return {
+        ok: false,
+        reason: 'Unknown block type',
+        isWaterBlock: false,
+        willConnectWater: false,
+        willIrrigate: false,
+        nearbyWaterCount: 0,
+        waterHint: '',
+        flowFrom: null,
+      };
+    }
+
+    let ok = true;
+    let reason = '';
+    if (!tile.unlocked) {
+      ok = false;
+      reason = 'Parcel is locked';
+    } else if (this.specimensByTile.get(tileIndex)?.flower) {
+      ok = false;
+      reason = 'Uproot the plant before replacing its grove.';
+    } else if (
+      tile.blockType === 'shrine'
+      && def.id !== 'shrine'
+      && !this.tiles.some((t) => t !== tile && t.unlocked && t.blockType === 'shrine')
+    ) {
+      ok = false;
+      reason = 'Build another spring before replacing your last one.';
+    }
+
+    const isWaterBlock = Boolean(def.waterConductive);
+    const sameColUnlocked = this.tiles.filter(
+      (t) => t.unlocked && t.index !== tile.index && t.x === tile.x && t.z === tile.z,
+    );
+
+    let nearbyWaterCount = 0;
+    let bestDropFeederElev = -1;
+    let bestDropFeeder = null;
+    let hasLevelFeeder = false;
+    let bestLevelFeeder = null;
+    let bestIrrigateFeeder = null;
+    let bestIrrigateScore = -1;
+
+    for (const nb of this.tiles) {
+      if (!nb.unlocked || nb.index === tile.index) continue;
+      const dx = Math.abs(nb.x - tile.x);
+      const dz = Math.abs(nb.z - tile.z);
+      if (dx > 1 || dz > 1) continue;
+
+      const nbDef = getBlockDef(nb.blockType);
+      const nbHasWater = nb.waterFlow > 0 || Boolean(nbDef.waterSource);
+      if (!nbHasWater) continue;
+
+      const dy = Math.abs(nb.elevation - tile.elevation);
+      const inWaterfallMist = (nb.waterfallDrop || 0) > 0
+        && tile.elevation <= nb.elevation + 1
+        && tile.elevation >= nb.elevation - nb.waterfallDrop - 1;
+      if (dy <= 3 || inWaterfallMist) {
+        nearbyWaterCount += 1;
+        const dist = dx + dz;
+        const distWeight = dist === 0 ? 1.15 : dist === 1 ? 1.0 : 0.65;
+        const splashBonus = nb.blockType === 'sluice' ? 0.25 : 0;
+        const score = (Math.max(nb.waterFlow || 0, nbDef.waterSource ? 1 : 0) * distWeight)
+          + splashBonus
+          + (nb.elevation >= tile.elevation ? 0.15 : 0);
+        if (score > bestIrrigateScore) {
+          bestIrrigateScore = score;
+          bestIrrigateFeeder = nb;
+        }
+      }
+
+      // Cardinal water-flow feeder check (physically unobstructed downhill/level reach)
+      if (dx + dz === 1 && nb.elevation >= tile.elevation) {
+        const blockedByHigherStacked = sameColUnlocked.some(
+          (other) => other.elevation > tile.elevation && other.elevation <= nb.elevation,
+        );
+        if (!blockedByHigherStacked) {
+          if (nb.elevation > tile.elevation) {
+            if (
+              nb.elevation > bestDropFeederElev
+              || (nb.elevation === bestDropFeederElev && (nb.waterFlow || 0) > (bestDropFeeder?.waterFlow || 0))
+            ) {
+              bestDropFeederElev = nb.elevation;
+              bestDropFeeder = nb;
+            }
+          } else {
+            hasLevelFeeder = true;
+            if (!bestLevelFeeder || (nb.waterFlow || 0) > (bestLevelFeeder.waterFlow || 0)) {
+              bestLevelFeeder = nb;
+            }
+          }
+        }
+      }
+    }
+
+    let willConnectWater = false;
+    let willIrrigate = nearbyWaterCount > 0;
+    let waterHint = '';
+    let flowFeeder = null;
+
+    if (def.id === 'shrine') {
+      willConnectWater = true;
+      willIrrigate = true;
+      waterHint = 'Creates a new spring source ✓';
+      flowFeeder = null;
+    } else if (isWaterBlock) {
+      if (bestDropFeederElev >= 0) {
+        willConnectWater = true;
+        willIrrigate = true;
+        waterHint = `Waterfall drop from Tier ${bestDropFeederElev + 1} ✓`;
+        flowFeeder = bestDropFeeder;
+      } else if (hasLevelFeeder) {
+        willConnectWater = true;
+        willIrrigate = true;
+        waterHint = 'Water connects here ✓';
+        flowFeeder = bestLevelFeeder;
+      } else {
+        willConnectWater = false;
+        willIrrigate = false;
+        waterHint = 'No higher water nearby — lower tier or link from Shrine';
+        flowFeeder = null;
+      }
+    } else if (def.id === 'grove') {
+      willIrrigate = nearbyWaterCount > 0;
+      waterHint = willIrrigate
+        ? 'Irrigated by nearby water ✓'
+        : 'Dry spot — build Aqueduct/Canal next to it';
+      flowFeeder = willIrrigate ? (bestDropFeeder || bestLevelFeeder || bestIrrigateFeeder) : null;
+    } else if (willIrrigate) {
+      flowFeeder = bestDropFeeder || bestLevelFeeder || bestIrrigateFeeder;
+    }
+
+    const flowFrom = flowFeeder
+      ? { x: flowFeeder.x, z: flowFeeder.z, elevation: flowFeeder.elevation }
+      : null;
+
+    return {
+      ok,
+      reason,
+      isWaterBlock,
+      willConnectWater,
+      willIrrigate,
+      nearbyWaterCount,
+      waterHint,
+      flowFrom,
+    };
+  }
+
+  /**
    * Places a modular architectural, hydrological, or botanical block at `tileIndex`
    * and recomputes river flow, waterfall sluice cascades, and grove irrigation!
    */
@@ -492,27 +660,82 @@ export class EdenicaModularEcosystem {
 
     if (explicitFacing !== null) {
       tile.facing = explicitFacing & 3;
-    } else if (def.id === 'stair' || def.id === 'sluice' || def.id === 'shrine') {
-      // Auto-orient toward lowest neighbor
+    } else if (def.id === 'stair' || def.id === 'aqueduct' || def.id === 'sluice' || def.id === 'canal' || def.id === 'shrine') {
       const dirs = [
         { dir: 0, dx: 0, dz: -1 },
         { dir: 1, dx: 1, dz: 0 },
         { dir: 2, dx: 0, dz: 1 },
         { dir: 3, dx: -1, dz: 0 },
       ];
-      let bestDir = tile.facing;
-      let lowest = tile.elevation + 1;
-      for (const d of dirs) {
+      const neighborsInDir = (d) => {
         const nx = tile.x + d.dx;
         const nz = tile.z + d.dz;
-        if (nx < 0 || nz < 0 || nx >= this.size || nz >= this.size) continue;
-        const nb = this.tiles[nz * this.size + nx];
-        if (nb.elevation < lowest) {
-          lowest = nb.elevation;
-          bestDir = d.dir;
+        if (nx < 0 || nz < 0 || nx >= this.size || nz >= this.size) return [];
+        return this.tiles.filter((t) => t.unlocked && t.x === nx && t.z === nz);
+      };
+
+      if (def.id === 'stair') {
+        // Stairs rise toward their back face `(facing + 2) & 3`:
+        // orient AWAY from the highest adjacent elevation step, or toward lowest neighbor if no higher step exists.
+        let bestHigherDir = null;
+        let highestElev = tile.elevation;
+        let bestLowerDir = null;
+        let lowestElev = tile.elevation;
+        for (const d of dirs) {
+          for (const nb of neighborsInDir(d)) {
+            if (nb.elevation > highestElev) {
+              highestElev = nb.elevation;
+              bestHigherDir = (d.dir + 2) & 3;
+            }
+            if (nb.elevation < lowestElev) {
+              lowestElev = nb.elevation;
+              bestLowerDir = d.dir;
+            }
+          }
+        }
+        if (bestHigherDir !== null) {
+          tile.facing = bestHigherDir;
+        } else if (bestLowerDir !== null) {
+          tile.facing = bestLowerDir;
+        }
+      } else {
+        // Water blocks (`aqueduct`, `sluice`, `canal`, `shrine`):
+        // prefer facing toward the lowest adjacent downhill/level water-conductive neighbor,
+        // falling back to the lowest unlocked neighbor so spillways align naturally.
+        let bestWaterDir = null;
+        let lowestWaterElev = tile.elevation + 1;
+        let bestAnyDir = null;
+        let lowestAnyElev = tile.elevation + 1;
+        for (const d of dirs) {
+          const cands = neighborsInDir(d);
+          if (!cands.length) continue;
+          // Highest unlocked neighbor at <= tile.elevation matches unobstructed 3D gravity flow
+          let reachable = null;
+          let lowestInCol = cands[0];
+          for (const nb of cands) {
+            if (nb.elevation < lowestInCol.elevation) lowestInCol = nb;
+            if (nb.elevation <= tile.elevation && (!reachable || nb.elevation > reachable.elevation)) {
+              reachable = nb;
+            }
+          }
+          const target = reachable || lowestInCol;
+          if (target.elevation <= tile.elevation && getBlockDef(target.blockType).waterConductive) {
+            if (target.elevation < lowestWaterElev) {
+              lowestWaterElev = target.elevation;
+              bestWaterDir = d.dir;
+            }
+          }
+          if (target.elevation < lowestAnyElev) {
+            lowestAnyElev = target.elevation;
+            bestAnyDir = d.dir;
+          }
+        }
+        if (bestWaterDir !== null) {
+          tile.facing = bestWaterDir;
+        } else if (bestAnyDir !== null) {
+          tile.facing = bestAnyDir;
         }
       }
-      tile.facing = bestDir;
     }
 
     recomputeWorldHydrology(this.world);
@@ -537,9 +760,266 @@ export class EdenicaModularEcosystem {
     this._flushPendingSeason();
     const tile = this.tiles[tileIndex];
     if (!tile || !tile.unlocked) return false;
-    const next = Math.max(0, Math.min(MAX_ELEVATION, tile.elevation + delta));
-    if (next === tile.elevation) return false;
+    const prev = tile.elevation;
+    const next = Math.max(0, Math.min(MAX_ELEVATION, prev + delta));
+    if (next === prev) return false;
+
+    const sameColOthers = this.tiles.filter(
+      (t) => t.unlocked && t.index !== tile.index && t.x === tile.x && t.z === tile.z,
+    );
+    const lo = Math.min(prev, next);
+    const hi = Math.max(prev, next);
+    if (sameColOthers.some((t) => t.elevation >= lo && t.elevation <= hi)) {
+      return false;
+    }
+
     tile.elevation = next;
+
+    if (Array.isArray(this.world.voxels)) {
+      const hasHigherStacked = sameColOthers.some((t) => t.elevation > prev);
+      let nextVoxels = this.world.voxels;
+      if (next > prev) {
+        const existingY = new Set(
+          nextVoxels.filter((v) => v.x === tile.x && v.z === tile.z).map((v) => v.y),
+        );
+        const additions = [];
+        for (let y = prev + 1; y <= next; y++) {
+          if (!existingY.has(y)) {
+            additions.push({ x: tile.x, z: tile.z, y, module: 'wall', protoId: 'wall' });
+          }
+        }
+        if (additions.length) {
+          nextVoxels = [...nextVoxels, ...additions];
+        }
+      } else {
+        nextVoxels = nextVoxels.filter((v) => {
+          if (v.x !== tile.x || v.z !== tile.z) return true;
+          if (v.y <= next) return true;
+          if (hasHigherStacked && v.y > prev) return true;
+          return false;
+        });
+        if (!nextVoxels.some((v) => v.x === tile.x && v.z === tile.z && v.y === next)) {
+          nextVoxels = [...nextVoxels, { x: tile.x, z: tile.z, y: next, module: 'wall', protoId: 'wall' }];
+        }
+      }
+      this.world.voxels = sync3DVoxelsWithTiles(nextVoxels, []);
+      syncSurfaceMasks(this.world);
+    }
+
+    recomputeWorldHydrology(this.world);
+    this._ensureShrineContexts();
+    this._syncSpecimenContexts();
+    this._syncAllEnvironmentColliders();
+    return true;
+  }
+
+  canAddSkyBridge(tileIndex) {
+    const baseTile = this.tiles[tileIndex];
+    if (!baseTile) {
+      return { ok: false, reason: 'Invalid terrace tile.' };
+    }
+    if (!baseTile.unlocked) {
+      return { ok: false, reason: 'Unlock this outer terrace parcel first.' };
+    }
+    if (baseTile.index >= this.size * this.size || baseTile.isUpperLayer) {
+      return { ok: false, reason: 'Choose a lower court terrace to span a Sky Deck above.' };
+    }
+    if (baseTile.elevation + 3 > MAX_ELEVATION) {
+      return { ok: false, reason: 'Not enough sky headroom above this high terrace.' };
+    }
+    const hasUpper = this.tiles.some(
+      (t) => t.unlocked && t.index !== baseTile.index && t.x === baseTile.x && t.z === baseTile.z && t.elevation > baseTile.elevation,
+    );
+    if (hasUpper) {
+      return { ok: false, reason: 'A Sky Deck already spans above this terrace.' };
+    }
+    return { ok: true, deckY: Math.min(MAX_ELEVATION, baseTile.elevation + 3), reason: '' };
+  }
+
+  addSkyBridgeAt(tileIndex) {
+    this._flushPendingSeason();
+    const check = this.canAddSkyBridge(tileIndex);
+    if (!check.ok) return { ok: false, reason: check.reason };
+
+    const baseTile = this.tiles[tileIndex];
+    const deckY = check.deckY;
+    baseTile.hasCeilingAbove = true;
+
+    const newTile = {
+      index: this.tiles.length,
+      x: baseTile.x,
+      z: baseTile.z,
+      elevation: deckY,
+      unlocked: true,
+      blockType: 'plaza',
+      facing: 0,
+      waterFlow: 0,
+      irrigation: 0,
+      sunlight: 0.96,
+      waterConnections: [false, false, false, false],
+      upstreamIndices: [],
+      shrineSources: [],
+      prestigeBonus: 0.12,
+      voxelKind: 'platform',
+      isUpperLayer: true,
+      hasCeilingAbove: false,
+    };
+    this.world.tiles.push(newTile);
+
+    let nextVoxels;
+    if (Array.isArray(this.world.voxels)) {
+      nextVoxels = this.world.voxels.filter(
+        (v) => !(v.x === baseTile.x && v.z === baseTile.z && v.y > baseTile.elevation && v.y <= deckY),
+      );
+    } else {
+      nextVoxels = [];
+      for (const t of this.tiles) {
+        if (!t.unlocked || t === newTile) continue;
+        if (t.index < this.size * this.size) {
+          for (let y = 0; y <= t.elevation; y++) {
+            nextVoxels.push({ x: t.x, z: t.z, y, module: 'wall', protoId: 'wall', facing: 0, mountMask: 0 });
+          }
+        } else {
+          nextVoxels.push({
+            x: t.x,
+            z: t.z,
+            y: t.elevation,
+            module: t.voxelKind || 'platform',
+            protoId: t.voxelKind === 'platform' ? 'platform_span_0' : 'wall',
+            facing: t.facing || 0,
+            mountMask: 0,
+          });
+        }
+      }
+    }
+
+    const cardinalOffsets = [
+      { dx: 0, dz: -1 },
+      { dx: 1, dz: 0 },
+      { dx: 0, dz: 1 },
+      { dx: -1, dz: 0 },
+    ];
+    const hasAdjacentSupportAtDeck = cardinalOffsets.some(({ dx, dz }) =>
+      nextVoxels.some((v) => v.x === baseTile.x + dx && v.z === baseTile.z + dz && v.y === deckY),
+    );
+
+    if (!hasAdjacentSupportAtDeck) {
+      for (let y = baseTile.elevation + 1; y <= deckY - 1; y++) {
+        nextVoxels.push({
+          x: baseTile.x,
+          z: baseTile.z,
+          y,
+          module: 'column',
+          protoId: 'column',
+          facing: 0,
+          mountMask: 0,
+        });
+      }
+    }
+
+    nextVoxels.push({
+      x: baseTile.x,
+      z: baseTile.z,
+      y: deckY,
+      module: 'platform',
+      protoId: 'platform_span_0',
+      facing: 0,
+      mountMask: 0,
+    });
+
+    this.world.voxels = sync3DVoxelsWithTiles(nextVoxels, []);
+    syncSurfaceMasks(this.world);
+
+    recomputeWorldHydrology(this.world);
+    this._ensureShrineContexts();
+    this._syncSpecimenContexts();
+    this._syncAllEnvironmentColliders();
+    this._logEvent(`Built aerial Sky Deck above (${baseTile.x + 1},${baseTile.z + 1}) at Tier ${deckY + 1}`);
+    return { ok: true, tile: newTile };
+  }
+
+  captureBuildSnapshot() {
+    return {
+      tileStates: this.tiles.map((t) => ({
+        index: t.index,
+        x: t.x,
+        z: t.z,
+        unlocked: t.unlocked,
+        elevation: t.elevation,
+        blockType: t.blockType,
+        facing: t.facing,
+        isUpperLayer: Boolean(t.isUpperLayer),
+        hasCeilingAbove: Boolean(t.hasCeilingAbove),
+        voxelKind: t.voxelKind,
+      })),
+      voxels: Array.isArray(this.world.voxels) ? this.world.voxels.map((v) => ({ ...v })) : null,
+    };
+  }
+
+  restoreBuildSnapshot(snap) {
+    if (!snap || !Array.isArray(snap.tileStates)) return false;
+    this._flushPendingSeason();
+
+    const targetLen = snap.tileStates.length;
+    if (this.tiles.length > targetLen) {
+      for (let i = targetLen; i < this.tiles.length; i++) {
+        if (this.specimensByTile.get(i)?.flower) {
+          return false;
+        }
+      }
+      for (let i = targetLen; i < this.tiles.length; i++) {
+        this.specimensByTile.delete(i);
+      }
+      this.world.tiles.length = targetLen;
+    } else if (this.tiles.length < targetLen) {
+      for (let i = this.tiles.length; i < targetLen; i++) {
+        const st = snap.tileStates[i];
+        this.world.tiles.push({
+          index: st.index,
+          x: st.x,
+          z: st.z,
+          elevation: Math.max(0, Math.min(MAX_ELEVATION, st.elevation)),
+          unlocked: Boolean(st.unlocked),
+          blockType: getBlockDef(st.blockType).id,
+          facing: (st.facing || 0) & 3,
+          waterFlow: 0,
+          irrigation: 0,
+          sunlight: 0.96,
+          waterConnections: [false, false, false, false],
+          upstreamIndices: [],
+          shrineSources: [],
+          prestigeBonus: 0,
+          isUpperLayer: Boolean(st.isUpperLayer),
+          hasCeilingAbove: Boolean(st.hasCeilingAbove),
+          ...(st.voxelKind ? { voxelKind: st.voxelKind } : {}),
+        });
+      }
+    }
+
+    for (const st of snap.tileStates) {
+      const tile = this.tiles[st.index];
+      if (!tile) continue;
+      const hasLivingSpecimen = Boolean(this.specimensByTile.get(st.index)?.flower);
+      tile.unlocked = hasLivingSpecimen ? true : Boolean(st.unlocked);
+      tile.elevation = Math.max(0, Math.min(MAX_ELEVATION, st.elevation));
+      tile.blockType = hasLivingSpecimen ? 'grove' : getBlockDef(st.blockType).id;
+      tile.facing = (st.facing || 0) & 3;
+      if (st.isUpperLayer !== undefined) tile.isUpperLayer = Boolean(st.isUpperLayer);
+      if (st.hasCeilingAbove !== undefined) tile.hasCeilingAbove = Boolean(st.hasCeilingAbove);
+      if (st.voxelKind !== undefined) tile.voxelKind = st.voxelKind;
+      else delete tile.voxelKind;
+    }
+    if (Array.isArray(snap.voxels)) {
+      this.world.voxels = sync3DVoxelsWithTiles(snap.voxels.map((v) => ({ ...v })), []);
+      syncSurfaceMasks(this.world);
+    } else if (snap.voxels === null && this.world.voxels) {
+      delete this.world.voxels;
+      for (const tile of this.tiles) {
+        delete tile.voxelKind;
+        delete tile.conn6;
+        delete tile.cap6;
+      }
+    }
     recomputeWorldHydrology(this.world);
     this._ensureShrineContexts();
     this._syncSpecimenContexts();

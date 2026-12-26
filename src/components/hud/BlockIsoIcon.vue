@@ -1,8 +1,22 @@
 <template>
-  <!-- Crisp illustrated isometric SVG icons matching 04 // SOLAR LITHIC build cards -->
-  <svg viewBox="0 0 64 56" class="h-11 w-12 overflow-visible">
+  <!-- Crisp illustrated isometric SVG icons matching Edenica Solar Lithic & Obsidian Luxe themes -->
+  <svg
+    viewBox="0 0 64 56"
+    :class="sizeClass"
+    class="overflow-visible shrink-0"
+    aria-hidden="true"
+  >
+    <!-- OPEN TERRACE / PLAZA -->
+    <g v-if="type === 'plaza'">
+      <polygon points="32,16 54,27 32,38 10,27" fill="#ebe0ca" stroke="#b5966b" stroke-width="1.2" />
+      <polygon points="10,27 32,38 32,46 10,35" fill="#d3bc96" stroke="#a98a5e" stroke-width="1" />
+      <polygon points="54,27 32,38 32,46 54,35" fill="#e2cda9" stroke="#a98a5e" stroke-width="1" />
+      <line x1="21" y1="21.5" x2="43" y2="32.5" stroke="#c8ab80" stroke-width="1" stroke-dasharray="2 2" />
+      <line x1="43" y1="21.5" x2="21" y2="32.5" stroke="#c8ab80" stroke-width="1" stroke-dasharray="2 2" />
+    </g>
+
     <!-- PILLAR -->
-    <g v-if="type === 'pillar'">
+    <g v-else-if="type === 'pillar'">
       <polygon points="32,46 20,40 32,34 44,40" fill="#d7be96" />
       <rect x="26" y="16" width="12" height="24" rx="2" fill="#e8d6b7" stroke="#b5966b" stroke-width="1.2" />
       <line x1="30" y1="18" x2="30" y2="38" stroke="#c8ab80" stroke-width="1" />
@@ -96,16 +110,32 @@
       <rect x="24" y="40" width="16" height="6" rx="2" fill="#52b3bd" />
     </g>
 
+    <!-- EXPAND LAND -->
+    <g v-else-if="type === 'expand'">
+      <polygon points="32,12 52,22 32,32 12,22" fill="none" stroke="var(--ed-emerald)" stroke-width="2" stroke-dasharray="4 3" />
+      <polygon points="32,24 48,32 32,40 16,32" fill="var(--ed-emerald)" fill-opacity="0.24" stroke="var(--ed-emerald)" stroke-width="1.5" />
+      <path d="M32,18 V28 M27,23 H37" stroke="var(--ed-emerald)" stroke-width="2.4" stroke-linecap="round" />
+    </g>
+
     <!-- INSPECT / CURSOR -->
     <g v-else>
-      <circle cx="32" cy="28" r="14" fill="none" stroke="#264b82" stroke-width="2.2" stroke-dasharray="4 3" />
-      <circle cx="32" cy="28" r="5" fill="#264b82" />
+      <circle cx="32" cy="28" r="14" fill="none" stroke="var(--ed-emerald)" stroke-width="2.2" stroke-dasharray="4 3" />
+      <circle cx="32" cy="28" r="5" fill="var(--ed-emerald)" />
     </g>
   </svg>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+
+const props = defineProps({
   type: { type: String, default: 'inspect' },
+  size: { type: String, default: 'md' },
+});
+
+const sizeClass = computed(() => {
+  if (props.size === 'xs') return 'h-6 w-7';
+  if (props.size === 'sm') return 'h-8 w-9';
+  return 'h-10 w-11';
 });
 </script>

@@ -10,6 +10,8 @@
 
 :root,
 [data-theme='light'] {
+  --ed-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ed-nav-height: calc(56px + var(--ed-safe-bottom));
   --ed-bg: #f4efe4;
   --ed-bg-radial: radial-gradient(circle at 50% 22%, rgba(255, 252, 245, 0.9) 0%, rgba(235, 226, 208, 0.6) 100%);
   --ed-surface: rgba(249, 245, 237, 0.94);
@@ -20,7 +22,7 @@
   --ed-border: rgba(166, 144, 108, 0.28);
   --ed-border-strong: rgba(182, 148, 90, 0.62);
   --ed-text: #2f281e;
-  --ed-text-muted: #7c705e;
+  --ed-text-muted: #695e50;
   --ed-lapis: #1f9d5b;
   --ed-action: #1f9d5b;
   --ed-lapis-soft: #19864c;
@@ -32,14 +34,20 @@
   --ed-emerald: #1f9d5b;
   --ed-emerald-tint: rgba(31, 157, 91, 0.09);
   --ed-emerald-glow: rgba(31, 157, 91, 0.22);
+  --ed-gold-tint: rgba(194, 160, 94, 0.14);
+  --ed-water-tint: rgba(43, 140, 184, 0.12);
+  --ed-terracotta-tint: rgba(200, 109, 74, 0.12);
+  --ed-danger-tint: rgba(197, 54, 41, 0.1);
+  --ed-canvas-bg: radial-gradient(circle at 50% 42%, #faf6ec 0%, #ebe3d2 100%);
   --ed-gem: #d16c43;
   --ed-gem-ring: #f1be8e;
   --ed-danger: #c53629;
   --ed-brand-grad: linear-gradient(180deg, #b89450 0%, #987435 100%);
   --ed-gold-btn-bg: linear-gradient(180deg, #e2ca92 0%, #cca964 100%);
   --ed-gold-btn-text: #2b2214;
-  --ed-shadow: 0 4px 16px rgba(60, 48, 30, 0.06);
-  --ed-shadow-lg: 0 14px 36px rgba(60, 48, 30, 0.12);
+  --ed-shadow-sm: 0 2px 8px rgba(60, 48, 30, 0.06);
+  --ed-shadow: 0 4px 16px rgba(60, 48, 30, 0.07);
+  --ed-shadow-lg: 0 14px 36px rgba(60, 48, 30, 0.13);
 }
 
 [data-theme='dark'] {
@@ -53,7 +61,7 @@
   --ed-border: rgba(255, 255, 255, 0.085);
   --ed-border-strong: rgba(206, 178, 122, 0.45);
   --ed-text: #edeae2;
-  --ed-text-muted: #828e8a;
+  --ed-text-muted: #a7b5af;
   --ed-lapis: #22d972;
   --ed-action: #22d972;
   --ed-lapis-soft: #1cc164;
@@ -65,14 +73,20 @@
   --ed-emerald: #22d972;
   --ed-emerald-tint: rgba(34, 217, 114, 0.085);
   --ed-emerald-glow: rgba(34, 217, 114, 0.25);
+  --ed-gold-tint: rgba(201, 174, 116, 0.14);
+  --ed-water-tint: rgba(52, 174, 224, 0.14);
+  --ed-terracotta-tint: rgba(222, 59, 107, 0.14);
+  --ed-danger-tint: rgba(240, 100, 88, 0.14);
+  --ed-canvas-bg: radial-gradient(circle at 50% 42%, #192421 0%, #0d1312 100%);
   --ed-gem: #df3869;
   --ed-gem-ring: #f48aa9;
   --ed-danger: #f06458;
   --ed-brand-grad: linear-gradient(180deg, #f3e4be 0%, #c9ae74 100%);
   --ed-gold-btn-bg: #151a18;
   --ed-gold-btn-text: #e5cfa0;
-  --ed-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-  --ed-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.62);
+  --ed-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.34);
+  --ed-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+  --ed-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.64);
 }
 
 @layer base {
@@ -87,12 +101,16 @@
   body {
     height: 100dvh;
     width: 100%;
+    max-width: 100vw;
     overflow: hidden;
+    overflow-x: hidden;
+    overscroll-behavior: none;
     background: var(--ed-bg);
     color: var(--ed-text);
     font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
     user-select: none;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
   }
 
   button,
@@ -132,6 +150,26 @@
 
 .font-mono-num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Smooth Mobile Touch Scrolling & Safe-Area Helpers */
+.ed-scroll-x {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.ed-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+.ed-scroll-y {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.ed-safe-pb {
+  padding-bottom: var(--ed-safe-bottom);
 }
 
 /* Matte Surfaces & Hairline Cards */
@@ -210,12 +248,14 @@
   background: var(--ed-card);
   color: var(--ed-text);
   min-height: 36px;
-  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+  box-shadow: var(--ed-shadow-sm);
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, color 140ms ease, transform 120ms ease;
   cursor: pointer;
 }
 
 .ed-btn:hover:not(:disabled) {
   border-color: var(--ed-border-strong);
+  background: color-mix(in srgb, var(--ed-card) 86%, var(--ed-gold-tint));
 }
 
 .ed-btn:active:not(:disabled) {
@@ -237,6 +277,7 @@
 .ed-btn-lapis:hover:not(:disabled) {
   background: var(--ed-lapis-soft);
   border-color: var(--ed-lapis-soft);
+  box-shadow: 0 4px 14px var(--ed-emerald-glow);
 }
 
 .ed-btn-terracotta {
@@ -245,17 +286,23 @@
   color: #ffffff;
 }
 
+.ed-btn-terracotta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ed-terracotta) 88%, #000000);
+  border-color: color-mix(in srgb, var(--ed-terracotta) 88%, #000000);
+}
+
 /* Champagne Gold Hero CTA (Matches TAP TO ENTER THE GARDEN) */
 .ed-btn-gold {
   background: var(--ed-gold-btn-bg);
   border: 1px solid var(--ed-gold);
   color: var(--ed-gold-btn-text);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
 }
 
 .ed-btn-gold:hover:not(:disabled) {
   border-color: var(--ed-gold-bright);
+  box-shadow: 0 3px 12px var(--ed-gold-tint);
 }
 
 .ed-btn-danger {
@@ -265,6 +312,7 @@
 
 .ed-btn-danger:hover:not(:disabled) {
   border-color: var(--ed-danger);
+  background: var(--ed-danger-tint);
 }
 
 /* Build Architecture Catalog Cards (Matches Image 2 PILLAR / AQUEDUCT / SLUICE) */
@@ -272,17 +320,24 @@
   background: var(--ed-card);
   border: 1px solid var(--ed-border);
   border-radius: 10px;
-  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+  box-shadow: var(--ed-shadow-sm);
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 120ms ease;
   cursor: pointer;
 }
 
 .ed-build-card:hover:not(:disabled) {
   border-color: var(--ed-border-strong);
+  box-shadow: var(--ed-shadow);
+}
+
+.ed-build-card:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .ed-build-card-active {
   background: var(--ed-emerald-tint);
   border: 1.5px solid var(--ed-emerald);
+  box-shadow: 0 0 0 1px var(--ed-emerald-glow), var(--ed-shadow-sm);
 }
 
 /* Brand Serif Gold Title (Reserved for EDENICA splash/hero) */
@@ -322,11 +377,143 @@
   letter-spacing: 0.04em;
   border-bottom: 2px solid transparent;
   transition: color 140ms ease, border-color 140ms ease;
+  cursor: pointer;
+}
+
+.ed-tabs button:hover:not([aria-pressed='true']) {
+  color: var(--ed-text);
 }
 
 .ed-tabs button[aria-pressed='true'] {
   border-color: var(--ed-emerald);
   color: var(--ed-text);
+}
+
+/* Segmented Pill Tab Strip */
+.ed-tab-strip {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 11px;
+  background: var(--ed-card-muted);
+  border: 1px solid var(--ed-border);
+}
+
+.ed-tab-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ed-text-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease;
+}
+
+.ed-tab-pill:hover:not([aria-pressed='true']) {
+  color: var(--ed-text);
+  background: color-mix(in srgb, var(--ed-card) 55%, transparent);
+}
+
+.ed-tab-pill:active {
+  transform: scale(0.985);
+}
+
+.ed-tab-pill[aria-pressed='true'] {
+  background: var(--ed-card);
+  color: var(--ed-text);
+  border-color: var(--ed-emerald);
+  box-shadow: 0 2px 10px var(--ed-emerald-glow), var(--ed-shadow-sm);
+  font-weight: 700;
+}
+
+/* Compact Status Chips */
+.ed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  background: var(--ed-card-muted);
+  color: var(--ed-text-muted);
+  border: 1px solid var(--ed-border);
+  white-space: nowrap;
+}
+
+.ed-chip-active {
+  background: var(--ed-emerald-tint);
+  color: var(--ed-emerald);
+  border-color: color-mix(in srgb, var(--ed-emerald) 45%, transparent);
+}
+
+.ed-chip-gold {
+  background: var(--ed-gold-tint);
+  color: var(--ed-gold-deep);
+  border-color: color-mix(in srgb, var(--ed-gold) 45%, transparent);
+}
+
+[data-theme='dark'] .ed-chip-gold {
+  color: var(--ed-gold-bright);
+}
+
+.ed-chip-water {
+  background: var(--ed-water-tint);
+  color: var(--ed-water);
+  border-color: color-mix(in srgb, var(--ed-water) 42%, transparent);
+}
+
+/* Clear Instructional Hint Banner */
+.ed-hint-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  background: var(--ed-emerald-tint);
+  border: 1px solid color-mix(in srgb, var(--ed-emerald) 30%, var(--ed-border));
+  color: var(--ed-text);
+}
+
+/* Tactile Input & Interactive Card */
+.ed-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--ed-card-muted);
+  color: var(--ed-text);
+  border: 1px solid var(--ed-border);
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+.ed-input:focus {
+  border-color: var(--ed-emerald);
+  box-shadow: 0 0 0 3px var(--ed-emerald-tint);
+  background: var(--ed-card);
+}
+
+.ed-interactive-card {
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ed-interactive-card:hover {
+  border-color: var(--ed-border-strong);
+  box-shadow: var(--ed-shadow);
 }
 
 /* Clean Range Slider */
@@ -361,9 +548,18 @@ input[type='range'].ed-slider::-moz-range-thumb {
 }
 
 .ed-btn:focus-visible,
+.ed-build-card:focus-visible,
+.ed-tab-pill:focus-visible,
+.ed-tabs button:focus-visible,
 main :focus-visible {
   outline: 2px solid var(--ed-emerald);
   outline-offset: 2px;
+}
+
+main .ed-btn.ed-btn-sm {
+  font-size: 12px !important;
+  min-height: 30px;
+  padding: 0.28rem 0.62rem;
 }
 
 main .text-xs {
@@ -384,13 +580,18 @@ main .ed-btn {
   font-size: 13px !important;
 }
 main select {
-  min-height: 34px;
+  min-height: 36px;
 }
 main[data-theme='dark'] {
   color-scheme: dark;
 }
-@media (max-width: 375px) {
+@media (max-width: 390px) {
   main .ed-btn {
-    padding-inline: 0.5rem !important;
+    font-size: 12px !important;
+    padding-inline: 0.6rem;
+  }
+  main .ed-btn.ed-btn-sm {
+    font-size: 11.5px !important;
+    padding-inline: 0.5rem;
   }
 }
