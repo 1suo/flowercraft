@@ -2,6 +2,11 @@
 
 ** WAITING Automate mesh-graph aesthetic fitness landscape and MAP-Elites botanical evolution
 *** Agent Notes
+    [2026-12-26] Add clean-regular-topology criteria preset, explicit Lab Spring Mixture selector & Mutate chem toggle, and GCP Spot VM runner script
+    Files changed: src/flower/selectionCriteriaConfig.js, src/flower/aestheticFitness.js, scripts/evolve-beauty.mjs, scripts/run-remote-gcp.sh, beauty-evolution.html, src/dev/beautyEvolution.js, src/dev/beautyBreedWorker.js
+    Docs updated: src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
+    Notes: Added `topology.degree6_regularity` (exact degree-6 fraction + degree 5..7 silkiness + strict deg <= 4 and deg >= 8 outlier penalties + curvature energy) and `topology.edge_valence_uniformity` (low neighbor valence jump + zero steep >=3 cliffs + zero adjacent outlier seams) and packaged them into the `clean-regular-topology` selection preset. Fixed Lab chemistry mismatch by adding an explicit `#spring-choice` selector (`Specimen's Own Evolved Mixture`, Aqueduct Presets 1-4, or `Custom / Mutated Mixture` with `Mutate 🎲`) used uniformly by pedestal growth, `Start Evolve`, and `Breed 8`, plus an explicit `#chk-mutate-chem` toggle (honored strictly by `beautyBreedWorker.js` and `evolve-beauty.mjs --mutate-chemistry 0|1 --context-preset 0..3`). Added `scripts/run-remote-gcp.sh` for high-vCPU GCP Spot VM evolution (`gcloud` is not installed locally). Verified `npm run test:core` and `clean-regular-topology` smoke test. No build or dev server run.
+
     [2026-12-22] Make worker evolution settings shared and focus per-worker controls and Randomize Criteria strictly on nested selection criteria
     Files changed: beauty-evolution.html, src/dev/beautyEvolution.js
     Docs updated: src/dev/README.md (COMPONENT level), TODO.org
