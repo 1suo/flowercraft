@@ -75,10 +75,11 @@ if (!isMainThread) {
   const defaultClimaxAge = ont.checkpoints?.[ont.checkpoints.length - 1] || 560;
   const defaultJuvAge = ont.checkpoints?.[0] || 120;
 
-  const workerCount = Math.max(2, Math.min(14, readArg('--workers', Math.max(2, os.cpus().length - 2))));
+  const workerCount = Math.max(1, Math.min(64, readArg('--workers', Math.max(2, os.cpus().length - 2))));
   const initialPopulation = readArg('--init', 96);
   const generations = readArg('--generations', 28);
   const batchPerGeneration = readArg('--batch', 42);
+  const checkpointEvery = Math.max(0, readArg('--checkpoint-every', 5));
   const hasExplicitJuv = args.includes('--juvenile-age');
   const hasExplicitAge = args.includes('--age');
   const juvenileAge = hasExplicitJuv ? readArg('--juvenile-age', defaultJuvAge) : null;
@@ -321,8 +322,79 @@ if (!isMainThread) {
       earlyReject: true,
     });
   }
+  function buildReport(totalGenerations, elapsedMs) {
+    const sortedElites = [...archive.values()].sort((a, b) => b.score - a.score);
+    const diverseChampions = [];
+    const seenHabitSym = new Set();
+    for (const e of sortedElites) {
+      const hs = e.nicheKey.slice(0, 3);
+      if (!seenHabitSym.has(hs)) {
+        diverseChampions.push(e);
+        seenHabitSym.add(hs);
+      }
+      if (diverseChampions.length >= 14) break;
+    }
+    for (const e of sortedElites) {
+      if (diverseChampions.length >= 14) break;
+      if (!diverseChampions.includes(e)) diverseChampions.push(e);
+    }
+    diverseChampions.sort((a, b) => b.score - a.score);
+
+    const baselineMean = founderBaseline.reduce((s, f) => s + f.score, 0) / Math.max(1, founderBaseline.length);
+    const baselineBest = Math.max(...founderBaseline.map((f) => f.score));
+    const top8Mean = diverseChampions.slice(0, 8).reduce((s, e) => s + e.score, 0) / Math.max(1, Math.min(8, diverseChampions.length));
+
+    return {
+      selectionConfig,
+      benchmark: {
+        mode: `nested-criteria-climax-map-elites (${workerCount} workers, preset=${selectionConfig.id}, climaxAge=${reportMatureAge})`,
+        seed,
+        presetId: selectionConfig.id,
+        workers: workerCount,
+        matureAge: reportMatureAge,
+        juvenileAge: reportJuvenileAge,
+        checkpoints: selectionConfig.ontogeny.checkpoints,
+        maxVertices,
+        generations: totalGenerations,
+        totalEvaluations,
+        earlyRejectedCount,
+        promotedToMaturity: totalEvaluations - earlyRejectedCount,
+        elapsedMs: Number(elapsedMs.toFixed(1)),
+        evaluationsPerSecond: Number(((totalEvaluations * 1000) / Math.max(1, elapsedMs)).toFixed(1)),
+        occupiedNiches: sortedElites.length,
+        totalNiches: 64,
+        archiveCoveragePercent: Number(((sortedElites.length / 64) * 100).toFixed(1)),
+      },
+      comparison: {
+        randomAtcgFounderMeanScore: Number(baselineMean.toFixed(4)),
+        randomAtcgFounderBestScore: Number(baselineBest.toFixed(4)),
+        evolvedTopChampionScore: sortedElites[0]?.score ?? 0,
+        evolvedTop8MeanScore: Number(top8Mean.toFixed(4)),
+        foldImprovementOverFounders: Number((top8Mean / Math.max(1e-4, baselineMean)).toFixed(2)),
+      },
+      founderBaseline,
+      history,
+      diverseChampions,
+      archiveElites: sortedElites,
+    };
+  }
+
   for (const hRow of priorHistory) history.push(hRow);
+  process.stderr.write(
+    `[evolve-beauty] start preset=${selectionConfig.id} workers=${workerCount} init=${initTasks.length} gens=${generations} batch=${batchPerGeneration} climaxAge=${reportMatureAge}\n`,
+  );
   ingestBatchResults(await evaluateBatchParallel(initTasks), startGenerationOffset);
+  {
+    const elSec = (performance.now() - t0) / 1000;
+    const lastH = history[history.length - 1];
+    process.stderr.write(
+      `[evolve-beauty] init done (${elSec.toFixed(1)}s) | evals=${totalEvaluations} | niches=${lastH?.occupiedNiches ?? 0}/64 | best=${(lastH?.bestScore ?? 0).toFixed(4)}\n`,
+    );
+    if (outPath && checkpointEvery > 0) {
+      writeFileSync(outPath, JSON.stringify(buildReport(startGenerationOffset, performance.now() - t0), null, 2), 'utf8');
+    }
+  }
+  const genLoopStart = performance.now();
 
   // 3. Parallel Generational MAP-Elites + Homologous Crossover + Trait-Locked Polishing
   for (let genStep = 1; genStep <= generations; genStep++) {
@@ -405,67 +477,26 @@ if (!isMainThread) {
     }
 
     ingestBatchResults(await evaluateBatchParallel(genTasks), gen);
+    const loopElapsedSec = (performance.now() - genLoopStart) / 1000;
+    const totalElapsedSec = (performance.now() - t0) / 1000;
+    const rate = totalEvaluations / Math.max(0.1, totalElapsedSec);
+    const etaSec = (loopElapsedSec / genStep) * (generations - genStep);
+    const lastH = history[history.length - 1];
+    const isCheckpoint = Boolean(outPath && checkpointEvery > 0 && (genStep % checkpointEvery === 0 || genStep === generations));
+    if (isCheckpoint) {
+      writeFileSync(outPath, JSON.stringify(buildReport(gen, performance.now() - t0), null, 2), 'utf8');
+    }
+    process.stderr.write(
+      `[evolve-beauty] gen ${genStep}/${generations} (G${gen}) | evals=${totalEvaluations} (${rate.toFixed(1)}/s) | niches=${lastH?.occupiedNiches ?? 0}/64 | best=${(lastH?.bestScore ?? 0).toFixed(4)} | +${lastH?.upgrades ?? 0} | elapsed=${Math.round(totalElapsedSec)}s | ETA=${Math.round(etaSec)}s${isCheckpoint ? ' [saved]' : ''}\n`,
+    );
   }
 
   await Promise.all(workers.map((w) => w.terminate()));
   const elapsedMs = performance.now() - t0;
 
-  const sortedElites = [...archive.values()].sort((a, b) => b.score - a.score);
-  const diverseChampions = [];
-  const seenHabitSym = new Set();
-  for (const e of sortedElites) {
-    const hs = e.nicheKey.slice(0, 3);
-    if (!seenHabitSym.has(hs)) {
-      diverseChampions.push(e);
-      seenHabitSym.add(hs);
-    }
-    if (diverseChampions.length >= 14) break;
-  }
-  for (const e of sortedElites) {
-    if (diverseChampions.length >= 14) break;
-    if (!diverseChampions.includes(e)) diverseChampions.push(e);
-  }
-  diverseChampions.sort((a, b) => b.score - a.score);
-
-  const baselineMean = founderBaseline.reduce((s, f) => s + f.score, 0) / Math.max(1, founderBaseline.length);
-  const baselineBest = Math.max(...founderBaseline.map((f) => f.score));
-  const top8Mean = diverseChampions.slice(0, 8).reduce((s, e) => s + e.score, 0) / Math.max(1, Math.min(8, diverseChampions.length));
-
   const totalGenerations = startGenerationOffset + generations;
-
-  const report = {
-    selectionConfig,
-    benchmark: {
-      mode: `nested-criteria-climax-map-elites (${workerCount} workers, preset=${selectionConfig.id}, climaxAge=${reportMatureAge})`,
-      seed,
-      presetId: selectionConfig.id,
-      workers: workerCount,
-      matureAge: reportMatureAge,
-      juvenileAge: reportJuvenileAge,
-      checkpoints: selectionConfig.ontogeny.checkpoints,
-      maxVertices,
-      generations: totalGenerations,
-      totalEvaluations,
-      earlyRejectedCount,
-      promotedToMaturity: totalEvaluations - earlyRejectedCount,
-      elapsedMs: Number(elapsedMs.toFixed(1)),
-      evaluationsPerSecond: Number(((totalEvaluations * 1000) / Math.max(1, elapsedMs)).toFixed(1)),
-      occupiedNiches: sortedElites.length,
-      totalNiches: 64,
-      archiveCoveragePercent: Number(((sortedElites.length / 64) * 100).toFixed(1)),
-    },
-    comparison: {
-      randomAtcgFounderMeanScore: Number(baselineMean.toFixed(4)),
-      randomAtcgFounderBestScore: Number(baselineBest.toFixed(4)),
-      evolvedTopChampionScore: sortedElites[0]?.score ?? 0,
-      evolvedTop8MeanScore: Number(top8Mean.toFixed(4)),
-      foldImprovementOverFounders: Number((top8Mean / Math.max(1e-4, baselineMean)).toFixed(2)),
-    },
-    founderBaseline,
-    history,
-    diverseChampions,
-    archiveElites: sortedElites,
-  };
+  const report = buildReport(totalGenerations, elapsedMs);
+  const { diverseChampions } = report;
 
   if (outPath) {
     writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
