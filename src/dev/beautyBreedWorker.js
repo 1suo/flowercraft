@@ -63,16 +63,17 @@ self.onmessage = (event) => {
       else if (lockColor) origin += '+morph';
     }
 
-    let runtimeCtx = normalizeContext(
-      context || BABYLON_AQUEDUCT_PRESETS[rng.int(0, BABYLON_AQUEDUCT_PRESETS.length - 1)],
-    );
-    if (chemMutRate > 0 && rng.chance(chemMutRate)) {
-      runtimeCtx = mutateContextChemistry(
-        runtimeCtx,
-        rng.int(1, 0x7fffffff),
-        stride === 'refine' ? 0.12 : stride === 'wild' ? 0.28 : 0.20,
+      const mutateChem = data.mutateChemistry !== false && chemMutRate > 0;
+      let runtimeCtx = normalizeContext(
+        context || BABYLON_AQUEDUCT_PRESETS[rng.int(0, BABYLON_AQUEDUCT_PRESETS.length - 1)],
       );
-    }
+      if (mutateChem && rng.chance(chemMutRate)) {
+        runtimeCtx = mutateContextChemistry(
+          runtimeCtx,
+          rng.int(1, 0x7fffffff),
+          stride === 'refine' ? 0.12 : stride === 'wild' ? 0.28 : 0.20,
+        );
+      }
     const canonicalCtx = toCanonicalContextObject(runtimeCtx);
 
     const effAge = Math.max(85, Number(climaxAge) || 330);
@@ -115,6 +116,8 @@ self.onmessage = (event) => {
     context,
     variantIndex,
     seed,
+    mutateChemistry = true,
+    chemMutRate = 0.35,
   } = data;
 
   const rng = new DeterministicRng(`live-breed:${seed}:${variantIndex}`);
@@ -142,7 +145,7 @@ self.onmessage = (event) => {
   else if (stride !== 'refine') origin = stride;
 
   let runtimeCtx = normalizeContext(context);
-  if (lockShape || rng.chance(0.35)) {
+  if (mutateChemistry && chemMutRate > 0 && (lockShape || rng.chance(chemMutRate))) {
     runtimeCtx = mutateContextChemistry(
       runtimeCtx,
       rng.int(1, 0x7fffffff),

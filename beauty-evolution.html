@@ -578,6 +578,7 @@
         <div class="preset-bar">
           <select id="preset-select" class="preset-select" title="Selection configuration preset">
             <option value="balanced-climax-masterpiece">Preset: Balanced 2000-Cell Climax</option>
+            <option value="clean-regular-topology">Preset: Clean &amp; Regular Mesh Topology</option>
             <option value="coiled-bonsai-gem">Preset: Coiled Bonsai &amp; Gem Nodes</option>
             <option value="orchid-venation-ribbon">Preset: Veined Dual-Blade Orchid</option>
             <option value="fenestrated-apoptotic-crown">Preset: Apoptotic Sculpted Crown</option>
@@ -623,9 +624,13 @@
         <div class="evo-toolbar">
           <button id="btn-worker-del" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Remove worker">−W</button>
           <button id="btn-worker-add" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Add worker">+W</button>
+          <label class="evo-chk" title="Allow Evolution Workers and Breed 8 to mutate the spring chemistry mixture">
+            <input id="chk-mutate-chem" type="checkbox" checked />
+            Mutate chem
+          </label>
           <label class="evo-chk" title="Automatically display new best evolved specimens on the pedestal">
             <input id="chk-autofocus-best" type="checkbox" />
-            Auto-focus best
+            Auto-focus
           </label>
           <button id="btn-export-live" class="btn" type="button" style="margin-left:auto; padding:3px 8px; font-size:11px;" title="Download live evolved archive JSON">Export JSON</button>
         </div>
@@ -668,7 +673,15 @@
             <button id="tab-spring" class="tab-btn active" type="button">Spring Mixture</button>
             <button id="tab-cells" class="tab-btn" type="button">In-Cell Molecules</button>
           </div>
-          <button id="btn-copy-chem" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Copy hg-chem-1</button>
+          <div style="display:flex; gap:5px;">
+            <button id="btn-mutate-spring" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Mutate the active spring mixture and regrow on it">Mutate 🎲</button>
+            <button id="btn-copy-chem" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Copy hg-chem-1</button>
+          </div>
+        </div>
+        <div class="preset-bar">
+          <select id="spring-choice" class="preset-select" title="Explicit spring chemistry mixture used for both Lab growth and Evolution">
+            <option value="specimen" selected>Spring: Specimen's Own Evolved Mixture</option>
+          </select>
         </div>
         <div id="chem-summary" class="panel-sub"></div>
         <div id="mol-stack" class="mol-stack"></div>

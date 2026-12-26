@@ -18,6 +18,7 @@ import {
 import { elementInfo } from '../flower/chemical.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
+  mutateContextChemistry,
   normalizeContext,
   serializeCanonicalContext,
   toCanonicalContextObject,
@@ -63,8 +64,27 @@ const sharedEvoSettings = {
   stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
   traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
   climaxAge: 330, // 185 | 330 | 560
+  mutateChemistry: true,
   chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
 };
+
+// Explicit Lab & Evolution Spring Mixture Choice:
+// 'specimen' = use each specimen/parent's own evolved context;
+// 'preset:0..3' = lock both Lab growth and Evolution to that Aqueduct preset;
+// 'custom' = lock both Lab growth and Evolution to `customSpringContext`.
+let labSpringMode = 'specimen';
+let customSpringContext = null;
+
+function resolveLabSpringContext(recordContext = null) {
+  if (labSpringMode.startsWith('preset:')) {
+    const idx = Number(labSpringMode.slice(7)) || 0;
+    return normalizeContext(BABYLON_AQUEDUCT_PRESETS[idx] || BABYLON_AQUEDUCT_PRESETS[0]);
+  }
+  if (labSpringMode === 'custom' && customSpringContext) {
+    return normalizeContext(customSpringContext);
+  }
+  return normalizeContext(recordContext || BABYLON_AQUEDUCT_PRESETS[0]);
+}
 
 function makeWorkerSpec(overrides = {}) {
   const id = nextWorkerId++;
@@ -741,7 +761,8 @@ function renderChemistryPanel() {
   const stackEl = document.getElementById('mol-stack');
 
   if (activeChemTab === 'spring') {
-    sumEl.textContent = `${ctx.title} · Flow rate ${Number(ctx.infusionRate || 0.28).toFixed(2)} · ${springMols.length} input clusters`;
+    const modeTag = labSpringMode === 'specimen' ? 'Specimen spring' : 'Locked override';
+    sumEl.textContent = `${ctx.title} (${modeTag}) · Flow ${Number(ctx.infusionRate || 0.28).toFixed(2)} · ${springMols.length} clusters`;
     stackEl.innerHTML = springMols.map((m) => {
       const c = m.chemical;
       return `
@@ -802,7 +823,7 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
 
   const item = catalog[activeIndex];
   const rec = item.record;
-  const normCtx = normalizeContext(rec.context || BABYLON_AQUEDUCT_PRESETS[0]);
+  const normCtx = resolveLabSpringContext(rec.context);
   springKeys = new Set(normCtx.molecules.map((m) => m.chemical.getStructuralKey()));
 
   flower = new Flower({
@@ -1052,7 +1073,7 @@ async function breedVariantsFromCurrent() {
   const pool = ensureBreedWorkerPool();
   const nonBaselinePeers = catalog.filter((c, i) => !c.isBaseline && i !== activeIndex && c.record?.genotypeHex);
   const cfgSnapshot = cloneSelectionConfig(activeSelectionConfig);
-  const contextObj = flower ? toCanonicalContextObject(flower.context) : parentRec.context;
+  const contextObj = toCanonicalContextObject(resolveLabSpringContext(parentRec.context));
   const seedBase = Date.now() ^ (breedRound * 0x9e3779b1);
 
   let completed = 0;
@@ -1066,6 +1087,8 @@ async function breedVariantsFromCurrent() {
       mateHex: peer,
       context: contextObj,
       selectionConfig: cfgSnapshot,
+      mutateChemistry: sharedEvoSettings.mutateChemistry,
+      chemMutRate: sharedEvoSettings.mutateChemistry ? sharedEvoSettings.chemMutRate : 0,
       variantIndex,
       seed: seedBase,
     };
@@ -1132,6 +1155,7 @@ document.getElementById('btn-breed').addEventListener('click', () => {
 const WORKER_PRESETS = [
   ['active-ui', 'Active UI Config'],
   ['balanced-climax-masterpiece', 'Balanced Climax'],
+  ['clean-regular-topology', 'Clean Mesh Topology'],
   ['coiled-bonsai-gem', 'Coiled Bonsai & Gem'],
   ['orchid-venation-ribbon', 'Veined Orchid'],
   ['fenestrated-apoptotic-crown', 'Apoptotic Crown'],
@@ -1139,6 +1163,8 @@ const WORKER_PRESETS = [
 ];
 
 const SHORT_CRITERION_NAMES = {
+  'topology.degree6_regularity': 'Deg6',
+  'topology.edge_valence_uniformity': 'Valence',
   'territories.gene_compartmentalization': 'Terr',
   'territories.biomechanic_counterpoise': 'Arch',
   'blades.dual_surface_anisotropy': 'Blades',
@@ -1202,14 +1228,16 @@ function pickEliteRecordForWorker() {
     return {
       parentHex: currentItem.record.genotypeHex,
       mateHex: pool.length ? pool[Math.floor(Math.random() * pool.length)].record.genotypeHex : null,
-      context: flower ? toCanonicalContextObject(flower.context) : currentItem.record.context,
+      context: toCanonicalContextObject(resolveLabSpringContext(currentItem.record.context)),
     };
   }
   if (!pool.length) {
     return {
       parentHex: null,
       mateHex: null,
-      context: toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[Math.floor(Math.random() * BABYLON_AQUEDUCT_PRESETS.length)]),
+      context: toCanonicalContextObject(
+        resolveLabSpringContext(BABYLON_AQUEDUCT_PRESETS[Math.floor(Math.random() * BABYLON_AQUEDUCT_PRESETS.length)]),
+      ),
     };
   }
   const pickOne = () => {
@@ -1227,7 +1255,7 @@ function pickEliteRecordForWorker() {
   return {
     parentHex: pA.record.genotypeHex,
     mateHex: pB.record.genotypeHex,
-    context: pA.record.context,
+    context: toCanonicalContextObject(resolveLabSpringContext(pA.record.context)),
   };
 }
 
@@ -1446,7 +1474,8 @@ function dispatchEvolutionJob(w) {
     stride: sharedEvoSettings.stride,
     traitLock: sharedEvoSettings.traitLock,
     climaxAge: sharedEvoSettings.climaxAge,
-    chemMutRate: sharedEvoSettings.chemMutRate,
+    mutateChemistry: sharedEvoSettings.mutateChemistry,
+    chemMutRate: sharedEvoSettings.mutateChemistry ? sharedEvoSettings.chemMutRate : 0,
     earlyReject: true,
     seed: Date.now() ^ (w.id * 2654435761) ^ (evoJobSeq * 1013904223),
   });
@@ -1508,6 +1537,53 @@ document.getElementById('evo-shared-age').addEventListener('change', (e) => {
 });
 document.getElementById('evo-shared-chem').addEventListener('change', (e) => {
   sharedEvoSettings.chemMutRate = Number(e.currentTarget.value);
+  sharedEvoSettings.mutateChemistry = sharedEvoSettings.chemMutRate > 0;
+  const chk = document.getElementById('chk-mutate-chem');
+  if (chk) chk.checked = sharedEvoSettings.mutateChemistry;
+});
+
+document.getElementById('chk-mutate-chem').addEventListener('change', (e) => {
+  sharedEvoSettings.mutateChemistry = e.currentTarget.checked;
+  const sel = document.getElementById('evo-shared-chem');
+  if (sel) {
+    sel.disabled = !sharedEvoSettings.mutateChemistry;
+    if (sharedEvoSettings.mutateChemistry && sharedEvoSettings.chemMutRate <= 0) {
+      sharedEvoSettings.chemMutRate = 0.25;
+      sel.value = '0.25';
+    }
+  }
+});
+
+function populateSpringChoiceSelect() {
+  const sel = document.getElementById('spring-choice');
+  if (!sel) return;
+  const opts = [
+    `<option value="specimen">Spring: Specimen's Own Evolved Mixture</option>`,
+    ...BABYLON_AQUEDUCT_PRESETS.map((p, idx) => `<option value="preset:${idx}">Spring: ${p.title} (Preset ${idx + 1})</option>`),
+    `<option value="custom">Spring: Custom / Mutated Mixture</option>`,
+  ];
+  sel.innerHTML = opts.join('');
+  sel.value = labSpringMode;
+}
+
+document.getElementById('spring-choice').addEventListener('change', (e) => {
+  labSpringMode = e.currentTarget.value;
+  if (labSpringMode === 'custom' && !customSpringContext) {
+    customSpringContext = toCanonicalContextObject(
+      flower?.context || catalog[activeIndex]?.record?.context || BABYLON_AQUEDUCT_PRESETS[0],
+    );
+  }
+  loadSpecimenAt(activeIndex, { startFromSeed: false });
+});
+
+document.getElementById('btn-mutate-spring').addEventListener('click', () => {
+  const base = resolveLabSpringContext(flower?.context || catalog[activeIndex]?.record?.context);
+  const mutated = mutateContextChemistry(base, Math.floor(Math.random() * 0x7fffffff), 0.24);
+  customSpringContext = toCanonicalContextObject(mutated);
+  labSpringMode = 'custom';
+  const sel = document.getElementById('spring-choice');
+  if (sel) sel.value = 'custom';
+  loadSpecimenAt(activeIndex, { startFromSeed: false });
 });
 
 document.getElementById('btn-rand-active-criteria').addEventListener('click', () => {
@@ -1702,6 +1778,7 @@ async function boot() {
   }
 
   rebuildSpecimenSelect();
+  populateSpringChoiceSelect();
   syncJsonEditorText();
   renderWorkerListUi();
   updateEvolutionHeaderUi();

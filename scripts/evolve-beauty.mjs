@@ -89,6 +89,8 @@ if (!isMainThread) {
   const physSteps = args.includes('--physics-steps')
     ? readArg('--physics-steps', 0)
     : (ont.physicsStepsPerGrow ?? 0);
+  const mutateChemEnabled = !args.includes('--no-chem-mutate') && readArg('--mutate-chemistry', 1) !== 0;
+  const fixedContextPreset = args.includes('--context-preset') ? readArg('--context-preset', -1) : -1;
   const seed = readArg('--seed', 20261222);
 
   const selfPath = fileURLToPath(import.meta.url);
@@ -285,8 +287,10 @@ if (!isMainThread) {
           lockColor,
           rng: radRng,
         });
-        let ctxRuntime = normalizeContext(prev.context);
-        if (lockShape || radRng.chance(0.45)) {
+        let ctxRuntime = fixedContextPreset >= 0
+          ? canonicalContexts[fixedContextPreset % canonicalContexts.length].runtime
+          : normalizeContext(prev.context);
+        if (mutateChemEnabled && (lockShape || radRng.chance(0.45))) {
           ctxRuntime = mutateContextChemistry(ctxRuntime, radRng.int(1, 0x7fffffff), 0.18);
         }
         initTasks.push({
@@ -303,8 +307,10 @@ if (!isMainThread) {
   for (let i = 0; i < initialPopulation; i++) {
     const br = rng.fork(`init:${startGenerationOffset}:${i}`);
     const geno = buildRegulatorySeedGenotype(br);
-    const baseCtx = canonicalContexts[i % canonicalContexts.length].runtime;
-    const ctx = br.chance(0.4)
+    const baseCtx = fixedContextPreset >= 0
+      ? canonicalContexts[fixedContextPreset % canonicalContexts.length].runtime
+      : canonicalContexts[i % canonicalContexts.length].runtime;
+    const ctx = mutateChemEnabled && br.chance(0.4)
       ? mutateContextChemistry(baseCtx, br.int(1, 0x7fffffff), 0.20)
       : baseCtx;
     initTasks.push({
@@ -329,8 +335,10 @@ if (!isMainThread) {
       const br = rng.fork(`g:${gen}:b:${b}`);
       if (elites.length === 0 || br.chance(0.10 * (1 - progress * 0.65))) {
         const geno = buildRegulatorySeedGenotype(br);
-        const baseCtx = br.pick(canonicalContexts).runtime;
-        const ctx = br.chance(0.35)
+        const baseCtx = fixedContextPreset >= 0
+          ? canonicalContexts[fixedContextPreset % canonicalContexts.length].runtime
+          : br.pick(canonicalContexts).runtime;
+        const ctx = mutateChemEnabled && br.chance(0.35)
           ? mutateContextChemistry(baseCtx, br.int(1, 0x7fffffff), 0.20)
           : baseCtx;
         genTasks.push({
@@ -376,8 +384,10 @@ if (!isMainThread) {
       if (lockShape) origin += '+color-polish';
       else if (lockColor) origin += '+morph-polish';
 
-      let ctxRuntime = normalizeContext(pA.context);
-      if (br.chance(stride === 'wild' ? 0.26 : 0.14)) {
+      let ctxRuntime = fixedContextPreset >= 0
+        ? canonicalContexts[fixedContextPreset % canonicalContexts.length].runtime
+        : normalizeContext(pA.context);
+      if (mutateChemEnabled && br.chance(stride === 'wild' ? 0.26 : 0.14)) {
         ctxRuntime = mutateContextChemistry(
           ctxRuntime,
           br.int(1, 0x7fffffff),

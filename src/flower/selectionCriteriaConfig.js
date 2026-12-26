@@ -116,6 +116,36 @@ registerSelectionCriterion('foundation.macro_lamina_breadth', {
   },
 });
 
+registerSelectionCriterion('topology.degree6_regularity', {
+  label: 'Degree-6 Hex-Grid Regularity & Zero Outliers',
+  description: 'Maximizes exact degree-6 and smooth degree-5..7 triangulations while strictly penalizing degree <= 4 spikes and degree >= 8 saddles.',
+  defaultParams: {
+    idealDeg6Fraction: 0.58,
+    idealCurvDefect: 0.55,
+  },
+  evaluate(f, p) {
+    const deg6Score = clamp01((f.deg6Ratio - 0.22) / Math.max(0.15, p.idealDeg6Fraction - 0.22));
+    const sheet567 = Math.pow(clamp01((f.regularRatio - 0.55) / 0.42), 1.4);
+    const lowOutliers = clamp01(1 - f.deg34Ratio * 5.2 - f.deg8PlusRatio * 4.8);
+    const curvEnergy = clamp01(1 - Math.max(0, f.meanSqCurvDefect - p.idealCurvDefect) * 0.95);
+    return clamp01((deg6Score * 0.30 + sheet567 * 0.34 + curvEnergy * 0.36) * (0.25 + 0.75 * lowOutliers));
+  },
+});
+
+registerSelectionCriterion('topology.edge_valence_uniformity', {
+  label: 'Smooth Valence Field & Zero Pinch Seams',
+  description: 'Rewards uniform neighbor valences (low |deg(u)-deg(v)|), zero steep valence cliffs (>=3), zero adjacent spike/saddle seams, and smooth contour rings.',
+  defaultParams: {
+    idealMeanJump: 0.62,
+  },
+  evaluate(f, p) {
+    const jumpScore = clamp01(1 - Math.max(0, f.meanEdgeDegJump - p.idealMeanJump) * 0.85);
+    const noSteep = clamp01(1 - f.steepValenceEdgeRatio * 6.0);
+    const noPinch = clamp01(1 - f.adjacentOutlierEdgeRatio * 7.5 - f.pimpleClusterRatio * 4.0);
+    return clamp01((jumpScore * 0.44 + noSteep * 0.32 + f.profileSmoothness * 0.24) * noPinch);
+  },
+});
+
 // ---------------------------------------------------------------------------
 // 2. TERRITORIES, DUAL-SURFACE BLADES & HELICAL CHIRALITY
 // ---------------------------------------------------------------------------
@@ -878,6 +908,54 @@ export function buildPresetSelectionConfig(presetId = 'balanced-climax-masterpie
       crit_climax_self_arrest: { weight: 0.34 },
       crit_motif_symmetry: { weight: 0.62 },
     });
+  } else if (presetId === 'clean-regular-topology') {
+    base.title = 'Clean & Regular Mesh Topology';
+    base.description = 'Strict degree-6 hex-grid regularity, zero valence cliffs or pinch seams, smooth curvature energy, and crisp botanical chambers.';
+    mutateNodeWeights(base.criteriaTree, {
+      gate_anti_cabbage: {
+        params: {
+          maxPacking: 1.42,
+          maxBandCrowding: 1.22,
+          maxLoopScale: 3.95,
+          maxCurvDefect: 1.05,
+          minRegularRatio: 0.82,
+          sharpness: 1.85,
+        },
+      },
+      gate_silkiness: {
+        params: {
+          maxActiveBranches: 5,
+        },
+      },
+      group_territories_and_blades: { weight: 0.14 },
+      group_chamber_organ_tree: { weight: 0.22 },
+      group_folding_venation_gems: { weight: 0.12 },
+      group_ontogeny_and_sculpting: { weight: 0.08 },
+    });
+    // Insert dedicated high-weight Clean Mesh Topology branch right after Foundation Gate
+    base.criteriaTree.children.splice(1, 0, {
+      id: 'group_clean_topology',
+      label: '2. Clean & Regular Mesh Topology',
+      description: 'Drives near-hexagonal degree-6 regularity, minimal Gaussian curvature turbulence, and zero valence pinch seams.',
+      role: 'objective',
+      mode: 'weighted-mean',
+      enabled: true,
+      weight: 0.44,
+      children: [
+        {
+          id: 'crit_deg6_regularity',
+          criterion: 'topology.degree6_regularity',
+          enabled: true,
+          weight: 0.56,
+        },
+        {
+          id: 'crit_valence_uniformity',
+          criterion: 'topology.edge_valence_uniformity',
+          enabled: true,
+          weight: 0.44,
+        },
+      ],
+    });
   }
 
   return base;
@@ -887,6 +965,7 @@ export const DEFAULT_SELECTION_CONFIG = buildPresetSelectionConfig('balanced-cli
 
 export const SELECTION_PRESET_IDS = Object.freeze([
   'balanced-climax-masterpiece',
+  'clean-regular-topology',
   'coiled-bonsai-gem',
   'orchid-venation-ribbon',
   'fenestrated-apoptotic-crown',

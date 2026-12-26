@@ -867,6 +867,9 @@ export function evaluateMeshAestheticFitness(flower, {
   const midCut = Math.max(basalCut + 1, Math.floor(maxHopScan * 0.67));
 
   let deg3Count = 0;
+  let deg34Count = 0;
+  let deg6Count = 0;
+  let deg8PlusCount = 0;
   let regularSheetCount = 0;
   let hubCount = 0;
   let sqCurvDefectSum = 0;
@@ -884,7 +887,13 @@ export function evaluateMeshAestheticFitness(flower, {
     const deg = degrees[v] || hg.degree(v);
     if (v !== 0) {
       if (deg === 3) deg3Count++;
-      else if (deg >= 5 && deg <= 7) regularSheetCount++;
+      if (deg <= 4) deg34Count++;
+      else if (deg >= 5 && deg <= 7) {
+        regularSheetCount++;
+        if (deg === 6) deg6Count++;
+      } else {
+        deg8PlusCount++;
+      }
       if (deg >= 9) hubCount++;
       const dk = 6 - deg;
       sqCurvDefectSum += dk * dk;
@@ -1132,6 +1141,8 @@ export function evaluateMeshAestheticFitness(flower, {
   // Edge pass: degree smoothness, territory assortativity, dual-face ring contiguity, k2 smoothness
   let edgeDegreeJumpSum = 0;
   let pimpleHubAdjacencies = 0;
+  let steepValenceEdges = 0;
+  let adjacentOutlierEdges = 0;
   let sameBandColorEdgeDiff = 0, sameBandEdges = 0;
   let crossBandColorEdgeDiff = 0, crossBandEdges = 0;
   let sameGeneEdges = 0, geneTrackedEdges = 0;
@@ -1146,7 +1157,10 @@ export function evaluateMeshAestheticFitness(flower, {
     if (u === 0 || v === 0) continue;
     const du = degrees[u];
     const dv = degrees[v];
-    edgeDegreeJumpSum += Math.abs(du - dv);
+    const jump = Math.abs(du - dv);
+    edgeDegreeJumpSum += jump;
+    if (jump >= 3) steepValenceEdges++;
+    if ((du <= 4 && dv <= 4) || (du >= 8 && dv >= 8)) adjacentOutlierEdges++;
     if ((du <= 3 && dv >= 8) || (dv <= 3 && du >= 8)) pimpleHubAdjacencies++;
 
     k2EdgeGradSum += Math.abs(k2[u] - k2[v]);
@@ -1542,6 +1556,12 @@ export function evaluateMeshAestheticFitness(flower, {
     + chemNoveltyScore * 0.22,
   );
 
+  const deg6Ratio = deg6Count / nonRoot;
+  const deg34Ratio = deg34Count / nonRoot;
+  const deg8PlusRatio = deg8PlusCount / nonRoot;
+  const steepValenceEdgeRatio = steepValenceEdges / Math.max(1, edgeCount);
+  const adjacentOutlierEdgeRatio = adjacentOutlierEdges / Math.max(1, edgeCount);
+
   // Assemble complete coordinate-free feature bag for the declarative Nested Criteria Tree!
   const featureBag = {
     vertexCount: n,
@@ -1557,6 +1577,12 @@ export function evaluateMeshAestheticFitness(flower, {
     maxLoopNorm,
     meanSqCurvDefect,
     regularRatio,
+    deg6Ratio,
+    deg34Ratio,
+    deg8PlusRatio,
+    meanEdgeDegJump,
+    steepValenceEdgeRatio,
+    adjacentOutlierEdgeRatio,
     excessDeg3Ratio,
     pimpleClusterRatio,
     hubRatio,
