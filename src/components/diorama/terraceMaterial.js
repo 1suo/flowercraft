@@ -1,55 +1,22 @@
 import * as THREE from 'three';
+import { getLocationMaterialUniforms } from '../../world/locations.js';
 
-function getTerraceTodUniforms(timeOfDay = 'noon', isDark = false) {
-  const tod = timeOfDay || 'noon';
-  if (tod === 'dawn') {
-    return {
-      todGlow: isDark ? 1.48 : 1.24,
-      skyBounce: isDark ? [0.76, 0.56, 0.62] : [1.08, 0.85, 0.78],
-      causticTint: [0.62, 0.96, 0.88],
-      causticStrength: isDark ? 0.42 : 0.52,
-      underBounceWeight: isDark ? 0.34 : 0.42,
-    };
-  }
-  if (tod === 'sunset') {
-    return {
-      todGlow: isDark ? 1.72 : 1.48,
-      skyBounce: isDark ? [0.82, 0.46, 0.38] : [1.14, 0.74, 0.52],
-      causticTint: [0.92, 0.86, 0.64],
-      causticStrength: isDark ? 0.38 : 0.48,
-      underBounceWeight: isDark ? 0.36 : 0.44,
-    };
-  }
-  if (tod === 'night') {
-    return {
-      todGlow: isDark ? 2.02 : 1.88,
-      skyBounce: [0.34, 0.54, 0.84],
-      causticTint: [0.34, 0.78, 0.96],
-      causticStrength: 0.32,
-      underBounceWeight: 0.34,
-    };
-  }
-  // 'noon'
-  return {
-    todGlow: isDark ? 1.28 : 1.0,
-    skyBounce: isDark ? [0.28, 0.46, 0.58] : [1.00, 0.95, 0.87],
-    causticTint: isDark ? [0.32, 0.86, 0.94] : [0.54, 0.98, 0.94],
-    causticStrength: isDark ? 0.46 : 0.62,
-    underBounceWeight: isDark ? 0.30 : 0.36,
-  };
+function getTerraceTodUniforms(timeOfDay = 'noon', isDark = false, locationId = undefined) {
+  return getLocationMaterialUniforms(locationId, timeOfDay || 'noon', isDark);
 }
 
 // One program and draw per parcel. Surface.x distinguishes stone, water,
-// falling water, grass/vines, timber, bronze/lit windows, glaze and cloth.
-// Surface.yz carry blade/vine progress, submerged stone flag (>0.5 for finish 0),
-// waterfall progress/width, or flat-water impact/shoreline metrics.
+// falling water, grass/vines/moss, timber, bronze/lit windows, glaze and cloth.
+// Surface.yz carry blade/vine progress (surface.z > 0.5 marks grounded 3D moss),
+// submerged stone flag (>0.5 for finish 0), waterfall progress/width, or
+// flat-water impact/shoreline metrics.
 // Flow.xy carries world-space 2D downstream velocity for directional water advection.
-export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') {
+export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon', locationId = undefined) {
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true, side: THREE.DoubleSide, roughness: 0.84,
+    vertexColors: true, side: THREE.DoubleSide, roughness: 0.78,
   });
 
-  const initialTod = getTerraceTodUniforms(timeOfDay, isDark);
+  const initialTod = getTerraceTodUniforms(timeOfDay, isDark, locationId);
   const dynamicUniforms = {
     seasonTime: time,
     grainSeed: { value: (seed >>> 0) % 4093 },
@@ -61,8 +28,8 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
     uUnderBounceWeight: { value: initialTod.underBounceWeight },
   };
 
-  function setTimeOfDay(nextTod = 'noon', nextDark = isDark) {
-    const cfg = getTerraceTodUniforms(nextTod, nextDark);
+  function setTimeOfDay(nextTod = 'noon', nextDark = isDark, nextLocationId = locationId) {
+    const cfg = getTerraceTodUniforms(nextTod, nextDark, nextLocationId);
     dynamicUniforms.uDark.value = nextDark ? 1.0 : 0.0;
     dynamicUniforms.uTodGlow.value = cfg.todGlow;
     dynamicUniforms.uSkyBounce.value.set(...cfg.skyBounce);
@@ -94,7 +61,8 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
         float flutter = .38*sin(gardenPosition.z*8.5 - gardenPosition.x*5.2 - seasonTime*3.3);
         float vineWave = .44*sin(gardenPosition.y*4.8 - seasonTime*2.35 + dot(gardenPosition.xz, vec2(1.9, -1.5)));
         float wind = gust + flutter + vineWave * 0.55;
-        float swayAmp = clamp(surface.y, 0.0, 1.0);
+        float groundedScale = surface.z > 0.5 ? 0.14 : 1.0;
+        float swayAmp = clamp(surface.y, 0.0, 1.0) * groundedScale;
         transformed.xz += vec2(.18,.09)*swayAmp*wind + vec2(.045,-.055)*swayAmp*vineWave;
         transformed.y -= abs(wind)*0.016*swayAmp;
       }
@@ -147,33 +115,54 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
       float windowEmissive = 0.0;
       vec3 windowGlow = vec3(0.0);
       if (finish < .5) {
-        // Sculptural travertine / Babylonian sandstone masonry with sedimentary strata,
-        // warm mineral micro-grain, vertical cavity grounding, and floating-keel cloud sky-bounce.
-        vec2 uv = vec2(p.x+.71*p.z,p.y+.29*p.z-.24*p.x) + grainSeed*.013;
-        float broad = grain(uv*2.6);
-        float warp = broad + .30*grain(uv*9.5);
-        float vein = abs(sin(uv.y*24.+warp*4.2));
-        float stratum = smoothstep(.02,.28,vein);
-        float fineGrain = grain(uv*86.) - 0.5;
-        float pores = smoothstep(0.68, 0.94, grain(uv*38. + vec2(3.1, 7.4)));
+        // Smooth monumental sculptural travertine / basalt / weathered limestone masonry:
+        // clean broad tonal subtlety, soft sunlit top-plane highlight, warm course grounding,
+        // and cloud sky-bounce on floating inverted stone keels (zero gritty pixel noise).
+        vec2 uv = vec2(p.x + .68 * p.z, p.y + .26 * p.z - .22 * p.x) + grainSeed * .013;
+        float broad = grain(uv * 1.45);
+        float softVar = grain(uv * 4.2 + vec2(1.7, -2.3));
+        float vein = abs(sin(uv.y * 12.0 + broad * 2.4));
+        float stratum = smoothstep(0.06, 0.42, vein);
+        float silkGrain = (grain(uv * 28.0) - 0.5) * 0.028;
 
-        // Subtle vertical grounding: slightly warmer/anchored near course & ground bases,
-        // sun-kissed creamy alabaster lift toward upper cornices and higher ziggurat tiers.
+        // Clean Monument Valley / Ref-02..04 dressed ashlar masonry with ultra-crisp subtle block courses
+        // (replaces noisy protruding brick geometry while keeping monumental stone richness!)
+        float topSun = smoothstep(0.42, 0.96, gardenWorldNormal.y);
+        float sideFace = 1.0 - abs(gardenWorldNormal.y);
+        float courseY = fract(max(0.0, p.y - 0.04) / 0.3133);
+        float courseRow = floor(max(0.0, p.y - 0.04) / 0.3133);
+        float horizCoord = abs(gardenWorldNormal.x) > 0.5 ? p.z : p.x;
+        float brickU = fract((horizCoord + mod(courseRow, 2.0) * 0.33) / 0.66);
+        float hJoint = 1.0 - smoothstep(0.0, 0.042, min(courseY, 1.0 - courseY));
+        float vJoint = 1.0 - smoothstep(0.0, 0.026, min(brickU, 1.0 - brickU));
+        float ashlarJoint = clamp(max(hJoint, vJoint * 0.65), 0.0, 1.0) * sideFace * 0.068;
+        float blockTint = (grainHash(vec2(floor((horizCoord + mod(courseRow, 2.0) * 0.33) / 0.66), courseRow + grainSeed * 0.01)) - 0.5) * 0.042 * sideFace;
+
         float tierPhase = fract(max(0.0, p.y - 0.52) / 0.94);
-        float courseGround = mix(0.93, 1.03, smoothstep(0.0, 0.36, tierPhase));
-        float heightLift = mix(0.94, 1.05, clamp(p.y * 0.16, 0.0, 1.0));
-        float cavityWarm = (1.0 - smoothstep(0.0, 0.32, tierPhase)) * 0.055;
+        float courseGround = mix(0.955, 1.024, smoothstep(0.0, 0.34, tierPhase));
+        float heightLift = mix(0.958, 1.050, clamp(p.y * 0.14, 0.0, 1.0));
+        float cavityWarm = (1.0 - smoothstep(0.0, 0.28, tierPhase)) * 0.036;
 
-        float tone = (.79 + .14*stratum + .13*warp + .15*fineGrain - .05*pores) * courseGround * heightLift;
+        float tone = (0.935 + 0.042 * broad + 0.024 * stratum + 0.022 * (softVar - 0.5) + silkGrain + blockTint - ashlarJoint) * courseGround * heightLift;
+        tone += topSun * 0.062;
+        // Masonry tag on solid wall vertices. Filter the joints when zooming out.
+        if (gardenSurface.z > 1.5 && sideFace > .9) {
+          vec2 cell = vec2(horizCoord * 6.0, p.y * 13.0);
+          cell.x += .5 * mod(floor(cell.y), 2.);
+          vec2 aa = max(fwidth(cell) * .5, vec2(.001));
+          vec2 joint = smoothstep(vec2(.472, .451) - aa, vec2(.472, .451) + aa, abs(fract(cell) - .5));
+          float mortar = max(joint.x, joint.y) * (1. - smoothstep(.3, 1., max(aa.x, aa.y)));
+          tone *= (.89 + .22 * grainHash(floor(cell))) * (1. - .32 * mortar);
+        }
         diffuseColor.rgb *= tone;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.04, 0.95, 0.86), cavityWarm + (1.0 - stratum) * 0.08);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 0.98, 0.92), cavityWarm + (1.0 - stratum) * 0.038);
 
         // Warm reflected cloud sky-bounce fill on downward-facing floating stone under-keels
-        stoneUnderBounce = smoothstep(-0.15, -0.82, gardenWorldNormal.y);
-        vec3 underTint = mix(vec3(1.0), uSkyBounce * 1.04, 0.72);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * underTint, stoneUnderBounce * 0.56);
+        stoneUnderBounce = smoothstep(-0.12, -0.80, gardenWorldNormal.y);
+        vec3 underTint = mix(vec3(1.0), uSkyBounce * 1.06, 0.72);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * underTint, stoneUnderBounce * 0.58);
 
-        stoneRough = clamp(0.76 + 0.14 * (1.0 - stratum) + 0.06 * pores, 0.72, 0.92);
+        stoneRough = clamp(0.70 + 0.09 * (1.0 - stratum) - 0.05 * topSun + ashlarJoint * 1.2, 0.62, 0.85);
 
         // Submerged basin stone & channel walls: wet darkened sheen + animated sunlit caustic web
         if (gardenSurface.y > 0.5) {
@@ -184,9 +173,9 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
           float caustNet = clamp(cWeb * 0.85 + cSoft * 0.32, 0.0, 1.2);
           float upFacing = 0.55 + 0.45 * max(0.0, gardenWorldNormal.y);
           submergedCaustics = caustNet * upFacing * wetFactor;
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.75, 0.85, 0.90), wetFactor);
-          diffuseColor.rgb += uCausticTint * submergedCaustics * uCausticStrength * 0.42;
-          stoneRough = mix(stoneRough, 0.42, wetFactor);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.76, 0.88, 0.92), wetFactor);
+          diffuseColor.rgb += uCausticTint * submergedCaustics * uCausticStrength * 0.46;
+          stoneRough = mix(stoneRough, 0.38, wetFactor);
         }
       } else if (finish < 2.5) {
         float t = seasonTime;
@@ -312,37 +301,47 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
           diffuseColor.rgb += vec3(0.95, 0.98, 0.92) * min(0.65, waterGlint * 0.55);
         }
       } else if (finish < 3.5) {
-        // Lively sunlit olive-emerald foliage & hanging vines with leaf-vein & warm sunlit tip variation
-        float bladeH = clamp(gardenSurface.y * 3.6, 0.0, 1.0);
-        float leafVar = grain(p.xz * 7.5 + vec2(p.y * 2.2, grainSeed * 0.02));
-        float vein = 0.92 + 0.14 * sin((p.x - p.z) * 42.0 + leafVar * 4.0);
-        vec3 rootTint = diffuseColor.rgb * (0.54 + 0.62 * bladeH);
-        vec3 sunTip = diffuseColor.rgb * vec3(1.26, 1.32, 0.78);
-        diffuseColor.rgb = mix(rootTint, sunTip, smoothstep(0.35, 1.0, bladeH) * (0.35 + 0.35 * leafVar)) * vein;
+        if (gardenSurface.z > 0.5) {
+          // Plush velvety 3D emerald moss cushions & overhanging fern tufts
+          float tuft = grain(p.xz * 13.5 + vec2(p.y * 7.5, grainSeed * 0.03));
+          float topMoss = smoothstep(-0.12, 0.86, gardenWorldNormal.y);
+          vec3 deepMoss = diffuseColor.rgb * vec3(0.62, 0.74, 0.60);
+          vec3 sunlitMoss = diffuseColor.rgb * vec3(1.16, 1.24, 0.76);
+          diffuseColor.rgb = mix(deepMoss, sunlitMoss, clamp(topMoss * 0.78 + tuft * 0.28, 0.0, 1.0));
+        } else {
+          // Lively sunlit olive-emerald foliage & hanging vines with leaf-vein & warm sunlit tip variation
+          float bladeH = clamp(gardenSurface.y * 3.6, 0.0, 1.0);
+          float leafVar = grain(p.xz * 7.5 + vec2(p.y * 2.2, grainSeed * 0.02));
+          float vein = 0.92 + 0.14 * sin((p.x - p.z) * 42.0 + leafVar * 4.0);
+          vec3 rootTint = diffuseColor.rgb * (0.58 + 0.58 * bladeH);
+          vec3 sunTip = diffuseColor.rgb * vec3(1.24, 1.30, 0.78);
+          diffuseColor.rgb = mix(rootTint, sunTip, smoothstep(0.35, 1.0, bladeH) * (0.35 + 0.35 * leafVar)) * vein;
+        }
       } else if (finish < 4.5) {
         float knots=grain(p.xz*4.+p.y);
         diffuseColor.rgb *= .87+.16*sin(165.*(p.x+p.z)+knots*8.)+.16*knots;
       } else if (finish < 5.5) {
         if (gardenSurface.y > 0.5) {
-          // Warm glowing interior window / shrine portal / lantern with living candlelight shimmer
+          // Selective warm glowing honey-gold interior window / shrine portal / lantern
+          // (#ffd978 warm honey core -> #dc8428 rich amber edge, never blown-out harsh white)
           float phase = gardenSurface.z * 6.283185;
-          float shimmer = 0.97 + 0.03 * sin(seasonTime * 2.1 + phase + 0.32 * sin(seasonTime * 4.1 + phase * 1.7));
+          float shimmer = 0.975 + 0.025 * sin(seasonTime * 2.1 + phase + 0.32 * sin(seasonTime * 4.1 + phase * 1.7));
           float vignette = clamp(max(abs(gardenFlow.x), abs(gardenFlow.y)), 0.0, 1.0);
-          float warmVar = grain(vec2((p.x + p.z) * 9.5, p.y * 9.5) + vec2(0.0, seasonTime * 0.14));
-          vec3 coreGold = vec3(1.0, 0.624, 0.162);
-          vec3 frameAmber = vec3(0.694, 0.188, 0.018);
-          vec3 litCol = mix(coreGold, frameAmber, smoothstep(0.24, 0.96, vignette) * 0.72 + (1.0 - warmVar) * 0.18);
+          float warmVar = grain(vec2((p.x + p.z) * 8.5, p.y * 8.5) + vec2(0.0, seasonTime * 0.12));
+          vec3 coreGold = vec3(1.0, 0.70, 0.21);
+          vec3 frameAmber = vec3(0.73, 0.24, 0.028);
+          vec3 litCol = mix(coreGold, frameAmber, smoothstep(0.22, 0.96, vignette) * 0.74 + (1.0 - warmVar) * 0.16);
           litCol *= shimmer;
           diffuseColor.rgb = litCol;
           windowGlow = litCol;
           windowEmissive = 1.0;
         } else {
-          // Burnished Mesopotamian gilded bronze with hammered micro-patina
-          float hammer = grain(vec2(p.x * 18.0 + p.z * 14.0, p.y * 22.0) + grainSeed * 0.03);
-          bronzePatina = smoothstep(0.55, 0.92, grain(p.xz * 9.0 + p.y * 6.0));
-          vec3 goldHighlight = diffuseColor.rgb * vec3(1.18, 1.07, 0.84);
-          vec3 agedCrevice = diffuseColor.rgb * vec3(0.76, 0.72, 0.62);
-          diffuseColor.rgb = mix(goldHighlight, agedCrevice, bronzePatina * 0.42) * (0.92 + 0.16 * hammer);
+          // Burnished Mesopotamian brushed antique gold / bronze with satin metallic sheen
+          float brush = grain(vec2(p.x * 16.0 + p.z * 12.0, p.y * 20.0) + grainSeed * 0.03);
+          bronzePatina = smoothstep(0.58, 0.94, grain(p.xz * 8.0 + p.y * 5.0));
+          vec3 goldHighlight = diffuseColor.rgb * vec3(1.20, 1.09, 0.84);
+          vec3 agedCrevice = diffuseColor.rgb * vec3(0.80, 0.74, 0.62);
+          diffuseColor.rgb = mix(goldHighlight, agedCrevice, bronzePatina * 0.34) * (0.94 + 0.12 * brush);
         }
       } else if (finish < 6.5) {
         // Deep jewel-like Ishtar-gate glazed ceramic tiles with crisp tile micro-joints
@@ -361,18 +360,22 @@ export function terraceMaterial(time, seed, isDark = false, timeOfDay = 'noon') 
       #include <roughnessmap_fragment>
       if (finish < .5) roughnessFactor = stoneRough;
       if (finish > .5 && finish < 2.5) roughnessFactor = mix(finish > 1.5 ? 0.34 : 0.20, 0.62, waterFoam);
-      if (finish > 2.5 && finish < 3.5) roughnessFactor = 0.60;
+      if (finish > 2.5 && finish < 3.5) roughnessFactor = gardenSurface.z > 0.5 ? 0.88 : 0.60;
       if (finish > 3.5 && finish < 4.5) roughnessFactor = 0.66;
-      if (finish > 4.5 && finish < 5.5) roughnessFactor = windowEmissive > 0.5 ? 0.20 : mix(0.24, 0.40, bronzePatina);
-      if (finish > 5.5 && finish < 6.5) roughnessFactor = 0.16;
+      if (finish > 4.5 && finish < 5.5) roughnessFactor = windowEmissive > 0.5 ? 0.20 : mix(0.22, 0.36, bronzePatina);
+      if (finish > 5.5 && finish < 6.5) roughnessFactor = 0.14;
       if (finish > 6.5) roughnessFactor = 0.88;
     `).replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
-      if (finish > 4.5 && finish < 5.5) metalnessFactor = windowEmissive > 0.5 ? 0.0 : 0.78;
-      if (finish > 5.5 && finish < 6.5) metalnessFactor = 0.14;
+      if (finish > 4.5 && finish < 5.5) metalnessFactor = windowEmissive > 0.5 ? 0.0 : 0.82;
+      if (finish > 5.5 && finish < 6.5) metalnessFactor = 0.16;
     `).replace('#include <opaque_fragment>', `
       if (finish < .5 && stoneUnderBounce > 0.001) {
         outgoingLight += diffuseColor.rgb * uSkyBounce * stoneUnderBounce * uUnderBounceWeight;
+      }
+      if (finish < .5 && uDark > 0.5) {
+        // Gentle gallery rim-fill on dark stone themes (Obsidian Luxe / Eco-Organic) so vertical shadows stay sculptural, never crushed black
+        outgoingLight += diffuseColor.rgb * (0.075 + 0.055 * smoothstep(0.2, 0.9, gardenWorldNormal.y));
       }
       if (submergedCaustics > 0.001) {
         outgoingLight += uCausticTint * submergedCaustics * uCausticStrength * 0.48;

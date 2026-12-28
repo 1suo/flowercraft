@@ -1,7 +1,8 @@
 import { clamp01, DeterministicRng } from '../flower/determinism.js';
 import { getBlockDef, MAX_ELEVATION } from './blocks.js';
+import { CASTLE_HEIGHT_PRESETS, VALID_CASTLE_ARCHETYPES, getLocationDef } from './locations.js';
 import { generateSteppedElevationGrid } from './noise.js';
-import { generate3DWfcStructure, sync3DVoxelsWithTiles } from './wfc3d.js';
+import { generate3DWfcStructure, isStairModule, sync3DVoxelsWithTiles } from './wfc3d.js';
 
 export const WORLD_GRID_SIZE = 7;
 
@@ -101,7 +102,7 @@ function collapseChannels(world, route, rng) {
 export const INITIAL_UNLOCKED_RADIUS = 1;
 export const INITIAL_UNLOCKED_COUNT = (INITIAL_UNLOCKED_RADIUS * 2 + 1) ** 2;
 
-export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS, parcels, minimumGroves = 0, noiseScale = 0.5 } = {}) {
+export function generateModularWorld({ seed = 2026, vertical = false, size = WORLD_GRID_SIZE, initialUnlockedRadius = INITIAL_UNLOCKED_RADIUS, parcels, minimumGroves = 0, noiseScale = 0.5, noiseStrength, floatingAiriness, locationId, archetype, heightPreset } = {}) {
   const rng = new DeterministicRng(seed);
   if (size !== WORLD_GRID_SIZE || (initialUnlockedRadius !== 1 && initialUnlockedRadius !== 2)) {
     throw new RangeError('The sanctuary requires a 3 by 3 or 5 by 5 court in a 7 by 7 world.');
@@ -118,7 +119,8 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     const elevation = unlocked ? Math.min(3, end - start - ring) : relief[z][x];
     return { index, x, z, elevation, unlocked, blockType: 'plaza', facing: 2 };
   });
-  const world = { version: 'edenica-world-1', seed, size, tiles, vertical };
+  const world = { version: 'edenica-world-1', seed, size, tiles, vertical, ...(locationId ? { locationId } : {}) };
+  if (archetype && archetype !== 'auto' && VALID_CASTLE_ARCHETYPES.includes(archetype)) world.castleForm = archetype;
   const mirror = rng.chance(0.5);
   const at = (u, v) => tiles[(mirror ? u : v) * size + (mirror ? v : u)];
   const set = (u, v, block, facing = 2) => {
@@ -132,8 +134,26 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
   // multiple real blocks (groves, canals, aqueduct bridges, shrines) can occupy
   // different `y` layers in the same `(x, z)` column with open air between them.
   if (vertical || parcels) {
-    const levels = parcels ? new DeterministicRng(`relief:${seed}`).int(4, MAX_ELEVATION + 1) : MAX_ELEVATION + 1;
-    const wfc3d = generate3DWfcStructure({ seed, size, start, end, parcels, plannedHeights: relief, levels, noiseScale });
+    const locProfile = locationId ? getLocationDef(locationId).wfcProfile : null;
+    const heightDef = heightPreset ? CASTLE_HEIGHT_PRESETS.find((h) => h.id === heightPreset) : null;
+    const explicitRange = heightDef?.range || null;
+    const minL = explicitRange?.[0] ?? locProfile?.levelRange?.[0] ?? 4;
+    const maxL = Math.min(MAX_ELEVATION + 1, explicitRange?.[1] ?? locProfile?.levelRange?.[1] ?? (MAX_ELEVATION + 1));
+    const reliefKey = explicitRange
+      ? `relief:${seed}:${locationId || 'std'}:${heightPreset}`
+      : locationId
+        ? `relief:${seed}:${locationId}`
+        : `relief:${seed}`;
+    const levels = parcels
+      ? new DeterministicRng(reliefKey).int(minL, maxL)
+      : maxL;
+    const wfc3d = generate3DWfcStructure({
+      seed, size, start, end, parcels, plannedHeights: relief, levels, noiseScale,
+      ...(Number.isFinite(noiseStrength) ? { noiseStrength } : {}),
+      ...(Number.isFinite(floatingAiriness) ? { floatingAiriness } : {}),
+      ...(locationId ? { locationId } : {}),
+      ...(archetype && archetype !== 'auto' ? { archetype } : {}),
+    });
     if (parcels) {
       // Keep the legacy framing flag as output only. Ownership changes never reroll the height.
       world.vertical = levels > 4;
@@ -156,10 +176,11 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       list.sort((a, b) => a.y - b.y);
       const low = list[0];
       const baseTile = tiles[low.z * size + low.x];
+      const lowIsStair = isStairModule(low.module);
       baseTile.unlocked = true;
       baseTile.elevation = low.y;
-      baseTile.blockType = low.module === 'stair' ? 'stair' : 'plaza';
-      baseTile.facing = low.module === 'stair' ? low.facing : 2;
+      baseTile.blockType = lowIsStair ? 'stair' : 'plaza';
+      baseTile.facing = lowIsStair ? low.facing : 2;
       baseTile.conn6 = low.conn6;
       baseTile.cap6 = low.cap6;
       baseTile.voxelKind = low.module;
@@ -167,14 +188,15 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       baseTile.hasCeilingAbove = list.length > 1;
       for (let k = 1; k < list.length; k++) {
         const up = list[k];
+        const upIsStair = isStairModule(up.module);
         tiles.push({
           index: tiles.length,
           x: up.x,
           z: up.z,
           elevation: up.y,
           unlocked: true,
-          blockType: up.module === 'stair' ? 'stair' : 'plaza',
-          facing: up.module === 'stair' ? up.facing : 2,
+          blockType: upIsStair ? 'stair' : 'plaza',
+          facing: upIsStair ? up.facing : 2,
           conn6: up.conn6,
           cap6: up.cap6,
           voxelKind: up.module,
@@ -192,16 +214,32 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       colMap.get(k).push(t);
     }
 
-    // Identify protected uphill & downhill landing tiles of every 3D staircase BEFORE
-    // placing water, groves, or pavilions so NOTHING can ever block a stair entry or exit!
+    // Identify protected uphill & downhill landing tiles of every 3D staircase (straight, inner-corner,
+    // and outer-corner!) BEFORE placing water, groves, or pavilions so NOTHING blocks a stair entry or exit!
     const stairLandingIndices = new Set();
+    const protectLanding = (lx2, lz2, targetElev) => {
+      if (!inBounds(lx2, lz2, size)) return;
+      const t = (colMap.get(lz2 * size + lx2) || []).find((cand) => cand.elevation === targetElev);
+      if (t) stairLandingIndices.add(t.index);
+    };
     for (const st of unlocked3D) {
       if (st.blockType !== 'stair') continue;
-      const d = CARDINAL_DIRS[st.facing & 3];
-      const upT = (colMap.get((st.z + d.dz) * size + (st.x + d.dx)) || []).find((t) => t.elevation === st.elevation);
-      const downT = (colMap.get((st.z - d.dz) * size + (st.x - d.dx)) || []).find((t) => t.elevation === st.elevation - 1);
-      if (upT) stairLandingIndices.add(upT.index);
-      if (downT) stairLandingIndices.add(downT.index);
+      const d0 = CARDINAL_DIRS[st.facing & 3];
+      const d1 = CARDINAL_DIRS[(st.facing + 1) & 3];
+      if (st.voxelKind === 'stair_inner') {
+        protectLanding(st.x + d0.dx, st.z + d0.dz, st.elevation);
+        protectLanding(st.x + d1.dx, st.z + d1.dz, st.elevation);
+        protectLanding(st.x - d0.dx, st.z - d0.dz, st.elevation - 1);
+        protectLanding(st.x - d1.dx, st.z - d1.dz, st.elevation - 1);
+        protectLanding(st.x - d0.dx - d1.dx, st.z - d0.dz - d1.dz, st.elevation - 1);
+      } else if (st.voxelKind === 'stair_outer') {
+        protectLanding(st.x + d0.dx + d1.dx, st.z + d0.dz + d1.dz, st.elevation);
+        protectLanding(st.x - d0.dx, st.z - d0.dz, st.elevation - 1);
+        protectLanding(st.x - d1.dx, st.z - d1.dz, st.elevation - 1);
+      } else {
+        protectLanding(st.x + d0.dx, st.z + d0.dz, st.elevation);
+        protectLanding(st.x - d0.dx, st.z - d0.dz, st.elevation - 1);
+      }
     }
 
     // 1. Select the WFC-converged summit as the Shrine.
@@ -317,6 +355,47 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
     }
 
     findWaterPath([summit], new Set([summit.index]));
+    // If stairs near a narrow spire/ziggurat blocked every downhill neighbor of summit,
+    // allow a single unobstructed adjacent tile as the primary cascade spillway so no castle is ever dry.
+    if (!bestPath || bestPath.length < 2) {
+      const rawStep = (cur) => {
+        const out = [];
+        for (const d of CARDINAL_DIRS) {
+          const nx = cur.x + d.dx;
+          const nz = cur.z + d.dz;
+          if (!inBounds(nx, nz, size)) continue;
+          let highestAtOrBelow = null;
+          for (const nb of colMap.get(nz * size + nx) || []) {
+            if (nb.elevation <= cur.elevation && (!highestAtOrBelow || nb.elevation > highestAtOrBelow.elevation)) {
+              highestAtOrBelow = nb;
+            }
+          }
+          if (highestAtOrBelow && highestAtOrBelow.voxelKind !== 'buttress' && highestAtOrBelow.blockType !== 'stair') {
+            out.push({ tile: highestAtOrBelow, dir: d.dir });
+          }
+        }
+        return out;
+      };
+      const q = [[summit]];
+      const visited = new Set([summit.index]);
+      let fallback = null;
+      while (q.length) {
+        const path = q.shift();
+        const cur = path[path.length - 1];
+        if (cur.elevation === 0 && path.length >= 2) { fallback = path; break; }
+        if (path.length >= maxRoute) continue;
+        for (const { tile } of rawStep(cur)) {
+          if (visited.has(tile.index)) continue;
+          visited.add(tile.index);
+          const nextPath = [...path, tile];
+          if (!fallback || nextPath.length > fallback.length) fallback = nextPath;
+          q.push(nextPath);
+        }
+      }
+      if (fallback && fallback.length >= 2) {
+        bestPath = fallback;
+      }
+    }
     const route3D = bestPath || [summit];
 
     // Grow scenic descending/level water branches from the main route up to 6-8 total water tiles,
@@ -334,8 +413,11 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       }
     });
 
+    const activeArch = wfc3d.archetype || archetype || null;
     if (!compact) {
-      const scaledTarget = Math.max(6, Math.min(14, Math.round(unlocked3D.length * 0.17) + rng.int(0, 2)));
+      const archWaterMul = activeArch === 'hanging_oasis' ? 1.25 : activeArch === 'cloud_spires' ? 0.80 : 1.0;
+      const waterScale = (locProfile?.waterScale ?? 1.0) * archWaterMul;
+      const scaledTarget = Math.max(6, Math.min(16, Math.round(unlocked3D.length * 0.17 * waterScale) + rng.int(0, 2)));
       const targetWet = Math.min(wetLimit, scaledTarget);
       while (wetList.length < targetWet) {
         let bestCand = null;
@@ -387,11 +469,43 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       return (b.irrigation + rng.next() * 0.06) - (a.irrigation + rng.next() * 0.06);
     });
     const irrigatedPlazas = plazas.filter((t) => t.irrigation >= 0.45);
+    const archGroveBonus = activeArch === 'hanging_oasis' ? 2 : activeArch === 'cloister' ? 1 : 0;
+    const groveBonus = (locProfile?.groveBonus ?? 0) + archGroveBonus;
     const desiredGroves = compact
-      ? Math.min(plazas.length, 3)
-      : Math.min(parcels ? plazas.length : plazas.length - 1, Math.max(Math.min(plazas.length, 5), Math.min(irrigatedPlazas.length + 1, rng.int(7, 9))));
+      ? Math.min(plazas.length, 3 + (groveBonus > 0 ? 1 : 0))
+      : Math.min(parcels ? plazas.length : plazas.length - 1, Math.max(Math.min(plazas.length, 5 + groveBonus), Math.min(irrigatedPlazas.length + 1 + groveBonus, rng.int(7, 9) + groveBonus)));
+    // For Cloister & Amphitheater, prefer putting lush groves in the open low inner court / front arena first!
+    if (activeArch === 'cloister' || activeArch === 'solar_amphitheater') {
+      plazas.sort((a, b) => {
+        const aIrr = a.irrigation >= 0.45 ? 1 : 0;
+        const bIrr = b.irrigation >= 0.45 ? 1 : 0;
+        if (bIrr !== aIrr) return bIrr - aIrr;
+        const aLowCourt = a.elevation <= 1 ? 1 : 0;
+        const bLowCourt = b.elevation <= 1 ? 1 : 0;
+        if (bLowCourt !== aLowCourt) return bLowCourt - aLowCourt;
+        return (b.irrigation + rng.next() * 0.06) - (a.irrigation + rng.next() * 0.06);
+      });
+    }
     const pickedGroves = plazas.slice(0, Math.max(minimumGroves, desiredGroves));
     for (const g of pickedGroves) g.blockType = 'grove';
+
+    // Crown secondary spire / twin-peak summits with sculpted temple Pavilions so Twin Peaks & Cloud Spires
+    // finish with unmistakable twin/triple roofed tower crowns!
+    let placedPavilions = 0;
+    if (Array.isArray(wfc3d.secondaryPeaks) && wfc3d.secondaryPeaks.length > 0) {
+      for (const pk of wfc3d.secondaryPeaks) {
+        const pkTile = unlocked3D.find((t) => (
+          t.x === pk.x && t.z === pk.z
+          && t.blockType === 'plaza'
+          && !t.hasCeilingAbove
+          && !stairLandingIndices.has(t.index)
+        ));
+        if (pkTile) {
+          pkTile.blockType = 'pavilion';
+          placedPavilions++;
+        }
+      }
+    }
 
     // Optional pavilions on scenic open upper/mid overlooks (skip protected stair landings!).
     const rest = unlocked3D
@@ -403,11 +517,26 @@ export function generateModularWorld({ seed = 2026, vertical = false, size = WOR
       })
       .sort((a, b) => b.score - a.score)
       .map((x) => x.t);
-    if (rest.length > 1) {
+    if (rest.length > 1 && placedPavilions === 0) {
       rest[0].blockType = 'pavilion';
+      placedPavilions++;
       if (!compact && rest.length > 4) {
         const second = rest.find((t, idx) => idx > 0 && Math.abs(t.x - rest[0].x) + Math.abs(t.z - rest[0].z) >= 2);
-        if (second) second.blockType = 'pavilion';
+        if (second) {
+          second.blockType = 'pavilion';
+          placedPavilions++;
+        }
+      }
+      if (locProfile?.extraPavilions && !compact && rest.length > 6) {
+        const third = rest.find((t) => t.blockType === 'plaza' && t.elevation >= 2 && Math.abs(t.x - rest[0].x) + Math.abs(t.z - rest[0].z) >= 2);
+        if (third) third.blockType = 'pavilion';
+      }
+    }
+    if (locProfile?.extraPillars || activeArch === 'imperial_ziggurat' || activeArch === 'cloister') {
+      const pillarCands = rest.filter((t) => t.blockType === 'plaza');
+      if (pillarCands.length >= 2) {
+        pillarCands[0].blockType = 'pillar';
+        if (!compact && pillarCands.length >= 4) pillarCands[1].blockType = 'pillar';
       }
     }
 

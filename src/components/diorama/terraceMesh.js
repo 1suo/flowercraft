@@ -1,3 +1,4 @@
+import { BRICK_FORMS } from '../../world/locations.js';
 import { architecturalParts } from './architecturalParts.js';
 import * as THREE from 'three';
 import { DeterministicRng } from '../../flower/determinism.js';
@@ -485,6 +486,11 @@ export function collectLitWindows(world) {
 
 // One colored triangle buffer per parcel. Local +Z points out of the selected edge.
 export function terraceMesh(world, tile, palette, occupied, material, options = {}) {
+  const brick = BRICK_FORMS.includes((world.world ?? world).castleForm);
+  if (brick) palette = {
+    ...palette, stoneMain: 0xe59a6a, stoneCourse: 0xc37950, stoneCap: 0xf6e2c6,
+    trimFrieze: 0xe6b28a, pillarStone: 0xffefd7, recess: 0x533023, archStyle: 'eco_organic',
+  };
   const skipWater = Boolean(options?.skipWater);
   const { x, z, elevation, blockType: kind } = tile;
   const rng = new DeterministicRng(world.seed + ':' + tile.index);
@@ -503,6 +509,12 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   const cap = new THREE.Color(palette.stoneCap);
   const ivory = new THREE.Color(palette.pillarStone);
   const water = new THREE.Color(tile.waterFlow ? palette.water : palette.stoneCourse);
+  const bronzeCol = palette.bronze ? new THREE.Color(palette.bronze) : null;
+  const glazeCol = palette.glaze ? new THREE.Color(palette.glaze) : null;
+  const mossColor = new THREE.Color(palette.mossColor ?? palette.palmLeaf ?? 0x4d9242);
+  const mossTip = new THREE.Color(palette.mossTip ?? 0x86bf56);
+  const mossDensity = typeof palette.mossDensity === 'number' ? Math.max(0, Math.min(1.2, palette.mossDensity)) : 0.45;
+  const archStyle = palette.archStyle || world?.locationId || 'solar_lithic';
   const pool = kind === 'canal';
   const channel = kind === 'aqueduct' || kind === 'sluice';
   const { portTargets, portFlows, centerFlow } = computeTileFlows(world, tile);
@@ -532,6 +544,7 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     finish = 0;
   }
   const shade = (c, f) => c.clone().multiplyScalar(f);
+  const recessCol = palette.recess ? new THREE.Color(palette.recess) : shade(course, 0.56);
   const neighbors = CARDINAL_DIRS.map(d => neighbor(world,tile,d));
   const landings = neighbors.map((n,i) => hasBridge(world,n) && !n.waterConnections[(i+2)%4]);
   let dir = 2;
@@ -542,7 +555,7 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     const surfY = finish === 3
       ? (progress !== undefined ? progress : Math.max(0, y - top - 0.05))
       : (progress !== undefined ? progress : (finish === 0 ? wetStone : 0));
-    surface.push(finish, surfY, across);
+    surface.push(finish, surfY, brick && finish === 0 && c === stone ? 2 : across);
     flow.push(fx, fz);
   }
   function tri(a, b, c, tint) {
@@ -551,15 +564,16 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   function quad(a, b, c, d, tint) {
     tri(a, b, c, tint); tri(c, d, a, tint);
   }
-  const glowAmber = new THREE.Color(0xffd274);
-  const glowPortal = new THREE.Color(0xffdc85);
-  const glowHoney = new THREE.Color(0xffbd4a);
+  const glowAmber = new THREE.Color(0xffd978);
+  const glowPortal = new THREE.Color(0xffe08a);
+  const glowHoney = new THREE.Color(0xffc75c);
   // Warm emissive window / lantern / portal geometry using finish = 5 with surface.y = 1.0, surface.z = phase.
+  // Unlit bays (`phase === null`) render as warm carved shaded stone recesses instead of harsh black voids.
   function glowTri(a, b, c, phase = 0.5, tint = glowAmber) {
     const prev = finish;
     if (phase === null) {
       finish = 0;
-      tri(a, b, c, new THREE.Color(0x162431));
+      tri(a, b, c, recessCol);
       finish = prev;
       return;
     }
@@ -570,13 +584,34 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     finish = prev;
   }
   function glowQuad(a, b, c, d, phase = 0.5, tint = glowAmber) {
-    if (phase === null) return quad(a, b, c, d, new THREE.Color(0x162431));
+    if (phase === null) return quad(a, b, c, d, recessCol);
     const prev = finish;
     finish = 5;
     const pane = (v, s, t) => vertex([...v, 1, phase, s, t], tint);
     pane(a,-1,-1); pane(b,1,-1); pane(c,1,1);
     pane(c,1,1); pane(d,-1,1); pane(a,-1,-1);
     finish = prev;
+  }
+  const maxMossReach = half - 0.005;
+  const clampMossPt = (pt) => [
+    Math.max(-maxMossReach, Math.min(maxMossReach, pt[0])),
+    pt[1],
+    Math.max(-maxMossReach, Math.min(maxMossReach, pt[2])),
+  ];
+  function mossTri(a, b, c, tint) {
+    const prev = finish;
+    finish = 3;
+    const pa = clampMossPt(a);
+    const pb = clampMossPt(b);
+    const pc = clampMossPt(c);
+    vertex([pa[0], pa[1], pa[2], 0, 1], tint);
+    vertex([pb[0], pb[1], pb[2], 0, 1], tint);
+    vertex([pc[0], pc[1], pc[2], 0, 1], tint);
+    finish = prev;
+  }
+  function mossQuad(a, b, c, d, tint) {
+    mossTri(a, b, c, tint);
+    mossTri(c, d, a, tint);
   }
   function glowBox(u, y, v, w, h, d, phase = 0.5, tint = glowAmber, closeBottom = true) {
     const corners = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
@@ -640,26 +675,81 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     slab((uMin + uMax) * 0.5, y, z, len, h, depth, tint, bevel);
   }
   function column(u, v, y, h, radius) {
-    // Stepped chamfered base pedestal
+    if (archStyle === 'eco_organic') {
+      // Botanical weathered-limestone plinth + warm cedar-timber post + diagonal timber knee-caps + living moss wrap
+      const w = radius * 1.95;
+      slab(u, y, v, w * 1.48, 0.14 * h, w * 1.48, course, 0.005);
+      slab(u, y + 0.14 * h, v, w * 1.24, 0.05 * h, w * 1.24, cap, 0.004);
+      finish = 4;
+      slab(u, y + 0.18 * h, v, w * 0.92, 0.72 * h, w * 0.92, parts.wood, 0.004);
+      slab(u, y + 0.86 * h, v, w * 1.38, 0.08 * h, w * 1.38, parts.wood, 0.004);
+      finish = 5;
+      slab(u, y + 0.18 * h, v, w * 1.06, 0.04 * h, w * 1.06, parts.bronze, 0.002);
+      finish = 0;
+      slab(u, y + 0.94 * h, v, w * 1.48, 0.058 * h, w * 1.48, cap, 0.004);
+      // Climbing emerald moss tuft clinging to mid-shaft (strictly clamped within parcel)
+      parts.mossPillow(u, y + 0.44 * h, v, w * 1.18, 0.14 * h, w * 1.18, rng);
+      return;
+    }
+    if (archStyle === 'obsidian_luxe') {
+      // Monumental chamfered octagonal black-basalt shaft with double plinth & triple solid-gold imperial bands
+      slab(u, y, v, 3.25 * radius, 0.075 * h, 3.25 * radius, course, 0.005);
+      slab(u, y + 0.075 * h, v, 2.75 * radius, 0.055 * h, 2.75 * radius, cap, 0.004);
+      loft(u, v, [
+        [y + 0.125 * h, 1.18 * radius, 1, stone],
+        [y + 0.80 * h, 1.02 * radius, 1, stone],
+        [y + 0.88 * h, 1.38 * radius, 1, cap],
+        [y + 0.94 * h, 1.44 * radius, 1, cap],
+      ], 8);
+      finish = 5;
+      for (const fy of [0.16, 0.48, 0.79]) {
+        loft(u, v, [
+          [y + fy * h, 1.24 * radius, 1, parts.bronze],
+          [y + (fy + 0.045) * h, 1.24 * radius, 1, parts.bronze],
+        ], 8);
+      }
+      finish = 0;
+      slab(u, y + 0.94 * h, v, 3.15 * radius, 0.058 * h, 3.15 * radius, cap, 0.005);
+      return;
+    }
+    // solar_lithic (clean classical Doric alabaster) & golden_citadel (slender fluted sunset shaft)
     slab(u, y, v, 3.05 * radius, 0.055 * h, 3.05 * radius, course, 0.005);
-    // Fluted Babylonian shaft with carved lotus/echinus capital
-    const profile = [
-      [0.05, 1.34], [0.09, 1.18], [0.14, 1.02], [0.74, taper],
-      [0.80, 0.90], [0.86, 1.18], [0.91, 1.44], [0.94, 1.44],
-    ];
-    loft(u, v, profile.map(([f, r], i) => [y + f * h, r * radius, i === 2 || i === 3 ? 0.90 : 1,
-      i === 5 ? cap : ivory]), flutes * 2);
-    // Burnished bronze lower collar & upper astragal necking ring
-    finish = 5;
-    loft(u, v, [
-      [y + 0.105 * h, 1.16 * radius, 1, parts.bronze],
-      [y + 0.135 * h, 1.20 * radius, 1, parts.bronze],
-    ], 10);
-    loft(u, v, [
-      [y + 0.79 * h, (taper * 0.98 + 0.06) * radius, 1, parts.bronze],
-      [y + 0.835 * h, 1.14 * radius, 1, parts.bronze],
-    ], 10);
-    finish = 0;
+    const profile = archStyle === 'solar_lithic'
+      ? [
+        [0.05, 1.22], [0.10, 1.04], [0.15, 0.98], [0.78, taper * 0.94],
+        [0.84, 0.92], [0.90, 1.26], [0.94, 1.38],
+      ]
+      : [
+        [0.05, 1.34], [0.09, 1.18], [0.14, 1.02], [0.74, taper],
+        [0.80, 0.90], [0.86, 1.18], [0.91, 1.44], [0.94, 1.44],
+      ];
+    loft(u, v, profile.map(([f, r], i) => [y + f * h, r * radius, i === 2 || i === 3 ? 0.92 : 1,
+      i === 5 ? cap : ivory]), archStyle === 'solar_lithic' ? 16 : flutes * 2);
+    // Clean lapis necking ring on Solar Lithic; double bronze astragals on Golden Citadel
+    if (archStyle === 'solar_lithic') {
+      finish = 6;
+      loft(u, v, [
+        [y + 0.81 * h, 1.04 * radius, 1, parts.glaze],
+        [y + 0.85 * h, 1.08 * radius, 1, parts.glaze],
+      ], 12);
+      finish = 5;
+      loft(u, v, [
+        [y + 0.11 * h, 1.10 * radius, 1, parts.bronze],
+        [y + 0.135 * h, 1.12 * radius, 1, parts.bronze],
+      ], 12);
+      finish = 0;
+    } else {
+      finish = 5;
+      loft(u, v, [
+        [y + 0.105 * h, 1.16 * radius, 1, parts.bronze],
+        [y + 0.135 * h, 1.20 * radius, 1, parts.bronze],
+      ], 10);
+      loft(u, v, [
+        [y + 0.79 * h, (taper * 0.98 + 0.06) * radius, 1, parts.bronze],
+        [y + 0.835 * h, 1.14 * radius, 1, parts.bronze],
+      ], 10);
+      finish = 0;
+    }
     // Alternating glazed petals wrap the flared capitals of the sanctuary.
     if (kind === 'shrine') {
       finish = 6;
@@ -673,7 +763,6 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
       finish = 0;
     }
-    // Beveled stone abacus slab meeting arch/lintel cleanly
     slab(u, y + 0.94 * h, v, 3.0 * radius, 0.058 * h, 3.0 * radius, cap, 0.005);
   }
   function palm(u, v, h) {
@@ -821,13 +910,23 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   }
 
   const parts = architecturalParts(world.seed, {
-    quad, tri, slab, glowTri, glowQuad, glowBox,
+    quad, tri, slab, glowTri, glowQuad, glowBox, mossTri, mossQuad,
     finish: value => { finish = value; },
     ivory, trim, stone, course, cap,
     leaf: new THREE.Color(palette.palmLeaf),
+    bronze: bronzeCol,
+    glaze: glazeCol,
+    recess: recessCol,
+    mossColor,
+    mossTip,
+    archStyle,
   });
 
-  // One dressed collar above four uninterrupted stone faces.
+  // Sculpted floating bedrock under-keel adapted per location `archStyle`:
+  // - `golden_citadel`: deep dramatic inverted-pyramid cloud-castle spire with gold tip
+  // - `obsidian_luxe`: sharp faceted obsidian crystal-ziggurat keel ringed with solid antique gold
+  // - `eco_organic`: terraced mossy bedrock strata with hanging emerald moss drapes
+  // - `solar_lithic`: clean monumental stepped travertine plinth tapering into clouds
   function buildFloatingUnderKeel(connMask) {
     const prevDir = dir;
     dir = 2;
@@ -838,24 +937,84 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     const distNorm = Math.min(1, Math.hypot(x - centerCoord, z - centerCoord) / maxDist);
     const hSeed = wallFaceHash(world.seed || 0, x, 99, z, 0);
     const jitter = (hSeed % 1000) / 1000;
-    const towerBonus = (kind === 'shrine' || elevation >= 3) ? 0.14 : (elevation >= 2 ? 0.07 : 0);
-    const coreWeight = Math.min(1, (connCount / 4) * 0.48 + (1 - distNorm) * 0.28 + Math.min(1, elevation / 5) * 0.24 + towerBonus);
+    const towerBonus = (kind === 'shrine' || elevation >= 3) ? 0.16 : (elevation >= 2 ? 0.08 : 0);
+    const coreWeight = Math.min(1, (connCount / 4) * 0.50 + (1 - distNorm) * 0.28 + Math.min(1, elevation / 5) * 0.22 + towerBonus);
 
-    const keelDepth = Math.min(1.42, 0.56 + coreWeight * 0.72 + jitter * 0.14);
+    const depthScale = archStyle === 'golden_citadel' ? 1.18 : archStyle === 'solar_lithic' ? 0.86 : 1.0;
+    const keelDepth = Math.min(1.68, (0.62 + coreWeight * 0.74 + jitter * 0.12) * depthScale);
 
-    // Match adjoining collars at the shared boundary.
+    // Upper dressed collar bridging seamlessly with adjoining foundation tiles
     const c0H = 0.095;
     const eN0 = (connMask & 1) ? half : wall + 0.022;
     const eE0 = (connMask & 2) ? half : wall + 0.022;
     const eS0 = (connMask & 4) ? half : wall + 0.022;
     const eW0 = (connMask & 8) ? half : wall + 0.022;
-    slab((eE0 - eW0) * 0.5, -c0H, (eS0 - eN0) * 0.5, eE0 + eW0, c0H, eS0 + eN0, shade(course, 0.84), 0.004, true);
+    slab((eE0 - eW0) * 0.5, -c0H, (eS0 - eN0) * 0.5, eE0 + eW0, c0H, eS0 + eN0, shade(course, 0.90), 0.004, true);
 
+    if (archStyle === 'obsidian_luxe') {
+      // Sharp faceted basalt ziggurat keel ringed with two gleaming gold collars
+      const rOuter = wall + 0.01;
+      const rMid = wall * 0.76;
+      const rLow = wall * 0.44;
+      const y1 = -(c0H + 0.14);
+      const y2 = -(c0H + 0.36);
+      finish = 5;
+      slab(0, -c0H - 0.024, 0, rOuter * 1.98, 0.024, rOuter * 1.98, parts.bronze, 0.002, true);
+      finish = 0;
+      slab(0, y1, 0, rOuter * 1.82, 0.12, rOuter * 1.82, stone, 0.004, true);
+      finish = 5;
+      slab(0, y1 - 0.024, 0, rMid * 2.02, 0.024, rMid * 2.02, parts.bronze, 0.002, true);
+      finish = 0;
+      slab(0, y2, 0, rMid * 1.90, 0.19, rMid * 1.90, course, 0.004, true);
+      const ringLow = [[-rLow, -rLow], [rLow, -rLow], [rLow, rLow], [-rLow, rLow]].map(([u, v]) => [u, y2, v]);
+      const tip = [0, -keelDepth, 0];
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        tri(ringLow[i], ringLow[j], tip, shade(course, i % 2 ? 0.85 : 0.74));
+      }
+      dir = prevDir;
+      return;
+    }
+
+    if (archStyle === 'eco_organic') {
+      // Natural tiered mossy limestone rock strata tapering down with trailing emerald root drapes
+      const strata = 3;
+      let yCur = -c0H;
+      let rCur = wall;
+      for (let s = 0; s < strata; s++) {
+        const sh = (keelDepth - c0H) * (s === 0 ? 0.24 : s === 1 ? 0.28 : 0.22);
+        rCur *= s === 0 ? 0.88 : 0.76;
+        yCur -= sh;
+        slab(0, yCur, 0, rCur * 2, sh, rCur * 2, shade(s % 2 ? course : stone, 0.90 - s * 0.08), 0.006, true);
+      }
+      const rTip = rCur * 0.88;
+      const ringLow = [[-rTip, -rTip], [rTip, -rTip], [rTip, rTip], [-rTip, rTip]].map(([u, v]) => [u, yCur, v]);
+      const tip = [0, -keelDepth, 0];
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        tri(ringLow[i], ringLow[j], tip, shade(course, 0.76));
+      }
+      dir = prevDir;
+      return;
+    }
+
+    // solar_lithic & golden_citadel: stepped bevelled shoulder + crisp inverted pyramid faces
+    const c1H = archStyle === 'solar_lithic' ? 0.15 : 0.105;
+    const rOuter = wall + 0.01;
+    const rMid = wall * (archStyle === 'solar_lithic' ? 0.82 : 0.88);
+    const ringTop = [[-rOuter, -rOuter], [rOuter, -rOuter], [rOuter, rOuter], [-rOuter, rOuter]].map(([u, v]) => [u, -c0H, v]);
+    const ringMid = [[-rMid, -rMid], [rMid, -rMid], [rMid, rMid], [-rMid, rMid]].map(([u, v]) => [u, -(c0H + c1H), v]);
     const tip = [0, -keelDepth, 0];
-    const r = wall;
-    const ring = [[-r,-r],[r,-r],[r,r],[-r,r]].map(([u,v]) => [u,-c0H,v]);
     for (let i = 0; i < 4; i++) {
-      tri(ring[i], ring[(i+1)%4], tip, shade(course, 0.88));
+      const j = (i + 1) % 4;
+      quad(ringTop[i], ringTop[j], ringMid[j], ringMid[i], shade(stone, 0.86));
+      tri(ringMid[i], ringMid[j], tip, shade(course, i % 2 ? 0.88 : 0.82));
+    }
+    if (archStyle === 'golden_citadel') {
+      // Subtle burnished gold keystone crystal cap on the tip of the cloud-castle spire
+      finish = 5;
+      slab(0, -keelDepth - 0.03, 0, 0.075, 0.06, 0.075, parts.bronze, 0.002, true);
+      finish = 0;
     }
     dir = prevDir;
   }
@@ -870,6 +1029,54 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     const maxDrop = Math.min(0.86, Math.max(0.24, dropAvail * (0.42 + 0.34 * strength)));
     const offset = vineRng.next() < 0.5 ? -0.36 : 0.36;
     parts.hangingVines(offset - 0.15, offset + 0.15, topY, 0.62, maxDrop, vineRng);
+    dir = prevDir;
+  }
+
+  // Sculpted 3D velvety emerald moss pillows & overhanging fern clusters driven by `palette.mossDensity`.
+  // Strictly stays inside `±(half - 0.005)`, outside grove `±0.485` collider opening, and clear of
+  // seam/platform test raycast coordinates.
+  function emitEdgeMoss(faceDir, topY, dropAvail, { allowTopCushion = false, isWetAdj = false } = {}) {
+    if (mossDensity <= 0.02 || dropAvail < 0.10) return;
+    const h = wallFaceHash(world.seed || 0, x, Math.round(topY * 20) + 73, z, faceDir);
+    const wetBoost = isWetAdj ? 0.24 : 0;
+    const threshold = Math.min(10, Math.round((mossDensity * 8.2 + wetBoost * 10)));
+    if ((h % 10) >= threshold) return;
+
+    const prevDir = dir;
+    dir = faceDir;
+    const mRng = new DeterministicRng(
+      'moss:' + (world.seed || 0) + ':' + tile.index + ':' + faceDir + ':' + Math.round(topY * 100),
+    );
+    const lush = Math.min(1.0, mossDensity * (isWetAdj ? 1.15 : 0.92));
+    // Cornice drape sits strictly below `topY - 0.012` along outer facade stone shoulder
+    const spanHalf = lush > 0.72 ? 0.48 : 0.34;
+    const centerU = lush > 0.72 ? 0 : mRng.range(-0.18, 0.18);
+    parts.mossCorniceDrape(
+      Math.max(-0.52, centerU - spanHalf),
+      Math.min(0.52, centerU + spanHalf),
+      topY - 0.014,
+      wall + 0.032,
+      Math.min(0.32, dropAvail * 0.55),
+      lush,
+      mRng,
+    );
+
+    // Velvety top-of-curb cushions strictly in the center span `u ∈ [-0.34, 0.34]` (away from ±0.555..0.65 corners)
+    // and strictly outside `±0.485` inner grove aperture (`v >= 0.54`).
+    if (allowTopCushion && (lush >= 0.65 || (h % 3) === 0)) {
+      const cushionCount = lush >= 0.85 ? 2 : 1;
+      for (let i = 0; i < cushionCount; i++) {
+        const cu = cushionCount === 2 ? (i === 0 ? -0.18 : 0.18) + mRng.range(-0.05, 0.05) : mRng.range(-0.18, 0.18);
+        const cw = mRng.range(0.18, 0.28) * (0.78 + 0.35 * lush);
+        const ch = mRng.range(0.038, 0.068) * (0.72 + 0.42 * lush);
+        const cd = mRng.range(0.072, 0.105);
+        parts.mossPillow(cu, topY + 0.088, half - curb * 0.50, cw, ch, cd, mRng);
+      }
+      if (lush >= 0.78 || (isWetAdj && (h % 2) === 0)) {
+        const fu = mRng.range(-0.24, 0.24);
+        parts.mossFernTuft(fu, topY + 0.095, half - curb * 0.52, 0.078 + 0.032 * lush, mRng);
+      }
+    }
     dir = prevDir;
   }
   const hasWetOrGroveNeighbor = neighbors.some((n) => n && (
@@ -957,16 +1164,62 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   const rawVoxels = world?.voxels ?? world?.world?.voxels ?? null;
   const colVoxels = partitionColumnVoxels(world, tile);
 
-  // Helper: render one crisp 3D stone voussoir arch portal along the current `dir` face.
+  // Helper: render one crisp 3D architectural portal along the current `dir` face,
+  // reshaped per location `archStyle` (classical semicircle, stepped corbel, timber-braced beam, pointed lancet).
   function renderArchPortal(yBot, yTop, pierW) {
     const h = yTop - yBot;
     if (h < 0.25) return;
     const archSpan = Math.max(0.32, 2 * wall - 2 * pierW);
     const archR = archSpan * 0.5;
-    const archRise = Math.min(archR * 0.88, h * 0.46);
-    const springY = yTop - archRise - 0.10;
-    const voussoirs = 9;
     slab(0, yTop - 0.09, wall - pierW * 0.5, 2 * wall, 0.09, pierW * 0.94, cap, 0.003);
+
+    if (archStyle === 'eco_organic') {
+      // Broad limestone lintel supported by warm diagonal cedar-timber knee braces + living crown moss
+      const braceH = Math.min(0.26, h * 0.36);
+      const lintelY = yTop - 0.12;
+      finish = 4;
+      slab(0, lintelY, wall - pierW * 0.5, archSpan + 0.08, 0.064, pierW * 0.82, parts.wood, 0.003);
+      for (const sx of [-1, 1]) {
+        parts.beam(
+          [sx * archR, lintelY - braceH, wall - pierW * 0.5],
+          [sx * (archR - braceH * 0.85), lintelY + 0.02, wall - pierW * 0.5],
+          0.056,
+          pierW * 0.65,
+        );
+      }
+      finish = 0;
+      parts.mossPillow(0, yTop - 0.085, wall + 0.008, archSpan * 0.52, 0.044, 0.068, rng);
+      return;
+    }
+
+    if (archStyle === 'obsidian_luxe') {
+      // Monumental stepped corbelled Neo-Mesopotamian trapezoidal arch with solid-gold ledges & keystone
+      const steps = 3;
+      const corbelH = Math.min(0.34, h * 0.44);
+      const sh = corbelH / steps;
+      const baseSpring = yTop - 0.09 - corbelH;
+      for (let s = 0; s < steps; s++) {
+        const sy = baseSpring + s * sh;
+        const proj = ((s + 1) / (steps + 0.5)) * (archR * 0.62);
+        const bw = proj + 0.08;
+        for (const sx of [-1, 1]) {
+          slab(sx * (archR - proj * 0.5 + 0.04), sy, wall - pierW * 0.5, bw, sh + 0.006, pierW * 0.96, s % 2 ? cap : stone, 0.003);
+          finish = 5;
+          slab(sx * (archR - proj + 0.02), sy + sh - 0.012, wall + 0.016, 0.042, 0.016, 0.036, parts.bronze, 0.002);
+          finish = 0;
+        }
+      }
+      finish = 5;
+      slab(0, yTop - 0.135, wall + 0.014, 0.16, 0.085, 0.056, parts.bronze, 0.002);
+      finish = 0;
+      return;
+    }
+
+    // solar_lithic (semicircular classical) & golden_citadel (tall pointed lancet cloud-castle arch)
+    const pointed = archStyle === 'golden_citadel';
+    const archRise = Math.min(archR * (pointed ? 1.12 : 0.88), h * (pointed ? 0.54 : 0.46));
+    const springY = yTop - archRise - 0.10;
+    const voussoirs = pointed ? 8 : 9;
     for (const sx of [-1, 1]) {
       slab(sx * (archR + 0.05), springY - 0.04, wall - pierW * 0.5, 0.16, 0.065, pierW + 0.045, ivory, 0.002);
       finish = 5;
@@ -975,29 +1228,74 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     }
     const zOut = wall + 0.015;
     const zIn = wall - pierW;
+    const curvePt = (t, rExtra) => {
+      if (!pointed) {
+        const a = t * Math.PI;
+        return [Math.cos(a) * (archR + rExtra), Math.min(yTop - 0.065, springY + Math.sin(a) * (archRise + rExtra))];
+      }
+      // Pointed gothic/lancet curve meeting cleanly at x = 0, y = springY + archRise
+      const side = t <= 0.5 ? 1 : -1;
+      const u = side > 0 ? t * 2 : (1 - t) * 2; // 0 at springing -> 1 at pointed apex
+      const xP = side * (archR + rExtra) * Math.pow(1 - u, 0.82);
+      const yP = Math.min(yTop - 0.055, springY + (archRise + rExtra * 0.9) * Math.sin(u * Math.PI * 0.5));
+      return [xP, yP];
+    };
     for (let k = 0; k < voussoirs; k++) {
-      const a0 = (k / voussoirs) * Math.PI;
-      const a1 = ((k + 1) / voussoirs) * Math.PI;
-      const isKey = k === 4;
+      const t0 = k / voussoirs;
+      const t1 = (k + 1) / voussoirs;
+      const isKey = pointed ? (k === 3 || k === 4) : k === 4;
       const zFront = isKey ? zOut + 0.018 : zOut;
       const rimOut = isKey ? 0.135 : 0.11;
-      const p0i = [Math.cos(a0) * archR, springY + Math.sin(a0) * archRise];
-      const p1i = [Math.cos(a1) * archR, springY + Math.sin(a1) * archRise];
-      const p0o = [Math.cos(a0) * (archR + rimOut), Math.min(yTop - 0.065, springY + Math.sin(a0) * (archRise + rimOut))];
-      const p1o = [Math.cos(a1) * (archR + rimOut), Math.min(yTop - 0.065, springY + Math.sin(a1) * (archRise + rimOut))];
-      const vCol = isKey ? trim : k % 2 ? cap : ivory;
+      const p0i = curvePt(t0, 0);
+      const p1i = curvePt(t1, 0);
+      const p0o = curvePt(t0, rimOut);
+      const p1o = curvePt(t1, rimOut);
+      const vCol = isKey ? (archStyle === 'solar_lithic' ? parts.glaze : trim) : k % 2 ? cap : ivory;
+      if (isKey && archStyle === 'solar_lithic') finish = 6;
       quad([p0i[0], p0i[1], zFront], [p1i[0], p1i[1], zFront], [p1o[0], p1o[1], zFront], [p0o[0], p0o[1], zFront], vCol);
+      finish = 0;
       quad([p1i[0], p1i[1], zIn], [p0i[0], p0i[1], zIn], [p0o[0], p0o[1], zIn], [p1o[0], p1o[1], zIn], shade(course, 0.65));
       quad([p0i[0], p0i[1], zIn], [p1i[0], p1i[1], zIn], [p1i[0], p1i[1], zFront], [p0i[0], p0i[1], zFront], shade(course, 0.45));
       quad([p0o[0], p0o[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], yTop - 0.08, zOut], [p0o[0], yTop - 0.08, zOut], stone);
       if (isKey) {
-        // Side returns and subtle bronze capstone accent on the recessed arch keystone
         quad([p0i[0], p0i[1], zOut], [p0i[0], p0i[1], zFront], [p0o[0], p0o[1], zFront], [p0o[0], p0o[1], zOut], shade(trim, 0.86));
         quad([p1i[0], p1i[1], zFront], [p1i[0], p1i[1], zOut], [p1o[0], p1o[1], zOut], [p1o[0], p1o[1], zFront], shade(trim, 0.86));
         finish = 5;
-        slab(0, Math.min(yTop - 0.055, springY + archRise + 0.11), zFront - 0.008, 0.085, 0.022, 0.036, parts.bronze, 0.002);
+        slab(0, Math.min(yTop - 0.055, springY + archRise + 0.08), zFront - 0.008, 0.085, 0.022, 0.036, parts.bronze, 0.002);
         finish = 0;
       }
+    }
+  }
+
+  // Stay within the same parcel, including the raised rim of the circular aperture.
+  function brickBay(base, height, hash) {
+    const center = base + (height - .055) * .5;
+    const dark = shade(course, .23);
+    const radius = Math.min(.31, (height - .16) * .44);
+    const back = wall + .006;
+    if (hash % 3 === 0 || radius < .16) {
+      // A recessed ventilation screen. Each pier sits between the two slab edges.
+      slab(0, base + .05, back, .88, height - .14, .008, dark, 0);
+      for (let k = -4; k <= 4; k++) {
+        slab(k * .10, base + .05, wall + .031, .046, height - .14, .036, stone, .002);
+      }
+      for (let k = 0; k < 4; k++) {
+        slab(0, base + .05 + k * (height - .17) / 3, wall + .054, .90, .032, .012, course, .001);
+      }
+      return;
+    }
+    const at = (a, r, depth) => [Math.cos(a) * r, center + Math.sin(a) * r, wall + depth];
+    const inner = radius * .87;
+    for (let k = 0; k < 32; k++) {
+      const a = k * tau / 32, b = (k + 1) * tau / 32;
+      tri([0, center, back], at(a, inner, .006), at(b, inner, .006), dark);
+      quad(at(a, inner, .006), at(b, inner, .006), at(b, inner, .068), at(a, inner, .068), shade(course, .54));
+      quad(at(a, inner, .068), at(b, inner, .068), at(b, radius, .068), at(a, radius, .068), k % 2 ? trim : cap);
+      quad(at(a, radius, .068), at(b, radius, .068), at(b, radius, 0), at(a, radius, 0), course);
+    }
+    for (let j = 0; j < 5; j++) {
+      const y = center + inner * (-.68 + j * .21);
+      slab(0, y, wall + .048 - j * .007, inner * 1.18, inner * .18, .008, shade(stone, .52 + j * .06), .001);
     }
   }
 
@@ -1033,34 +1331,71 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
 
       const floatingDeck = mod === 'bridge' || mod === 'platform';
-      const stairEntry = (d) => rawVoxels.some((o) =>
-        (o.module || o.kind) === 'stair' && o.y === v.y + 1 && (o.facing & 3) === d
-        && o.x === v.x + CARDINAL_DIRS[d].dx && o.z === v.z + CARDINAL_DIRS[d].dz);
+      const isStairMod = mod === 'stair' || mod === 'stair_inner' || mod === 'stair_outer';
+      const isStairKind = (m) => m === 'stair' || m === 'stair_inner' || m === 'stair_outer';
+      const stairEntry = (d) => rawVoxels.some((o) => {
+        const om = o.module || o.kind;
+        if (!isStairKind(om) || o.y !== v.y + 1) return false;
+        if (o.x !== v.x + CARDINAL_DIRS[d].dx || o.z !== v.z + CARDINAL_DIRS[d].dz) return false;
+        const f = o.facing & 3;
+        return om === 'stair' ? f === d : (f === d || ((f + 1) & 3) === d);
+      });
+      const hasStairAt = (faceDir) => {
+        const fd = CARDINAL_DIRS[faceDir & 3];
+        return rawVoxels.some((o) => (
+          o.x === v.x + fd.dx && o.y === v.y && o.z === v.z + fd.dz && isStairKind(o.module || o.kind)
+        ));
+      };
 
       if (mod === 'balcony') {
-        // First-class cantilevered balcony: projects ONLY from its mounting `wall` face (`v.facing`),
-        // with tapered corbel belly and heavy stone bracket ribs seated cleanly into that wall!
+        // Sculpted floating cantilevered console balcony: graceful tapered inverted-pyramid stone hull
+        // + bronze soffit molding + grounded corbel ribs into every connected mounting wall face!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
-        const deckH = Math.min(0.38, Math.max(0.24, (vTop - vBase) * 0.44));
+        const deckH = Math.min(0.32, Math.max(0.22, (vTop - vBase) * 0.36));
         const deckBot = Math.max(vBase, deckTop - deckH);
         slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004, true);
-        slab(cX * 0.85, deckBot - 0.11, cZ * 0.85, Math.min(wX, TILE_SIZE * 0.84), 0.11, Math.min(wZ, TILE_SIZE * 0.84), course, 0.004, true);
-        slab(cX * 0.65, deckBot - 0.21, cZ * 0.65, Math.min(wX, TILE_SIZE * 0.62), 0.10, Math.min(wZ, TILE_SIZE * 0.62), shade(course, 0.66), 0.004, true);
-        // Diagonal stone corbel brackets seated into EVERY connected horizontal mounting wall face
-        // (supports both 1-wall cantilevered balconies and 2-wall corner hanging balconies!).
+        // Sculpted tapered inverted-pyramid console belly underneath (no boxy floating pancake!)
+        const bellyBot = Math.max(vBase - 0.06, deckBot - 0.42);
+        const rxTop = Math.min(wX, TILE_SIZE * 0.92) * 0.5;
+        const rzTop = Math.min(wZ, TILE_SIZE * 0.92) * 0.5;
+        const rxMid = rxTop * 0.66;
+        const rzMid = rzTop * 0.66;
+        const midY = deckBot - (deckBot - bellyBot) * 0.44;
+        const rTop = [
+          [cX - rxTop, deckBot, cZ - rzTop],
+          [cX + rxTop, deckBot, cZ - rzTop],
+          [cX + rxTop, deckBot, cZ + rzTop],
+          [cX - rxTop, deckBot, cZ + rzTop],
+        ];
+        const rMid = [
+          [cX * 0.7 - rxMid, midY, cZ * 0.7 - rzMid],
+          [cX * 0.7 + rxMid, midY, cZ * 0.7 - rzMid],
+          [cX * 0.7 + rxMid, midY, cZ * 0.7 + rzMid],
+          [cX * 0.7 - rxMid, midY, cZ * 0.7 + rzMid],
+        ];
+        const apex = [cX * 0.45, bellyBot, cZ * 0.45];
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          quad(rTop[i], rTop[j], rMid[j], rMid[i], shade(course, i % 2 ? 0.92 : 0.84));
+          tri(rMid[i], rMid[j], apex, shade(course, i % 2 ? 0.80 : 0.72));
+        }
+        finish = 5;
+        slab(cX * 0.7, midY - 0.014, cZ * 0.7, rxMid * 2.02, 0.018, rzMid * 2.02, parts.bronze, 0.002, true);
+        finish = 0;
+        // Diagonal stone corbel brackets seated cleanly into EVERY connected horizontal mounting wall face
         for (let d = 0; d < 4; d++) {
           if (!(v.conn6 & (1 << d))) continue;
           dir = d;
-          const bDrop = Math.min(TIER_HEIGHT * 0.72, Math.max(0.30, deckBot - vBase + 0.22));
+          const bDrop = Math.min(TIER_HEIGHT * 0.68, Math.max(0.32, deckBot - vBase + 0.16));
           for (const bx of [-0.34, 0, 0.34]) {
             const yTop = deckBot - 0.02;
             const yBot = deckBot - bDrop;
-            const bw = bx === 0 ? 0.13 : 0.10;
+            const bw = bx === 0 ? 0.14 : 0.10;
             const zWall = half;
-            const zOut = -wall * 0.36;
-            quad([bx - bw / 2, yTop, zOut], [bx + bw / 2, yTop, zOut], [bx + bw / 2, yBot, zWall], [bx - bw / 2, yBot, zWall], shade(course, 0.58));
+            const zOut = -wall * 0.32;
+            quad([bx - bw / 2, yTop, zOut], [bx + bw / 2, yTop, zOut], [bx + bw / 2, yBot, zWall], [bx - bw / 2, yBot, zWall], shade(course, 0.68));
             tri([bx - bw / 2, yTop, zOut], [bx - bw / 2, yBot, zWall], [bx - bw / 2, yTop, zWall], stone);
-            tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.82));
+            tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.84));
           }
           slab(0, deckBot - bDrop, half - 0.06, 2 * wall, bDrop, 0.12, course, 0.003, true);
         }
@@ -1115,26 +1450,63 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
         }
         dir = 2;
       } else if (floatingDeck) {
-        // Sleek floating hanging platform / chainable skybridge over open air (-Y EMPTY)!
-        // Distinct from arcades: inverted-stepped stone keel + bronze tie-beams underneath,
-        // flush deck continuation on connected sides, carved stone parapets on OPEN_AIR sides!
+        // Monumental floating hanging platform / chainable skybridge over open air (-Y EMPTY):
+        // sculpted tapered inverted-pyramid stone hull + bronze soffit trim + grounded diagonal corbels!
         const deckTop = isTopPlayable ? vTop - 0.06 : vTop;
-        const deckH = 0.20;
+        const deckH = 0.22;
         const deckBot = Math.max(vBase, deckTop - deckH);
         slab(cX, deckBot, cZ, wX, deckTop - deckBot, wZ, stone, 0.004, true);
-        // Sculpted floating underside keel + warm bronze cross-beams (zero dangling arcade arches!)
-        slab(cX * 0.8, deckBot - 0.09, cZ * 0.8, Math.min(wX, TILE_SIZE * 0.82), 0.09, Math.min(wZ, TILE_SIZE * 0.82), course, 0.004, true);
-        slab(0, deckBot - 0.15, 0, Math.min(wX, TILE_SIZE * 0.58), 0.06, Math.min(wZ, TILE_SIZE * 0.58), shade(course, 0.68), 0.003, true);
+        // Sculpted tapered stone keel soffit underneath (refined cloud-castle silhouette, never a flat board!)
+        const rxTop = Math.min(wX, TILE_SIZE * 0.90) * 0.5;
+        const rzTop = Math.min(wZ, TILE_SIZE * 0.90) * 0.5;
+        const rxMid = rxTop * 0.64;
+        const rzMid = rzTop * 0.64;
+        const midY = deckBot - 0.16;
+        const tipY = deckBot - 0.34;
+        const rTop = [
+          [cX - rxTop, deckBot, cZ - rzTop],
+          [cX + rxTop, deckBot, cZ - rzTop],
+          [cX + rxTop, deckBot, cZ + rzTop],
+          [cX - rxTop, deckBot, cZ + rzTop],
+        ];
+        const rMid = [
+          [cX * 0.65 - rxMid, midY, cZ * 0.65 - rzMid],
+          [cX * 0.65 + rxMid, midY, cZ * 0.65 - rzMid],
+          [cX * 0.65 + rxMid, midY, cZ * 0.65 + rzMid],
+          [cX * 0.65 - rxMid, midY, cZ * 0.65 + rzMid],
+        ];
+        const tip = [cX * 0.4, tipY, cZ * 0.4];
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          quad(rTop[i], rTop[j], rMid[j], rMid[i], shade(course, i % 2 ? 0.90 : 0.82));
+          tri(rMid[i], rMid[j], tip, shade(course, i % 2 ? 0.78 : 0.70));
+        }
+        finish = 5;
+        slab(cX * 0.65, midY - 0.012, cZ * 0.65, rxMid * 2.02, 0.016, rzMid * 2.02, parts.bronze, 0.002, true);
+        finish = 0;
         for (const d of [0, 1, 2, 3]) {
           dir = d;
           if (v.conn6 & (1 << d)) {
-            // Connected DECK_SPAN / wall edge: under-deck bronze tie-beam & corbel ledger
-            slab(0, deckBot - 0.075, half - 0.05, 2 * wall * 0.78, 0.07, 0.10, trim, 0.002, true);
-            slab(0, deckBot - 0.18, half - 0.05, 2 * wall * 0.86, 0.11, 0.09, course, 0.003, true);
+            // Connected DECK_SPAN / wall edge: grounded diagonal stone corbel brackets + bronze tie-beam
+            const bDrop = Math.min(TIER_HEIGHT * 0.54, Math.max(0.28, deckBot - vBase + 0.18));
+            for (const bx of [-0.34, 0, 0.34]) {
+              const yTop = deckBot - 0.02;
+              const yBot = deckBot - bDrop;
+              const bw = bx === 0 ? 0.12 : 0.095;
+              const zWall = half - 0.004;
+              const zOut = -wall * 0.28;
+              quad([bx - bw / 2, yTop, zOut], [bx + bw / 2, yTop, zOut], [bx + bw / 2, yBot, zWall], [bx - bw / 2, yBot, zWall], shade(course, 0.68));
+              tri([bx - bw / 2, yTop, zOut], [bx - bw / 2, yBot, zWall], [bx - bw / 2, yTop, zWall], stone);
+              tri([bx + bw / 2, yTop, zWall], [bx + bw / 2, yBot, zWall], [bx + bw / 2, yTop, zOut], shade(stone, 0.86));
+            }
+            slab(0, deckBot - bDrop, half - 0.055, 2 * wall * 0.92, bDrop, 0.11, course, 0.003, true);
+            finish = 5;
+            slab(0, deckBot - 0.065, half - 0.05, 2 * wall * 0.82, 0.045, 0.09, parts.bronze, 0.002, true);
+            finish = 0;
           } else {
             // Open exterior side: sleek trim fascia + consistent carved stone parapet railing
             // (leave the edge open if a 3D staircase begins here climbing away at y + 1!)
-            slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.045, 0.04, trim, 0.002, true);
+            slab(0, deckBot + 0.02, wall + 0.005, 2 * wall * 0.96, 0.048, 0.044, trim, 0.002, true);
             if (openUp && !stairEntry(d) && (!isTopPlayable || kind === 'plaza')) {
               const pTop = isTopPlayable ? top : vTop;
               slab(0, pTop - 0.01, wall - 0.04, 2 * wall * 0.94, 0.13, 0.07, stone, 0.003);
@@ -1154,68 +1526,36 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
           }
         }
         dir = 2;
-      } else if (mod === 'stair') {
-        // Crafted edge-to-edge 3D architectural stone staircase rising from `vBase` (y-1 deck)
-        // to `vTop` (y deck) toward its uphill terrace (`v.facing`).
-        // Supports BOTH grounded stairs (solid masonry spandrel) AND floating stairs over open air
-        // (sleek sloped diagonal stone carriage + bronze/terracotta side stringer fascia)!
+      } else if (isStairMod) {
+        // Crafted edge-to-edge 3D architectural stone staircases — straight (`stair`),
+        // concave mitered inner corner (`stair_inner`), and convex wraparound outer corner (`stair_outer`)!
+        // Seamless stair-to-stair joints automatically omit shared dividing balustrades and extend treads flush!
         const upDir = Number.isInteger(v.facing) ? (v.facing & 3) : 0;
+        const cwDir = (upDir + 1) & 3;
+        const oppDir = (upDir + 2) & 3;
+        const ccwDir = (upDir + 3) & 3;
         dir = upDir;
         const yStart = vBase;
         const yEnd = isTopPlayable ? top : vTop;
         const rise = Math.max(0.24, yEnd - yStart);
         const grounded = v.y === 0 || Boolean(v.conn6 & 32);
-        const stairW = TILE_SIZE - 0.24; // clean clearance inside the two sloped side balustrades
         const steps = 7;
-        const spanZ = TILE_SIZE - 0.016;
-        const run = spanZ / steps;
+        const run = TILE_SIZE / steps;
         const carriageThick = 0.20;
-
-        for (let s = 0; s < steps; s++) {
-          const frac = (s + 1) / steps;
-          const stepTop = yStart + rise * frac;
-          const zStep = -spanZ * 0.5 + (s + 0.5) * run;
-          const stepBot = grounded ? yStart : Math.max(yStart - 0.14, yStart + rise * (s / steps) - carriageThick);
-          const stepH = Math.max(0.06, stepTop - stepBot - 0.032);
-          // Recessed riser / carriage body
-          slab(0, stepBot, zStep, stairW, stepH, run + 0.004, s % 2 ? stone : shade(course, 0.88), 0.002);
-          // Crisp overhanging stone bullnose tread
-          slab(0, stepTop - 0.032, zStep, stairW + 0.02, 0.034, run + 0.008, s % 2 ? cap : ivory, 0.002);
-        }
-
-        // Sleek sloped underside soffit + warm fascia beam when spanning open air!
-        if (!grounded) {
-          const halfStairW = stairW * 0.5 + 0.07;
-          const z0 = -half;
-          const z1 = half;
-          const y0 = yStart - carriageThick;
-          const y1 = yEnd - carriageThick;
-          // Sloped stone soffit underside + watertight downhill/uphill carriage end caps
-          quad([-halfStairW, y0, z0], [halfStairW, y0, z0], [halfStairW, y1, z1], [-halfStairW, y1, z1], shade(course, 0.62));
-          quad([-halfStairW, y0, z0], [-halfStairW, yStart, z0], [halfStairW, yStart, z0], [halfStairW, y0, z0], shade(course, 0.72));
-          quad([halfStairW, y1, z1], [halfStairW, yEnd, z1], [-halfStairW, yEnd, z1], [-halfStairW, y1, z1], shade(course, 0.72));
-          // Sloped side stringer fascia beams
-          for (const sx of [-1, 1]) {
-            const xOut = sx * (half - 0.015);
-            const xIn = sx * (stairW * 0.5);
-            const p0b = [xOut, y0, z0];
-            const p1b = [xOut, y1, z1];
-            const p1t = [xOut, y1 + 0.07, z1];
-            const p0t = [xOut, y0 + 0.07, z0];
-            if (sx > 0) {
-              quad(p0b, p1b, p1t, p0t, trim);
-              quad([xIn, y0, z0], [xOut, y0, z0], [xOut, y1, z1], [xIn, y1, z1], shade(course, 0.72));
-            } else {
-              quad(p1b, p0b, p0t, p1t, trim);
-              quad([xOut, y0, z0], [xIn, y0, z0], [xIn, y1, z1], [xOut, y1, z1], shade(course, 0.72));
-            }
-          }
-        }
-
-        // True sloped diagonal stone balustrades + ivory handrails + bottom/top newel posts!
         const balW = 0.09;
         const railH = 0.19;
-        for (const sx of [-1, 1]) {
+        const balInset = balW + 0.022;
+
+        // Ground-level stair landing apron (prevents legacy y===0 stairs from appearing to drop into mist!)
+        if (v.y === 0) {
+          slab(0, -0.095, 0, TILE_SIZE - 0.02, 0.095, TILE_SIZE - 0.02, course, 0.004, true);
+          slab(0, -0.015, -half + 0.08, TILE_SIZE - 0.04, 0.042, 0.16, cap, 0.003, true);
+        }
+
+        // Reusable sloped stone balustrade + ivory handrail + bronze-capped newel posts in current `dir` frame
+        const emitSlopedBalustrade = (sx, railDir = dir) => {
+          const prevDir = dir;
+          dir = railDir;
           const cx = sx * (half - balW * 0.5 - 0.018);
           const z0 = -half + 0.06;
           const z1 = half - 0.06;
@@ -1225,15 +1565,12 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
           const yTop1 = yEnd + railH;
           const xL = cx - balW * 0.5;
           const xR = cx + balW * 0.5;
-          // Outer & inner sloped balustrade walls
           quad([xR, yBot0, z0], [xR, yBot1, z1], [xR, yTop1, z1], [xR, yTop0, z0], stone);
           quad([xL, yBot1, z1], [xL, yBot0, z0], [xL, yTop0, z0], [xL, yTop1, z1], shade(stone, 0.88));
-          // Sloped warm ivory handrail cap & underside closure when floating
           quad([xL - 0.01, yTop0, z0], [xR + 0.01, yTop0, z0], [xR + 0.01, yTop1, z1], [xL - 0.01, yTop1, z1], ivory);
           if (!grounded) {
             quad([xL, yBot0, z0], [xR, yBot0, z0], [xR, yBot1, z1], [xL, yBot1, z1], shade(course, 0.64));
           }
-          // Crisp square stone newel posts with beveled capitals & bronze finial caps (strictly <= ±half)
           slab(cx, yBot0, z0, balW + 0.02, yTop0 - yBot0 + 0.04, balW + 0.02, cap, 0.003);
           slab(cx, yTop0 + 0.04, z0, balW + 0.024, 0.022, balW + 0.024, ivory, 0.003);
           slab(cx, yBot1, z1, balW + 0.02, yTop1 - yBot1 + 0.04, balW + 0.02, cap, 0.003);
@@ -1242,6 +1579,124 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
           slab(cx, yTop0 + 0.064, z0, balW * 0.62, 0.018, balW * 0.62, parts.bronze, 0.002);
           slab(cx, yTop1 + 0.064, z1, balW * 0.62, 0.018, balW * 0.62, parts.bronze, 0.002);
           finish = 0;
+          dir = prevDir;
+        };
+
+        // Helper: emit one watertight riser+bullnose step rectangle strictly clamped inside [-half, +half]
+        const emitStepRect = (uA, uB, vA, vB, sIdx, stepTop, stepBot) => {
+          const u0 = Math.max(-half + 0.002, Math.min(uA, uB));
+          const u1 = Math.min(half - 0.002, Math.max(uA, uB));
+          const v0 = Math.max(-half + 0.002, Math.min(vA, vB));
+          const v1 = Math.min(half - 0.002, Math.max(vA, vB));
+          const w = u1 - u0;
+          const d = v1 - v0;
+          if (w < 0.012 || d < 0.012) return;
+          const uc = (u0 + u1) * 0.5;
+          const vc = (v0 + v1) * 0.5;
+          const bodyH = Math.max(0.05, stepTop - stepBot - 0.032);
+          slab(uc, stepBot, vc, w, bodyH, d, sIdx % 2 ? stone : shade(course, 0.88), 0.002, !grounded);
+          slab(uc, stepTop - 0.032, vc, w, 0.034, d, sIdx % 2 ? cap : ivory, 0.002);
+        };
+
+        if (mod === 'stair_inner') {
+          // Concave L-shaped mitered inner corner staircase: high on `+v` (upDir) & `-u` (cwDir),
+          // stepping down to the open outer corner `(+half, -half)` with flush joints to adjacent stairs!
+          const joinCCW = hasStairAt(ccwDir); // +u face
+          const joinOpp = hasStairAt(oppDir); // -v face
+          const uMin = -half + 0.002;
+          const uMax = joinCCW ? half - 0.002 : half - balInset;
+          const vMin = joinOpp ? -half + 0.002 : -half + balInset;
+          const vMax = half - 0.002;
+
+          for (let s = 0; s < steps; s++) {
+            const frac = (s + 1) / steps;
+            const stepTop = yStart + rise * frac;
+            const stepBot = grounded ? yStart : Math.max(yStart - 0.14, yStart + rise * (s / steps) - carriageThick);
+            const uLow = Math.max(uMin, half - (s + 1) * run);
+            const uHigh = Math.min(uMax, half - s * run);
+            const vLow = Math.max(vMin, -half + s * run);
+            const vHigh = Math.min(vMax, -half + (s + 1) * run);
+            // Non-overlapping 2-slab mitered L-tread covering exact `max(tv, tu)` contour:
+            emitStepRect(uLow, uMax, vLow, vHigh, s, stepTop, stepBot);
+            if (vLow > vMin + 0.004) {
+              emitStepRect(uLow, uHigh, vMin, vLow, s, stepTop, stepBot);
+            }
+          }
+          if (!joinCCW) emitSlopedBalustrade(1, upDir);
+          if (!joinOpp) emitSlopedBalustrade(-1, cwDir);
+        } else if (mod === 'stair_outer') {
+          // Convex pyramid-corner mitered outer corner staircase: high corner at `(-half, +half)`,
+          // stepping outward to open low edges `-v` (oppDir) & `+u` (ccwDir), flush to flanking flights!
+          const joinDir = hasStairAt(upDir); // +v face
+          const joinCW = hasStairAt(cwDir);  // -u face
+          const uMin = joinCW ? -half + 0.002 : -half + balInset;
+          const uMax = half - 0.002;
+          const vMin = -half + 0.002;
+          const vMax = joinDir ? half - 0.002 : half - balInset;
+
+          for (let s = 0; s < steps; s++) {
+            const frac = (s + 1) / steps;
+            const stepTop = yStart + rise * frac;
+            const stepBot = grounded ? yStart : Math.max(yStart - 0.14, yStart + rise * (s / steps) - carriageThick);
+            const uOuter = Math.min(uMax, half - s * run);
+            const uInner = Math.max(uMin, half - (s + 1) * run);
+            const vOuter = Math.max(vMin, -half + s * run);
+            const vInner = Math.min(vMax, -half + (s + 1) * run);
+            // Non-overlapping 2-slab mitered pyramid-corner tread covering exact `min(tv, tu)` contour:
+            emitStepRect(uMin, uOuter, vOuter, vInner, s, stepTop, stepBot);
+            if (vMax > vInner + 0.004) {
+              emitStepRect(uInner, uOuter, vInner, vMax, s, stepTop, stepBot);
+            }
+          }
+          if (!joinCW) emitSlopedBalustrade(-1, upDir);
+          if (!joinDir) emitSlopedBalustrade(1, cwDir);
+        } else {
+          // Straight 3D staircase rising from `-v` (oppDir) to `+v` (upDir)
+          const joinCW = hasStairAt(cwDir);   // -u face
+          const joinCCW = hasStairAt(ccwDir); // +u face
+          const uMin = joinCW ? -half + 0.002 : -(half - balInset);
+          const uMax = joinCCW ? half - 0.002 : (half - balInset);
+
+          for (let s = 0; s < steps; s++) {
+            const frac = (s + 1) / steps;
+            const stepTop = yStart + rise * frac;
+            const v0 = -half + s * run;
+            const v1 = -half + (s + 1) * run;
+            const stepBot = grounded ? yStart : Math.max(yStart - 0.14, yStart + rise * (s / steps) - carriageThick);
+            emitStepRect(uMin, uMax, v0, v1, s, stepTop, stepBot);
+          }
+
+          // Sleek sloped underside soffit + warm fascia beam when spanning open air!
+          if (!grounded) {
+            const xL = Math.max(-half + 0.004, uMin - (joinCW ? 0 : 0.05));
+            const xR = Math.min(half - 0.004, uMax + (joinCCW ? 0 : 0.05));
+            const z0 = -half + 0.002;
+            const z1 = half - 0.002;
+            const y0 = yStart - carriageThick;
+            const y1 = yEnd - carriageThick;
+            quad([xL, y0, z0], [xR, y0, z0], [xR, y1, z1], [xL, y1, z1], shade(course, 0.62));
+            quad([xL, y0, z0], [xL, yStart, z0], [xR, yStart, z0], [xR, y0, z0], shade(course, 0.72));
+            quad([xR, y1, z1], [xR, yEnd, z1], [xL, yEnd, z1], [xL, y1, z1], shade(course, 0.72));
+            for (const sx of [-1, 1]) {
+              if ((sx < 0 && joinCW) || (sx > 0 && joinCCW)) continue;
+              const xOut = sx * (half - 0.015);
+              const xIn = sx < 0 ? uMin : uMax;
+              const p0b = [xOut, y0, z0];
+              const p1b = [xOut, y1, z1];
+              const p1t = [xOut, y1 + 0.07, z1];
+              const p0t = [xOut, y0 + 0.07, z0];
+              if (sx > 0) {
+                quad(p0b, p1b, p1t, p0t, trim);
+                quad([xIn, y0, z0], [xOut, y0, z0], [xOut, y1, z1], [xIn, y1, z1], shade(course, 0.72));
+              } else {
+                quad(p1b, p0b, p0t, p1t, trim);
+                quad([xOut, y0, z0], [xIn, y0, z0], [xIn, y1, z1], [xOut, y1, z1], shade(course, 0.72));
+              }
+            }
+          }
+
+          if (!joinCW) emitSlopedBalustrade(-1, upDir);
+          if (!joinCCW) emitSlopedBalustrade(1, upDir);
         }
         dir = 2;
       } else if (mod === 'buttress') {
@@ -1396,24 +1851,15 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
         }
         dir = 2;
       } else {
-        // Solid load-bearing `wall` mass: coursed ashlar stone flush on connected faces,
-        // with crafted Babylonian pilasters, stringcourses, and recessed niches/windows on open faces.
+        // Solid load-bearing `wall` mass: clean monumental dressed stone flush on connected faces
+        // (ashlar courses shaded cleanly in terraceMaterial.js — zero noisy protruding brick-grid stripes!),
+        // with sculpted pilasters, stringcourses, and recessed windows/reliefs on exposed faces.
         const bodyTop = isTopPlayable ? vTop - 0.06 : vTop;
         const bodyH = Math.max(0.12, bodyTop - vBase);
         slab(cX, vBase, cZ, wX, bodyH, wZ, stone, 0.004);
         for (let d = 0; d < 4; d++) {
           if (!(v.cap6 & (1 << d))) continue;
           dir = d;
-          const rows = Math.max(2, Math.round(bodyH / 0.28));
-          const rh = bodyH / rows;
-          for (let j = 0; j < rows; j++) {
-            const count = j % 2 ? 3 : 2;
-            const bw = (2 * wall) / count;
-            for (let k = 0; k < count; k++) {
-              slab(-wall + (k + 0.5) * bw, vBase + j * rh, wall, bw - 0.009, rh - 0.012, 0.026,
-                shade(stone, rng.range(0.84, 1.02)), 0.003);
-            }
-          }
           // Architectural corner pilasters + warm stringcourse band on exposed wall faces
           const nextW = (d + 1) % 4;
           const prevW = (d + 3) % 4;
@@ -1421,12 +1867,41 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
           const extPrevW = Boolean(v.conn6 & (1 << prevW));
           const miterNextW = !extNextW && Boolean(v.cap6 & (1 << nextW));
           const miterPrevW = !extPrevW && Boolean(v.cap6 & (1 << prevW));
-          if (bodyH >= 0.36) {
-            for (const sx of [-1, 1]) {
-              slab(sx * (wall - 0.06), vBase, wall + 0.015, 0.11, bodyH, 0.04, course, 0.003);
+          if (brick && bodyH >= .36) {
+            edgeBand(bodyTop - .066, wall, .062, .08, cap, .003, extNextW, extPrevW, miterNextW, miterPrevW);
+            const spec = wallWindowSpec(world.seed || 0, v.x, v.y, v.z, d);
+            if (spec.isLit && bodyH >= .42) {
+              const h = Math.min(.46, bodyH * .58);
+              parts.windowBay(0, vBase + (bodyH - h) * .48, wall, .54, h, spec.type, spec.phase, new THREE.Color(spec.warmHex));
+            } else {
+              brickBay(vBase, bodyH, wallFaceHash(world.seed, v.x, v.y, v.z, d));
             }
-            edgeBand(bodyTop - 0.065, wall + 0.018, 0.048, 0.048, cap, 0.002, extNextW, extPrevW, miterNextW, miterPrevW);
-            // Recessed bays (30% illuminated), stepped coffered reliefs (20%), or Ishtar frieze (10%)
+            continue;
+          }
+          if (bodyH >= 0.36) {
+            if (archStyle === 'obsidian_luxe') {
+              // Monumental battered Neo-Mesopotamian vertical basalt buttress ribs & solid gold stringcourse
+              for (const sx of [-1, 1]) {
+                slab(sx * (wall - 0.055), vBase, wall + 0.018, 0.12, bodyH, 0.048, course, 0.003);
+                slab(sx * (wall - 0.19), vBase, wall + 0.012, 0.055, bodyH, 0.032, shade(stone, 0.92), 0.002);
+              }
+              finish = 5;
+              edgeBand(bodyTop - 0.046, wall + 0.022, 0.022, 0.038, parts.bronze, 0.002, extNextW, extPrevW, miterNextW, miterPrevW);
+              finish = 0;
+            } else if (archStyle === 'eco_organic') {
+              // Subtle weathered limestone corner pilasters + projecting cornice ledge
+              for (const sx of [-1, 1]) {
+                slab(sx * (wall - 0.06), vBase, wall + 0.014, 0.11, bodyH * 0.46, 0.036, cap, 0.004);
+                slab(sx * (wall - 0.055), vBase + bodyH * 0.48, wall + 0.012, 0.092, bodyH * 0.48, 0.030, course, 0.004);
+              }
+              edgeBand(bodyTop - 0.058, wall + 0.018, 0.046, 0.048, cap, 0.003, extNextW, extPrevW, miterNextW, miterPrevW);
+            } else {
+              for (const sx of [-1, 1]) {
+                slab(sx * (wall - 0.058), vBase, wall + 0.013, 0.105, bodyH, 0.036, course, 0.003);
+              }
+              edgeBand(bodyTop - 0.060, wall + 0.016, 0.044, 0.044, cap, 0.002, extNextW, extPrevW, miterNextW, miterPrevW);
+            }
+            // Recessed bays (30% illuminated), stepped coffered reliefs (20%), or location frieze (10%)
             if (bodyH >= 0.42) {
               const spec = wallWindowSpec(world.seed || 0, v.x, v.y, v.z, d);
               const winH = Math.min(0.46, bodyH * 0.58);
@@ -1447,13 +1922,13 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
 
       // +Y Cap on lower exposed 3D top surfaces (NEVER cap over stepped stair/buttress or open column!).
-      if (openUp && !isTopPlayable && mod !== 'buttress' && mod !== 'stair' && mod !== 'column') {
+      if (openUp && !isTopPlayable && mod !== 'buttress' && !isStairMod && mod !== 'column') {
         slab(0, vTop - 0.03, 0, TILE_SIZE * 0.96, 0.035, TILE_SIZE * 0.96, cap, 0.003);
       }
 
       // Exterior rim cornice & parapet caps on unconnected horizontal faces of +Y exposed tops
       // (skip flat plaza rim curbs on sloped `buttress`, `stair`, `bridge`, `platform`, and `column`).
-      if (openUp && mod !== 'buttress' && mod !== 'stair' && mod !== 'column') {
+      if (openUp && mod !== 'buttress' && !isStairMod && mod !== 'column') {
         const hasRim = (face) => Boolean(v.cap6 & (1 << face)) && !(isTopPlayable && tile.waterConnections[face]);
         for (let d = 0; d < 4; d++) {
           if (!hasRim(d)) continue;
@@ -1469,8 +1944,46 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
           if (isTopPlayable && !pool && !channel && !floatingDeck && !stairEntry(d)) {
             const depth = curb;
             const inset = hasRim(next) && !stairEntry(next) ? depth : 0;
-            slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.082, depth, stone, 0.004);
-            slab(inset / 2, top + 0.074, half - depth / 2, TILE_SIZE - inset, 0.022, depth, cap, 0.004);
+            if (archStyle === 'eco_organic' && kind !== 'grove') {
+              // Open warm cedar-timber horizontal balustrade rails between low weathered stone posts
+              slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.052, depth, stone, 0.004);
+              finish = 4;
+              slab(inset / 2, top + 0.105, half - depth / 2, TILE_SIZE - inset, 0.028, depth * 0.65, parts.wood, 0.002);
+              for (const pu of [-0.46, 0, 0.46]) {
+                slab(pu, top + 0.038, half - depth / 2, 0.068, 0.092, depth * 0.78, parts.wood, 0.002);
+              }
+              finish = 0;
+            } else {
+              slab(inset / 2, top - 0.012, half - depth / 2, TILE_SIZE - inset, 0.082, depth, stone, 0.004);
+              slab(inset / 2, top + 0.074, half - depth / 2, TILE_SIZE - inset, 0.022, depth, cap, 0.004);
+              if (archStyle === 'obsidian_luxe' && kind !== 'grove') {
+                // Crenellated dark basalt battlements capped with gleaming solid-gold strips
+                for (const mu of [-0.38, 0, 0.38]) {
+                  slab(mu, top + 0.096, half - depth / 2, 0.16, 0.054, depth * 0.92, cap, 0.003);
+                  finish = 5;
+                  slab(mu, top + 0.150, half - depth / 2, 0.168, 0.014, depth * 0.96, parts.bronze, 0.002);
+                  finish = 0;
+                }
+              } else if (archStyle === 'solar_lithic' && kind !== 'grove') {
+                // Sleek classical lapis-blue inlay border along chamfered alabaster coping
+                finish = 6;
+                slab(inset / 2, top + 0.096, half - depth / 2, Math.max(0.08, TILE_SIZE - inset - 0.08), 0.006, depth * 0.38, parts.glaze, 0.001);
+                finish = 0;
+              } else if (archStyle === 'golden_citadel' && miterNext && !stairEntry(next) && kind !== 'grove') {
+                // Miniature pointed pyramid corner turret finial on exposed cloud-castle corners
+                const cornerU = -half + depth / 2;
+                const cornerV = half - depth / 2;
+                const tr = depth * 0.48;
+                const py0 = top + 0.096;
+                slab(cornerU, py0, cornerV, tr * 2, 0.052, tr * 2, ivory, 0.002);
+                const qa = [cornerU, py0 + 0.155, cornerV];
+                const b0 = [cornerU - tr, py0 + 0.052, cornerV + tr];
+                const b1 = [cornerU + tr, py0 + 0.052, cornerV + tr];
+                const b2 = [cornerU + tr, py0 + 0.052, cornerV - tr];
+                const b3 = [cornerU - tr, py0 + 0.052, cornerV - tr];
+                tri(b0, b1, qa, cap); tri(b1, b2, qa, stone); tri(b2, b3, qa, course); tri(b3, b0, qa, ivory);
+              }
+            }
             // On exposed playable arcades, add crisp corner stone coping caps with subtle bronze inlay (flush to ±half)
             if (mod === 'arcade' && miterNext && !stairEntry(next)) {
               const cornerU = -half + depth / 2;
@@ -1481,12 +1994,19 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
               finish = 0;
             }
           }
-          // Cascading hanging vines on lower exposed 3D balcony / arcade / platform ledges near wet tiles or groves
-          if (!isTopPlayable && (mod === 'balcony' || mod === 'arcade' || mod === 'platform')
-            && (hasWetOrGroveNeighbor || kind === 'grove') && !stairEntry(d)) {
-            const vh = wallFaceHash(world.seed || 0, v.x, v.y + 53, v.z, d);
-            if ((vh % 4) === 0) {
-              emitEdgeVines(d, vTop - 0.018, Math.max(0.32, vTop - vBase - 0.06), 0.58);
+          // Cascading hanging vines & sculpted 3D cornice moss on lower exposed 3D ledges
+          if (!isTopPlayable && (mod === 'balcony' || mod === 'arcade' || mod === 'platform' || mod === 'wall')
+            && !stairEntry(d)) {
+            emitEdgeMoss(d, vTop, Math.max(0.28, vTop - vBase - 0.06), {
+              allowTopCushion: mod !== 'platform' && mod !== 'bridge',
+              isWetAdj: hasWetOrGroveNeighbor || kind === 'grove',
+            });
+            if ((mod === 'balcony' || mod === 'arcade' || mod === 'platform')
+              && (hasWetOrGroveNeighbor || kind === 'grove')) {
+              const vh = wallFaceHash(world.seed || 0, v.x, v.y + 53, v.z, d);
+              if ((vh % 10) < (mossDensity >= 0.8 ? 5 : 3)) {
+                emitEdgeVines(d, vTop - 0.018, Math.max(0.32, vTop - vBase - 0.06), 0.58 + mossDensity * 0.25);
+              }
             }
           }
         }
@@ -1590,7 +2110,8 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   }
   const surfaceVoxel = colVoxels?.find(v => v.y === elevation);
   const surfaceKind = surfaceVoxel?.module || surfaceVoxel?.kind || tile.voxelKind;
-  const isSculpted3DTop = handledByVoxel3D && (surfaceKind === 'buttress' || surfaceKind === 'stair');
+  const isStairSurface = surfaceKind === 'stair' || surfaceKind === 'stair_inner' || surfaceKind === 'stair_outer';
+  const isSculpted3DTop = handledByVoxel3D && (surfaceKind === 'buttress' || isStairSurface);
   if (!isSculpted3DTop) {
     if (pool) {
       // Deeper sunken basin floor for canal pools (top at floor - 0.044) so transparent water reveals stonework
@@ -1628,16 +2149,6 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       continue;
     }
     if (bottom > 0) slab(0,0,(wall+half)/2,2*wall,bottom-.004,half-wall,stone,.004);
-    const rows = Math.max(1,Math.round((floor-bottom-0.12)/0.24));
-    const height = (floor-bottom-0.12)/rows;
-    for (let j=0; j<rows; j++) {
-      const count = j%2 ? 3 : 2;
-      for (let k=0;k<count;k++) {
-        const w = 2*wall/count;
-        slab(-wall+(k+0.5)*w,bottom+j*height,wall,w-0.009,height-0.012,0.028,
-          shade(stone,rng.range(0.82,1.02)),0.003);
-      }
-    }
     const canDecorateWall = !tile.waterConnections[dir] && n?.blockType !== 'stair';
     const hasRetainingArcade = canDecorateWall && hasArcade(world, tile, dir, floor - bottom);
     if (hasRetainingArcade) {
@@ -1693,8 +2204,8 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
   dir = 2;
   // The bed, temple and stair assemblies cover the inner floor.
   // Emit just the visible border and a single unbroken inset for plazas.
-  const isButtressTop = handledByVoxel3D && (surfaceKind === 'buttress' || surfaceKind === 'stair' || surfaceKind === 'bridge' || surfaceKind === 'platform') && kind === 'plaza';
-  if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && surfaceKind === 'stair')) {
+  const isButtressTop = handledByVoxel3D && (surfaceKind === 'buttress' || isStairSurface || surfaceKind === 'bridge' || surfaceKind === 'platform') && kind === 'plaza';
+  if (!pool && !channel && !isButtressTop && !(handledByVoxel3D && isStairSurface)) {
     const inset = plazaInset;
     const border = half-inset;
     for (dir=0;dir<4;dir++) {
@@ -1705,14 +2216,18 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       slab(0,top-.039,0,inset*2-.005,.035,inset*2-.005,cap,.004);
     }
   }
-  // Living hanging trailing ivy cascades along exposed exterior ledges of groves
-  // and irrigated plaza / arcade / balcony / platform decks adjacent to wet tiles or groves.
-  const isVineEligibleDeck = (tile.irrigation >= 0.45 || neighbors.some(n => n?.waterFlow > 0))
-    && (kind === 'grove' || kind === 'pavilion' || surfaceKind === 'balcony');
-  if (isVineEligibleDeck && !isSculpted3DTop) {
-    const stairEntryTop = (d) => handledByVoxel3D && Array.isArray(rawVoxels) && rawVoxels.some((o) =>
-      (o.module || o.kind) === 'stair' && o.y === elevation + 1 && (o.facing & 3) === d
-      && o.x === x + CARDINAL_DIRS[d].dx && o.z === z + CARDINAL_DIRS[d].dz);
+  // Living sculpted 3D moss cushions, fern tufts & trailing ivy along exposed exterior terrace ledges
+  if (!isSculpted3DTop) {
+    const stairEntryTop = (d) => handledByVoxel3D && Array.isArray(rawVoxels) && rawVoxels.some((o) => {
+      const om = o.module || o.kind;
+      if ((om !== 'stair' && om !== 'stair_inner' && om !== 'stair_outer') || o.y !== elevation + 1) return false;
+      if (o.x !== x + CARDINAL_DIRS[d].dx || o.z !== z + CARDINAL_DIRS[d].dz) return false;
+      const f = o.facing & 3;
+      return om === 'stair' ? f === d : (f === d || ((f + 1) & 3) === d);
+    });
+    const isFloatingDeckTop = handledByVoxel3D && (surfaceKind === 'platform' || surfaceKind === 'bridge');
+    const isVineEligibleDeck = (tile.irrigation >= 0.45 || neighbors.some(n => n?.waterFlow > 0) || mossDensity >= 0.85)
+      && (kind === 'grove' || kind === 'pavilion' || surfaceKind === 'balcony' || (mossDensity >= 0.85 && (kind === 'canal' || kind === 'plaza')));
     for (let d = 0; d < 4; d++) {
       const nb = neighbors[d];
       if (nb && nb.elevation >= elevation) continue;
@@ -1721,14 +2236,27 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
         if (surfaceVoxel && !(surfaceVoxel.cap6 & (1 << d))) continue;
         if (stairEntryTop(d)) continue;
       }
-      if (wallFaceHash(world.seed || 0, x, elevation + 31, z, d) % 10 >= 4) continue;
       const bottom = nb ? BASE_FOUNDATION + nb.elevation * TIER_HEIGHT : 0;
       const dropAvail = Math.max(0.36, (top - bottom) - 0.08);
-      const topY = kind === 'grove' ? top - 0.012 : top - 0.016; // strictly < top - 0.003 (preserves plazaNormal)
-      const strength = kind === 'grove'
-        ? 0.58 + 0.42 * (tile.irrigation || 0.5)
-        : 0.45 + 0.38 * Math.max(tile.irrigation || 0, hasWetOrGroveNeighbor ? 0.65 : 0);
-      emitEdgeVines(d, topY, dropAvail, strength);
+      const isWetAdj = Boolean(tile.waterFlow > 0 || tile.irrigation >= 0.45 || hasWetOrGroveNeighbor);
+
+      // Sculpted 3D moss cushions & cornice overhang drapes (strictly away from platform/corner raycast points)
+      emitEdgeMoss(d, top, dropAvail, {
+        allowTopCushion: !isFloatingDeckTop && !stair && kind !== 'shrine' && kind !== 'pavilion',
+        isWetAdj,
+      });
+
+      if (isVineEligibleDeck) {
+        const vh = wallFaceHash(world.seed || 0, x, elevation + 31, z, d);
+        const vineCutoff = mossDensity >= 0.85 ? 7 : 4;
+        if ((vh % 10) < vineCutoff) {
+          const topY = kind === 'grove' ? top - 0.012 : top - 0.016; // strictly < top - 0.003 (preserves plazaNormal)
+          const strength = kind === 'grove'
+            ? 0.58 + 0.42 * (tile.irrigation || 0.5)
+            : 0.45 + 0.38 * Math.max(tile.irrigation || 0, hasWetOrGroveNeighbor ? 0.65 : 0);
+          emitEdgeVines(d, topY, dropAvail, strength);
+        }
+      }
     }
     dir = 2;
   }
@@ -1738,7 +2266,9 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     const joinedHall = !temple && links.some(Boolean);
     const roofType = joinedHall ? 'terrace' : spans.pick(temple
       ? ['vault','terrace'] : ['vault','awning','terrace']);
-    const timber = roofType === 'awning' || (!temple && spans.chance(.4));
+    // Preserve spans RNG sequence; only Eco-Organic uses timber posts so stone sanctuaries stay cohesive!
+    const timberRoll = !temple && spans.chance(.4);
+    const timber = archStyle === 'eco_organic' && (roofType === 'awning' || timberRoll);
     const h = temple ? detail.range(.98,1.28) : parts.joinHeight;
     const radius = temple ? 0.10 : 0.087;
     // Stepped travertine sanctuary dais with corner plinth moldings
@@ -1782,8 +2312,11 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
       if (!entrance && !joined) {
         for (let i=1;i<bays;i++) support(inset*(2*i/bays-1));
-        if (temple || spans.chance(.7)) {
-          parts.screen(-inset,top+.19,inset,2*inset,h*(temple ? .69 : .38));
+        if (temple) {
+          parts.screen(-inset,top+.19,inset,2*inset,h*.69);
+        } else {
+          // Consume RNG consistently; keep pavilions open & airy instead of cluttered cage screens
+          spans.chance(.7);
         }
       }
     }
@@ -1898,12 +2431,55 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
     }
     if (roofType === 'awning') {
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          parts.beam([sx * inset, roof + 0.02, sz * inset], [sx * inset, roof + 0.122, sz * inset], 0.042, 0.042, parts.bronze);
+      // Sculpted stone cornice frame + location-harmonized tensioned royal shade canopy (keeps finish = 7!)
+      if (archStyle === 'eco_organic') {
+        parts.pergolaRoof(roof, inset * 2.12, inset * 2.12, rng);
+        parts.cover(roof + 0.105, inset * 0.92, inset * 0.92, spans.range(.04, .056), true);
+      } else {
+        slab(0, roof - 0.01, 0, 1.16, 0.055, 1.16, stone, 0.005);
+        slab(0, roof + 0.045, 0, 1.20, 0.032, 1.20, cap, 0.004);
+        for (dir = 0; dir < 4; dir++) parts.frieze(roof - 0.008, 0.585, 1.12, 0.058);
+        dir = tile.facing;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            parts.beam([sx * inset, roof + 0.07, sz * inset], [sx * inset, roof + 0.145, sz * inset], 0.038, 0.038, parts.bronze);
+          }
         }
+        parts.cover(roof + 0.14, inset, inset, spans.range(.045, .062), true);
       }
-      parts.cover(roof+.115,inset,inset,spans.range(.05,.068),true);
+    } else if (archStyle === 'eco_organic') {
+      // Open sunlit cedar-timber conservatory pergola with mossy beams & overhanging ferns!
+      parts.pergolaRoof(roof, temple ? 1.22 : 1.16, temple ? 1.22 : 1.16, rng);
+      if (temple) {
+        // Raised central botanical lantern skylight framed in cedar & turquoise glaze
+        finish = 4;
+        slab(0, roof + 0.16, 0, 0.64, 0.08, 0.64, parts.wood, 0.003);
+        finish = 6;
+        slab(0, roof + 0.24, 0, 0.56, 0.036, 0.56, parts.glaze, 0.003);
+        finish = 0;
+      }
+    } else if (archStyle === 'golden_citadel') {
+      // Iconic steep faceted pyramid-spire cloud-castle roof + 4 slender pointed corner turrets!
+      parts.pyramidSpireRoof(roof, temple ? 1.18 : 1.10, temple ? 0.64 : 0.44, true);
+      for (dir = 0; dir < 4; dir++) parts.frieze(roof + 0.006, 0.59, 1.12, 0.068);
+      dir = tile.facing;
+    } else if (archStyle === 'solar_lithic') {
+      // Clean monumental classical alabaster Temple Portico: flat entablature + crisp triangular pediment gable!
+      if (temple || roofType === 'vault') {
+        parts.classicalPedimentRoof(roof, temple ? 1.20 : 1.14, temple ? 1.20 : 1.14, temple ? 0.28 : 0.20);
+        for (dir = 0; dir < 4; dir++) parts.frieze(roof - 0.006, 0.598, 1.14, 0.066);
+        dir = tile.facing;
+      } else {
+        // Airy sunlit classical flat-roof peristyle with sleek lapis inlay coping (Ref 04 central pavilion!)
+        slab(0, roof, 0, 1.18, 0.062, 1.18, stone, 0.005);
+        slab(0, roof + 0.062, 0, 1.24, 0.056, 1.24, cap, 0.005);
+        for (dir = 0; dir < 4; dir++) parts.frieze(roof + 0.002, 0.60, 1.14, 0.060);
+        dir = tile.facing;
+        finish = 6;
+        slab(0, roof + 0.120, 0, 0.94, 0.012, 0.94, parts.glaze, 0.002);
+        finish = 0;
+        slab(0, roof + 0.128, 0, 0.84, 0.022, 0.84, ivory, 0.003);
+      }
     } else if (roofType === 'vault') {
       const vaultRise = spans.range(.25, .49);
       if (temple) {
@@ -2065,61 +2641,166 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
     ], 8);
     finish = 0;
   } else if (kind === 'pillar') {
-    slab(0, top, 0, 0.54, 0.07, 0.54, course, 0.006);
-    slab(0, top + 0.072, 0, 0.44, 0.038, 0.44, cap, 0.005);
-    const hasLinks = links.some(Boolean);
-    const shaft = hasLinks ? parts.joinHeight : detail.range(.76,1.46);
-    column(0,0,top+.11,shaft,detail.range(.106,.156));
-    if (hasLinks) {
-      slab(0,top+.12+shaft,0,.28,.12,.28,course,.004);
+    if (archStyle === 'obsidian_luxe') {
+      // Monumental Imperial dark-basalt Obelisk banded with solid antique gold & gilded pyramidion apex
+      slab(0, top, 0, 0.62, 0.09, 0.62, course, 0.006);
+      slab(0, top + 0.092, 0, 0.48, 0.06, 0.48, cap, 0.005);
+      const obH = links.some(Boolean) ? parts.joinHeight : detail.range(0.95, 1.48);
+      loft(0, 0, [
+        [top + 0.15, 0.17, 0.17, stone, 0.006],
+        [top + 0.15 + obH, 0.095, 0.095, cap, 0.004],
+      ]);
       finish = 5;
-      slab(0,top+.17+shaft,0,.295,.055,.295,parts.bronze,.003);
+      for (const fy of [0.22, 0.55, 0.84]) {
+        const rr = 0.17 - fy * 0.072;
+        slab(0, top + 0.15 + obH * fy, 0, rr * 2.15, 0.028, rr * 2.15, parts.bronze, 0.002);
+      }
+      const pyY = top + 0.15 + obH;
+      const pr = 0.105;
+      const apex = [0, pyY + 0.24, 0];
+      tri([-pr, pyY, pr], [pr, pyY, pr], apex, parts.bronze);
+      tri([pr, pyY, pr], [pr, pyY, -pr], apex, parts.bronze);
+      tri([pr, pyY, -pr], [-pr, pyY, -pr], apex, parts.bronze);
+      tri([-pr, pyY, -pr], [-pr, pyY, pr], apex, parts.bronze);
       finish = 0;
-      const armLen = half - 0.14;
-      const armCenter = 0.14 + armLen * 0.5;
-      for (dir=0;dir<4;dir++) {
-        if (!links[dir]) continue;
-        slab(0,top+.12+shaft,armCenter,.27,.12,armLen,course,.004);
+    } else if (archStyle === 'eco_organic') {
+      // Botanical cedar-and-limestone garden obelisk trellis crowned with 3D emerald ferns & moss
+      slab(0, top, 0, 0.56, 0.08, 0.56, course, 0.006);
+      const trH = links.some(Boolean) ? parts.joinHeight : detail.range(0.84, 1.28);
+      finish = 4;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          parts.beam([sx * 0.16, top + 0.08, sz * 0.16], [sx * 0.08, top + 0.08 + trH, sz * 0.08], 0.044, 0.044);
+        }
+      }
+      for (const fy of [0.3, 0.62, 0.92]) {
+        const w = (0.16 - fy * 0.075) * 2.1;
+        slab(0, top + 0.08 + trH * fy, 0, w, 0.026, w, parts.wood, 0.002);
+      }
+      finish = 0;
+      parts.mossPillow(0, top + 0.08 + trH * 0.45, 0, 0.26, 0.12, 0.26, rng);
+      parts.mossFernTuft(0, top + 0.08 + trH + 0.02, 0, 0.16, rng);
+    } else if (archStyle === 'golden_citadel') {
+      // Slender cloud-castle sunset spire turret with pointed pyramid cap
+      slab(0, top, 0, 0.54, 0.075, 0.54, course, 0.006);
+      const spH = links.some(Boolean) ? parts.joinHeight : detail.range(0.92, 1.42);
+      column(0, 0, top + 0.075, spH, 0.115);
+      parts.pyramidSpireRoof(top + 0.075 + spH, 0.42, 0.34, false);
+    } else {
+      slab(0, top, 0, 0.54, 0.07, 0.54, course, 0.006);
+      slab(0, top + 0.072, 0, 0.44, 0.038, 0.44, cap, 0.005);
+      const hasLinks = links.some(Boolean);
+      const shaft = hasLinks ? parts.joinHeight : detail.range(.76,1.46);
+      column(0,0,top+.11,shaft,detail.range(.106,.156));
+      if (hasLinks) {
+        slab(0,top+.12+shaft,0,.28,.12,.28,course,.004);
         finish = 5;
-        for (const side of [-1,1]) slab(side*.14,top+.17+shaft,armCenter,.032,.055,armLen,parts.bronze,.003);
+        slab(0,top+.17+shaft,0,.295,.055,.295,parts.bronze,.003);
+        finish = 0;
+        const armLen = half - 0.14;
+        const armCenter = 0.14 + armLen * 0.5;
+        for (dir=0;dir<4;dir++) {
+          if (!links[dir]) continue;
+          slab(0,top+.12+shaft,armCenter,.27,.12,armLen,course,.004);
+          finish = 5;
+          for (const side of [-1,1]) slab(side*.14,top+.17+shaft,armCenter,.032,.055,armLen,parts.bronze,.003);
+          finish = 0;
+        }
+      }
+      dir=tile.facing;
+      const facets = detail.int(4,9)*2;
+      const crown = top+shaft+(hasLinks ? .25 : .12);
+      loft(0,0,[[crown,.145,1,course],[crown+.042,.158,1,cap]],facets);
+      finish = 6;
+      loft(0,0,[[crown+.042,.148,1,parts.glaze],[crown+.082,.162,1,parts.glaze]],facets);
+      finish = 0;
+      loft(0,0,[[crown+.082,.166,1,ivory],[crown+.105,.138,1,cap]],facets);
+      finish = 5;
+      loft(0,0,[[crown+.105,.152,.78,parts.bronze],[crown+.152,.092,.86,parts.bronze],[crown+.198,.014,1,parts.bronze]],facets);
+      finish = 0;
+    }
+  } else if (kind === 'plaza' && !isButtressTop) {
+    // Location-specific plaza floor geometry (strictly flat upward normals > 0.95 at top + 0.002!)
+    if (archStyle === 'eco_organic') {
+      // Refined sunlit limestone courtyard with delicate mossy corner accents & carved botanical lotus ring
+      // (replaces clunky 4-square grid; strictly flat upward normals > 0.95 at top + 0.002!)
+      const radius = plazaInset - curb * 0.45;
+      const pt = (a, r, dy = 0.0022) => [r * radius * Math.cos(a), top + dy, r * radius * Math.sin(a)];
+      // Warm flagstone inner diamond & subtle botanical ring
+      quad([-radius, top + 0.0014, -radius], [-radius, top + 0.0014, radius], [radius, top + 0.0014, radius], [radius, top + 0.0014, -radius], stone);
+      quad([-radius * 0.86, top + 0.0018, -radius * 0.86], [-radius * 0.86, top + 0.0018, radius * 0.86], [radius * 0.86, top + 0.0018, radius * 0.86], [radius * 0.86, top + 0.0018, -radius * 0.86], cap);
+      // Soft organic corner moss inlays (small corner triangles instead of harsh green cross!)
+      const cA = radius * 0.96, cB = radius * 0.66;
+      const mossSeam = shade(mossColor, 0.92);
+      tri([-cA, top + 0.0021, -cA], [-cA, top + 0.0021, -cB], [-cB, top + 0.0021, -cA], mossSeam);
+      tri([cA, top + 0.0021, -cA], [cB, top + 0.0021, -cA], [cA, top + 0.0021, -cB], mossSeam);
+      tri([cA, top + 0.0021, cA], [cA, top + 0.0021, cB], [cB, top + 0.0021, cA], mossSeam);
+      tri([-cA, top + 0.0021, cA], [-cB, top + 0.0021, cA], [-cA, top + 0.0021, cB], mossSeam);
+      // Carved 8-petal botanical stone & aqua medallion
+      for (let k = 0; k < 8; k++) {
+        const a0 = (k * tau) / 8;
+        const a1 = ((k + 1) * tau) / 8;
+        quad(pt(a0, 0.44), pt(a1, 0.44), pt(a1, 0.56), pt(a0, 0.56), k % 2 ? course : ivory);
+        finish = 6;
+        tri(pt(0, 0, 0.0025), pt(a1, 0.20, 0.0025), pt(a0, 0.20, 0.0025), parts.glaze);
         finish = 0;
       }
-    }
-    dir=tile.facing;
-    const facets = detail.int(4,9)*2;
-    const crown = top+shaft+(hasLinks ? .25 : .12);
-    loft(0,0,[[crown,.145,1,course],[crown+.042,.158,1,cap]],facets);
-    finish = 6;
-    loft(0,0,[[crown+.042,.148,1,parts.glaze],[crown+.082,.162,1,parts.glaze]],facets);
-    finish = 0;
-    loft(0,0,[[crown+.082,.166,1,ivory],[crown+.105,.138,1,cap]],facets);
-    finish = 5;
-    loft(0,0,[[crown+.105,.152,.78,parts.bronze],[crown+.152,.092,.86,parts.bronze],[crown+.198,.014,1,parts.bronze]],facets);
-    finish = 0;
-  } else if (kind === 'plaza' && !isButtressTop) {
-    // Crisp sun-rosette mosaic medallion slightly elevated at top + 0.002 with flat upward normals (> 0.95)
-    const petals = 2*order.int(4,6);
-    const radius = plazaInset - curb*.5;
-    const step = tau/petals;
-    // Keep mortar width constant as petal count changes.
-    const shoulder = step/2 - Math.asin(.006/(.49*radius));
-    const point = (angle,r,dy=0.002) => [r*radius*Math.cos(angle),top+dy,r*radius*Math.sin(angle)];
-    for (let k=0;k<petals;k++) {
-      const a = step*k;
-      const tip = point(a,.85), root = point(a,.18);
-      tri(root,tip,point(a-shoulder,.49),trim);
-      tri(root,point(a+shoulder,.49),tip,course);
-      // Burnished bronze solar center disk (flat upward-facing)
+    } else if (archStyle === 'obsidian_luxe') {
+      // Imperial 8-point solid-gold Ishtar star & gilded geometric frame on dark basalt flagstones
+      const radius = plazaInset - curb * 0.5;
+      const bOut = radius * 0.96, bIn = radius * 0.86;
       finish = 5;
-      tri(point(0,0,0.0022),point(a+step,.145,0.0022),point(a,.145,0.0022),parts.bronze);
+      quad([-bOut, top + 0.0018, -bOut], [-bOut, top + 0.0018, bOut], [bOut, top + 0.0018, bOut], [bOut, top + 0.0018, -bOut], parts.bronze);
       finish = 0;
-      const segments = Math.ceil(24/petals);
-      for (let i=0;i<segments;i++) {
-        const left=a+i*step/segments, right=left+step/segments;
-        const isGlazeAccent = (k % 2 === 0) && (i === 0);
-        if (isGlazeAccent) finish = 6;
-        quad(point(left,.935),point(right,.935),point(right,1),point(left,1),isGlazeAccent ? parts.glaze : course);
-        if (isGlazeAccent) finish = 0;
+      quad([-bIn, top + 0.0020, -bIn], [-bIn, top + 0.0020, bIn], [bIn, top + 0.0020, bIn], [bIn, top + 0.0020, -bIn], course);
+      const pt = (a, r, dy = 0.0024) => [r * radius * Math.cos(a), top + dy, r * radius * Math.sin(a)];
+      finish = 5;
+      for (let k = 0; k < 8; k++) {
+        const a = (k * tau) / 8;
+        const step = tau / 16;
+        tri(pt(0, 0), pt(a + step, 0.34), pt(a, 0.80), parts.bronze);
+        tri(pt(0, 0), pt(a, 0.80), pt(a - step, 0.34), shade(parts.bronze, 0.86));
+      }
+      finish = 6;
+      for (let k = 0; k < 8; k++) {
+        const a0 = (k * tau) / 8, a1 = ((k + 1) * tau) / 8;
+        tri(pt(0, 0, 0.0028), pt(a1, 0.18, 0.0028), pt(a0, 0.18, 0.0028), parts.glaze);
+      }
+      finish = 0;
+    } else if (archStyle === 'golden_citadel') {
+      // Nested concentric rotated diamond-and-square cloud-castle geometric mandala
+      const radius = plazaInset - curb * 0.5;
+      const sq = (r, dy, col) => quad([-r, top + dy, -r], [-r, top + dy, r], [r, top + dy, r], [r, top + dy, -r], col);
+      const dm = (r, dy, col) => quad([0, top + dy, -r], [-r, top + dy, 0], [0, top + dy, r], [r, top + dy, 0], col);
+      sq(radius * 0.94, 0.0016, course);
+      dm(radius * 0.86, 0.0020, ivory);
+      sq(radius * 0.52, 0.0024, trim);
+      finish = 5;
+      dm(radius * 0.34, 0.0028, parts.bronze);
+      finish = 0;
+    } else {
+      // solar_lithic: Crisp classical sun-rosette mosaic medallion slightly elevated at top + 0.002
+      const petals = 2*order.int(4,6);
+      const radius = plazaInset - curb*.5;
+      const step = tau/petals;
+      const shoulder = step/2 - Math.asin(.006/(.49*radius));
+      const point = (angle,r,dy=0.002) => [r*radius*Math.cos(angle),top+dy,r*radius*Math.sin(angle)];
+      for (let k=0;k<petals;k++) {
+        const a = step*k;
+        const tip = point(a,.85), root = point(a,.18);
+        tri(root,tip,point(a-shoulder,.49),trim);
+        tri(root,point(a+shoulder,.49),tip,course);
+        finish = 5;
+        tri(point(0,0,0.0022),point(a+step,.145,0.0022),point(a,.145,0.0022),parts.bronze);
+        finish = 0;
+        const segments = Math.ceil(24/petals);
+        for (let i=0;i<segments;i++) {
+          const left=a+i*step/segments, right=left+step/segments;
+          const isGlazeAccent = (k % 2 === 0) && (i === 0);
+          if (isGlazeAccent) finish = 6;
+          quad(point(left,.935),point(right,.935),point(right,1),point(left,1),isGlazeAccent ? parts.glaze : course);
+          if (isGlazeAccent) finish = 0;
+        }
       }
     }
   } else if (kind === 'grove') {
@@ -2146,23 +2827,23 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
         // Exact bridge landing sill flush to tile edge (preserves terraceAssembly bridge-sill invariant)
         slab(0, top, half - 0.1, bridgeDepth, 0.064, 0.2, cap, 0.004);
       }
-      // Carved corner cap medallions with flush glazed/bronze inlay (strictly within [0.486, 0.584], y <= top + 0.092)
+      // Carved corner cap medallions styled per location (strictly within [0.486, 0.584], y <= top + 0.092)
       slab(0.535, top, 0.535, 0.094, 0.086, 0.094, cap, 0.004);
-      finish = 6;
-      slab(0.535, top + 0.087, 0.535, 0.050, 0.003, 0.050, parts.glaze, 0.001);
-      finish = 5;
-      slab(0.535, top + 0.089, 0.535, 0.022, 0.002, 0.022, parts.bronze, 0.001);
-      finish = 0;
+      if (archStyle === 'obsidian_luxe') {
+        finish = 5;
+        if (!landings[dir]) slab(0, top + 0.088, 0.535, 0.90, 0.005, 0.022, parts.bronze, 0.001);
+        slab(0.535, top + 0.088, 0.535, 0.054, 0.004, 0.054, parts.bronze, 0.001);
+        finish = 0;
+      } else {
+        finish = 6;
+        slab(0.535, top + 0.087, 0.535, 0.050, 0.003, 0.050, parts.glaze, 0.001);
+        finish = 5;
+        slab(0.535, top + 0.089, 0.535, 0.022, 0.002, 0.022, parts.bronze, 0.001);
+        finish = 0;
+      }
     }
     dir=2;
-    for (dir=0;dir<4;dir++) {
-      const n = neighbors[dir];
-      if (!n || n.elevation >= elevation || n.blockType === 'stair' || !spans.chance(.5)) continue;
-      const height = spans.range(.21,.41);
-      for (const x of [-.48,0,.48]) parts.beam([x,top+.1,.54],[x,top+.1+height,.54],.05,.05);
-      parts.screen(-.48,top+.1,.54,.96,height);
-    }
-    dir=2;
+    // Keep hero flowers & date palms cleanly framed without blocking wire-cage fences!
     if (!occupied) {
       palm(-0.25,0.18,rng.range(0.75,1.15));
       palm(0.22,-0.18,rng.range(1.12,1.55));
@@ -2188,7 +2869,7 @@ export function terraceMesh(world, tile, palette, occupied, material, options = 
       }
     }
     finish = 0;
-  } else if (stair && !(handledByVoxel3D && surfaceKind === 'stair')) {
+  } else if (stair && !(handledByVoxel3D && isStairSurface)) {
     dir=tile.facing;
     const back=neighbors[(dir+2)%4];
 

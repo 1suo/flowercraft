@@ -30,6 +30,7 @@ import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
 import { BUILDABLE_BLOCK_LIST, getBlockDef, MAX_ELEVATION } from '../world/blocks.js';
+import { getLocationDef, normalizeLocationId, VALID_LOCATION_IDS } from '../world/locations.js';
 import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
 import {
   LOCAL_LINEAGES_KEY,
@@ -209,6 +210,11 @@ export const useStore = defineStore('edenica', () => {
   const ecosystemRef = shallowRef(markRaw(new EdenicaModularEcosystem({ seed: 2026 })));
   const layoutPreview = shallowRef(null);
   const layoutScale = ref(0.5);
+  const layoutNoiseStrength = ref(0.55);
+  const layoutFloating = ref(0.60);
+  const layoutArchetype = ref('auto');
+  const layoutHeight = ref('balanced');
+  let previewRestoreState = null;
   const simRevision = ref(0);
   const simSpeed = ref(1); // speed preset (see contracts/simSpeed.js)
   let lastActiveSpeed = 1;
@@ -451,6 +457,7 @@ export const useStore = defineStore('edenica', () => {
   function buildSessionRecord(now = Date.now()) {
     return {
       theme: uiStore.theme === 'dark' ? 'dark' : 'light',
+      locationId: normalizeLocationId(uiStore.locationId),
       activeScreen: ['garden', 'lab', 'lineage'].includes(uiStore.activeScreen) ? uiStore.activeScreen : 'garden',
       simSpeed: simSpeed.value,
       selectedTileIndex: selectedTileIndex.value,
@@ -516,6 +523,7 @@ export const useStore = defineStore('edenica', () => {
   watch(
     [
       () => uiStore.theme,
+      () => uiStore.locationId,
       () => uiStore.activeScreen,
       simSpeed,
       selectedTileIndex,
@@ -870,6 +878,15 @@ export const useStore = defineStore('edenica', () => {
     // Restore persisted UI & Lab session preferences
     const savedSpeed = localSession?.simSpeed ?? hydratedRecord?.simSpeed;
     if (savedSpeed !== undefined && savedSpeed !== null) simSpeed.value = normalizeSimSpeed(savedSpeed);
+    layoutArchetype.value = ecosystemRef.value.world.castleForm || 'auto';
+    const savedLocation = localSession?.locationId ?? hydratedRecord?.locationId;
+    if (typeof savedLocation === 'string' && VALID_LOCATION_IDS.includes(savedLocation)) {
+      uiStore.setLocation(savedLocation);
+      ecosystemRef.value.setLocation(savedLocation);
+    } else if (localSession?.theme === 'dark') {
+      uiStore.setLocation('obsidian_luxe');
+      ecosystemRef.value.setLocation('obsidian_luxe');
+    }
     if (localSession?.theme === 'dark' || localSession?.theme === 'light') {
       uiStore.theme = localSession.theme;
     }
@@ -1308,7 +1325,14 @@ export const useStore = defineStore('edenica', () => {
   }
 
   function exitGardenSubmode() {
+    const hadPreview = Boolean(layoutPreview.value);
     layoutPreview.value = null;
+    if (hadPreview) {
+      const restoreLoc = previewRestoreState?.locationId || ecosystemRef.value?.locationId;
+      if (restoreLoc) uiStore.setLocation(restoreLoc);
+      if (previewRestoreState?.timeOfDay) uiStore.setTimeOfDay(previewRestoreState.timeOfDay);
+      previewRestoreState = null;
+    }
     activeBuildTool.value = null;
     buildPaintMode.value = false;
     pendingPlantNodeId.value = null;
@@ -1600,14 +1624,68 @@ export const useStore = defineStore('edenica', () => {
     return true;
   }
 
-  function previewLayout(seed = Math.floor(Math.random() * 1000000), scale = layoutScale.value) {
+  function setLocation(id, { preview = false, seed = undefined, syncTimeOfDay = true } = {}) {
+    if (preview && !layoutPreview.value && !previewRestoreState) {
+      previewRestoreState = {
+        locationId: uiStore.locationId,
+        timeOfDay: uiStore.timeOfDay,
+      };
+    }
+    const next = uiStore.setLocation(id);
+    const loc = getLocationDef(next);
+    if (syncTimeOfDay && loc?.defaultTimeOfDay) {
+      uiStore.setTimeOfDay(loc.defaultTimeOfDay);
+    }
+    if (preview) {
+      const targetSeed = Number.isInteger(seed)
+        ? seed
+        : (layoutPreview.value?.seed ?? ecosystemRef.value.seed);
+      previewLayout(targetSeed, loc.defaultRelief, next, layoutArchetype.value, layoutHeight.value);
+      bumpSim();
+      return next;
+    }
+    ecosystemRef.value.setLocation(next);
+    bumpSim();
+    scheduleSave();
+    return next;
+  }
+
+  function previewLayout(
+    seed = Math.floor(Math.random() * 1000000),
+    scale = layoutScale.value,
+    locationId = undefined,
+    archetype = layoutArchetype.value,
+    heightPreset = layoutHeight.value,
+    noiseStrength = layoutNoiseStrength.value,
+    floatingAiriness = layoutFloating.value,
+  ) {
+    if (!layoutPreview.value && !previewRestoreState) {
+      previewRestoreState = {
+        locationId: uiStore.locationId,
+        timeOfDay: uiStore.timeOfDay,
+      };
+    }
     const nextScale = Math.max(0, Math.min(1, Number.isFinite(scale) ? scale : 0.5));
+    const nextStrength = Math.max(0, Math.min(1, Number.isFinite(noiseStrength) ? noiseStrength : 0.55));
+    const nextFloating = Math.max(0, Math.min(1, Number.isFinite(floatingAiriness) ? floatingAiriness : 0.60));
     layoutScale.value = nextScale;
+    layoutNoiseStrength.value = nextStrength;
+    layoutFloating.value = nextFloating;
+    const nextArchetype = typeof archetype === 'string' && archetype ? archetype : 'auto';
+    const nextHeight = typeof heightPreset === 'string' && heightPreset ? heightPreset : 'balanced';
+    layoutArchetype.value = nextArchetype;
+    layoutHeight.value = nextHeight;
+
     const current = ecosystemRef.value;
     const living = [...current.specimensByTile.values()].filter(s => s.flower);
     const preview = new EdenicaModularEcosystem({
       seed, parcels: current.ownedParcels(), minimumGroves: living.length,
       noiseScale: nextScale,
+      noiseStrength: nextStrength,
+      floatingAiriness: nextFloating,
+      ...(locationId ? { locationId: normalizeLocationId(locationId) } : {}),
+      ...(nextArchetype !== 'auto' ? { archetype: nextArchetype } : {}),
+      ...(nextHeight !== 'balanced' ? { heightPreset: nextHeight } : {}),
       aqueductContext: current.aqueductContext,
     });
     const orderedContexts = current.getUnlockedShrines().map((s) => current.getShrineContext(s.index));
@@ -1626,10 +1704,13 @@ export const useStore = defineStore('edenica', () => {
 
   function generateNewProceduralWorld() {
     const seed = layoutPreview.value?.seed ?? Date.now();
-    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, previewWorld: layoutPreview.value?.world })) {
+    const previewLoc = layoutPreview.value?.world?.locationId;
+    if (!ecosystemRef.value.regenerateWorld(seed, { keepExistingFlora: true, previewWorld: layoutPreview.value?.world, locationId: previewLoc })) {
       uiStore.addToast({ type: 'info', title: 'Garden unchanged', message: 'The new layout had too few groves for your plants.' });
       return;
     }
+    if (previewLoc) uiStore.setLocation(previewLoc);
+    previewRestoreState = null;
     layoutPreview.value = null;
     buildUndoStack.value = [];
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
@@ -2360,6 +2441,11 @@ export const useStore = defineStore('edenica', () => {
     ecosystemRef,
     layoutPreview,
     layoutScale,
+    layoutNoiseStrength,
+    layoutFloating,
+    layoutArchetype,
+    layoutHeight,
+    setLocation,
     previewLayout,
     simRevision,
     simSpeed,

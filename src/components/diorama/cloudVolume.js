@@ -100,7 +100,7 @@ export function buildCloudVolume(footprint, height, time, palette, sun, seed = 0
   const lift = 1.03;
   const geo = new THREE.BoxGeometry(...extent.toArray());
   geo.translate(0,lift,0);
-  // Only solid architecture clips the fog. Cache its depth while the view is still.
+  // Solid architecture and living flowers clip the fog. Cache depth while the view and tissue are still.
   const depthScene = new THREE.Scene();
   const depthMaterial = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, colorWrite: false });
   const target = new THREE.WebGLRenderTarget(1,1, {
@@ -110,20 +110,49 @@ export function buildCloudVolume(footprint, height, time, palette, sun, seed = 0
   const previous = new THREE.Matrix4();
   const projection = new THREE.Matrix4();
   const solids = new Map();
+  const seen = new Set();
+  function syncOccluders(garden) {
+    let changed = false;
+    seen.clear();
+    garden.traverse(obj => {
+      if (!obj.isMesh || (!obj.userData?.terrace && !obj.userData?.cloudOccluder)) return;
+      seen.add(obj);
+      let proxy = solids.get(obj);
+      if (!proxy) {
+        proxy = new THREE.Mesh(obj.geometry, depthMaterial);
+        proxy.matrixAutoUpdate = false;
+        proxy.frustumCulled = false;
+        solids.set(obj, proxy);
+        depthScene.add(proxy);
+        changed = true;
+      } else if (proxy.geometry !== obj.geometry) {
+        proxy.geometry = obj.geometry;
+        changed = true;
+      }
+      const nextVis = obj.userData.cloudOccluder
+        ? Boolean(obj.visible && obj.geometry?.attributes?.position?.count > 0)
+        : Boolean(obj.visible);
+      if (proxy.visible !== nextVis) {
+        proxy.visible = nextVis;
+        changed = true;
+      }
+    });
+    for (const [source, proxy] of solids) {
+      if (!seen.has(source)) {
+        depthScene.remove(proxy);
+        solids.delete(source);
+        changed = true;
+      }
+    }
+    seen.clear();
+    return changed;
+  }
   function prepareDepth(renderer, camera, garden, moving = false) {
     camera.updateMatrixWorld();
     renderer.getDrawingBufferSize(resolution);
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    if (!moving && previous.equals(projection) && target.width === resolution.x && target.height === resolution.y) return;
-    if (!depthScene.children.length) {
-      garden.traverse(obj => {
-        if (!obj.userData.terrace) return;
-        const proxy = new THREE.Mesh(obj.geometry,depthMaterial);
-        proxy.matrixAutoUpdate = false;
-        solids.set(obj,proxy);
-        depthScene.add(proxy);
-      });
-    }
+    const occludersChanged = syncOccluders(garden);
+    if (!moving && !occludersChanged && previous.equals(projection) && target.width === resolution.x && target.height === resolution.y) return;
     for (const [source, proxy] of solids) {
       source.updateWorldMatrix(true,false);
       proxy.matrix.copy(source.matrixWorld);
@@ -204,17 +233,17 @@ export function buildCloudVolume(footprint, height, time, palette, sun, seed = 0
           float worldY = cloudCenter + (uv.y + stepUV.y - .5)*extent.y;
           float rho = texture(field,q).r * (1.-smoothstep(.16,.54,worldY));
           if (rho < .012) continue;
-          float occlusion = texture(field,q+lightUV*.13).r*1.45
-                          + texture(field,q+lightUV*.36).r*1.15
-                          + texture(field,q+lightUV*.85).r*.86;
-          float direct = exp(-occlusion*.82);
-          float sky = smoothstep(.18,.84,q.y);
-          float island = 1.-smoothstep(.10,.31,length(q.xz-.5 + (wind*sun.xz)*.08));
-          direct *= 1.-.78*island;
-          vec3 ambient = mix(shadowTint,middle,sky*(.80-.48*island));
-          vec3 lit = mix(ambient,crown,clamp(direct*(.72+.60*sky),0.,1.));
-          lit += crown*(.15+.34*silver)*direct*(1.-rho);
-          float alpha = 1.-exp(-rho*stepSize*7.8*opacityScale);
+          float occlusion = texture(field,q+lightUV*.13).r*1.32
+                          + texture(field,q+lightUV*.36).r*1.02
+                          + texture(field,q+lightUV*.85).r*.74;
+          float direct = exp(-occlusion*.72);
+          float sky = smoothstep(.14,.82,q.y);
+          float island = 1.-smoothstep(.10,.30,length(q.xz-.5 + (wind*sun.xz)*.08));
+          direct *= 1.-.56*island;
+          vec3 ambient = mix(shadowTint,middle,sky*(.86-.36*island));
+          vec3 lit = mix(ambient,crown,clamp(direct*(.76+.52*sky),0.,1.));
+          lit += crown*(.14+.28*silver)*direct*(1.-rho);
+          float alpha = 1.-exp(-rho*stepSize*7.2*opacityScale);
           sum += transmission*alpha*lit;
           transmission *= 1.-alpha;
           if (transmission < .012) break;
@@ -230,7 +259,9 @@ export function buildCloudVolume(footprint, height, time, palette, sun, seed = 0
   const mesh = new THREE.Mesh(geo,mat);
   mesh.name = 'CitadelCloud';
   mesh.position.set(footprint.centerX,height,footprint.centerZ);
-  mesh.renderOrder = 5;
+  // Render volumetric clouds right after opaque geometry (0) and strictly before water/halos/blooms
+  // so background clouds never overdraw waterfalls, water pools, flower blooms, or HUD markers.
+  mesh.renderOrder = 1;
   return {
     mesh, prepareDepth,
     setLight(p, direction) {

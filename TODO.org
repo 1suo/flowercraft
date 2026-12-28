@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Release playable reel castle layouts and progressive waterfalls
+*** Agent Notes
+    [2026-12-28] Added nine layout previews and three brick forms on the garden grid. Preserved owned parcels, snapshot compatibility and the living plant capacity check. Animated water travel and delayed impact spray.
+    Files changed: src/App.vue, src/world/{locations,wfc3d,wfcGenerator,modularEcosystem}.js, src/components/diorama/{BabylonDiorama.vue,terraceMesh.js,terraceMaterial.js,waterSystem.js}, src/components/hud/GardenOverlay.vue, src/store/index.js, tests/mvp/terraceInteraction.spec.ts
+    Docs updated: README.md in src/world, src/components/{diorama,hud}, src/store and tests/mvp.
+    Notes: The brick courts use playable WFC geometry instead of the film's static tower meshes. Checked 18 WebGL scenes on 3x3 and 5x5 courts. The release excludes local evolution tooling and archive changes.
+
 ** WAITING Review water-to-plaza joints, model details, procedural skies and Build controls
 *** Agent Notes
     [2026-12-22] Merge visual/water/cloud/Build/UI overhaul with upstream physics settings (120182d) and deploy to staging

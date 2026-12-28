@@ -89,6 +89,96 @@
   --ed-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.64);
 }
 
+/* Location-Specific Sanctuary Palettes */
+[data-location='solar_lithic'] {
+  --ed-bg: #f6f1e7;
+  --ed-bg-radial: radial-gradient(circle at 50% 24%, rgba(255, 253, 247, 0.94) 0%, rgba(238, 229, 212, 0.65) 100%);
+  --ed-surface: rgba(251, 247, 239, 0.86);
+  --ed-surface-solid: #fbf7ef;
+  --ed-card: rgba(253, 251, 246, 0.94);
+  --ed-card-solid: #fdfbf6;
+  --ed-card-muted: #f0e9db;
+  --ed-border: rgba(176, 151, 110, 0.30);
+  --ed-border-strong: rgba(197, 155, 87, 0.65);
+  --ed-water: #2298ab;
+  --ed-gold: #c59b57;
+  --ed-canvas-bg: radial-gradient(circle at 50% 40%, #fbf8f1 0%, #efe6d6 100%);
+}
+
+[data-location='obsidian_luxe'] {
+  --ed-bg: #0e151b;
+  --ed-bg-radial: radial-gradient(circle at 50% 26%, rgba(28, 40, 51, 0.72) 0%, rgba(11, 17, 22, 0.98) 100%);
+  --ed-surface: rgba(16, 23, 29, 0.84);
+  --ed-surface-solid: #10171d;
+  --ed-card: rgba(22, 30, 37, 0.93);
+  --ed-card-solid: #161e25;
+  --ed-card-muted: #11181f;
+  --ed-border: rgba(235, 190, 100, 0.22);
+  --ed-border-strong: rgba(235, 190, 100, 0.56);
+  --ed-text: #f0ece2;
+  --ed-text-muted: #abb6bc;
+  --ed-gold: #ebbe64;
+  --ed-gold-bright: #f4d692;
+  --ed-gold-deep: #9e7b38;
+  --ed-water: #29b3cc;
+  --ed-emerald: #26d482;
+  --ed-lapis: #26d482;
+  --ed-action: #26d482;
+  --ed-gold-tint: rgba(235, 190, 100, 0.16);
+  --ed-gold-btn-bg: linear-gradient(180deg, #2b251b 0%, #1b1712 100%);
+  --ed-gold-btn-text: #f4d692;
+  --ed-canvas-bg: radial-gradient(circle at 50% 40%, #1c2833 0%, #0e151b 100%);
+}
+
+[data-location='eco_organic'] {
+  --ed-bg: #17261f;
+  --ed-bg-radial: radial-gradient(circle at 50% 26%, rgba(35, 60, 48, 0.78) 0%, rgba(20, 34, 27, 0.98) 100%);
+  --ed-surface: rgba(24, 41, 33, 0.84);
+  --ed-surface-solid: #182921;
+  --ed-card: rgba(31, 52, 42, 0.93);
+  --ed-card-solid: #1f342a;
+  --ed-card-muted: #182921;
+  --ed-border: rgba(132, 198, 152, 0.24);
+  --ed-border-strong: rgba(82, 206, 146, 0.56);
+  --ed-text: #edf4ee;
+  --ed-text-muted: #a4bfb1;
+  --ed-lapis: #38db8a;
+  --ed-action: #38db8a;
+  --ed-lapis-soft: #2ac477;
+  --ed-emerald: #38db8a;
+  --ed-emerald-tint: rgba(56, 219, 138, 0.14);
+  --ed-emerald-glow: rgba(56, 219, 138, 0.28);
+  --ed-water: #36cbc4;
+  --ed-water-tint: rgba(54, 203, 196, 0.16);
+  --ed-gold: #c9b574;
+  --ed-gold-bright: #e4d49c;
+  --ed-gold-btn-bg: linear-gradient(180deg, #263f33 0%, #1c3026 100%);
+  --ed-gold-btn-text: #e2efd8;
+  --ed-canvas-bg: radial-gradient(circle at 50% 40%, #253d32 0%, #182720 100%);
+}
+
+[data-location='golden_citadel'] {
+  --ed-bg: #f4dec7;
+  --ed-bg-radial: radial-gradient(circle at 50% 24%, rgba(255, 243, 228, 0.94) 0%, rgba(235, 204, 174, 0.68) 100%);
+  --ed-surface: rgba(253, 245, 234, 0.85);
+  --ed-surface-solid: #fdf5ea;
+  --ed-card: rgba(255, 250, 242, 0.94);
+  --ed-card-solid: #fffaf2;
+  --ed-card-muted: #f4e4ce;
+  --ed-border: rgba(196, 138, 82, 0.32);
+  --ed-border-strong: rgba(212, 146, 76, 0.66);
+  --ed-text: #342518;
+  --ed-text-muted: #765c45;
+  --ed-gold: #cc8b42;
+  --ed-gold-bright: #e7b576;
+  --ed-gold-deep: #965d24;
+  --ed-water: #2496a8;
+  --ed-emerald: #22965c;
+  --ed-lapis: #22965c;
+  --ed-action: #22965c;
+  --ed-canvas-bg: radial-gradient(circle at 50% 40%, #f8e4cf 0%, #eac7a7 100%);
+}
+
 @layer base {
   * {
     box-sizing: border-box;
@@ -249,7 +339,7 @@
   color: var(--ed-text);
   min-height: 36px;
   box-shadow: var(--ed-shadow-sm);
-  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, color 140ms ease, transform 120ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 110ms ease;
   cursor: pointer;
 }
 
@@ -321,7 +411,7 @@
   border: 1px solid var(--ed-border);
   border-radius: 10px;
   box-shadow: var(--ed-shadow-sm);
-  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 110ms ease;
   cursor: pointer;
 }
 

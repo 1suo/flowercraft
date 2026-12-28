@@ -2,19 +2,75 @@
   <PlantCare v-if="store.caring" />
   <ShrineChemistry v-else-if="store.controllingShrine" />
 
-  <!-- Layout Preview Mode (Top Generator Controls + Bottom Apply Bar) -->
+  <!-- Layout Generator Preview Mode (Top Architectural Controls + Bottom Apply Bar) -->
   <template v-else-if="store.layoutPreview">
-    <div class="fixed top-[calc(48px+env(safe-area-inset-top,0px))] z-30 inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[432px] max-w-[calc(100vw-16px)] ed-card p-2.5 sm:p-3 space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <button type="button" class="build-util-btn !h-9 disabled:opacity-40"
+    <div ref="previewPanel" class="fixed top-[calc(48px+env(safe-area-inset-top,0px))] z-30 inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[548px] max-w-[calc(100vw-16px)] ed-card p-2.5 sm:p-3 space-y-2 max-h-[34dvh] overflow-y-auto ed-scroll-y">
+      <!-- Row 1: Sanctuary Architectural Style Strip (Full unabbreviated names!) -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1" role="radiogroup" aria-label="Preview sanctuary location">
+        <button
+          v-for="loc in SANCTUARY_LOCATIONS"
+          :key="loc.id"
+          type="button"
+          role="radio"
+          :aria-checked="uiStore.locationId === loc.id"
+          class="preview-loc-chip"
+          :class="{ 'preview-loc-chip-active': uiStore.locationId === loc.id }"
+          :title="`${loc.name} · ${loc.subtitle}`"
+          @click="pickPreviewLocation(loc.id)"
+        >
+          <span class="preview-loc-dots" aria-hidden="true">
+            <span class="preview-loc-dot" :style="{ background: loc.swatch[1] }" />
+            <span class="preview-loc-dot" :style="{ background: loc.swatch[2] }" />
+          </span>
+          <span class="whitespace-nowrap">{{ loc.shortName }}</span>
+        </button>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs">
+        <span class="ed-kicker shrink-0">Reels</span>
+        <select class="ed-card-muted flex-1 min-w-0 rounded-lg px-2 py-1.5" aria-label="Preview a castle from Reels"
+          style="color: var(--ed-text)" @change="pickReel">
+          <option value="">Explore 9 castles</option>
+          <option v-for="(preset, i) in REEL_LAYOUTS" :key="preset.seed" :value="i">
+            {{ i+1 }} · {{ CASTLE_ARCHETYPES.find(a => a.id === preset.form).label }} · {{ preset.phase }}
+          </option>
+        </select>
+      </label>
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Castle silhouette archetype">
+          <span class="ed-kicker shrink-0 mr-0.5">Form</span>
+          <button
+            v-for="arch in CASTLE_ARCHETYPES"
+            :key="arch.id"
+            type="button"
+            role="radio"
+            :aria-checked="store.layoutArchetype === arch.id"
+            class="preview-arch-chip shrink-0 inline-flex items-center gap-0.5 !px-1.5"
+            :class="{ 'preview-arch-chip-active': store.layoutArchetype === arch.id }"
+            :title="arch.desc"
+            @click="pickPreviewArchetype(arch.id)"
+          >
+            <span aria-hidden="true" class="opacity-85">{{ arch.icon }}</span>
+            <span>{{ arch.label }}</span>
+          </button>
+        </div>
+        <div class="text-[10.5px] leading-tight truncate px-0.5" style="color: var(--ed-text-muted)">
+          <strong style="color: var(--ed-text)">{{ activeArchetypeInfo.icon }} {{ activeArchetypeInfo.label }}</strong>
+          · {{ activeArchetypeInfo.desc }}
+        </div>
+      </div>
+
+      <!-- Row 3: History, Seed, Height Preset & Shuffle -->
+      <div class="flex items-center justify-between gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <button type="button" class="preview-back-btn"
             :disabled="!previousLayouts.length" aria-label="Previous layout" title="Previous layout"
             @click="previousLayout">←</button>
-          <label class="flex items-center gap-1.5 min-w-0">
+          <label class="flex items-center gap-1 min-w-0">
             <span class="text-[11px] font-semibold shrink-0" style="color: var(--ed-text-muted)">Seed</span>
             <input
               aria-label="Layout seed"
-              class="ed-card-muted rounded-lg w-[92px] sm:w-[100px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
+              class="ed-card-muted rounded-lg w-[84px] sm:w-[92px] px-2 py-1 text-xs font-mono-num font-bold outline-none"
               style="color: var(--ed-text)"
               type="number"
               min="0"
@@ -23,49 +79,97 @@
               @change="changeSeed"
             />
           </label>
+          <div class="inline-flex items-center rounded-lg p-0.5 border shrink-0" style="background: var(--ed-card-muted); border-color: var(--ed-border)" role="radiogroup" aria-label="Castle height">
+            <button
+              v-for="hp in CASTLE_HEIGHT_PRESETS"
+              :key="hp.id"
+              type="button"
+              role="radio"
+              :aria-checked="store.layoutHeight === hp.id"
+              class="preview-height-chip"
+              :class="{ 'preview-height-chip-active': store.layoutHeight === hp.id }"
+              @click="pickPreviewHeight(hp.id)"
+            >
+              {{ hp.label }}
+            </button>
+          </div>
         </div>
-        <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[34px] shrink-0" @click="shuffleLayout()">
+        <button type="button" class="ed-btn !py-1 !px-2.5 !min-h-[32px] shrink-0" @click="shuffleLayout()">
           Shuffle ↻
         </button>
       </div>
 
-      <label class="flex items-center gap-2 text-xs font-semibold">
-        <span class="ed-kicker shrink-0">Relief</span>
-        <span class="text-[10px] font-medium uppercase tracking-wider shrink-0" style="color: var(--ed-text-muted)">Broad</span>
-        <input
-          aria-label="Terrain relief scale"
-          class="ed-slider flex-1 min-w-0 cursor-pointer"
-          type="range"
-          min="0"
-          max="100"
-          step="5"
-          :value="Math.round(store.layoutScale * 100)"
-          @change="changeScale"
-        />
-        <span class="text-[10px] font-medium uppercase tracking-wider shrink-0" style="color: var(--ed-text-muted)">Intricate</span>
-      </label>
-
-      <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
-        <span class="ed-pill-stone px-2 py-0.5">{{ previewStats.groveCount }} groves</span>
-        <span class="ed-pill-stone px-2 py-0.5" style="color: var(--ed-water)">{{ previewStats.irrigatedGroveCount }} irrigated</span>
-        <span class="ed-pill-stone px-2 py-0.5">{{ previewStats.flowingWaterTiles }} water tiles</span>
+      <!-- Row 4: 3D Noise & Floating Island Sliders (all randomized on Shuffle ↻) + Live Capacity Counters -->
+      <div class="space-y-1.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-x-2.5 gap-y-1">
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold min-w-0" title="3D fBm spatial frequency (Broad ↔ Intricate)">
+            <span class="ed-kicker shrink-0">Scale</span>
+            <input
+              aria-label="Terrain noise scale"
+              class="ed-slider flex-1 min-w-0 cursor-pointer"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              :value="Math.round(store.layoutScale * 100)"
+              @change="changeScale"
+            />
+            <span class="text-[10px] font-mono-num shrink-0 w-[28px] text-right" style="color: var(--ed-text-muted)">{{ Math.round(store.layoutScale * 100) }}%</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold min-w-0" title="3D noise relief amplitude & sculpted irregularity (Calm ↔ Wild)">
+            <span class="ed-kicker shrink-0">Relief</span>
+            <input
+              aria-label="Terrain noise relief"
+              class="ed-slider flex-1 min-w-0 cursor-pointer"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              :value="Math.round(store.layoutNoiseStrength * 100)"
+              @change="changeNoiseStrength"
+            />
+            <span class="text-[10px] font-mono-num shrink-0 w-[28px] text-right" style="color: var(--ed-text-muted)">{{ Math.round(store.layoutNoiseStrength * 100) }}%</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold min-w-0" title="Floating island overhangs, cantilevered decks & open colonnades (Grounded ↔ Floating)">
+            <span class="ed-kicker shrink-0">Float</span>
+            <input
+              aria-label="Floating island overhangs"
+              class="ed-slider flex-1 min-w-0 cursor-pointer"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              :value="Math.round(store.layoutFloating * 100)"
+              @change="changeFloating"
+            />
+            <span class="text-[10px] font-mono-num shrink-0 w-[28px] text-right" style="color: var(--ed-text-muted)">{{ Math.round(store.layoutFloating * 100) }}%</span>
+          </label>
+        </div>
+        <div class="flex items-center justify-between gap-1.5 flex-wrap">
+          <span class="text-[10px] leading-tight" style="color: var(--ed-text-muted)">Shuffle ↻ varies seed &amp; 3D noise</span>
+          <div class="flex flex-wrap items-center gap-1 text-[10.5px] font-mono-num shrink-0">
+            <span class="ed-pill-stone px-1.5 py-0.5">{{ previewStats.groveCount }} groves</span>
+            <span class="ed-pill-stone px-1.5 py-0.5" style="color: var(--ed-water)">{{ previewStats.irrigatedGroveCount }} wet</span>
+            <span class="ed-pill-stone px-1.5 py-0.5">{{ previewStats.flowingWaterTiles }} water</span>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="fixed bottom-[calc(60px+var(--ed-safe-bottom))] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[432px] max-w-[calc(100vw-16px)] ed-card p-2.5 sm:p-3 z-30 space-y-2">
+    <div class="fixed bottom-[calc(60px+var(--ed-safe-bottom))] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[440px] max-w-[calc(100vw-16px)] ed-card p-2.5 z-30 space-y-1.5">
       <p
-        class="text-xs leading-snug"
+        class="text-[11.5px] leading-snug"
         :style="{ color: previewStats.groveCount < store.worldStats.plantedCount ? 'var(--ed-danger)' : 'var(--ed-text-muted)' }"
       >
         {{ previewStats.groveCount < store.worldStats.plantedCount
           ? `Too few groves (${previewStats.groveCount}) for your ${store.worldStats.plantedCount} living plants. Tap Shuffle for another layout.`
-          : 'Your plants and unlocked parcels are preserved. Terrace blocks reshape to match this preview.' }}
+          : 'Your living plants and unlocked parcels are preserved. Terrace architecture reshapes to this preview.' }}
       </p>
       <div class="flex items-center justify-between gap-2">
-        <button type="button" class="ed-btn !min-h-[38px]" @click="store.layoutPreview = null">Cancel</button>
+        <button type="button" class="ed-btn !min-h-[36px]" @click="store.exitGardenSubmode()">Cancel</button>
         <button
           type="button"
-          class="ed-btn ed-btn-lapis uppercase tracking-wider flex-1 !min-h-[38px]"
+          class="ed-btn ed-btn-lapis uppercase tracking-wider flex-1 !min-h-[36px]"
           :disabled="previewStats.groveCount < store.worldStats.plantedCount"
           @click="store.generateNewProceduralWorld()"
         >
@@ -512,6 +616,46 @@
           />
         </svg>
 
+        <!-- Inline 1-Tap Castle Style & Sky Bar (instant live restyle while building!) -->
+        <div v-if="buildStyleOpen" class="mb-1.5 p-1.5 rounded-xl border space-y-1.5" style="background: var(--ed-card-muted); border-color: var(--ed-border)">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1" role="radiogroup" aria-label="Instant castle style">
+            <button
+              v-for="loc in SANCTUARY_LOCATIONS"
+              :key="loc.id"
+              type="button"
+              role="radio"
+              :aria-checked="uiStore.locationId === loc.id"
+              class="preview-loc-chip !h-[26px]"
+              :class="{ 'preview-loc-chip-active': uiStore.locationId === loc.id }"
+              @click="store.setLocation(loc.id, { preview: false })"
+            >
+              <span class="preview-loc-dots" aria-hidden="true">
+                <span class="preview-loc-dot" :style="{ background: loc.swatch[1] }" />
+                <span class="preview-loc-dot" :style="{ background: loc.swatch[2] }" />
+              </span>
+              <span class="whitespace-nowrap">{{ loc.shortName }}</span>
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1" role="radiogroup" aria-label="Build sky lighting">
+              <span class="ed-kicker mr-0.5">Sky</span>
+              <button
+                v-for="opt in BUILD_SKY_PRESETS"
+                :key="opt.id"
+                type="button"
+                role="radio"
+                :aria-checked="uiStore.timeOfDay === opt.id"
+                class="preview-arch-chip"
+                :class="{ 'preview-arch-chip-active': uiStore.timeOfDay === opt.id }"
+                @click="uiStore.setTimeOfDay(opt.id)"
+              >
+                {{ opt.icon }} {{ opt.label }}
+              </button>
+            </div>
+            <span class="text-[10px]" style="color: var(--ed-text-muted)">Restyles materials without erasing custom blocks</span>
+          </div>
+        </div>
+
         <div class="build-tools" role="toolbar" aria-label="Direct build tools">
           <button v-for="[id, icon, label] in brushes" :key="id" type="button"
             :title="label" :aria-label="label" :aria-pressed="store.activeBuildTool === id"
@@ -521,9 +665,13 @@
           <button type="button" title="Undo (Z)" :disabled="!store.canUndoBuild" @click="store.undoLastBuild()">↩ Undo</button>
         </div>
         <div class="flex items-center justify-between gap-1 my-1">
-          <button type="button" class="build-paint-btn" title="Paint (P)" :aria-pressed="store.buildPaintMode"
-            :class="{ 'build-paint-active': store.buildPaintMode }" @click="store.toggleBuildPaintMode()">✎ Paint</button>
-          <button type="button" class="build-util-btn" :aria-pressed="!store.activeBuildTool" title="Inspect (I)" @click="store.selectBuildTool(null)">Inspect</button>
+          <!-- Cohesive Left Interaction Mode Pair -->
+          <div class="flex items-center gap-1">
+            <button type="button" class="build-paint-btn" title="Paint (P)" :aria-pressed="store.buildPaintMode"
+              :class="{ 'build-paint-active': store.buildPaintMode }" @click="store.toggleBuildPaintMode()">✎ Paint</button>
+            <button type="button" class="build-util-btn" :aria-pressed="!store.activeBuildTool" title="Inspect (I)" @click="store.selectBuildTool(null)">Inspect</button>
+          </div>
+          <!-- Right Style, Generator & Exit Controls -->
           <div class="flex items-center gap-1">
             <button
               v-if="!store.simSpeed"
@@ -538,17 +686,26 @@
             <button
               type="button"
               class="build-util-btn"
-              title="Preview procedural sanctuary layouts"
-              aria-label="Preview procedural sanctuary layouts"
-              @click="store.previewLayout()"
+              :aria-pressed="buildStyleOpen"
+              title="Restyle castle architecture & sky lighting in place"
+              @click="buildStyleOpen = !buildStyleOpen"
             >
-              Layouts
+              🎨 Style
+            </button>
+            <button
+              type="button"
+              class="build-util-btn"
+              title="Open procedural castle generator (archetypes, height, seed, 3D noise)"
+              aria-label="Open procedural castle generator"
+              @click="openGeneratorPreview"
+            >
+              ✦ Layouts
             </button>
             <button
               type="button"
               class="build-done-btn"
               aria-label="Exit Build mode"
-              @click="store.exitGardenSubmode()"
+              @click="closeBuildMode"
             >
               Done ×
             </button>
@@ -738,21 +895,13 @@
               <div class="min-w-0 flex-1 leading-tight">
                 <span class="text-[11px] sm:text-[11.5px] font-medium truncate block">
                   <strong style="color: var(--ed-text)">Pick a block or tap a tile to inspect</strong>
-                  <span class="hidden sm:inline" style="color: var(--ed-text-muted)"> · Middle-click to pick · Right-click to break</span>
+                  <span class="hidden sm:inline" style="color: var(--ed-text-muted)"> · Middle-click picks · Right-click breaks</span>
                 </span>
                 <div v-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
                   Drag to paint · Turn Paint off to orbit
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              class="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-bold shrink-0 px-2 py-0.5 rounded-md cursor-pointer"
-              style="background: var(--ed-card); border: 1px solid var(--ed-border); color: var(--ed-text-muted)"
-              @click="uiStore.menuOpen = true"
-            >
-              {{ store.worldStats.mode }} ▾
-            </button>
           </template>
         </div>
 
@@ -764,9 +913,11 @@
             @click="onPickStructure(block.id)">
             <b>{{ index+1 }}</b>
             <BlockIsoIcon :type="block.id" size="xs" />
-            <span class="hidden sm:block capitalize">{{ block.id }}</span>
-            <span :style="{color: block.affordable ? 'var(--ed-text)' : 'var(--ed-danger)'}">
-              {{ block.locked ? 'L' + block.unlockLevel : block.cost.stone + '◆' }}
+            <span class="hidden sm:block capitalize leading-tight">{{ block.id }}</span>
+            <span class="leading-tight font-mono-num text-[9.5px] sm:text-[10px]" :style="{color: block.affordable ? 'var(--ed-text)' : 'var(--ed-danger)'}">
+              <template v-if="block.locked">L{{ block.unlockLevel }}</template>
+              <template v-else-if="block.cost.pollen">{{ block.cost.stone }}◆ {{ block.cost.pollen }}✿</template>
+              <template v-else>{{ block.cost.stone }}◆</template>
             </span>
           </button>
         </div>
@@ -781,6 +932,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef, MAX_ELEVATION } from '../../world/blocks.js';
+import { CASTLE_ARCHETYPES, CASTLE_HEIGHT_PRESETS, REEL_LAYOUTS, SANCTUARY_LOCATIONS } from '../../world/locations.js';
 import PlantCare from './PlantCare.vue';
 import ShrineChemistry from './ShrineChemistry.vue';
 import BlockIsoIcon from './BlockIsoIcon.vue';
@@ -789,13 +941,18 @@ const store = useStore();
 const uiStore = useUiStore();
 
 const dock = ref(null);
-const emit = defineEmits(['dockHeight']);
-watch(dock, (element, _, cleanup) => {
+const previewPanel = ref(null);
+const emit = defineEmits(['dockHeight', 'previewBottom']);
+watch([dock, previewPanel], ([bar, panel], _, cleanup) => {
+  const element = panel || bar;
   if (!element) return;
   let frame;
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => emit('dockHeight', element.offsetHeight));
+    frame = requestAnimationFrame(() => {
+      if (panel) emit('previewBottom', Math.ceil(panel.getBoundingClientRect().bottom) + 4);
+      else emit('dockHeight', bar.offsetHeight);
+    });
   });
   observer.observe(element);
   cleanup(() => {
@@ -805,6 +962,13 @@ watch(dock, (element, _, cleanup) => {
 });
 
 const chapterCollapsed = ref(false);
+const buildStyleOpen = ref(false);
+const BUILD_SKY_PRESETS = Object.freeze([
+  { id: 'dawn', icon: '🌅', label: 'Dawn' },
+  { id: 'noon', icon: '☀', label: 'Noon' },
+  { id: 'sunset', icon: '🌇', label: 'Sunset' },
+  { id: 'night', icon: '🌙', label: 'Night' },
+]);
 
 const lastPickedBlock = ref(null);
 const DIRECT_BRUSH_IDS = new Set(['raise', 'lower', 'rotate', 'clear', 'skybridge']);
@@ -820,7 +984,7 @@ function buildShortcut(event) {
     || event.altKey || event.shiftKey || event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
   if (store.layoutPreview) {
     if (event.code !== 'Escape') return;
-    store.layoutPreview = null;
+    store.exitGardenSubmode();
     event.preventDefault();
     return;
   }
@@ -883,20 +1047,132 @@ function onPickStructure(blockId) {
 
 const plan = computed(() => store.expansionPlan);
 const previewStats = computed(() => store.layoutPreview?.getStats());
+const activeArchetypeInfo = computed(() => {
+  const chosen = CASTLE_ARCHETYPES.find((a) => a.id === store.layoutArchetype) || CASTLE_ARCHETYPES[0];
+  if (chosen.id !== 'auto') return chosen;
+  const loc = SANCTUARY_LOCATIONS.find((l) => l.id === uiStore.locationId) || SANCTUARY_LOCATIONS[0];
+  const sigId = loc?.archetypes?.[0];
+  const sig = CASTLE_ARCHETYPES.find((a) => a.id === sigId);
+  return sig
+    ? { id: 'auto', icon: sig.icon, label: `Auto (${sig.label})`, desc: sig.desc }
+    : chosen;
+});
 
 // Store parameters only. Regenerating a preview keeps live plants isolated.
 const previousLayouts = ref([]);
 watch(() => store.layoutPreview, preview => {
   if (!preview) previousLayouts.value = [];
 });
-function shuffleLayout(seed) {
-  previousLayouts.value.push({ seed: store.layoutPreview.seed, scale: store.layoutScale });
+function openGeneratorPreview() {
+  buildStyleOpen.value = false;
+  store.previewLayout(
+    store.ecosystemRef.seed,
+    store.layoutScale,
+    uiStore.locationId,
+    store.layoutArchetype,
+    store.layoutHeight,
+    store.layoutNoiseStrength,
+    store.layoutFloating,
+  );
+}
+function closeBuildMode() {
+  buildStyleOpen.value = false;
+  store.exitGardenSubmode();
+}
+function pushPreviewHistory() {
+  if (!store.layoutPreview) return;
+  previousLayouts.value.push({
+    seed: store.layoutPreview.seed,
+    scale: store.layoutScale,
+    strength: store.layoutNoiseStrength,
+    floating: store.layoutFloating,
+    locationId: uiStore.locationId,
+    timeOfDay: uiStore.timeOfDay,
+    archetype: store.layoutArchetype,
+    heightPreset: store.layoutHeight,
+  });
   if (previousLayouts.value.length > 12) previousLayouts.value.shift();
-  store.previewLayout(seed);
+}
+function randomNoiseStep(minPct, maxPct) {
+  const steps = Math.max(1, Math.round((maxPct - minPct) / 5));
+  return (minPct + Math.floor(Math.random() * (steps + 1)) * 5) / 100;
+}
+function shuffleLayout(seed) {
+  pushPreviewHistory();
+  const isManualSeed = Number.isInteger(seed);
+  // Every Shuffle ↻ click varies seed AND 3D noise settings (Scale, Relief, Floating) so each roll
+  // explores fresh floating-island silhouettes, overhangs & corner-stair layouts; manual seed entry
+  // preserves the current sliders deterministically.
+  const nextScale = isManualSeed ? store.layoutScale : randomNoiseStep(15, 90);
+  const nextStrength = isManualSeed ? store.layoutNoiseStrength : randomNoiseStep(30, 95);
+  const nextFloating = isManualSeed ? store.layoutFloating : randomNoiseStep(45, 95);
+  store.previewLayout(
+    seed,
+    nextScale,
+    uiStore.locationId,
+    store.layoutArchetype,
+    store.layoutHeight,
+    nextStrength,
+    nextFloating,
+  );
+}
+function pickReel(event) {
+  const selector = event.target;
+  const preset = REEL_LAYOUTS[selector.value];
+  selector.value = '';
+  if (!preset || !store.layoutPreview) return;
+  pushPreviewHistory();
+  uiStore.setLocation(preset.locationId);
+  uiStore.setTimeOfDay(preset.phase);
+  store.previewLayout(preset.seed, .82, preset.locationId, preset.form, 'towering', .86, .85);
+}
+
+function pickPreviewLocation(locId) {
+  if (!store.layoutPreview) return;
+  pushPreviewHistory();
+  store.setLocation(locId, { preview: true, seed: store.layoutPreview.seed });
+}
+function pickPreviewArchetype(archetype) {
+  if (!store.layoutPreview || store.layoutArchetype === archetype) return;
+  pushPreviewHistory();
+  store.previewLayout(
+    store.layoutPreview.seed,
+    store.layoutScale,
+    uiStore.locationId,
+    archetype,
+    store.layoutHeight,
+    store.layoutNoiseStrength,
+    store.layoutFloating,
+  );
+}
+function pickPreviewHeight(heightPreset) {
+  if (!store.layoutPreview || store.layoutHeight === heightPreset) return;
+  pushPreviewHistory();
+  store.previewLayout(
+    store.layoutPreview.seed,
+    store.layoutScale,
+    uiStore.locationId,
+    store.layoutArchetype,
+    heightPreset,
+    store.layoutNoiseStrength,
+    store.layoutFloating,
+  );
 }
 function previousLayout() {
   const prior = previousLayouts.value.pop();
-  if (prior) store.previewLayout(prior.seed, prior.scale);
+  if (prior) {
+    if (prior.locationId) uiStore.setLocation(prior.locationId);
+    if (prior.timeOfDay) uiStore.setTimeOfDay(prior.timeOfDay);
+    store.previewLayout(
+      prior.seed,
+      prior.scale,
+      prior.locationId,
+      prior.archetype || 'auto',
+      prior.heightPreset || 'balanced',
+      prior.strength ?? store.layoutNoiseStrength,
+      prior.floating ?? store.layoutFloating,
+    );
+  }
 }
 
 function changeSeed(event) {
@@ -908,7 +1184,43 @@ function changeSeed(event) {
 function changeScale(event) {
   const pct = event.target.valueAsNumber;
   if (Number.isFinite(pct) && store.layoutPreview) {
-    store.previewLayout(store.layoutPreview.seed, pct / 100);
+    store.previewLayout(
+      store.layoutPreview.seed,
+      pct / 100,
+      uiStore.locationId,
+      store.layoutArchetype,
+      store.layoutHeight,
+      store.layoutNoiseStrength,
+      store.layoutFloating,
+    );
+  }
+}
+function changeNoiseStrength(event) {
+  const pct = event.target.valueAsNumber;
+  if (Number.isFinite(pct) && store.layoutPreview) {
+    store.previewLayout(
+      store.layoutPreview.seed,
+      store.layoutScale,
+      uiStore.locationId,
+      store.layoutArchetype,
+      store.layoutHeight,
+      pct / 100,
+      store.layoutFloating,
+    );
+  }
+}
+function changeFloating(event) {
+  const pct = event.target.valueAsNumber;
+  if (Number.isFinite(pct) && store.layoutPreview) {
+    store.previewLayout(
+      store.layoutPreview.seed,
+      store.layoutScale,
+      uiStore.locationId,
+      store.layoutArchetype,
+      store.layoutHeight,
+      store.layoutNoiseStrength,
+      pct / 100,
+    );
   }
 }
 
@@ -1028,7 +1340,7 @@ function sowQuickFounder() {
 .block-slots { grid-template-columns: repeat(9, minmax(0,1fr)); }
 .build-tools button, .block-slots button {
   position: relative; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; min-width: 0; min-height: 40px; padding: 2px 0;
+  justify-content: center; min-width: 0; min-height: 36px; padding: 2px 0;
   background: var(--ed-card-muted); color: var(--ed-text); border-radius: 8px;
   border: 1px solid var(--ed-border); font-size: 11px; font-weight: 600;
 }
@@ -1125,7 +1437,7 @@ function sowQuickFounder() {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 100ms ease;
+  transition: border-color 140ms ease, transform 100ms ease;
 }
 
 .build-paint-btn:hover {
@@ -1191,7 +1503,7 @@ function sowQuickFounder() {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 .build-done-btn:hover {
@@ -1204,11 +1516,11 @@ function sowQuickFounder() {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.38rem 0.6rem;
+  padding: 0.28rem 0.55rem;
   border-radius: 9px;
   background: var(--ed-card-muted);
   border: 1px solid var(--ed-border);
-  min-height: 36px;
+  min-height: 30px;
 }
 
 .build-guide-warn {
@@ -1244,6 +1556,118 @@ function sowQuickFounder() {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.preview-loc-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.26rem;
+  height: 29px;
+  padding: 0 0.42rem;
+  border-radius: 8px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-card-muted);
+  color: var(--ed-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  min-width: 0;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.preview-loc-chip:hover {
+  border-color: var(--ed-border-strong);
+}
+
+.preview-loc-chip-active {
+  background: var(--ed-emerald-tint);
+  border-color: var(--ed-emerald);
+  color: var(--ed-text);
+  box-shadow: 0 0 0 1px var(--ed-emerald-glow);
+}
+
+.preview-arch-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-card-muted);
+  color: var(--ed-text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.preview-arch-chip:hover {
+  border-color: var(--ed-border-strong);
+  color: var(--ed-text);
+}
+
+.preview-arch-chip-active {
+  background: var(--ed-emerald);
+  border-color: var(--ed-emerald);
+  color: #ffffff;
+}
+
+:global([data-theme='dark']) .preview-arch-chip-active {
+  color: #06180d;
+}
+
+.preview-height-chip {
+  height: 26px;
+  padding: 0 0.45rem;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ed-text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preview-height-chip-active {
+  background: var(--ed-card);
+  color: var(--ed-text);
+  box-shadow: var(--ed-shadow-sm);
+}
+
+.preview-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  width: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-border-strong);
+  background: var(--ed-card-muted);
+  color: var(--ed-text);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.preview-back-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.preview-loc-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.preview-loc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
 }
 
 </style>
