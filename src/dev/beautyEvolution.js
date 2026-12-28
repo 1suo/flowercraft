@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../components/diorama/tissueMotion.js';
 import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
-import { BABYLON_AQUEDUCT_PRESETS, mutateContextChemistry, normalizeContext } from '../flower/contextChemistry.js';
+import { BABYLON_AQUEDUCT_PRESETS, mutateContextChemistry, normalizeContext, toCanonicalContextObject } from '../flower/contextChemistry.js';
 import { Flower } from '../flower/flower.js';
 import { createIdleCompute } from '../flower/idleCompute.js';
 import { extractEmergentObservables } from '../flower/observables.js';
@@ -15,14 +15,26 @@ let autoGrow = false;
 let showWire = false;
 let isDark = true;
 
-const catalog = buildFounderLineages(2026, BABYLON_AQUEDUCT_PRESETS[0]).map((item, i) => ({
+const founderItems = buildFounderLineages(2026, BABYLON_AQUEDUCT_PRESETS[0]).map((item, i) => ({
   id: item.seedKey,
+  group: 'Founders',
   name: item.name,
   genotypeHex: item.genotypeHex,
   context: BABYLON_AQUEDUCT_PRESETS[i % BABYLON_AQUEDUCT_PRESETS.length],
+  defaultAge: 24,
 }));
+
+const catalog = [...founderItems];
 let activeIdx = 0;
 let activeFlower = null;
+let loadedRoundMeta = null;
+
+const STORAGE_KEY = 'edenica.roundSelectedParents.v1';
+let selectedParents = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  if (Array.isArray(saved)) selectedParents = saved;
+} catch {}
 
 const selectEl = document.getElementById('specimen-select');
 const statusEl = document.getElementById('stage-status');
@@ -31,15 +43,90 @@ const obsGridEl = document.getElementById('obs-grid');
 const molStackEl = document.getElementById('mol-stack');
 const chemSummaryEl = document.getElementById('chem-summary');
 const titleEl = document.getElementById('info-title');
+const pickBtnEl = document.getElementById('btn-pick-parent');
+const roundBadgeEl = document.getElementById('round-badge');
+const roundSubEl = document.getElementById('round-sub');
+const pickChipsEl = document.getElementById('pick-chips');
+const nextRoundCmdEl = document.getElementById('next-round-cmd');
 
-function refreshPicker() {
-  selectEl.innerHTML = catalog
-    .map((c, idx) => `<option value="${idx}" ${idx === activeIdx ? 'selected' : ''}>${c.name}</option>`)
-    .join('');
+function saveSelectedParents() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedParents));
+  } catch {}
 }
 
-function loadActive(initialSteps = 20) {
+function measureLiveTopology(hypergraph) {
+  const V = hypergraph.vertexSet.size;
+  if (V < 4) return { deg6Pct: 0, deg5to7Pct: 0, meanJump: 0 };
+  const { edgePairs, edgeCount, degrees } = hypergraph.getUndirectedEdgeTable();
+  let deg6 = 0;
+  let deg5to7 = 0;
+  for (const vId of hypergraph.vertexSet) {
+    const d = degrees[vId] || 0;
+    if (d === 6) deg6++;
+    if (d >= 5 && d <= 7) deg5to7++;
+  }
+  let jumpSum = 0;
+  for (let e = 0; e < edgeCount; e++) {
+    jumpSum += Math.abs((degrees[edgePairs[e * 2]] || 6) - (degrees[edgePairs[e * 2 + 1]] || 6));
+  }
+  return {
+    deg6Pct: Math.round((deg6 / V) * 100),
+    deg5to7Pct: Math.round((deg5to7 / V) * 100),
+    meanJump: edgeCount > 0 ? Number((jumpSum / edgeCount).toFixed(2)) : 0,
+  };
+}
+
+function buildNextRoundCommand() {
+  const n = selectedParents.length;
+  if (n === 0) {
+    return 'node scripts/evolve-round.mjs --workers 12 --generations 30 --batch 10 --age 180 --out public/evolution/beauty-archive.json';
+  }
+  const perParent = Math.max(1, Math.floor(12 / n));
+  return `node scripts/evolve-round.mjs --parents ~/Downloads/selected-parents.json --children-per-parent ${perParent} --workers ${n * perParent} --generations 40 --batch 10 --age 200 --out public/evolution/beauty-archive.json`;
+}
+
+function renderRoundPanel() {
   const item = catalog[activeIdx];
+  const isPicked = Boolean(item && selectedParents.some((p) => p.id === item.id));
+  if (pickBtnEl) {
+    pickBtnEl.textContent = isPicked ? '★ Picked' : '☆ Pick Parent';
+    pickBtnEl.classList.toggle('picked', isPicked);
+  }
+  const n = selectedParents.length;
+  const perParent = n > 0 ? Math.max(1, Math.floor(12 / n)) : 4;
+  if (roundSubEl) {
+    roundSubEl.textContent = n > 0
+      ? `${n} parent${n > 1 ? 's' : ''} selected → ${n * perParent} child workers (×${perParent} each: refine, explore, chem-polish, hybrid).`
+      : 'Pick your top winners (e.g. 3), then export to breed ×4 children each across 12 workers.';
+  }
+  if (pickChipsEl) {
+    pickChipsEl.innerHTML = selectedParents.length
+      ? selectedParents.map((p) => `<span class="pick-chip" data-jump-id="${p.id}">★ ${p.shortName || p.id}<button type="button" data-remove-id="${p.id}">×</button></span>`).join('')
+      : '<span style="font-size:11.5px;color:var(--muted);">No parents picked yet.</span>';
+  }
+  if (nextRoundCmdEl) {
+    nextRoundCmdEl.textContent = buildNextRoundCommand();
+  }
+}
+
+function refreshPicker() {
+  const groups = new Map();
+  catalog.forEach((c, idx) => {
+    const g = c.group || 'Specimens';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push({ c, idx });
+  });
+  selectEl.innerHTML = [...groups.entries()]
+    .map(([label, entries]) => `<optgroup label="${label}">${entries.map(({ c, idx }) => `<option value="${idx}" ${idx === activeIdx ? 'selected' : ''}>${c.name}</option>`).join('')}</optgroup>`)
+    .join('');
+  renderRoundPanel();
+}
+
+function loadActive(initialSteps) {
+  const item = catalog[activeIdx];
+  if (!item) return;
+  const steps = initialSteps ?? item.defaultAge ?? 24;
   activeFlower = new Flower({
     name: item.name,
     genotype: item.genotypeHex,
@@ -47,9 +134,10 @@ function loadActive(initialSteps = 20) {
     maxVertices: 8000,
     ledgeRadius: 0.5,
   });
-  if (initialSteps > 0) activeFlower.grow(initialSteps, { physicsStepsPerGrow: 6 });
+  if (steps > 0) activeFlower.grow(steps, { physicsStepsPerGrow: 4 });
   lastSig = '';
   renderTelemetry();
+  renderRoundPanel();
 }
 
 function renderTelemetry() {
@@ -59,12 +147,13 @@ function renderTelemetry() {
   vitalEl.textContent = `Energy ${Math.round(obs.metabolic.meanEnergy * 100)}% · Turgor ${Math.round(obs.metabolic.meanTurgor * 100)}%`;
   titleEl.textContent = `${activeFlower.name} · ${obs.optics.spectralLabel}`;
 
+  const topo = measureLiveTopology(activeFlower.hypergraph);
   const cells = [
     ['Height / Radius', `${obs.spatial.height} / ${obs.spatial.radius}`],
-    ['Cascade Drop', `${obs.spatial.cascadeDrop}`],
+    ['Mesh Regularity', `deg6 ${topo.deg6Pct}% · 5–7 ${topo.deg5to7Pct}%`],
+    ['Valence Jump', `${topo.meanJump}`],
     ['Wall Mass', `${Math.round(obs.metabolic.meanStructuralMass * 100)}%`],
     ['Novel Molecules', `${obs.biochemistry.novelCount} synthesized`],
-    ['Surface Export', `${obs.biochemistry.surfaceExportFlux}`],
     ['Luminescence', `${Math.round(obs.optics.maxLuminescence * 100)}%`],
   ];
   obsGridEl.innerHTML = cells
@@ -159,15 +248,90 @@ function syncMesh(now, dt) {
 
 selectEl.addEventListener('change', (e) => {
   activeIdx = Number(e.target.value) || 0;
-  loadActive(20);
+  loadActive();
+});
+document.getElementById('btn-prev')?.addEventListener('click', () => {
+  if (!catalog.length) return;
+  activeIdx = (activeIdx - 1 + catalog.length) % catalog.length;
+  selectEl.value = String(activeIdx);
+  loadActive();
+});
+document.getElementById('btn-next')?.addEventListener('click', () => {
+  if (!catalog.length) return;
+  activeIdx = (activeIdx + 1) % catalog.length;
+  selectEl.value = String(activeIdx);
+  loadActive();
+});
+pickBtnEl?.addEventListener('click', () => {
+  const item = catalog[activeIdx];
+  if (!item || !activeFlower) return;
+  const existingIdx = selectedParents.findIndex((p) => p.id === item.id);
+  if (existingIdx >= 0) {
+    selectedParents.splice(existingIdx, 1);
+  } else {
+    selectedParents.push({
+      id: item.id,
+      shortName: item.shortName || item.id,
+      score: item.score ?? null,
+      genotypeHex: activeFlower.genotype.toHexString(),
+      context: toCanonicalContextObject(activeFlower.context),
+      contextTitle: activeFlower.context.title,
+    });
+  }
+  saveSelectedParents();
+  renderRoundPanel();
+});
+pickChipsEl?.addEventListener('click', (e) => {
+  const remId = e.target?.dataset?.removeId;
+  if (remId) {
+    selectedParents = selectedParents.filter((p) => p.id !== remId);
+    saveSelectedParents();
+    renderRoundPanel();
+    return;
+  }
+  const jumpEl = e.target?.closest?.('[data-jump-id]');
+  if (jumpEl) {
+    const idx = catalog.findIndex((c) => c.id === jumpEl.dataset.jumpId);
+    if (idx >= 0) {
+      activeIdx = idx;
+      selectEl.value = String(activeIdx);
+      loadActive();
+    }
+  }
+});
+document.getElementById('btn-clear-picks')?.addEventListener('click', () => {
+  selectedParents = [];
+  saveSelectedParents();
+  renderRoundPanel();
+});
+document.getElementById('btn-export-parents')?.addEventListener('click', () => {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    fromRound: loadedRoundMeta?.round || 0,
+    parents: selectedParents,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'selected-parents.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+document.getElementById('btn-copy-cmd')?.addEventListener('click', (e) => {
+  navigator.clipboard?.writeText(buildNextRoundCommand());
+  const btn = e.target;
+  const prevText = btn.textContent;
+  btn.textContent = 'Copied!';
+  setTimeout(() => { btn.textContent = prevText; }, 1200);
 });
 document.getElementById('btn-forage').addEventListener('click', () => {
   const ctx = activeFlower?.context || BABYLON_AQUEDUCT_PRESETS[0];
   const g = forageWildGenotype(Date.now(), ctx);
-  catalog.unshift({ id: `wild-${Date.now()}`, name: `Wild ${catalog.length + 1}`, genotypeHex: g.toHexString(), context: ctx });
+  catalog.unshift({ id: `wild-${Date.now()}`, group: 'Foraged', name: `Wild ${catalog.length + 1}`, genotypeHex: g.toHexString(), context: ctx, defaultAge: 24 });
   activeIdx = 0;
   refreshPicker();
-  loadActive(16);
+  loadActive(24);
 });
 document.getElementById('btn-grow-once').addEventListener('click', () => {
   autoGrow = false;
@@ -218,10 +382,79 @@ document.getElementById('btn-copy-dna').addEventListener('click', () => {
   if (activeFlower) navigator.clipboard?.writeText(activeFlower.genotype.toHexString());
 });
 
+async function loadEvolutionArchive() {
+  try {
+    const res = await fetch(`/evolution/beauty-archive.json?t=${Date.now()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const added = [];
+    const seen = new Set();
+
+    if (data.roundMeta?.workerChampions?.length) {
+      loadedRoundMeta = data.roundMeta;
+      if (roundBadgeEl) {
+        roundBadgeEl.textContent = `Round ${data.roundMeta.round} · ${data.roundMeta.mode}`;
+      }
+      const groupName = `Round ${data.roundMeta.round} Workers (${data.roundMeta.workerChampions.length})`;
+      for (const w of data.roundMeta.workerChampions) {
+        if (!w?.genotypeHex || seen.has(w.id)) continue;
+        seen.add(w.id);
+        const deg6 = w.topology?.degree6Fraction != null ? ` · deg6=${Math.round(w.topology.degree6Fraction * 100)}%` : '';
+        const parentTag = w.parentId ? ` ← ${w.parentId}` : '';
+        added.push({
+          id: w.id,
+          shortName: `W${w.workerId} (${w.role})`,
+          group: groupName,
+          score: w.score,
+          name: `[F=${Number(w.score || 0).toFixed(2)}] W${w.workerId} ${w.role}${parentTag}${deg6}`,
+          genotypeHex: w.genotypeHex,
+          context: w.context || BABYLON_AQUEDUCT_PRESETS[0],
+          defaultAge: Math.min(180, data.roundMeta.evalAge || 120),
+        });
+      }
+    }
+
+    const elites = data.diverseChampions || data.archiveElites || data.elites || [];
+    if (elites.length) {
+      if (!loadedRoundMeta && roundBadgeEl) {
+        const g = data.benchmark?.generations ?? '';
+        const preset = data.benchmark?.presetId || data.selectionConfig?.id || 'archive';
+        roundBadgeEl.textContent = `G${g} · ${preset}`;
+      }
+      for (let i = 0; i < Math.min(24, elites.length); i++) {
+        const e = elites[i];
+        if (!e?.genotypeHex || seen.has(e.id || `elite_${i}`)) continue;
+        const id = e.id || `elite_${i}`;
+        seen.add(id);
+        const scoreStr = Number(e.score || 0).toFixed(2);
+        const label = e.nicheLabel || e.contextTitle || id;
+        added.push({
+          id,
+          shortName: `#${i + 1} (${scoreStr})`,
+          group: `Evolved Champions (${Math.min(24, elites.length)})`,
+          score: e.score,
+          name: `#${i + 1} [F=${scoreStr}] ${label}`,
+          genotypeHex: e.genotypeHex,
+          context: e.context || BABYLON_AQUEDUCT_PRESETS[0],
+          defaultAge: 120,
+        });
+      }
+    }
+
+    if (added.length) {
+      catalog.splice(0, catalog.length, ...added, ...founderItems);
+      activeIdx = 0;
+      refreshPicker();
+      loadActive();
+    }
+  } catch {}
+}
+
 updateTheme();
 refreshPicker();
 resize();
-loadActive(20);
+loadActive(24);
+loadEvolutionArchive();
 
 let prev = performance.now();
 let acc = 0;

@@ -125,6 +125,22 @@
     .obs-cell { padding: 8px 10px; border-radius: 9px; background: var(--card-muted); }
     .mol-stack { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
     .mol-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 9px; background: var(--card-muted); }
+    .pick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pick-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+      background: var(--card-muted); border: 1px solid var(--border); cursor: pointer;
+    }
+    .pick-chip button {
+      border: none; background: transparent; color: var(--muted); cursor: pointer; font-weight: 700; padding: 0 2px;
+    }
+    .cmd-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; line-height: 1.4; padding: 8px 10px; border-radius: 8px;
+      background: var(--card-muted); border: 1px solid var(--border);
+      word-break: break-all; color: var(--text);
+    }
+    .btn.picked { background: #b45309; border-color: #d97706; color: #fff; }
   </style>
 </head>
 <body class="dark">
@@ -134,7 +150,10 @@
         <canvas id="studio-canvas"></canvas>
         <div class="overlay-top">
           <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btn-prev" class="btn" type="button" title="Previous specimen">◀</button>
             <select id="specimen-select" class="specimen-select"></select>
+            <button id="btn-next" class="btn" type="button" title="Next specimen">▶</button>
+            <button id="btn-pick-parent" class="btn" type="button">☆ Pick Parent</button>
             <button id="btn-forage" class="btn" type="button">Forage Wild</button>
           </div>
           <div style="display:flex; gap:6px;">
@@ -157,6 +176,20 @@
       </div>
     </section>
     <aside class="sidebar">
+      <section class="card panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <h2 class="panel-title">Round Breeding (12-Core)</h2>
+          <span id="round-badge" class="pill">Archive</span>
+        </div>
+        <div id="round-sub" class="panel-sub">Pick your top winners (e.g. 3), then export to breed ×4 children each across 12 workers.</div>
+        <div id="pick-chips" class="pick-chips"></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btn-export-parents" class="btn primary" type="button">Export Parents JSON</button>
+          <button id="btn-copy-cmd" class="btn" type="button">Copy Next-Round Cmd</button>
+          <button id="btn-clear-picks" class="btn" type="button">Clear</button>
+        </div>
+        <div id="next-round-cmd" class="cmd-box"></div>
+      </section>
       <section class="card panel">
         <h2 id="info-title" class="panel-title">Emergent Observables</h2>
         <div id="info-sub" class="panel-sub">First-principles physical, metabolic &amp; biochemical telemetry</div>
