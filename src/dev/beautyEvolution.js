@@ -80,10 +80,10 @@ function measureLiveTopology(hypergraph) {
 function buildNextRoundCommand() {
   const n = selectedParents.length;
   if (n === 0) {
-    return 'node scripts/evolve-round.mjs --workers 12 --generations 30 --batch 10 --age 180 --out public/evolution/beauty-archive.json';
+    return 'node scripts/evolve-round.mjs --workers 12 --open-ended --batch 8 --age 1000 --out public/evolution/beauty-archive.json';
   }
   const perParent = Math.max(1, Math.floor(12 / n));
-  return `node scripts/evolve-round.mjs --parents ~/Downloads/selected-parents.json --children-per-parent ${perParent} --workers ${n * perParent} --generations 40 --batch 10 --age 200 --out public/evolution/beauty-archive.json`;
+  return `node scripts/evolve-round.mjs --parents ~/Downloads/selected-parents.json --children-per-parent ${perParent} --workers ${n * perParent} --open-ended --batch 8 --age 1000 --out public/evolution/beauty-archive.json`;
 }
 
 function renderRoundPanel() {

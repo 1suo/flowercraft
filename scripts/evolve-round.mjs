@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
@@ -109,7 +109,7 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
     };
   }
 
-  const sizeScore = clamp01(topo.vertexCount / Math.max(120, Math.min(900, maxVertices * 0.55)));
+  const sizeScore = clamp01(topo.vertexCount / Math.max(120, Math.min(1800, maxVertices * 0.65)));
   const statureScore = clamp01((obs.spatial.height * 0.65 + obs.spatial.radius * 0.35) / 1.4);
   const chemNovelty = clamp01(obs.biochemistry.novelCount / 5);
   const vitality = clamp01(obs.metabolic.vitality);
@@ -243,8 +243,8 @@ if (!isMainThread) {
     best,
   });
 
-  // Main per-worker evolutionary loop
-  for (let gen = 1; gen <= cfg.generations; gen++) {
+  // Main per-worker evolutionary loop (cfg.generations === 0 means open-ended)
+  for (let gen = 1; cfg.generations === 0 || gen <= cfg.generations; gen++) {
     if (deadlineMs > 0 && Date.now() >= deadlineMs) break;
 
     for (let b = 0; b < cfg.batchPerGen; b++) {
@@ -339,15 +339,16 @@ if (!isMainThread) {
   const parentIdsArg = readStrArg('--parent-ids', null);
   const outPath = readStrArg('--out', 'public/evolution/beauty-archive.json');
   const childrenPerParent = Math.max(1, readArg('--children-per-parent', 4));
-  const generations = Math.max(1, readArg('--generations', 30));
+  const openEnded = args.includes('--open-ended') || readArg('--generations', 30) === 0;
+  const generations = openEnded ? 0 : Math.max(1, readArg('--generations', 30));
   const batchPerGen = Math.max(2, readArg('--batch', 10));
   const initBatch = Math.max(2, readArg('--init', 8));
-  const evalAge = Math.max(24, readArg('--age', 180));
-  const maxVertices = Math.max(120, readArg('--max-vertices', 1400));
+  const evalAge = Math.max(24, readArg('--age', 1000));
+  const maxVertices = Math.max(120, readArg('--max-vertices', 2800));
   const physicsSteps = Math.max(0, readArg('--physics-steps', 0));
   const mutateChemistry = readArg('--mutate-chemistry', 1) !== 0;
   const minutesCap = Math.max(0, readArg('--minutes', 0));
-  const checkpointEvery = Math.max(1, readArg('--checkpoint-every', 3));
+  const checkpointEvery = Math.max(1, readArg('--checkpoint-every', 1));
   const seed = readArg('--seed', Date.now() % 10000000);
 
   // Load selected parents if breeding round
@@ -430,7 +431,7 @@ if (!isMainThread) {
   }
 
   process.stderr.write(
-    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | gens=${generations} | batch=${batchPerGen} | age=${evalAge} | chemMut=${mutateChemistry ? 'on' : 'off'}${minutesCap > 0 ? ` | maxMin=${minutesCap}` : ''}\n`,
+    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}${minutesCap > 0 ? ` | maxMin=${minutesCap}` : ''}\n`,
   );
 
   const workerStates = new Map();
@@ -491,13 +492,17 @@ if (!isMainThread) {
     lastSavedGen = minGen;
     const payload = buildOutputPayload();
     if (outPath) {
-      writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf8');
+      const tmpPath = `${outPath}.tmp`;
+      writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+      renameSync(tmpPath, outPath);
     }
     const elapsedSec = Math.round((performance.now() - t0) / 1000);
     const best = payload.diverseChampions[0];
-    const etaSec = minGen > 0 ? Math.round((elapsedSec / minGen) * Math.max(0, generations - minGen)) : 0;
+    const etaStr = !openEnded && minGen > 0
+      ? ` | ETA=${Math.round((elapsedSec / minGen) * Math.max(0, generations - minGen))}s`
+      : '';
     process.stderr.write(
-      `[evolve-round] R${round} gen ${minGen}/${generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | best=${best ? `${best.id} (${best.score.toFixed(4)}, deg6=${Math.round((best.topology?.degree6Fraction || 0) * 100)}%)` : '—'} | elapsed=${elapsedSec}s${minGen > 0 ? ` | ETA=${etaSec}s` : ''} [saved]\n`,
+      `[evolve-round] R${round} gen ${minGen}/${openEnded ? '∞' : generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | best=${best ? `${best.id} (${best.score.toFixed(4)}, deg6=${Math.round((best.topology?.degree6Fraction || 0) * 100)}%)` : '—'} | elapsed=${elapsedSec}s${etaStr} [saved]\n`,
     );
   }
 
