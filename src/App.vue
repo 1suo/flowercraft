@@ -8,17 +8,17 @@
       <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
-      <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
+      <!-- Screen 1: Isometric Modular Hanging Gardens World -->
       <div
         v-show="uiStore.activeScreen === 'garden'"
         class="h-full w-full"
         :style="{
-          paddingTop: store.layoutPreview ? '146px' : '48px',
+          paddingTop: store.layoutPreview ? '104px' : '48px',
           paddingBottom: store.layoutPreview
-            ? 'calc(176px + var(--ed-safe-bottom))'
+            ? 'calc(112px + var(--ed-safe-bottom))'
             : store.gardenView === 'build'
-              ? 'calc(' + (dockHeight + 60) + 'px + var(--ed-safe-bottom))'
-              : store.controllingShrine ? 'calc(280px + var(--ed-safe-bottom))' : 'calc(56px + var(--ed-safe-bottom))',
+              ? 'calc(' + (dockHeight + 56) + 'px + var(--ed-safe-bottom))'
+              : store.controllingShrine ? 'calc(210px + var(--ed-safe-bottom))' : 'calc(56px + var(--ed-safe-bottom))',
         }"
       >
         <BabylonDiorama ref="dioramaRef" />

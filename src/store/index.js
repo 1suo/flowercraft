@@ -1394,14 +1394,32 @@ export const useStore = defineStore('edenica', () => {
     return Boolean(shrine);
   }
 
-  function tendPlant(compoundId) {
+  function tendPlant(compoundId = null) {
     if (!caring.value || !canAfford(feedCost)) return false;
     const flower = selectedSpecimenSlot.value?.flower;
-    const accepted = flower?.offerCompound(compoundId);
+    if (!flower) return false;
+    let chosenId = compoundId;
+    let accepted = 0;
+    if (chosenId) {
+      accepted = flower.offerCompound(chosenId);
+    } else {
+      const candidates = [...(flower.context?.molecules || [])]
+        .map((m) => m.chemical)
+        .filter(Boolean)
+        .sort((a, b) => (b.traits.photosynthetic + b.traits.mobility) - (a.traits.photosynthetic + a.traits.mobility));
+      for (const chem of candidates) {
+        const amt = flower.offerCompound(chem.id);
+        if (amt > 0) {
+          chosenId = chem.id;
+          accepted = amt;
+          break;
+        }
+      }
+    }
     if (!accepted) return false;
     spendCost(feedCost);
     cjmProgress.value.plantsTended++;
-    lastCare.value = { compoundId, accepted, index: selectedTileIndex.value, time: performance.now() };
+    lastCare.value = { compoundId: chosenId, accepted, index: selectedTileIndex.value, time: performance.now() };
     bumpSim();
     scheduleSave();
     return true;

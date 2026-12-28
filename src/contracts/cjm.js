@@ -1,29 +1,29 @@
 import { DeterministicRng } from '../flower/determinism.js';
 
 export const RANK_UNLOCK_TRACK = Object.freeze([
-  { level: 1, title: 'Initiate Court', unlock: 'Botanical Grove · Aqueduct Channel · Strata I–II' },
-  { level: 2, title: 'Pollinator Keeper', unlock: 'Apiary Hive · Wild Bee Nursery Pollination' },
-  { level: 3, title: 'Cascade Mason', unlock: 'Waterfall Sluice (75% Exudate Carry) · Stratum III' },
-  { level: 4, title: 'Confluence Alchemist', unlock: 'Spring Shrine (Multi-Spring Blending) · Stratum IV' },
-  { level: 5, title: 'Solar Architect', unlock: 'Sun Pillar (+22% Light Microclimate) · Stratum V' },
-  { level: 6, title: 'Colonnade Master', unlock: 'Shade Pavilion (-18% Sun · +20% Moisture) · Stratum VI' },
-  { level: 7, title: 'Royal Botanist', unlock: 'Tier II Royal Commissions (+Stone & Pollen)' },
-  { level: 8, title: 'Manifold Sculptor', unlock: 'Sky Deck Galleries & Deep Canopy Records' },
-  { level: 9, title: 'Crucible Savant', unlock: 'Tier III Synthesis Commissions' },
-  { level: 10, title: 'Citadel Warden', unlock: 'High-Relief Multi-Terrace Commissions' },
-  { level: 11, title: 'Grand Chronicler', unlock: 'Tier IV Emergent Atlas Commissions' },
-  { level: 12, title: 'Sovereign of Edenica', unlock: 'Maximum Sanctuary Prestige' },
+  { level: 1, title: 'Starter Court', unlock: 'Grove Bed · Aqueduct · Springs I–II' },
+  { level: 2, title: 'Bee Keeper', unlock: 'Apiary Hive (Pollen & Wild Seedlings)' },
+  { level: 3, title: 'Water Mason', unlock: 'Waterfall Sluice (+75% Nutrient Flow) · Spring III' },
+  { level: 4, title: 'Spring Master', unlock: 'Spring Shrine (Blend 2+ Streams) · Spring IV' },
+  { level: 5, title: 'Sun Builder', unlock: 'Sun Pillar (+22% Light Boost) · Spring V' },
+  { level: 6, title: 'Terrace Master', unlock: 'Shade Pavilion (+20% Moisture) · Sky Deck · Spring VI' },
+  { level: 7, title: 'Royal Gardener', unlock: 'Higher-Reward Royal Goals' },
+  { level: 8, title: 'High Architect', unlock: 'Upper Hanging Galleries' },
+  { level: 9, title: 'Master Alchemist', unlock: 'Rare Compound Goals' },
+  { level: 10, title: 'Citadel Keeper', unlock: 'Grand Terrace Goals' },
+  { level: 11, title: 'Royal Chronicler', unlock: 'Master Discovery Goals' },
+  { level: 12, title: 'Sovereign of Edenica', unlock: 'Maximum Sanctuary Rank' },
 ]);
 
-// Layer 1: 5-Chapter Act I Onboarding. Milestones credit independently; first unfinished supplies the guide.
+// Layer 1: 5 Starter Steps. Milestones credit in any order; first unfinished step supplies the top guide.
 export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'channel-waters',
     step: 1,
-    title: 'Nourish Your First Grove',
-    subtitle: 'Tap your living plant and offer a spring compound dose (8✿).',
+    title: 'Boost a Plant',
+    subtitle: 'Tap any plant in your Garden and press Boost (8✿).',
     targetScreen: 'garden',
-    ctaLabel: 'Tend Plant',
+    ctaLabel: 'Select Plant',
     reward: { pollen: 45, stone: 90 },
     check: (ctx) => ctx.plantsTended >= 1,
   },
@@ -31,8 +31,8 @@ export const CJM_CHAPTERS = Object.freeze([
     id: 'apiary-harvest',
     legacyId: 'awaken-lab',
     step: 2,
-    title: 'Raise an Apiary Hive',
-    subtitle: 'Build an Apiary so bees forage surface pollen and cross-pollinate beds.',
+    title: 'Place an Apiary',
+    subtitle: 'Bees gather extra Pollen and sprout wild seedlings in empty wet beds.',
     targetScreen: 'garden',
     ctaLabel: 'Build Apiary',
     reward: { pollen: 85, stone: 95 },
@@ -41,30 +41,30 @@ export const CJM_CHAPTERS = Object.freeze([
   {
     id: 'royal-breeding',
     step: 3,
-    title: 'Breed a New Lineage',
-    subtitle: 'Cross or mutate a specimen in the Lab and adopt 1 of 4 seedlings.',
+    title: 'Breed a Seedling',
+    subtitle: 'Breed 4 seedlings in the Lab and keep your favorite.',
     targetScreen: 'lab',
-    ctaLabel: 'Breed in Lab',
+    ctaLabel: 'Open Lab',
     reward: { pollen: 115, stone: 130 },
     check: (ctx) => ctx.bredGenerations >= 1,
   },
   {
     id: 'alchemical-spring',
     step: 4,
-    title: 'Catalyze Shrine Chemistry',
-    subtitle: 'Tap a Spring Shrine to run a Crucible reaction or infuse a stratum.',
+    title: 'Tune Your Spring',
+    subtitle: 'Tap a Spring Shrine to switch water or mix a reaction.',
     targetScreen: 'garden',
-    ctaLabel: 'Open Shrine',
+    ctaLabel: 'Open Spring',
     reward: { pollen: 135, stone: 140 },
     check: (ctx) => ctx.alchemyInfusions >= 1,
   },
   {
     id: 'hanging-grandeur',
     step: 5,
-    title: 'Expand the Sanctuary',
-    subtitle: 'Unlock an outer terrace parcel and reach Season 3.',
+    title: 'Expand Your Court',
+    subtitle: 'Unlock 1 outer plot and reach Season 3.',
     targetScreen: 'garden',
-    ctaLabel: 'Expand Parcel',
+    ctaLabel: 'Expand',
     reward: { pollen: 200, stone: 240 },
     check: (ctx) => ctx.parcelsUnlocked >= 1 && ctx.season >= 3,
   },
@@ -89,10 +89,10 @@ export function computeSanctuaryLevel({
 
 const SPECTRAL_COMMISSION_BANDS = Object.freeze([
   { band: 'crimson', label: 'Crimson' },
-  { band: 'amber', label: 'Amber' },
+  { band: 'amber', label: 'Golden' },
   { band: 'emerald', label: 'Emerald' },
-  { band: 'cyan', label: 'Cyan' },
-  { band: 'cobalt', label: 'Cobalt' },
+  { band: 'cyan', label: 'Teal' },
+  { band: 'cobalt', label: 'Blue' },
   { band: 'violet', label: 'Violet' },
 ]);
 
@@ -106,15 +106,15 @@ function buildCommissionTemplates(level, rng) {
           id: `comm-synth-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'de-novo-synthesis',
-          title: `Enzyme Synthesis (${target}+ Novel)`,
-          subtitle: `Cultivate a Sanctuary plant synthesizing ${target}+ de novo molecule${target === 1 ? '' : 's'} absent from its spring.`,
+          title: `New Compounds (${target}+)`,
+          subtitle: `Grow a plant that creates ${target}+ new compound${target === 1 ? '' : 's'} in its cells.`,
           targetScreen: 'garden',
-          ctaLabel: 'Inspect Grove',
+          ctaLabel: 'Garden',
           reward: { stone: 75 + tier * 20, pollen: 35 + tier * 10 },
           evaluate: (obs) => ({
             current: obs.maxPlantNovelMolecules,
             target,
-            progressLabel: `${obs.maxPlantNovelMolecules}/${target} novel`,
+            progressLabel: `${obs.maxPlantNovelMolecules}/${target}`,
             completed: obs.maxPlantNovelMolecules >= target,
           }),
         };
@@ -124,19 +124,20 @@ function buildCommissionTemplates(level, rng) {
       kind: 'vertical-canopy',
       build(tier, slotIdx, slotStep) {
         const target = Number((0.36 + tier * 0.08).toFixed(2));
+        const cm = Math.round(target * 100);
         return {
           id: `comm-height-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'vertical-canopy',
-          title: `Ascending Canopy (${Math.round(target * 100)} cm)`,
-          subtitle: `Grow a living Sanctuary plant reaching at least ${Math.round(target * 100)} cm vertical span.`,
+          title: `Tall Plant (${cm} cm)`,
+          subtitle: `Grow a plant in your Garden to at least ${cm} cm tall.`,
           targetScreen: 'garden',
-          ctaLabel: 'View Garden',
+          ctaLabel: 'Garden',
           reward: { stone: 70 + tier * 18, pollen: 30 + tier * 8 },
           evaluate: (obs) => ({
             current: obs.maxLiveHeight,
             target,
-            progressLabel: `${Math.round(obs.maxLiveHeight * 100)}/${Math.round(target * 100)} cm`,
+            progressLabel: `${Math.round(obs.maxLiveHeight * 100)}/${cm} cm`,
             completed: obs.maxLiveHeight >= target,
           }),
         };
@@ -146,19 +147,20 @@ function buildCommissionTemplates(level, rng) {
       kind: 'terrace-cascade',
       build(tier, slotIdx, slotStep) {
         const target = Number((0.08 + tier * 0.05).toFixed(2));
+        const cm = Math.round(target * 100);
         return {
           id: `comm-cascade-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'terrace-cascade',
-          title: `Terrace Overhang (${Math.round(target * 100)} cm)`,
-          subtitle: `Drape or overhang a living Sanctuary plant ${Math.round(target * 100)} cm past its planter curb.`,
+          title: `Wide Canopy (${cm} cm)`,
+          subtitle: `Grow a plant that spreads ${cm} cm past its stone planter.`,
           targetScreen: 'garden',
-          ctaLabel: 'View Garden',
+          ctaLabel: 'Garden',
           reward: { stone: 80 + tier * 20, pollen: 35 + tier * 10 },
           evaluate: (obs) => ({
             current: obs.maxLiveSpanOut,
             target,
-            progressLabel: `${Math.round(obs.maxLiveSpanOut * 100)}/${Math.round(target * 100)} cm`,
+            progressLabel: `${Math.round(obs.maxLiveSpanOut * 100)}/${cm} cm`,
             completed: obs.maxLiveSpanOut >= target,
           }),
         };
@@ -173,36 +175,37 @@ function buildCommissionTemplates(level, rng) {
             id: `comm-band-${pickBand.band}-${slotIdx}-${slotStep}`,
             slotIndex: slotIdx,
             kind: 'spectral-chromophore',
-            title: `${pickBand.label} Absorption Band`,
-            subtitle: `Cultivate a living Sanctuary plant whose Beer-Lambert pigment peaks in the ${pickBand.label} band.`,
+            title: `${pickBand.label} Bloom`,
+            subtitle: `Grow a plant showing ${pickBand.label} color in your Garden.`,
             targetScreen: 'lab',
-            ctaLabel: 'Breed / Tune',
+            ctaLabel: 'Lab',
             reward: { stone: 90 + tier * 22, pollen: 40 + tier * 10 },
             evaluate: (obs) => {
               const hit = obs.liveSpectralBands.includes(pickBand.band);
               return {
                 current: hit ? 1 : 0,
                 target: 1,
-                progressLabel: hit ? `${pickBand.label} active` : 'Not expressed yet',
+                progressLabel: hit ? 'Grown' : '0/1',
                 completed: hit,
               };
             },
           };
         }
         const target = Number(Math.min(0.45, 0.14 + tier * 0.04).toFixed(2));
+        const pct = Math.round(target * 100);
         return {
           id: `comm-chroma-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'spectral-chromophore',
-          title: `Saturated Chromophores (${Math.round(target * 100)}%)`,
-          subtitle: `Reach ${Math.round(target * 100)}% optical pigment saturation in a living Sanctuary plant.`,
+          title: `Vivid Color (${pct}%)`,
+          subtitle: `Reach ${pct}% pigment richness on any living Garden plant.`,
           targetScreen: 'garden',
-          ctaLabel: 'Open Shrine',
+          ctaLabel: 'Spring',
           reward: { stone: 80 + tier * 18, pollen: 35 + tier * 10 },
           evaluate: (obs) => ({
             current: obs.maxLiveChromophore,
             target,
-            progressLabel: `${Math.round(obs.maxLiveChromophore * 100)}/${Math.round(target * 100)}%`,
+            progressLabel: `${Math.round(obs.maxLiveChromophore * 100)}/${pct}%`,
             completed: obs.maxLiveChromophore >= target,
           }),
         };
@@ -216,15 +219,15 @@ function buildCommissionTemplates(level, rng) {
           id: `comm-cells-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'cellular-manifold',
-          title: `Living Manifold (${target}+ Cells)`,
-          subtitle: `Grow a healthy Sanctuary plant with ${target}+ cells and >= 50% metabolic vitality.`,
+          title: `Lush Plant (${target} Cells)`,
+          subtitle: `Grow a healthy Garden plant to ${target}+ cells.`,
           targetScreen: 'garden',
-          ctaLabel: 'View Garden',
+          ctaLabel: 'Garden',
           reward: { stone: 75 + tier * 18, pollen: 35 + tier * 10 },
           evaluate: (obs) => ({
             current: obs.maxHealthyCells,
             target,
-            progressLabel: `${obs.maxHealthyCells}/${target} cells`,
+            progressLabel: `${obs.maxHealthyCells}/${target}`,
             completed: obs.maxHealthyCells >= target,
           }),
         };
@@ -241,17 +244,17 @@ function buildCommissionTemplates(level, rng) {
           id: `comm-bees-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'bee-nursery',
-          title: 'Pollinator Ecology',
-          subtitle: `Record ${targetVisits}+ Apiary bee visits or sprout a wild seedling in an irrigated Nursery Bed.`,
+          title: 'Active Bees',
+          subtitle: `Get ${targetVisits} bee visits or sprout a wild seedling in an empty wet bed.`,
           targetScreen: 'garden',
-          ctaLabel: 'View Apiary',
+          ctaLabel: 'Garden',
           reward: { stone: 75 + tier * 18, pollen: 45 + tier * 10 },
           evaluate: (obs) => {
             const done = obs.nurseryBirths >= 1 || obs.beeVisits >= targetVisits;
             return {
               current: obs.nurseryBirths >= 1 ? targetVisits : obs.beeVisits,
               target: targetVisits,
-              progressLabel: obs.nurseryBirths >= 1 ? 'Nursery sprouted' : `${obs.beeVisits}/${targetVisits} visits`,
+              progressLabel: obs.nurseryBirths >= 1 ? 'Sprouted' : `${obs.beeVisits}/${targetVisits}`,
               completed: done,
             };
           },
@@ -268,15 +271,15 @@ function buildCommissionTemplates(level, rng) {
           id: `comm-confluence-${slotIdx}-${slotStep}`,
           slotIndex: slotIdx,
           kind: 'shrine-confluence',
-          title: 'Two-Spring Confluence',
-          subtitle: 'Irrigate a living Sanctuary plant where channels from 2+ Spring Shrines blend.',
+          title: 'Blended Streams',
+          subtitle: 'Water a plant where channels from 2 Spring Shrines meet.',
           targetScreen: 'garden',
-          ctaLabel: 'Build Shrine',
+          ctaLabel: 'Build',
           reward: { stone: 125 + tier * 25, pollen: 60 + tier * 12 },
           evaluate: (obs) => ({
             current: obs.confluenceGroveCount,
             target: 1,
-            progressLabel: `${obs.confluenceGroveCount}/1 blended grove`,
+            progressLabel: `${obs.confluenceGroveCount}/1`,
             completed: obs.confluenceGroveCount >= 1,
           }),
         };
@@ -377,7 +380,7 @@ export function projectCjmState(progress = {}, worldStats = {}, observables = {}
     let statusHint = '';
     if (!completed && ch.id === 'hanging-grandeur') {
       if (ctx.parcelsUnlocked < 1) {
-        statusHint = 'Unlock 1 outer parcel';
+        statusHint = 'Unlock 1 outer plot';
       } else if (ctx.season < 3) {
         statusHint = `Season ${ctx.season}/3`;
       }
