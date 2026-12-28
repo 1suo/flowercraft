@@ -11,6 +11,7 @@ import {
   toCanonicalContextObject,
 } from '../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../src/flower/determinism.js';
+import { measureProtoOrganDifferentiation } from '../src/flower/cellDifferentiation.js';
 import { Flower } from '../src/flower/flower.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { extractEmergentObservables } from '../src/flower/observables.js';
@@ -100,12 +101,14 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
 
   const obs = extractEmergentObservables(flw, ctxRuntime);
   const topo = measureMeshTopology(flw.hypergraph);
+  const diff = measureProtoOrganDifferentiation(flw);
   if (!obs.metabolic.viable || topo.vertexCount < 24) {
     return {
       viable: false,
       score: 0,
       observables: obs,
       topology: topo,
+      differentiation: diff,
     };
   }
 
@@ -114,20 +117,27 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
   const chemNovelty = clamp01(obs.biochemistry.novelCount / 5);
   const vitality = clamp01(obs.metabolic.vitality);
 
-  // Clean-topology-first composite score combining mesh regularity + emergent form & vitality
+  // Clean-topology + spatial proto-organ differentiation + emergent form & vitality
   const score = Number((
-    topo.topologyScore * 0.44
-      + vitality * 0.20
-      + sizeScore * 0.16
-      + statureScore * 0.12
-      + chemNovelty * 0.08
+    topo.topologyScore * 0.34
+      + diff.protoOrganScore * 0.28
+      + vitality * 0.14
+      + sizeScore * 0.12
+      + statureScore * 0.06
+      + chemNovelty * 0.06
   ).toFixed(4));
 
   return {
     viable: true,
     score,
-    observables: obs,
+    observables: {
+      spatial: obs.spatial,
+      metabolic: obs.metabolic,
+      optics: obs.optics,
+      biochemistry: { novelCount: obs.biochemistry?.novelCount ?? 0 },
+    },
     topology: topo,
+    differentiation: diff,
   };
 }
 
@@ -173,8 +183,9 @@ if (!isMainThread) {
       context: toCanonicalContextObject(context),
       contextTitle: normalizeContext(context).title,
       topology: res.topology,
+      differentiation: res.differentiation,
       observables: res.observables,
-      nicheLabel: `W${cfg.workerId} (${cfg.role}) · ${res.observables.optics.spectralLabel} · deg6=${Math.round(res.topology.degree6Fraction * 100)}%`,
+      nicheLabel: `W${cfg.workerId} (${cfg.role}) · ${res.observables.optics.spectralLabel} · deg6=${Math.round(res.topology.degree6Fraction * 100)}% · ${res.differentiation.protoOrganCount}org`,
     };
     if (res.viable) {
       localPool.push(entry);
@@ -502,7 +513,7 @@ if (!isMainThread) {
       ? ` | ETA=${Math.round((elapsedSec / minGen) * Math.max(0, generations - minGen))}s`
       : '';
     process.stderr.write(
-      `[evolve-round] R${round} gen ${minGen}/${openEnded ? '∞' : generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | best=${best ? `${best.id} (${best.score.toFixed(4)}, deg6=${Math.round((best.topology?.degree6Fraction || 0) * 100)}%)` : '—'} | elapsed=${elapsedSec}s${etaStr} [saved]\n`,
+      `[evolve-round] R${round} gen ${minGen}/${openEnded ? '∞' : generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | best=${best ? `${best.id} (${best.score.toFixed(4)}, deg6=${Math.round((best.topology?.degree6Fraction || 0) * 100)}%, org=${best.differentiation?.protoOrganCount ?? 0} [${(best.differentiation?.protoOrganScore ?? 0).toFixed(2)}])` : '—'} | elapsed=${elapsedSec}s${etaStr} [saved]\n`,
     );
   }
 

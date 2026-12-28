@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../components/diorama/tissueMotion.js';
 import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
 import { BABYLON_AQUEDUCT_PRESETS, mutateContextChemistry, normalizeContext, toCanonicalContextObject } from '../flower/contextChemistry.js';
+import { measureProtoOrganDifferentiation } from '../flower/cellDifferentiation.js';
 import { Flower } from '../flower/flower.js';
 import { createIdleCompute } from '../flower/idleCompute.js';
 import { extractEmergentObservables } from '../flower/observables.js';
@@ -148,13 +149,14 @@ function renderTelemetry() {
   titleEl.textContent = `${activeFlower.name} · ${obs.optics.spectralLabel}`;
 
   const topo = measureLiveTopology(activeFlower.hypergraph);
+  const diff = measureProtoOrganDifferentiation(activeFlower);
   const cells = [
     ['Height / Radius', `${obs.spatial.height} / ${obs.spatial.radius}`],
     ['Mesh Regularity', `deg6 ${topo.deg6Pct}% · 5–7 ${topo.deg5to7Pct}%`],
-    ['Valence Jump', `${topo.meanJump}`],
-    ['Wall Mass', `${Math.round(obs.metabolic.meanStructuralMass * 100)}%`],
+    ['Proto-Organs', `${diff.protoOrganCount} areas · ${diff.distinctTypes} types (${Math.round(diff.protoOrganScore * 100)}%)`],
+    ['Domain Coherence', `coh ${Math.round(diff.spatialCoherence * 100)}% · area ${Math.round(diff.macroDomainCoverage * 100)}%`],
     ['Novel Molecules', `${obs.biochemistry.novelCount} synthesized`],
-    ['Luminescence', `${Math.round(obs.optics.maxLuminescence * 100)}%`],
+    ['Wall Mass / Lum', `${Math.round(obs.metabolic.meanStructuralMass * 100)}% / ${Math.round(obs.optics.maxLuminescence * 100)}%`],
   ];
   obsGridEl.innerHTML = cells
     .map(([k, v]) => `<div class="obs-cell"><div style="color:var(--muted);font-size:11px;">${k}</div><div style="font-weight:700;margin-top:2px;">${v}</div></div>`)
