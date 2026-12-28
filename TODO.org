@@ -1,5 +1,12 @@
 * Edenica Project TODO
 
+** WAITING Interactive 12-core Round Breeding workflow (random explore -> human pick -> Kx4 child workers)
+*** Agent Notes
+    [2026-12-28] Add 12-worker round breeder (`scripts/evolve-round.mjs`) and archive loading + parent selection/export UI in `/beauty-evolution.html`
+    Files changed: scripts/evolve-round.mjs (new), beauty-evolution.html, src/dev/beautyEvolution.js
+    Docs updated: scripts/README.md (COMPONENT level), src/dev/README.md (COMPONENT level), TODO.org
+    Notes: Built `scripts/evolve-round.mjs` (`node:worker_threads`) supporting Round 1 independent random-seed + randomized-chemistry workers (default 12 cores) scored on pure `Hypergraph.getUndirectedEdgeTable()` mesh regularity (`degree6Fraction`, `deg5to7Fraction`, smooth neighbor valence) plus `extractEmergentObservables` vitality/stature, and Round 2+ directed breeding (`--parents selected-parents.json --children-per-parent 4`) spawning `K×4` specialized child workers (`refine`, `explore`, `chem-polish`, `hybrid` crossover) with live `stderr` ETA and incremental JSON checkpoints. Upgraded `/beauty-evolution.html` and `src/dev/beautyEvolution.js` to auto-load `/evolution/beauty-archive.json` (`roundMeta.workerChampions` and `diverseChampions`), display live mesh regularity (`deg6 %`, `5–7 %`, valence jump), and provide `◀`/`▶` stepping, `☆/★ Pick Parent`, `selected-parents.json` export, and copyable next-round CLI command. Verified `node --check`, `npm run test:core`, and end-to-end R1 explore -> R2 `3×4=12` breeding smoke test. No build or dev server run.
+
 ** WAITING First-principles emergence purge, unified per-bed ecology, 2-currency economy, 3-layer progression, and 3-screen UI consolidation
 *** Agent Notes
     [2026-12-28] Merge origin/main (3be4d76) into local and strip overloaded PR #7 UI clutter across Garden, Lab, and Codex
