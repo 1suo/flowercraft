@@ -1,10 +1,12 @@
 # MVP Contract & Engine Tests (`tests/mvp/`)
 
+[Terrace interactions](terraceInteraction.spec.ts) verify every Reel seed on both court sizes, water attribute counts, form persistence, ownership and live specimen preservation.
+
 The physics suite grows a vine above 200 cells, tests coincident non-neighbor separation, rejects stale worker results and simulates device loss. The [browser comparison](../../scripts/idle-gpu.html) exercises the actual compute shader.
 
 babylonSelectionEcology.spec.ts checks feeding costs, rejected doses and persistence.
 
-[Terrace interactions](terraceInteraction.spec.ts) cover level sluice/plaza joins, brush sampling, seeded wind continuity through layout application, window halo placement, the ten-edit history limit, equal-pressure flow, spillway lip continuity, cloud height, volume density, disposal and depth cache invalidation, shared sun direction, terrace shadow flags, theme changes and undo after direct parcel edits. See [garden rendering](../../src/components/diorama/README.md).
+[Terrace interactions](terraceInteraction.spec.ts) cover level sluice/plaza joins, brush sampling, seeded wind continuity through layout application, window halo placement, the ten-edit history limit, equal-pressure flow, spillway lip continuity, cloud height, volume density, disposal, depth cache invalidation (including live flower `cloudOccluder` geometry swaps and cloud-before-water/halo `renderOrder`), shared sun direction, terrace shadow flags, theme changes and undo after direct parcel edits. See [garden rendering](../../src/components/diorama/README.md).
 
 ## Scope
 
@@ -32,6 +34,6 @@ Tests also compare growth across mixtures, patch topology, rendered vertices aga
 - [`../../src/flower/README.md`](../../src/flower/README.md)
 - [`../../src/contracts/README.md`](../../src/contracts/README.md)
 
-`wfc3d.spec.ts` checks the [world solver](../../src/world/README.md) against all directed prototype pairs, generated masks, landing clearance, snapshot restoration and stacked surface ownership. It builds [terrace meshes](../../src/components/diorama/README.md) for all 64 face masks and raycasts paving, parapets and stair entries in four directions.
+`wfc3d.spec.ts` checks the [world solver](../../src/world/README.md) against all 45×45×6 (12,150) directed prototype pairs, chiral `STAIR_SLOPE_CW ↔ STAIR_SLOPE_CCW` corner-stair connection rules (valid outer wraparound trios, inner corners, grand concave L-staircases, and mismatched opposite-slope rejection), generated masks, landing clearance, snapshot restoration, stacked surface ownership, quantitative silhouette distinction across all six modern castle forms (`imperial_ziggurat`, `cloister`, `twin_peaks`, `solar_amphitheater`, `cloud_spires`, `hanging_oasis`), 3D noise & floating-island control reshaping (`noiseScale`/`noiseStrength`/`floatingAiriness`), and multi-seed inner/outer corner stair generation with zero socket violations and live water routing. It builds [terrace meshes](../../src/components/diorama/README.md) for all 64 face masks across all 11 modules (`704` combinations) and raycasts paving, parapets and stair entries in four directions.
 
 The shared layout cases in `babylonSelectionEcology.spec.ts` exercise seed-selected heights, stacked decks and lower courts, irregular parcel purchases, voxel masks after expansion and reload, affordable adjacent batches, chapter credit and full-board exhaustion.
