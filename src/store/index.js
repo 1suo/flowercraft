@@ -29,7 +29,7 @@ import {
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
-import { getBlockDef } from '../world/blocks.js';
+import { BUILDABLE_BLOCK_LIST, getBlockDef, MAX_ELEVATION } from '../world/blocks.js';
 import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
 import {
   LOCAL_LINEAGES_KEY,
@@ -220,7 +220,14 @@ export const useStore = defineStore('edenica', () => {
   const selectedTileIndex = ref(24); // Center 7x7 tile (3,3)
   const selectedShrineIndex = ref(null);
   const labSourceTileIndex = ref(null);
-  const activeBuildTool = ref(null); // null = select/inspect, or block type id ('pillar', 'aqueduct', 'grove', 'sluice', ...)
+  const activeBuildTool = ref(null); // null = select/inspect, block type id, 'expand', or direct brush ('raise' | 'lower' | 'rotate' | 'clear' | 'skybridge')
+  const DIRECT_EDIT_TOOLS = new Set(['raise', 'lower', 'rotate', 'clear', 'skybridge']);
+  const buildPaintMode = ref(false);
+  let buildEventSeq = 0;
+  const lastBuildEvent = ref(null);
+  const MAX_BUILD_UNDO = 10;
+  const buildUndoStack = shallowRef([]);
+  const canUndoBuild = computed(() => buildUndoStack.value.length > 0 && !layoutPreview.value);
   const pendingPlantNodeId = ref(null); // When set, clicking an empty grove plants this lineage!
   const founderCatalog = buildFounderLineages();
 
@@ -1148,6 +1155,70 @@ export const useStore = defineStore('edenica', () => {
     return true;
   }
 
+  function toggleBuildPaintMode() {
+    buildPaintMode.value = !buildPaintMode.value;
+  }
+
+  function emitBuildEvent(type, tileIndex, blockType = null) {
+    const resolvedBlock = blockType ?? ecosystemRef.value.tiles[tileIndex]?.blockType ?? null;
+    const def = resolvedBlock ? getBlockDef(resolvedBlock) : null;
+    lastBuildEvent.value = {
+      seq: ++buildEventSeq,
+      type,
+      tileIndex,
+      blockType: resolvedBlock,
+      isWater: Boolean(def?.waterConductive || def?.waterSource),
+      timestamp: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    };
+  }
+
+  function captureBuildUndoEntry() {
+    return {
+      ...ecosystemRef.value.captureBuildSnapshot(),
+      resources: { ...resources.value },
+    };
+  }
+
+  function pushBuildUndo(entry) {
+    if (!entry) return;
+    const next = buildUndoStack.value.concat(entry);
+    if (next.length > MAX_BUILD_UNDO) next.splice(0, next.length - MAX_BUILD_UNDO);
+    buildUndoStack.value = next;
+  }
+
+  function undoLastBuild() {
+    if (layoutPreview.value || buildUndoStack.value.length === 0) return false;
+    const stack = buildUndoStack.value.slice();
+    const entry = stack.pop();
+    buildUndoStack.value = stack;
+    if (!entry) return false;
+    const ok = ecosystemRef.value.restoreBuildSnapshot(entry);
+    if (!ok) return false;
+    if (entry.resources) {
+      resources.value = {
+        pollen: Math.max(0, Math.floor(Number(entry.resources.pollen) || 0)),
+        stone: Math.max(0, Math.floor(Number(entry.resources.stone) || 0)),
+      };
+    }
+    if (selectedTileIndex.value >= ecosystemRef.value.tiles.length) {
+      selectedTileIndex.value = Math.min(24, Math.max(0, ecosystemRef.value.tiles.length - 1));
+    }
+    bumpSim();
+    scheduleSave();
+    emitBuildEvent('undo', selectedTileIndex.value);
+    uiStore.addToast({
+      type: 'info',
+      title: 'Undid last build edit',
+      message: 'Restored terrace layout and resources.',
+    });
+    return true;
+  }
+
+  function previewBlockPlacement(tileIndex, blockType = activeBuildTool.value) {
+    if (!blockType || blockType === 'expand' || DIRECT_EDIT_TOOLS.has(blockType)) return null;
+    return ecosystemRef.value.previewBlockPlacement(tileIndex, blockType);
+  }
+
   function handleTileClick(tileIndex) {
     const tile = ecosystemRef.value.tiles[tileIndex];
     if (!tile) return;
@@ -1160,6 +1231,15 @@ export const useStore = defineStore('edenica', () => {
       if (activeBuildTool.value === 'expand') {
         inspectorOpen.value = false;
         unlockSelectedParcel(tileIndex);
+        return;
+      }
+      if (DIRECT_EDIT_TOOLS.has(activeBuildTool.value)) {
+        inspectorOpen.value = false;
+        uiStore.addToast({
+          type: 'info',
+          title: 'Locked Parcel',
+          message: 'Switch to Expand or unlock this outer parcel before editing it.',
+        });
         return;
       }
       if (gardenView.value === 'build' && activeBuildTool.value) {
@@ -1200,7 +1280,28 @@ export const useStore = defineStore('edenica', () => {
       inspectorOpen.value = true;
       return;
     }
-    // 3. Active modular build tool selected in bottom Build Dock!
+    // 3. Direct 1-tap terrain & structure editing brushes
+    if (activeBuildTool.value === 'raise') {
+      sculptTileElevation(tileIndex, 1);
+      return;
+    }
+    if (activeBuildTool.value === 'lower') {
+      sculptTileElevation(tileIndex, -1);
+      return;
+    }
+    if (activeBuildTool.value === 'rotate') {
+      rotateTileAt(tileIndex);
+      return;
+    }
+    if (activeBuildTool.value === 'clear') {
+      clearTileBlock(tileIndex);
+      return;
+    }
+    if (activeBuildTool.value === 'skybridge') {
+      buildSkyBridgeOnTile(tileIndex);
+      return;
+    }
+    // 4. Active modular build tool selected in bottom Build Dock!
     if (activeBuildTool.value) {
       buildBlockOnTile(tileIndex, activeBuildTool.value);
     }
@@ -1209,6 +1310,7 @@ export const useStore = defineStore('edenica', () => {
   function exitGardenSubmode() {
     layoutPreview.value = null;
     activeBuildTool.value = null;
+    buildPaintMode.value = false;
     pendingPlantNodeId.value = null;
     inspectorOpen.value = false;
     gardenView.value = 'garden';
@@ -1221,6 +1323,16 @@ export const useStore = defineStore('edenica', () => {
     gardenView.value = 'build';
     activeBuildTool.value = 'grove';
     uiStore.setScreen('garden');
+  }
+
+  function pickBuildBlock(index) {
+    if (gardenView.value !== 'build' || layoutPreview.value) return false;
+    const tile = ecosystemRef.value.tiles[index];
+    if (!tile?.unlocked || !BUILDABLE_BLOCK_LIST.some(block => block.id === tile.blockType)) return false;
+    // Sampling never spends resources and does not toggle the current brush off.
+    if (activeBuildTool.value !== tile.blockType) selectBuildTool(tile.blockType);
+    inspectorOpen.value = false;
+    return true;
   }
 
   function selectBuildTool(typeId) {
@@ -1247,9 +1359,13 @@ export const useStore = defineStore('edenica', () => {
     }
     // Rotating same block type is free!
     if (tile.blockType === def.id) {
-      ecosystemRef.value.rotateTile(tileIndex);
-      bumpSim();
-      scheduleSave();
+      const undoEntry = captureBuildUndoEntry();
+      if (ecosystemRef.value.rotateTile(tileIndex)) {
+        pushBuildUndo(undoEntry);
+        bumpSim();
+        scheduleSave();
+        emitBuildEvent('rotate', tileIndex, def.id);
+      }
       return true;
     }
     if (!canAfford(def.cost)) {
@@ -1261,20 +1377,64 @@ export const useStore = defineStore('edenica', () => {
       return false;
     }
 
+    const undoEntry = captureBuildUndoEntry();
     const result = ecosystemRef.value.setTileBlock(tileIndex, def.id);
     if (!result.ok) {
       uiStore.addToast({ type: 'info', title: 'Choose another terrace', message: result.reason });
       return false;
     }
+    pushBuildUndo(undoEntry);
     spendCost(def.cost);
     if (def.id === 'shrine') selectedShrineIndex.value = tileIndex;
     cjmProgress.value.blocksBuilt += 1;
     bumpSim();
     scheduleSave();
+    emitBuildEvent('place', tileIndex, def.id);
     uiStore.addToast({
       type: 'success',
       title: `${def.name} Built`,
       message: def.waterConductive ? 'Hydrology updated across connected aqueducts.' : def.description,
+    });
+    return true;
+  }
+
+  function buildSkyBridgeOnTile(tileIndex = selectedTileIndex.value) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) {
+      uiStore.addToast({ type: 'error', title: 'Locked Parcel', message: 'Unlock this outer terrace parcel first.' });
+      return false;
+    }
+    const check = ecosystemRef.value.canAddSkyBridge(tileIndex);
+    if (!check.ok) {
+      uiStore.addToast({ type: 'info', title: 'Cannot Add Sky Deck', message: check.reason });
+      return false;
+    }
+    const skyCost = { stone: 65, pollen: 0 };
+    if (!canAfford(skyCost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: 'Needs 65 Stone',
+        message: 'Advance seasons or add Stone to span an aerial Sky Deck.',
+      });
+      return false;
+    }
+    const undoEntry = captureBuildUndoEntry();
+    const result = ecosystemRef.value.addSkyBridgeAt(tileIndex);
+    if (!result.ok) {
+      uiStore.addToast({ type: 'info', title: 'Cannot Add Sky Deck', message: result.reason });
+      return false;
+    }
+    pushBuildUndo(undoEntry);
+    spendCost(skyCost);
+    cjmProgress.value.blocksBuilt += 1;
+    selectedTileIndex.value = result.tile.index;
+    bumpSim();
+    scheduleSave();
+    emitBuildEvent('skybridge', result.tile.index, result.tile.blockType);
+    uiStore.addToast({
+      type: 'success',
+      title: 'Sky Deck Built',
+      message: `Hanging gallery spanned at Tier ${result.tile.elevation + 1} — build groves or aqueducts above!`,
     });
     return true;
   }
@@ -1287,11 +1447,15 @@ export const useStore = defineStore('edenica', () => {
   function autoExpand() {
     if (layoutPreview.value) return false;
     const { indices, cost } = expansionPlan.value;
-    if (!indices.length || !canAfford(cost) || !ecosystemRef.value.unlockParcels(indices)) return false;
+    if (!indices.length || !canAfford(cost)) return false;
+    const undoEntry = captureBuildUndoEntry();
+    if (!ecosystemRef.value.unlockParcels(indices)) return false;
+    pushBuildUndo(undoEntry);
     spendCost(cost);
     cjmProgress.value.parcelsUnlocked += indices.length;
     bumpSim();
     scheduleSave();
+    emitBuildEvent('expand', indices[0]);
     uiStore.addToast({ type: 'success', title: 'Garden expanded',
       message: `${indices.length} new ${indices.length === 1 ? 'parcel' : 'parcels'} ready to build on.` });
     return true;
@@ -1309,11 +1473,14 @@ export const useStore = defineStore('edenica', () => {
       });
       return false;
     }
+    const undoEntry = captureBuildUndoEntry();
     if (!ecosystemRef.value.unlockTileParcel(tileIndex)) return false;
+    pushBuildUndo(undoEntry);
     spendCost(cost);
     cjmProgress.value.parcelsUnlocked += 1;
     bumpSim();
     scheduleSave();
+    emitBuildEvent('expand', tileIndex, tile.blockType);
     uiStore.addToast({
       type: 'success',
       title: 'Terrace Parcel Unlocked',
@@ -1322,24 +1489,115 @@ export const useStore = defineStore('edenica', () => {
     return true;
   }
 
-  function rotateSelectedBlock() {
-    if (ecosystemRef.value.rotateTile(selectedTileIndex.value)) {
+  function rotateTileAt(tileIndex = selectedTileIndex.value) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) return false;
+    const undoEntry = captureBuildUndoEntry();
+    if (ecosystemRef.value.rotateTile(tileIndex)) {
+      pushBuildUndo(undoEntry);
       bumpSim();
       scheduleSave();
+      emitBuildEvent('rotate', tileIndex, tile.blockType);
+      return true;
     }
+    return false;
   }
 
-  function sculptSelectedElevation(delta) {
+  function rotateSelectedBlock() {
+    return rotateTileAt(selectedTileIndex.value);
+  }
+
+  function sculptTileElevation(tileIndex, delta) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) {
+      uiStore.addToast({ type: 'error', title: 'Locked Parcel', message: 'Unlock this outer terrace parcel first.' });
+      return false;
+    }
+    if (delta > 0 && tile.elevation >= MAX_ELEVATION) {
+      uiStore.addToast({ type: 'info', title: 'Maximum Height Reached', message: 'This terrace is already at the highest tier.' });
+      return false;
+    }
+    if (delta < 0 && tile.elevation <= 0) {
+      uiStore.addToast({ type: 'info', title: 'Ground Level', message: 'This terrace is already at the lowest tier.' });
+      return false;
+    }
     const stoneCost = { stone: 20, pollen: 0 };
     if (!canAfford(stoneCost)) {
       uiStore.addToast({ type: 'error', title: 'Needs 20 Stone', message: 'Advance a season to quarry more stone.' });
-      return;
+      return false;
     }
-    if (ecosystemRef.value.raiseOrLowerTileElevation(selectedTileIndex.value, delta)) {
-      spendCost(stoneCost);
-      bumpSim();
-      scheduleSave();
+    const undoEntry = captureBuildUndoEntry();
+    if (!ecosystemRef.value.raiseOrLowerTileElevation(tileIndex, delta)) {
+      uiStore.addToast({
+        type: 'info',
+        title: 'Cannot Sculpt Here',
+        message: 'Another stacked terrace occupies that height in this column.',
+      });
+      return false;
     }
+    pushBuildUndo(undoEntry);
+    spendCost(stoneCost);
+    bumpSim();
+    scheduleSave();
+    emitBuildEvent(delta > 0 ? 'raise' : 'lower', tileIndex, tile.blockType);
+    return true;
+  }
+
+  function sculptSelectedElevation(delta) {
+    return sculptTileElevation(selectedTileIndex.value, delta);
+  }
+
+  function breakOrLower(tileIndex) {
+    if (gardenView.value !== 'build' || layoutPreview.value) return false;
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile?.unlocked) return false;
+    if (tile.blockType === 'plaza' && !ecosystemRef.value.getSpecimenSlot(tileIndex)?.flower) {
+      return sculptTileElevation(tileIndex, -1);
+    }
+    return clearTileBlock(tileIndex);
+  }
+
+  function clearTileBlock(tileIndex = selectedTileIndex.value) {
+    const tile = ecosystemRef.value.tiles[tileIndex];
+    if (!tile || !tile.unlocked) {
+      uiStore.addToast({ type: 'error', title: 'Locked Parcel', message: 'Unlock this outer terrace parcel first.' });
+      return false;
+    }
+    if (tile.blockType === 'plaza') {
+      uiStore.addToast({ type: 'info', title: 'Already Open Terrace', message: 'This terrace is already clear.' });
+      return false;
+    }
+    if (ecosystemRef.value.getSpecimenSlot(tileIndex)?.flower) {
+      uiStore.addToast({ type: 'info', title: 'Protected Plant', message: 'Uproot the plant before clearing its grove.' });
+      return false;
+    }
+    if (
+      tile.blockType === 'shrine'
+      && !ecosystemRef.value.tiles.some((t) => t !== tile && t.unlocked && t.blockType === 'shrine')
+    ) {
+      uiStore.addToast({ type: 'info', title: 'Sole Spring Shrine', message: 'Build another spring before clearing your last one.' });
+      return false;
+    }
+
+    const oldDef = getBlockDef(tile.blockType);
+    const stoneRefund = Math.floor((oldDef?.cost?.stone || 0) * 0.5);
+    const undoEntry = captureBuildUndoEntry();
+    const result = ecosystemRef.value.setTileBlock(tileIndex, 'plaza');
+    if (!result.ok) {
+      uiStore.addToast({ type: 'info', title: 'Cannot Clear Terrace', message: result.reason });
+      return false;
+    }
+    pushBuildUndo(undoEntry);
+    if (stoneRefund > 0) resources.value.stone += stoneRefund;
+    bumpSim();
+    scheduleSave();
+    emitBuildEvent('clear', tileIndex, 'plaza');
+    uiStore.addToast({
+      type: 'info',
+      title: `Cleared ${oldDef.name}`,
+      message: stoneRefund > 0 ? `Refunded +${stoneRefund} Stone (50%).` : 'Reset to Open Terrace.',
+    });
+    return true;
   }
 
   function previewLayout(seed = Math.floor(Math.random() * 1000000), scale = layoutScale.value) {
@@ -1373,6 +1631,7 @@ export const useStore = defineStore('edenica', () => {
       return;
     }
     layoutPreview.value = null;
+    buildUndoStack.value = [];
     const firstGrove = [...ecosystemRef.value.specimensByTile.values()].find((s) => s.flower);
     selectedTileIndex.value = firstGrove?.tileIndex ?? ecosystemRef.value.getUnlockedShrines()[0]?.index ?? 0;
     selectedShrineIndex.value = ecosystemRef.value.getUnlockedShrines()[0]?.index ?? null;
@@ -2115,6 +2374,9 @@ export const useStore = defineStore('edenica', () => {
     activeShrineContext,
     activeShrineFedGroves,
     activeBuildTool,
+    buildPaintMode,
+    toggleBuildPaintMode,
+    lastBuildEvent,
     pendingPlantNodeId,
     founderCatalog,
     worldStats,
@@ -2147,13 +2409,22 @@ export const useStore = defineStore('edenica', () => {
     handleTileClick,
     exitGardenSubmode,
     beginBuildingGroveFromPlanting,
+    pickBuildBlock,
     selectBuildTool,
     buildBlockOnTile,
+    buildSkyBridgeOnTile,
     unlockSelectedParcel,
     expansionPlan,
     autoExpand,
+    rotateTileAt,
     rotateSelectedBlock,
+    sculptTileElevation,
     sculptSelectedElevation,
+    clearTileBlock,
+    breakOrLower,
+    undoLastBuild,
+    canUndoBuild,
+    previewBlockPlacement,
     generateNewProceduralWorld,
     setGardenMode,
     hasPendingAutoSeason,

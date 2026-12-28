@@ -2,19 +2,28 @@
   <TonConnectUIProvider :options="tonOptions">
     <main
       :data-theme="uiStore.theme"
-      class="relative h-[100dvh] w-full overflow-hidden"
+      class="relative h-[100dvh] w-full max-w-[100vw] overflow-hidden"
       style="background: var(--ed-bg); color: var(--ed-text)"
     >
       <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
       <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
-      <div v-show="uiStore.activeScreen === 'garden'" class="h-full w-full"
-        :style="{ paddingTop: store.layoutPreview ? '146px' : '96px',
-          paddingBottom: store.layoutPreview ? '178px' : store.gardenView === 'build' ? '234px' : '56px' }">
+      <div
+        v-show="uiStore.activeScreen === 'garden'"
+        class="h-full w-full"
+        :style="{
+          paddingTop: store.layoutPreview ? '146px' : '92px',
+          paddingBottom: store.layoutPreview
+            ? 'calc(176px + var(--ed-safe-bottom))'
+            : store.gardenView === 'build'
+              ? 'calc(' + (dockHeight + 60) + 'px + var(--ed-safe-bottom))'
+              : store.controllingShrine ? 'calc(280px + var(--ed-safe-bottom))' : 'calc(56px + var(--ed-safe-bottom))',
+        }"
+      >
         <BabylonDiorama ref="dioramaRef" />
       </div>
-      <GardenOverlay v-if="uiStore.activeScreen === 'garden'" />
+      <GardenOverlay @dock-height="dockHeight = $event" v-if="uiStore.activeScreen === 'garden'" />
 
       <!-- Screen 2: Phyto-Lab (3D Specimen Studio, GeneVM & Artificial Selection Breeding) -->
       <PhytoLabScreen v-else-if="uiStore.activeScreen === 'lab'" />
@@ -79,6 +88,7 @@ import PhytoLabScreen from './components/screens/PhytoLabScreen.vue';
 import { useStore } from './store/index.js';
 import { useUiStore } from './store/uiStore.js';
 
+const dockHeight = ref(200);
 const store = useStore();
 const uiStore = useUiStore();
 const dioramaRef = ref<InstanceType<typeof BabylonDiorama> | null>(null);

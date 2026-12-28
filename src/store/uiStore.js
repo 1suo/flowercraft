@@ -1,6 +1,42 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
+const TIME_OF_DAY_KEY = 'edenica:timeOfDay:v1';
+const SOUND_KEY = 'edenica:sound:v1';
+const VALID_TIMES_OF_DAY = ['dawn', 'noon', 'sunset', 'night'];
+
+function readStored(key, fallback) {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(key);
+    return raw !== null && raw !== '' ? raw : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readStoredBool(key, fallback) {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(key);
+    if (raw === 'true' || raw === '1') return true;
+    if (raw === 'false' || raw === '0') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, String(value));
+    }
+  } catch {
+    // ignore storage quota / private mode failures
+  }
+}
+
 export const useUiStore = defineStore('ui', () => {
   // Three Customer Journey Map (CJM) screens (+ diegetic in-garden Shrine Chemistry):
   // 'garden'  -> Isometric Modular Hanging Gardens (Care, Shrine Chemistry, Build & Layouts)
@@ -10,6 +46,9 @@ export const useUiStore = defineStore('ui', () => {
 
   // Default to 'light' (04 // SOLAR LITHIC — Warm Alabaster & Lapis), optional 'dark' (02 // Obsidian & Gold)
   const theme = ref('light');
+  const initialTime = readStored(TIME_OF_DAY_KEY, 'noon');
+  const timeOfDay = ref(VALID_TIMES_OF_DAY.includes(initialTime) ? initialTime : 'noon');
+  const soundEnabled = ref(readStoredBool(SOUND_KEY, true));
   const menuOpen = ref(false);
   const stoneMenuOpen = ref(false);
 
@@ -42,6 +81,23 @@ export const useUiStore = defineStore('ui', () => {
     theme.value = theme.value === 'light' ? 'dark' : 'light';
   }
 
+  function setTimeOfDay(val) {
+    const next = VALID_TIMES_OF_DAY.includes(val) ? val : 'noon';
+    timeOfDay.value = next;
+    writeStored(TIME_OF_DAY_KEY, next);
+  }
+
+  function cycleTimeOfDay() {
+    const idx = VALID_TIMES_OF_DAY.indexOf(timeOfDay.value);
+    const next = VALID_TIMES_OF_DAY[(idx + 1) % VALID_TIMES_OF_DAY.length];
+    setTimeOfDay(next);
+  }
+
+  function toggleSound() {
+    soundEnabled.value = !soundEnabled.value;
+    writeStored(SOUND_KEY, soundEnabled.value);
+  }
+
   function addToast({ type = 'info', title = '', message = '', duration = 3600, priority = 'normal' } = {}) {
     const id = nextToastId++;
     const item = { id, type, title, message, priority };
@@ -68,6 +124,8 @@ export const useUiStore = defineStore('ui', () => {
   return {
     activeScreen,
     theme,
+    timeOfDay,
+    soundEnabled,
     menuOpen,
     stoneMenuOpen,
     toasts,
@@ -76,6 +134,9 @@ export const useUiStore = defineStore('ui', () => {
     toggleStoneMenu,
     setScreen,
     toggleTheme,
+    setTimeOfDay,
+    cycleTimeOfDay,
+    toggleSound,
     addToast,
     dismissToast,
   };

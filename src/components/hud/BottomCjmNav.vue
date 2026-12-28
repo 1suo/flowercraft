@@ -1,34 +1,41 @@
 <template>
-  <nav class="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 ed-surface border-x-0 border-b-0">
-    <div class="mx-auto max-w-lg grid grid-cols-3 h-[56px]">
+  <nav
+    class="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 w-full max-w-[100vw] overflow-x-clip ed-surface border-x-0 border-b-0 pb-[env(safe-area-inset-bottom,0px)]"
+    aria-label="Primary navigation"
+  >
+    <div class="mx-auto w-full max-w-lg grid grid-cols-3 min-h-[56px] px-2 py-1 gap-1.5 items-center">
       <button
         v-for="tab in navTabs"
         :key="tab.id"
         type="button"
-        class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold tracking-[0.04em] transition-colors"
+        class="cjm-nav-btn relative flex flex-col items-center justify-center gap-0.5 min-h-[46px] rounded-xl text-[10.5px] sm:text-[11px] font-semibold tracking-[0.04em] transition-all cursor-pointer min-w-0 px-1"
+        :class="uiStore.activeScreen === tab.id ? 'cjm-nav-btn-active' : ''"
         :aria-current="uiStore.activeScreen === tab.id ? 'page' : undefined"
-        :style="{
-          color: uiStore.activeScreen === tab.id ? 'var(--ed-emerald)' : 'var(--ed-text-muted)',
-        }"
         @click="onSelectTab(tab.id)"
       >
+        <span
+          v-if="uiStore.activeScreen === tab.id"
+          class="absolute -top-[5px] h-[2.5px] w-8 rounded-full"
+          style="background: var(--ed-emerald)"
+          aria-hidden="true"
+        />
         <svg
           viewBox="0 0 24 24"
-          class="w-[20px] h-[20px]"
+          class="w-[19px] h-[19px] shrink-0"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.75"
+          :stroke-width="uiStore.activeScreen === tab.id ? '2.1' : '1.75'"
           stroke-linecap="round"
           stroke-linejoin="round"
           aria-hidden="true"
         >
           <path :d="tab.icon" />
         </svg>
-        <span>{{ tab.label }}</span>
+        <span class="leading-none truncate max-w-full">{{ tab.label }}</span>
         <span
           v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
-          class="absolute top-2 right-[30%] h-1.5 w-1.5 rounded-full"
-          style="background: var(--ed-gem)"
+          class="cjm-quest-dot absolute top-1.5 right-[22%] h-2 w-2 rounded-full"
+          title="Next milestone here"
           aria-hidden="true"
         />
       </button>
@@ -63,3 +70,28 @@ function onSelectTab(id) {
   uiStore.setScreen(id);
 }
 </script>
+
+<style scoped>
+.cjm-nav-btn {
+  color: var(--ed-text-muted);
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.cjm-nav-btn:hover {
+  color: var(--ed-text);
+  background: var(--ed-card-muted);
+}
+
+.cjm-nav-btn-active {
+  color: var(--ed-emerald);
+  background: var(--ed-emerald-tint);
+  border-color: color-mix(in srgb, var(--ed-emerald) 28%, transparent);
+  font-weight: 700;
+}
+
+.cjm-quest-dot {
+  background: var(--ed-gem);
+  box-shadow: 0 0 0 2px var(--ed-surface-solid);
+}
+</style>
