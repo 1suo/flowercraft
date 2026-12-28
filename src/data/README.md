@@ -1,11 +1,13 @@
-# Founder Seeds Data (`src/data/`)
+# Founder & Wild Seeds Data (`src/data/`)
 
 ## Scope
-Provides deterministic biological founder lineages for new Hanging Gardens of Babylon sanctuaries.
+Provides unbiased first-principles `hg01` genotype foraging and deterministic starter founder lineages for new sanctuaries.
 
 ## Modules
-- `babylonSeeds.js` exports buildFounderLineages(seed = 2026). Each of six genomes samples a nucleotide distribution and variable gene lengths. Seed numbers identify records only.
-- `exampleGenotypes.json`: Legacy evaluator checkpoint archive retained for historical reference; active sanctuary seeding uses `babylonSeeds.js`.
+- `babylonSeeds.js`:
+  - `forageWildGenotype(seed, context)`: Samples unbiased random `hg01` genomes (`2..5` genes, random lengths, uniform base probabilities, zero hardcoded opcode guilds) and screens candidates strictly for basic thermodynamic survival (`cells >= 5` and living cellular energy after 16 ticks under `context`).
+  - `buildFounderLineages(seed = 2026, context)`: Produces six deterministic starter founder records via `forageWildGenotype` with neutral specimen numbers (`Founder I`–`Founder VI`).
+- `exampleGenotypes.json`: Historical genotype archive retained for backward-compatible snapshot tests; active sanctuary seeding uses `babylonSeeds.js`.
 
 ## Related Components
 - [`../flower/README.md`](../flower/README.md)

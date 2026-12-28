@@ -1,37 +1,19 @@
 # MVP Contract & Engine Tests (`tests/mvp/`)
 
-The physics suite grows a vine above 200 cells, tests coincident non-neighbor separation, rejects stale worker results and simulates device loss. The [browser comparison](../../scripts/idle-gpu.html) exercises the actual compute shader.
-
-babylonSelectionEcology.spec.ts checks feeding costs, rejected doses and persistence.
-
-[Terrace interactions](terraceInteraction.spec.ts) cover level sluice/plaza joins, brush sampling, seeded wind continuity through layout application, window halo placement, the ten-edit history limit, equal-pressure flow, spillway lip continuity, cloud height, volume density, disposal and depth cache invalidation, shared sun direction, terrace shadow flags, theme changes and undo after direct parcel edits. See [garden rendering](../../src/components/diorama/README.md).
-
 ## Scope
+Deterministic Vitest unit and contract suites covering **Edenica**'s first-principles biological engine, 3D WFC world & microclimates, 2-currency economy & 3-layer progression, and serverless/TON persistence boundaries:
 
-The physics suite checks sustained relaxation at 10 and 30 seconds, bounded frame displacement, pinned roots, reused Three.js attributes and identical growth after different idle durations. Chemistry tests cover reversible energy accounting and silent promoters. Terrace checks cover parcel bounds, upward water and rose normals, bridge clearances and paired grove entrances.
-
-Deterministic Vitest unit and contract suites covering **Edenica**'s core biological pillars, modular Hanging Gardens world, CJM progression, and serverless/TON persistence boundaries:
-
-- `proceduralChemistryAndVm.spec.ts`: Weisfeiler-Lehman molecular graph canonicalization, atom/charge reaction stoichiometry conservation, graph absorption and valence budgets, `hg-chem-1` context serialization/drift, `hg01` genotype mutation/locks/homologous crossover, and `GeneVM` execution.
-- `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, and `petal-fan` rewrites, 0.16 reference edge scaling, gravity/hydraulic-head canopy balance without basal stem hyper-stretch, daughter live-displacement inheritance across division, architectural AABB collider deflection and WebGPU uniform packing, XPBD relaxation and independent idle motion, and deduplicated plus legacy snapshot round-trips.
-- `babylonSelectionEcology.spec.ts`: Deterministic `7×7` seeded world generation, continuous downhill shrine-to-canal hydrology, per-shrine chemistry routing & confluence channel blending, in-garden Shrine controller focus, modular block construction & outer parcel unlocking, zero-intersection Three.js `terraceMesh` raycast verification across architectural shrine/terrace/curb growth collisions and legacy penetrating-snapshot re-settling, pinned specimen protection, fallow-season Succession mortality & seedling dispersal, frame-staggered season stepping parity and mid-season snapshot flushing, `edenica-modular-1` + full UI/Lab/IndexedDB/`QuotaExceededError` session persistence and offline season catch-up while closed, 5-chapter `projectCjmState` progression, and 2-parent diversity screening with `screenDiverseMutationBatch`.
-- `platformContracts.spec.ts`: Reversible UUID-v4 <-> `uint128` TON node encoding, `hg01` & `hg-chem-1` chain validators, `UserSnapshot` & `49`-tile `edenica-modular-1` `SanctuaryState` (including per-shrine `shrines` records) normalization, TON RPC getter pacing, and WebP header checks.
-- `database.spec.ts` & `databaseAdapter.spec.ts`: Supabase Postgres JSONB adapter queries, ordering, and transactions.
-- `tonProof.spec.ts`, `mintPending.spec.ts`, `ipfs.spec.ts`, `readiness.spec.ts`: Cryptographic wallet proofs (`x-edenica-wallet-session`), mint markers, legacy CID digest checks, and `/api/readiness` health gates.
-
-Tests also compare growth across mixtures, patch topology, rendered vertices against cell state and layout preview isolation. The ecology suite checks generation over 256 seeds and exercises Pinia planting retries, resource safety and lab isolation. Chemistry tests compare atom and charge inventories across the entire spring.
-
-`terraceAssembly.spec.ts` builds actual Three.js parcel geometry, checks finite vertices and finish coverage, and exercises reciprocal channels and interrupted metabolite routes. Ecology tests compare mode payouts and persistence. Chemistry tests include daughter budgets and exported products.
+- `proceduralChemistryAndVm.spec.ts`: Weisfeiler-Lehman molecular graph canonicalization, universal 8-bit pseudo-atom (`256..511`) generation and legacy `< 256` read-only deserialization shim, valence-conserving reaction stoichiometry & energy accounting, world-seeded geological springs (`generateGeologicalSprings`, `describeSpringSignature`), unbiased `hg01` genotype mutation (`allowStructuralDrift`) & homologous crossover, basal-only substrate contact uptake vs distal edge transport, and `extractEmergentObservables` (`observables.js`).
+- `manifoldAndPhysics.spec.ts`: Closed 2-manifold Euler characteristic ($\chi = 2$) preservation across `tip-extrude`, `ridge-split`, `vertex-split`, T1 `edge-flip`, and apoptotic `collapse` rewrites, `0.08` reference edge scaling, Neo-Hookean 2D membrane triangle area/shear restoration, circadian/phototropic contractile muscle actuation (`setEnvironmentStimulus`), hydrostatic turgor inflation, daughter live-displacement inheritance, architectural AABB collider deflection, WebGPU uniform/triangle packing & stale-result rejection, and deduplicated snapshot round-trips (`scripts/idle-gpu.html` exercises the browser WGSL shader directly).
+- `babylonSelectionEcology.spec.ts`: Deterministic `7×7` seeded world generation across 256 seeds, continuous downhill multi-shrine confluence hydrology, `75%` `sluice` exudate carry, `Sun Pillar` (`+22%` light) & `Shade Pavilion` (`-18%` light, `+20%` moisture) microclimate modifiers, zero passive block currency yields, unified per-bed seasonal ecology (`★ Kept` perennials, `☆ Open` mortality + `+0.25` soil enrichment, irrigated Nursery Beds), Pollen/Stone action costs & `0✿` anti-softlock wild seed rescue, rank-gated block unlocks, 3-layer Act I + rotating Royal Commissions + `+12◆` Emergent Atlas discoveries, `Guest Stock` fair-play isolation, `edenica-modular-1` + `IndexedDB`/`QuotaExceededError` persistence, offline season catch-up, and 4-seedling (`age = 34`) diversity screening.
+- `terraceAssembly.spec.ts`, `terraceInteraction.spec.ts`, `wfc3d.spec.ts`: 3D WFC directed prototype pair verification across all 64 face masks, actual Three.js parcel/water/spillway/cloud/shadow geometry & raycast checks, brush sampling, layout preview isolation, and 10-step Build Undo.
+- `platformContracts.spec.ts`, `database.spec.ts`, `databaseAdapter.spec.ts`, `tonProof.spec.ts`, `mintPending.spec.ts`, `ipfs.spec.ts`, `readiness.spec.ts`: UUID-v4 <-> `uint128` TON node encoding, `hg01` & `hg-chem-1` validators, `UserSnapshot` & `SanctuaryState` normalization, Supabase JSONB transactions, `ton_proof` sessions, and `/api/readiness` gates.
 
 ## Execution
-- `npm run test:mvp` runs the suite.
+- `npm run test:mvp` runs the full suite.
 
 ## Related
 - [`../e2e/README.md`](../e2e/README.md)
 - [`../../src/world/README.md`](../../src/world/README.md)
 - [`../../src/flower/README.md`](../../src/flower/README.md)
 - [`../../src/contracts/README.md`](../../src/contracts/README.md)
-
-`wfc3d.spec.ts` checks the [world solver](../../src/world/README.md) against all directed prototype pairs, generated masks, landing clearance, snapshot restoration and stacked surface ownership. It builds [terrace meshes](../../src/components/diorama/README.md) for all 64 face masks and raycasts paving, parapets and stair entries in four directions.
-
-The shared layout cases in `babylonSelectionEcology.spec.ts` exercise seed-selected heights, stacked decks and lower courts, irregular parcel purchases, voxel masks after expansion and reload, affordable adjacent batches, chapter credit and full-board exhaustion.
