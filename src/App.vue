@@ -2,28 +2,25 @@
   <TonConnectUIProvider :options="tonOptions">
     <main
       :data-theme="uiStore.theme"
+      :data-location="uiStore.locationId"
       class="relative h-[100dvh] w-full max-w-[100vw] overflow-hidden"
       style="background: var(--ed-bg); color: var(--ed-text)"
     >
       <!-- Top Editorial Solar Lithic Resource & Season Bar -->
       <TopSanctuaryBar />
 
-      <!-- Screen 1: Isometric Modular Hanging Gardens World, Shrine Chemistry & Architecture Dock -->
+      <!-- Screen 1: Full-Bleed Edge-to-Edge 3D Floating Sanctuary Diorama -->
       <div
         v-show="uiStore.activeScreen === 'garden'"
-        class="h-full w-full"
-        :style="{
-          paddingTop: store.layoutPreview ? '146px' : '92px',
-          paddingBottom: store.layoutPreview
-            ? 'calc(176px + var(--ed-safe-bottom))'
-            : store.gardenView === 'build'
-              ? 'calc(' + (dockHeight + 60) + 'px + var(--ed-safe-bottom))'
-              : store.controllingShrine ? 'calc(280px + var(--ed-safe-bottom))' : 'calc(56px + var(--ed-safe-bottom))',
-        }"
+        class="fixed inset-0 h-full w-full"
       >
-        <BabylonDiorama ref="dioramaRef" />
+        <BabylonDiorama
+          ref="dioramaRef"
+          :safe-top="gardenSafeTop"
+          :safe-bottom="gardenSafeBottom"
+        />
       </div>
-      <GardenOverlay @dock-height="dockHeight = $event" v-if="uiStore.activeScreen === 'garden'" />
+      <GardenOverlay @preview-bottom="previewBottom = $event" @dock-height="dockHeight = $event" v-if="uiStore.activeScreen === 'garden'" />
 
       <!-- Screen 2: Phyto-Lab (3D Specimen Studio, GeneVM & Artificial Selection Breeding) -->
       <PhytoLabScreen v-else-if="uiStore.activeScreen === 'lab'" />
@@ -75,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { TonConnectUIProvider } from './tonconnect';
 import BabylonDiorama from './components/diorama/BabylonDiorama.vue';
 import BottomCjmNav from './components/hud/BottomCjmNav.vue';
@@ -88,10 +85,19 @@ import PhytoLabScreen from './components/screens/PhytoLabScreen.vue';
 import { useStore } from './store/index.js';
 import { useUiStore } from './store/uiStore.js';
 
-const dockHeight = ref(200);
+const dockHeight = ref(172);
+const previewBottom = ref(270);
 const store = useStore();
 const uiStore = useUiStore();
 const dioramaRef = ref<InstanceType<typeof BabylonDiorama> | null>(null);
+
+const gardenSafeTop = computed(() => (store.layoutPreview ? previewBottom.value : 92));
+const gardenSafeBottom = computed(() => {
+  if (store.layoutPreview) return 156;
+  if (store.gardenView === 'build') return dockHeight.value + 64;
+  if (store.controllingShrine) return 280;
+  return 108;
+});
 
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL
   || (import.meta.env.DEV

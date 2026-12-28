@@ -2,7 +2,7 @@
   <div
     role="status"
     aria-live="polite"
-    class="pointer-events-none fixed top-[52px] left-1/2 -translate-x-1/2 z-50 flex flex-col gap-1.5 w-[min(92vw,356px)]"
+    class="pointer-events-none fixed top-[98px] left-1/2 -translate-x-1/2 z-50 flex flex-col gap-1.5 w-[min(92vw,356px)]"
   >
     <TransitionGroup name="toast-slide">
       <div

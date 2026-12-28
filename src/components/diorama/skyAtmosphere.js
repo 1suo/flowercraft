@@ -1,5 +1,6 @@
 import { buildCloudVolume } from './cloudVolume.js';
 import * as THREE from 'three';
+import { getLocationSkyParams } from '../../world/locations.js';
 import * as terraceMod from './terraceMesh.js';
 
 const { TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } = terraceMod;
@@ -23,51 +24,8 @@ function makeRng(seed) {
   };
 }
 
-function getSkyTodParams(timeOfDay = 'noon', isDark = false) {
-  const tod = timeOfDay || 'noon';
-  if (tod === 'dawn') {
-    return {
-      cloudCrown: isDark ? [0.76, 0.56, 0.58] : [1.00, 0.87, 0.77],
-      cloudMid: isDark ? [0.42, 0.31, 0.44] : [0.94, 0.80, 0.80],
-      cloudShadow: isDark ? [0.19, 0.16, 0.28] : [0.30, 0.24, 0.43],
-      cloudOpacity: isDark ? 0.88 : 0.96,
-      haloScale: isDark ? 1.24 : 1.02,
-      haloStrength: isDark ? 0.88 : 0.62,
-      starVisibility: isDark ? 0.45 : 0.22,
-    };
-  }
-  if (tod === 'sunset') {
-    return {
-      cloudCrown: isDark ? [0.92, 0.52, 0.34] : [1.00, 0.74, 0.46],
-      cloudMid: isDark ? [0.46, 0.24, 0.38] : [0.69, 0.35, 0.40],
-      cloudShadow: isDark ? [0.17, 0.11, 0.26] : [0.20, 0.12, 0.26],
-      cloudOpacity: isDark ? 0.90 : 0.96,
-      haloScale: isDark ? 1.38 : 1.22,
-      haloStrength: isDark ? 1.06 : 0.86,
-      starVisibility: isDark ? 0.52 : 0.34,
-    };
-  }
-  if (tod === 'night') {
-    return {
-      cloudCrown: [0.24, 0.35, 0.56],
-      cloudMid: [0.12, 0.18, 0.32],
-      cloudShadow: [0.018, 0.029, 0.085],
-      cloudOpacity: 0.84,
-      haloScale: 1.48,
-      haloStrength: 1.22,
-      starVisibility: 1.0,
-    };
-  }
-  // 'noon'
-  return {
-    cloudCrown: isDark ? [0.35, 0.50, 0.60] : [1.00, 0.988, 0.960],
-    cloudMid: isDark ? [0.18, 0.28, 0.37] : [0.63, 0.73, 0.84],
-    cloudShadow: isDark ? [0.095, 0.145, 0.205] : [0.19, 0.28, 0.44],
-    cloudOpacity: isDark ? 0.86 : 1.0,
-    haloScale: isDark ? 1.24 : 0.86,
-    haloStrength: isDark ? 0.86 : 0.42,
-    starVisibility: isDark ? 0.46 : 0.0,
-  };
+function getSkyTodParams(timeOfDay = 'noon', isDark = false, locationId = undefined) {
+  return getLocationSkyParams(locationId, timeOfDay || 'noon', isDark);
 }
 
 function computeFootprint(eco) {
@@ -215,7 +173,7 @@ function buildWindowGlowHalos(eco, timeUniform, pointScaleUniform, todParams) {
 
   const points = new THREE.Points(geo, mat);
   points.name = 'SkyWindowGlowHalos';
-  points.renderOrder = 5;
+  points.renderOrder = 6;
   points.frustumCulled = false;
   return { points, geo, mat };
 }
@@ -324,7 +282,7 @@ function buildStarfieldCanopy(fp, rand, timeUniform, pointScaleUniform, todParam
 }
 
 
-export function createSkyAtmosphere(eco, timeUniform, isDark = false, timeOfDay = 'noon') {
+export function createSkyAtmosphere(eco, timeUniform, isDark = false, timeOfDay = 'noon', locationId = undefined) {
   const group = new THREE.Group();
   group.name = 'SkyAtmosphere';
 
@@ -343,7 +301,7 @@ export function createSkyAtmosphere(eco, timeUniform, isDark = false, timeOfDay 
 
   const rand = makeRng((eco.seed || 2026) ^ 0x5f3759df);
   const fp = computeFootprint(eco);
-  const todParams = getSkyTodParams(timeOfDay, isDark);
+  const todParams = getSkyTodParams(timeOfDay, isDark, locationId);
 
 
   let haloMat = null;
@@ -371,8 +329,8 @@ export function createSkyAtmosphere(eco, timeUniform, isDark = false, timeOfDay 
   }
 
 
-  function setTimeOfDay(nextTod = 'noon', nextDark = isDark) {
-    const p = getSkyTodParams(nextTod, nextDark);
+  function setTimeOfDay(nextTod = 'noon', nextDark = isDark, nextLocationId = locationId) {
+    const p = getSkyTodParams(nextTod, nextDark, nextLocationId);
     clouds.setLight(p, skySunPositions[nextTod] || skySunPositions.noon);
     if (haloMat) {
       haloMat.uniforms.uHaloScale.value = p.haloScale;

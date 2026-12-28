@@ -12,10 +12,10 @@
   >
     <canvas ref="canvasRef" class="block h-full w-full" />
 
-    <!-- Subtle Editorial 2-Line Hover Pill over Modular Tiles -->
+    <!-- Subtle Editorial 2-Line Hover Pill over Modular Tiles (never hidden behind bottom action dock) -->
     <div
-      v-if="hoveredInfo"
-      class="pointer-events-none fixed z-20 ed-surface rounded-2xl px-3 py-1.5 text-[11px] sm:text-xs font-semibold max-w-[min(340px,calc(100vw-24px))] shadow-sm flex flex-col gap-0.5 leading-snug"
+      v-if="hoveredInfo && !uiStore.menuOpen && !uiStore.stoneMenuOpen && !store.inspectorOpen"
+      class="pointer-events-none fixed z-[25] ed-surface rounded-2xl px-3 py-1.5 text-[11px] sm:text-xs font-semibold max-w-[min(340px,calc(100vw-24px))] shadow-sm flex flex-col gap-0.5 leading-snug"
       :style="hoverPillStyle"
     >
       <div class="flex flex-wrap items-center gap-x-1.5">
@@ -47,6 +47,11 @@ import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef, MAX_ELEVATION } from '../../world/blocks.js';
 import { PLANT_WORLD_SCALE } from '../../world/environmentColliders.js';
+import {
+  getLocationBackdropCss,
+  getLocationLighting,
+  getLocationPalette,
+} from '../../world/locations.js';
 
 import { createIdleCompute } from '../../flower/idleCompute.js';
 let computeOwner;
@@ -58,6 +63,7 @@ const BACKGROUND_RELAX_INTERVAL = 2;
 let relaxFrame = 0;
 let shadowDirty = true;
 let shadowPending = false;
+let flowerDepthDirty = true;
 let lastShadowMs = 0;
 let lastHoverRayMs = 0;
 let renderScale = null;
@@ -144,6 +150,10 @@ function growthIntervalMs() {
 }
 const store = useStore();
 const uiStore = useUiStore();
+const props = defineProps({
+  safeTop: { type: Number, default: 92 },
+  safeBottom: { type: Number, default: 108 },
+});
 
 const containerRef = ref(null);
 const canvasRef = ref(null);
@@ -152,11 +162,12 @@ const hoverPos = ref({ x: 0, y: 0 });
 const hoverPillStyle = computed(() => {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const top = Math.max(96, Math.min(vh - 144, hoverPos.value.y - 74));
   if (vw < 520) {
-    // Narrow windows with a mouse still need the target and both hint lines visible.
-    return { position: 'absolute', left: '50%', bottom: '6px', width: 'calc(100% - 24px)', transform: 'translateX(-50%)' };
+    // Sit cleanly above the floating Build dock or Garden action bar on mobile
+    const bottomOffset = `${Math.max(112, props.safeBottom + 8)}px`;
+    return { position: 'absolute', left: '50%', bottom: bottomOffset, width: 'calc(100% - 24px)', transform: 'translateX(-50%)' };
   }
+  const top = Math.max(props.safeTop + 8, Math.min(vh - props.safeBottom - 54, hoverPos.value.y - 76));
   const left = hoverPos.value.x > vw - 356 ? Math.max(12, hoverPos.value.x - 354) : hoverPos.value.x + 14;
   return { left: `${left}px`, top: `${top}px` };
 });
@@ -175,16 +186,7 @@ const waterHintBadgeStyle = computed(() => {
 const canvasBackdropStyle = computed(() => {
   const tod = uiStore.timeOfDay || 'noon';
   const isDark = uiStore.theme === 'dark';
-  if (tod === 'dawn') {
-    return { background: isDark ? '#1b1929' : '#f3dace' };
-  }
-  if (tod === 'sunset') {
-    return { background: isDark ? '#1d1427' : '#eac0a2' };
-  }
-  if (tod === 'night') {
-    return { background: isDark ? '#0a0f1d' : '#101628' };
-  }
-  return { background: isDark ? '#171b22' : '#f5efe4' };
+  return { background: getLocationBackdropCss(uiStore.locationId, tod, isDark) };
 });
 const hoverCursor = ref('grab');
 const hoverCursorClass = computed(() => (
@@ -257,6 +259,8 @@ let animFrameId = 0;
 
 let worldGroup = null;
 let waterSystem = null;
+let waterLayoutKey;
+let waterStartedAt = -10;
 let skyAtmosphere = null;
 let surfaceMaterial = null;
 let currentWaterfallCount = 0;
@@ -292,45 +296,12 @@ let pointerDownPos = { x: 0, y: 0, time: 0 };
 let simAccumulator = 0;
 let lastFrameTime = performance.now();
 
-function getThemePalette(isDark = false) {
-  if (isDark) {
-    // 02 // NEO-MESOPOTAMIAN LUXE (Obsidian & Brushed Gold)
-    return {
-      bg: 0x171b22,
-      stoneMain: 0x444854,
-      stoneCourse: 0x32353e,
-      stoneCap: 0x65626a,
-      trimFrieze: 0xd8ad63,
-      pillarStone: 0xdcc08a,
-      soil: 0x2a2018,
-      water: 0x165873,
-      lockedPlate: 0x181c23,
-      palmTrunk: 0x734c2d,
-      palmLeaf: 0x3b7a44,
-      selectRing: 0xe6b865,
-      hemiSky: 0xffe6bd,
-      hemiGround: 0x223846,
-      sunColor: 0xffe3b3,
-    };
-  }
-  // 04 // SOLAR LITHIC (LIGHT — Warm Alabaster, Terracotta & Lapis)
-  return {
-    bg: 0xf5efe4,
-    stoneMain: 0xe5d1b0,
-    stoneCourse: 0xd4bc95,
-    stoneCap: 0xf1e4cc,
-    trimFrieze: 0xc57857,
-    pillarStone: 0xf3e7d1,
-    soil: 0x5c4430,
-    water: 0x197e93,
-    lockedPlate: 0xeae1d1,
-    palmTrunk: 0x8c5e3b,
-    palmLeaf: 0x458548,
-    selectRing: 0x264b82,
-    hemiSky: 0xfffdf7,
-    hemiGround: 0xf0e0c6,
-    sunColor: 0xfff5e4,
-  };
+function currentLocationId() {
+  return uiStore.locationId || (uiStore.theme === 'dark' ? 'obsidian_luxe' : 'solar_lithic');
+}
+
+function getThemePalette(isDark = false, locationId = currentLocationId()) {
+  return getLocationPalette(locationId, isDark);
 }
 
 function disposeFlowerHandle(handle) {
@@ -350,77 +321,20 @@ function disposeAllFlowerHandles() {
   flowerMeshByTile.clear();
 }
 
-function getTimeOfDayLighting(tod = 'noon', isDark = false) {
+function getTimeOfDayLighting(tod = 'noon', isDark = false, locationId = currentLocationId()) {
   const mode = tod || 'noon';
-  if (mode === 'dawn') {
-    return {
-      bg: isDark ? 0x1b1929 : 0xf3dace,
-      hemiSky: isDark ? 0x9b7fa6 : 0xffe4d6,
-      hemiGround: isDark ? 0x261f36 : 0xd9a896,
-      hemiIntensity: isDark ? 0.84 : 0.90,
-      sunColor: 0xffd1a4,
-      sunIntensity: isDark ? 2.65 : 2.95,
-      sunPos: skySunPositions.dawn,
-      fillColor: isDark ? 0x6f68a6 : 0xe5c8df,
-      fillIntensity: isDark ? 0.50 : 0.54,
-      rimColor: 0xffb386,
-      rimIntensity: isDark ? 0.54 : 0.48,
-      exposure: isDark ? 1.04 : 1.06,
-    };
-  }
-  if (mode === 'sunset') {
-    return {
-      bg: isDark ? 0x1d1427 : 0xeac0a2,
-      hemiSky: isDark ? 0x8c5674 : 0xffcaa0,
-      hemiGround: isDark ? 0x24172f : 0x8e5c72,
-      hemiIntensity: isDark ? 0.82 : 0.87,
-      sunColor: 0xffa660,
-      sunIntensity: isDark ? 3.05 : 3.48,
-      sunPos: skySunPositions.sunset,
-      fillColor: isDark ? 0x614485 : 0xc08ab5,
-      fillIntensity: isDark ? 0.52 : 0.50,
-      rimColor: 0xff945c,
-      rimIntensity: isDark ? 0.62 : 0.56,
-      exposure: isDark ? 1.06 : 1.05,
-    };
-  }
-  if (mode === 'night') {
-    return {
-      bg: isDark ? 0x0a0f1d : 0x101628,
-      hemiSky: 0x879fcf,
-      hemiGround: 0x414766,
-      hemiIntensity: 0.98,
-      sunColor: 0x94baf0,
-      sunIntensity: 1.82,
-      sunPos: skySunPositions.night,
-      fillColor: 0x6888bd,
-      fillIntensity: 0.54,
-      rimColor: 0x7aaae8,
-      rimIntensity: 0.52,
-      exposure: 1.02,
-    };
-  }
-  // 'noon'
+  const cfg = getLocationLighting(locationId, mode, isDark);
   return {
-    bg: isDark ? 0x171b22 : 0xf5efe4,
-    hemiSky: isDark ? 0xffe6bd : 0xfffdf7,
-    hemiGround: isDark ? 0x223846 : 0xf0e0c6,
-    hemiIntensity: 0.94,
-    sunColor: isDark ? 0xffe3b3 : 0xfff5e4,
-    sunIntensity: 3.05,
-    sunPos: skySunPositions.noon,
-    fillColor: isDark ? 0x6ea8c9 : 0xd6eef8,
-    fillIntensity: isDark ? 0.52 : 0.48,
-    rimColor: isDark ? 0x7bc5dc : 0xffe9c7,
-    rimIntensity: isDark ? 0.44 : 0.36,
-    exposure: 1.06,
+    ...cfg,
+    sunPos: skySunPositions[mode] || skySunPositions.noon,
   };
 }
 
 function applyTimeOfDayLighting() {
   const isDark = uiStore.theme === 'dark';
   const tod = currentTimeOfDay();
-  const cfg = getTimeOfDayLighting(tod, isDark);
+  const locId = currentLocationId();
+  const cfg = getTimeOfDayLighting(tod, isDark, locId);
 
   if (renderer) {
     renderer.setClearColor(cfg.bg, 1);
@@ -448,9 +362,9 @@ function applyTimeOfDayLighting() {
     rimLight.color.setHex(cfg.rimColor);
     rimLight.intensity = cfg.rimIntensity;
   }
-  surfaceMaterial?.userData?.setTimeOfDay?.(tod, isDark);
-  waterSystem?.setTimeOfDay?.(tod, isDark);
-  skyAtmosphere?.setTimeOfDay?.(tod, isDark);
+  surfaceMaterial?.userData?.setTimeOfDay?.(tod, isDark, locId);
+  waterSystem?.setTimeOfDay?.(tod, isDark, locId);
+  skyAtmosphere?.setTimeOfDay?.(tod, isDark, locId);
   shadowDirty = true;
 }
 
@@ -784,8 +698,9 @@ function rebuildModularArchitecture() {
 
   const isDark = uiStore.theme === 'dark';
   const tod = currentTimeOfDay();
-  const pal = getThemePalette(isDark);
-  const todLight = getTimeOfDayLighting(tod, isDark);
+  const locId = currentLocationId();
+  const pal = getThemePalette(isDark, locId);
+  const todLight = getTimeOfDayLighting(tod, isDark, locId);
 
   renderer.setClearColor(todLight.bg, 1);
   renderer.toneMappingExposure = todLight.exposure;
@@ -830,7 +745,7 @@ function rebuildModularArchitecture() {
 
   pickableMeshes = [];
 
-  const surface = terraceMaterial(seasonTime, eco.seed, isDark, tod);
+  const surface = terraceMaterial(seasonTime, eco.seed, isDark, tod, locId);
   surfaceMaterial = surface;
   const showPlots = store.layoutPreview
     || (Boolean(store.activeBuildTool) && !isUnlockedOnlyTool(store.activeBuildTool))
@@ -866,6 +781,7 @@ function rebuildModularArchitecture() {
       );
       plate.position.y = store.activeBuildTool ? PLOT_Y : 0.06;
       plate.receiveShadow = true;
+      plate.renderOrder = 2;
       plate.userData = { tileIndex: tile.index };
       tileGroup.add(plate);
       pickableMeshes.push(plate);
@@ -884,42 +800,61 @@ function rebuildModularArchitecture() {
           previousByFlower.delete(slot.flower);
           reused.mesh.position.y = topY + 0.06;
           reused.mesh.userData.tileIndex = tile.index;
+          reused.mesh.userData.cloudOccluder = true;
           reused.bloomPoints.position.y = topY + 0.06;
+          reused.bloomPoints.renderOrder = 6;
           tileGroup.add(reused.mesh);
           pickableMeshes.push(reused.mesh);
           tileGroup.add(reused.bloomPoints);
           flowerMeshByTile.set(tile.index, reused);
         } else {
           // Mount live equilibrium-settled 3D procedural hypergraph Flower!
+          // Natural velvet botanical petal shading: keeps crisp 3D petal fold shadows & subtle
+          // translucent backlit wrap (never flat neon wash!) so flowers shine as organic living sculptures.
           const flwGeo = new THREE.BufferGeometry();
           const flwMat = new THREE.MeshStandardMaterial({
             vertexColors: true,
-            roughness: 0.58,
-            metalness: 0.04,
+            roughness: 0.54,
+            metalness: 0.0,
             side: THREE.DoubleSide,
             flatShading: true,
           });
+          flwMat.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader
+              .replace(
+                '#include <color_fragment>',
+                `#include <color_fragment>
+                float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                diffuseColor.rgb = clamp(mix(vec3(lum), diffuseColor.rgb, 1.03), 0.0, 0.96);`,
+              )
+              .replace(
+                '#include <opaque_fragment>',
+                `outgoingLight += diffuseColor.rgb * 0.045;
+                #include <opaque_fragment>`,
+              );
+          };
           const flwMesh = new THREE.Mesh(flwGeo, flwMat);
           flwMesh.position.y = topY + 0.06;
           flwMesh.scale.setScalar(plantScale);
           flwMesh.castShadow = true;
           flwMesh.receiveShadow = true;
           flwMesh.frustumCulled = false;
-          flwMesh.userData = { tileIndex: tile.index };
+          flwMesh.userData = { tileIndex: tile.index, cloudOccluder: true };
           tileGroup.add(flwMesh);
           pickableMeshes.push(flwMesh);
 
           const bloomGeo = new THREE.BufferGeometry();
           const bloomMat = new THREE.PointsMaterial({
-            size: 2,
+            size: 2.6,
             sizeAttenuation: false,
             vertexColors: true,
             transparent: true,
-            opacity: 0.92,
+            opacity: 0.95,
           });
           const bloomPts = new THREE.Points(bloomGeo, bloomMat);
           bloomPts.position.y = topY + 0.06;
           bloomPts.scale.setScalar(plantScale);
+          bloomPts.renderOrder = 6;
           tileGroup.add(bloomPts);
 
           flowerMeshByTile.set(tile.index, {
@@ -951,6 +886,7 @@ function rebuildModularArchitecture() {
   );
   selectionFrameMesh.rotation.x = -Math.PI / 2;
   selectionFrameMesh.rotation.z = Math.PI / 4;
+  selectionFrameMesh.renderOrder = 6;
   worldGroup.add(selectionFrameMesh);
 
   // Shared geometries & materials for pulsing build/planting/shrine target markers
@@ -991,6 +927,7 @@ function rebuildModularArchitecture() {
   const hoverFrame = new THREE.Mesh(new THREE.RingGeometry(0.80, 0.95, 4), hoverFrameMat);
   hoverFrame.rotation.x = -Math.PI / 2;
   hoverFrame.rotation.z = Math.PI / 4;
+  hoverFrame.renderOrder = 6;
   hoverGroup.add(hoverFrame);
 
   const hoverPadMat = new THREE.MeshBasicMaterial({
@@ -1004,6 +941,7 @@ function rebuildModularArchitecture() {
   });
   const hoverPad = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), hoverPadMat);
   hoverPad.rotation.x = -Math.PI / 2;
+  hoverPad.renderOrder = 6;
   hoverGroup.add(hoverPad);
 
   const ghostBoxGeo = new THREE.BoxGeometry(TILE_SIZE, 1, TILE_SIZE);
@@ -1015,6 +953,7 @@ function rebuildModularArchitecture() {
   });
   const hoverGhostFill = new THREE.Mesh(ghostBoxGeo, hoverGhostFillMat);
   hoverGhostFill.visible = false;
+  hoverGhostFill.renderOrder = 6;
   hoverGroup.add(hoverGhostFill);
 
   const hoverGhostEdgesMat = new THREE.LineBasicMaterial({
@@ -1028,6 +967,9 @@ function rebuildModularArchitecture() {
   hoverGroup.add(hoverGhostEdges);
 
   const hoverSilhouettes = buildHoverPreviewSilhouettes(pal, isDark);
+  hoverSilhouettes.root.traverse((obj) => {
+    if (obj.isMesh || obj.isLineSegments) obj.renderOrder = 6;
+  });
   hoverGroup.add(hoverSilhouettes.root);
 
   worldGroup.add(hoverGroup);
@@ -1103,7 +1045,13 @@ function rebuildModularArchitecture() {
     activeBuild: false,
   };
 
-  waterSystem = createGardenWaterSystem(eco, seasonTime, isDark, tod);
+  // Rotating the camera, recoloring or editing a bed must not restart the cascades.
+  const key = [eco.seed, eco.world.castleForm, eco.world.vertical].join('/');
+  if (waterLayoutKey !== key) {
+    waterLayoutKey = key;
+    waterStartedAt = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? -10 : seasonTime.value;
+  }
+  waterSystem = createGardenWaterSystem(eco, seasonTime, isDark, tod, locId, waterStartedAt);
   worldGroup.add(waterSystem.group);
   currentWaterfallCount = waterSystem.waterfallCount || 0;
   if (pendingRipples.length > 0) {
@@ -1114,7 +1062,7 @@ function rebuildModularArchitecture() {
   }
   syncSoundscapeAmbience();
 
-  skyAtmosphere = createSkyAtmosphere(eco, seasonTime, isDark, tod);
+  skyAtmosphere = createSkyAtmosphere(eco, seasonTime, isDark, tod, locId);
   worldGroup.add(skyAtmosphere.group);
   if (camera && renderer) {
     const pointScale = Math.max(0.75, Math.min(3.0, Math.sqrt(camera.zoom))) * (renderer.getPixelRatio() || 1);
@@ -1125,6 +1073,7 @@ function rebuildModularArchitecture() {
 
   builtTargetSig = '';
   shadowDirty = true;
+  flowerDepthDirty = true;
   syncHoverRig(eco);
 }
 
@@ -1663,9 +1612,11 @@ function updateTargets(eco) {
     const y = yOverride !== null ? yOverride : BASE_FOUNDATION + tile.elevation * TIER_HEIGHT + 0.12;
     const frame = new THREE.Mesh(targetFrameGeo, targetFrameMat);
     frame.position.set(wx, y + 0.008, wz);
+    frame.renderOrder = 6;
     targetGroup.add(frame);
     const pad = new THREE.Mesh(targetPadGeo, targetPadMat);
     pad.position.set(wx, y, wz);
+    pad.renderOrder = 6;
     targetGroup.add(pad);
   };
 
@@ -1880,7 +1831,7 @@ const architectureSignature = computed(() => {
     || store.cjmState.activeChapter?.step === 5,
   );
   const batch = store.activeBuildTool === 'expand' ? store.expansionPlan.indices.join(',') : '';
-  return `${showOuter}:${batch}:${!!store.layoutPreview}:${Boolean(store.activeBuildTool) && !isUnlockedOnlyTool(store.activeBuildTool)}::${uiStore.theme}::${eco.seed}::${tileSig}`;
+  return `${showOuter}:${batch}:${!!store.layoutPreview}:${Boolean(store.activeBuildTool) && !isUnlockedOnlyTool(store.activeBuildTool)}::${uiStore.theme}::${uiStore.locationId}::${eco.seed}::${eco.world.castleForm || ""}::${tileSig}`;
 });
 
 /**
@@ -1981,6 +1932,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
         updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
+        flowerDepthDirty = true;
       }
       handle.unfolded = lerp >= 1;
       continue;
@@ -2085,6 +2037,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
 
     // Draw through the per-vertex low-pass so divisions stay continuous.
     updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
+    flowerDepthDirty = true;
     handle.easeFrames = 30;
     handle.stateKey = stateKey;
     handle.unfolded = lerp >= 1.0;
@@ -2309,7 +2262,14 @@ watch(() => store.activeBuildTool, () => {
 });
 
 watch(
-  [() => uiStore.timeOfDay, () => uiStore.theme],
+  [() => props.safeTop, () => props.safeBottom],
+  () => {
+    updateOrthographicFrustum();
+  },
+);
+
+watch(
+  [() => uiStore.timeOfDay, () => uiStore.theme, () => uiStore.locationId],
   () => {
     applyTimeOfDayLighting();
   },
@@ -2501,6 +2461,11 @@ function updateOrthographicFrustum() {
   renderer.setSize(w, h, false);
 
   const aspect = w / h;
+  const safeTop = Math.max(0, Math.min(h * 0.42, props.safeTop || 0));
+  const safeBottom = Math.max(0, Math.min(h * 0.48, props.safeBottom || 0));
+  const availH = Math.max(240, h - safeTop - safeBottom);
+  const safeHeightRatio = Math.min(1.52, h / availH);
+
   const garden = store.layoutPreview || store.ecosystemRef;
   const outer = store.layoutPreview
     || (Boolean(store.activeBuildTool) && !isUnlockedOnlyTool(store.activeBuildTool))
@@ -2510,15 +2475,26 @@ function updateOrthographicFrustum() {
     (Math.abs(t.x - 3) <= 1 && Math.abs(t.z - 3) <= 1));
   const coreWidth = TILE_SIZE * (outer ? 7 : compact ? 3.45 : 5) * Math.SQRT2;
   const isVert = Boolean((store.layoutPreview || store.ecosystemRef)?.world?.vertical);
-  const frustumHalfHeight = isVert
-    ? Math.max(6.4, coreWidth * 0.56 / aspect)
-    : Math.max(compact ? 4.48 : 5.6, coreWidth * 0.515 / aspect);
+  const baseVertHalf = isVert ? 5.95 : (compact ? 4.35 : 5.35);
+  const frustumHalfHeight = Math.max(
+    baseVertHalf * safeHeightRatio,
+    coreWidth * (isVert ? 0.54 : 0.50) / aspect,
+  );
+  // Shift orthographic projection vertically so the castle stays centered inside the unobstructed
+  // open band between top HUD and bottom dock while sky & volumetric clouds remain 100% full-bleed!
+  const ndcOffsetY = (safeBottom - safeTop) / h;
+  const worldOffsetY = frustumHalfHeight * ndcOffsetY;
+
   if (store.caring || store.controllingShrine) focusKey = undefined;
   camera.left = -frustumHalfHeight * aspect;
   camera.right = frustumHalfHeight * aspect;
-  camera.top = frustumHalfHeight;
-  camera.bottom = -frustumHalfHeight;
+  camera.top = frustumHalfHeight - worldOffsetY;
+  camera.bottom = -frustumHalfHeight - worldOffsetY;
   camera.updateProjectionMatrix();
+  if (scene && worldGroup) {
+    skyAtmosphere?.prepareDepth(renderer, camera, worldGroup, false);
+    renderer.render(scene, camera);
+  }
 }
 
 onMounted(() => {
@@ -2527,7 +2503,7 @@ onMounted(() => {
   if (!container || !canvas) return;
 
   const isDark = uiStore.theme === 'dark';
-  const todLight = getTimeOfDayLighting(currentTimeOfDay(), isDark);
+  const todLight = getTimeOfDayLighting(currentTimeOfDay(), isDark, currentLocationId());
 
   renderScale = createRenderScale(window.devicePixelRatio || 1, globalThis.location?.search || '');
   renderer = new THREE.WebGLRenderer({
@@ -2608,6 +2584,7 @@ onMounted(() => {
   );
   beeMesh.count = 0;
   beeMesh.frustumCulled = false;
+  beeMesh.renderOrder = 6;
   scene.add(beeMesh);
 
   updateOrthographicFrustum();
@@ -2655,7 +2632,8 @@ onMounted(() => {
         shadowPending = false;
         lastShadowMs = now;
       }
-      skyAtmosphere?.prepareDepth(renderer, camera, worldGroup, building);
+      skyAtmosphere?.prepareDepth(renderer, camera, worldGroup, building || flowerDepthDirty);
+      flowerDepthDirty = false;
       renderer.render(scene, camera);
     }
   };

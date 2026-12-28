@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CARDINAL_DIRS } from '../../world/wfcGenerator.js';
+import { getLocationWaterParams } from '../../world/locations.js';
 import * as terraceMod from './terraceMesh.js';
 
 const { TILE_SIZE, TIER_HEIGHT, BASE_FOUNDATION } = terraceMod;
@@ -48,79 +49,17 @@ function readLitWindows(eco) {
   }
 }
 
-function getWaterTodParams(timeOfDay = 'noon', isDark = false) {
+function getWaterTodParams(timeOfDay = 'noon', isDark = false, locationId = undefined) {
   const tod = timeOfDay || 'noon';
-  if (tod === 'dawn') {
-    return {
-      sunDir: new THREE.Vector3(-10.0, 8.0, 9.0).normalize(),
-      skyZenith: isDark ? [0.24, 0.28, 0.48] : [0.56, 0.66, 0.88],
-      skyHorizon: isDark ? [0.72, 0.48, 0.46] : [1.00, 0.80, 0.70],
-      sunSpecCol: [1.00, 0.88, 0.74],
-      sunSpecBoost: isDark ? 0.85 : 1.02,
-      shallowCol: isDark ? [0.18, 0.66, 0.72] : [0.26, 0.86, 0.84],
-      midCol: isDark ? [0.05, 0.34, 0.52] : [0.08, 0.54, 0.70],
-      deepCol: isDark ? [0.02, 0.13, 0.28] : [0.03, 0.22, 0.44],
-      causticTint: [0.58, 0.94, 0.86],
-      causticStrength: isDark ? 0.38 : 0.52,
-      foamCol: isDark ? [0.88, 0.86, 0.90] : [0.99, 0.94, 0.91],
-      cloudMistCol: isDark ? [0.46, 0.40, 0.52] : [0.96, 0.84, 0.79],
-      windowReflBoost: isDark ? 1.15 : 0.78,
-      reflStrength: isDark ? 0.70 : 0.76,
-    };
-  }
-  if (tod === 'sunset') {
-    return {
-      sunDir: new THREE.Vector3(-12.0, 6.2, 8.0).normalize(),
-      skyZenith: isDark ? [0.18, 0.14, 0.34] : [0.38, 0.30, 0.58],
-      skyHorizon: isDark ? [0.86, 0.42, 0.26] : [1.00, 0.60, 0.36],
-      sunSpecCol: [1.00, 0.74, 0.46],
-      sunSpecBoost: isDark ? 1.05 : 1.18,
-      shallowCol: isDark ? [0.18, 0.58, 0.66] : [0.26, 0.78, 0.78],
-      midCol: isDark ? [0.05, 0.28, 0.46] : [0.09, 0.46, 0.64],
-      deepCol: isDark ? [0.025, 0.10, 0.26] : [0.04, 0.19, 0.40],
-      causticTint: [0.88, 0.84, 0.62],
-      causticStrength: isDark ? 0.34 : 0.46,
-      foamCol: isDark ? [0.88, 0.78, 0.74] : [1.00, 0.90, 0.82],
-      cloudMistCol: isDark ? [0.44, 0.26, 0.38] : [0.92, 0.64, 0.50],
-      windowReflBoost: isDark ? 1.55 : 1.24,
-      reflStrength: isDark ? 0.74 : 0.80,
-    };
-  }
-  if (tod === 'night') {
-    return {
-      sunDir: new THREE.Vector3(-6.0, 13.0, 8.0).normalize(),
-      skyZenith: [0.06, 0.11, 0.24],
-      skyHorizon: [0.22, 0.34, 0.52],
-      sunSpecCol: [0.76, 0.88, 1.00],
-      sunSpecBoost: 0.72,
-      shallowCol: [0.11, 0.52, 0.64],
-      midCol: [0.028, 0.23, 0.42],
-      deepCol: [0.010, 0.085, 0.22],
-      causticTint: [0.28, 0.72, 0.90],
-      causticStrength: 0.30,
-      foamCol: [0.72, 0.86, 0.96],
-      cloudMistCol: [0.18, 0.25, 0.42],
-      windowReflBoost: 1.78,
-      reflStrength: 0.72,
-    };
-  }
-  // 'noon'
-  return {
-    sunDir: new THREE.Vector3(-5.0, 12.0, 9.0).normalize(),
-    skyZenith: isDark ? [0.14, 0.30, 0.46] : [0.60, 0.88, 0.98],
-    skyHorizon: isDark ? [0.32, 0.48, 0.58] : [0.98, 0.95, 0.88],
-    sunSpecCol: isDark ? [0.86, 0.96, 1.0] : [1.0, 0.98, 0.90],
-    sunSpecBoost: 1.0,
-    shallowCol: isDark ? [0.15, 0.68, 0.74] : [0.24, 0.90, 0.86],
-    midCol: isDark ? [0.036, 0.32, 0.52] : [0.055, 0.56, 0.72],
-    deepCol: isDark ? [0.014, 0.115, 0.28] : [0.022, 0.22, 0.46],
-    causticTint: isDark ? [0.24, 0.78, 0.88] : [0.46, 0.98, 0.92],
-    causticStrength: isDark ? 0.40 : 0.60,
-    foamCol: isDark ? [0.76, 0.95, 1.0] : [0.96, 0.995, 1.0],
-    cloudMistCol: isDark ? [0.30, 0.46, 0.56] : [0.95, 0.94, 0.91],
-    windowReflBoost: isDark ? 0.92 : 0.44,
-    reflStrength: isDark ? 0.68 : 0.76,
-  };
+  const locParams = getLocationWaterParams(locationId, tod, isDark);
+  const sunDir = tod === 'dawn'
+    ? new THREE.Vector3(-10.0, 8.0, 9.0).normalize()
+    : tod === 'sunset'
+      ? new THREE.Vector3(-12.0, 6.2, 8.0).normalize()
+      : tod === 'night'
+        ? new THREE.Vector3(-6.0, 13.0, 8.0).normalize()
+        : new THREE.Vector3(-5.0, 12.0, 9.0).normalize();
+  return { sunDir, ...locParams };
 }
 
 function isConductive(tile) {
@@ -216,6 +155,7 @@ function createWaterSurfaceShader(
     vertexShader: `
       #define MAX_RIPPLES ${MAX_RIPPLES}
       uniform float uTime;
+      uniform float uWaterStart;
       uniform vec4 uRipples[MAX_RIPPLES];
       attribute vec2 aFlow;
       attribute vec4 aEdge; // x: shoreDist, y: impactDist, z: depthHint, w: waveDamp
@@ -280,6 +220,7 @@ function createWaterSurfaceShader(
       #define MAX_WINDOWS ${MAX_WINDOWS}
       #define MAX_RIPPLES ${MAX_RIPPLES}
       uniform float uTime;
+      uniform float uWaterStart;
       uniform float uDark;
       uniform vec3 uSunDir;
       uniform vec3 uSkyZenith;
@@ -444,30 +385,30 @@ function createWaterSurfaceShader(
         vec3 L = normalize(uSunDir);
         vec3 H = normalize(L + V);
 
-        // True Beer-Lambert depth absorption
-        float opticalDepth = smoothstep(0.0, 0.94, shore) * mix(0.32, 1.0, depthHint);
-        vec3 beer = exp(-opticalDepth * vec3(2.45, 0.84, 0.44));
+        // True Beer-Lambert depth absorption tuned for crystal-clear jewel-turquoise pools
+        float opticalDepth = smoothstep(0.0, 0.94, shore) * mix(0.28, 0.96, depthHint);
+        vec3 beer = exp(-opticalDepth * vec3(2.25, 0.72, 0.38));
 
         vec3 bodyCol = mix(uDeepCol, uMidCol, clamp(beer.g, 0.0, 1.0));
-        bodyCol = mix(bodyCol, uShallowCol, clamp(beer.r * 1.18, 0.0, 1.0));
+        bodyCol = mix(bodyCol, uShallowCol, clamp(beer.r * 1.24, 0.0, 1.0));
 
         // Sunlit animated underwater caustics shimmering cleanly over carved star mosaics
         float c0 = causticsPattern(uv0, t);
         float c1 = causticsPattern(uv1, t);
         float caustics = mix(c0, c1, blend);
-        float causticVis = mix(0.92, 0.38, opticalDepth) * (0.65 + 0.35 * max(dot(N, L), 0.0));
+        float causticVis = mix(0.95, 0.42, opticalDepth) * (0.68 + 0.32 * max(dot(N, L), 0.0));
         bodyCol += uCausticTint * caustics * causticVis * uCausticStrength;
 
         // Smooth silky current filaments accentuating water flow direction
         float currentStreak = smoothstep(0.50, 0.86, hC) * smoothstep(0.16, 0.92, flowLen);
-        bodyCol = mix(bodyCol, uShallowCol * 1.16, currentStreak * 0.24);
+        bodyCol = mix(bodyCol, uShallowCol * 1.18, currentStreak * 0.26);
 
-        // Time-of-day sky reflection via physical Schlick Fresnel
+        // Time-of-day sky reflection via physical Schlick Fresnel (gentle so turquoise clarity stays jewel-rich)
         float NoV = max(dot(N, V), 0.0);
-        float fresnel = 0.05 + 0.95 * pow(1.0 - NoV, 3.6);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - NoV, 3.8);
         vec3 R = reflect(-V, N);
         vec3 envRefl = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 0.85 + 0.25, 0.0, 1.0));
-        float reflWeight = clamp(fresnel * uReflStrength + plungeRipples * 0.16 + userRippleCrest * 0.22, 0.0, 0.86);
+        float reflWeight = clamp(fresnel * uReflStrength + plungeRipples * 0.14 + userRippleCrest * 0.20, 0.0, 0.78);
 
         vec3 col = mix(bodyCol, envRefl, reflWeight);
 
@@ -505,17 +446,18 @@ function createWaterSurfaceShader(
         // Crisp translucent highlight crest on interactive click/build ripple rings
         col += mix(uFoamCol, uSunSpecCol, 0.45) * userRippleCrest * 0.55;
 
-        // Organic feathered shoreline meniscus foam hugging carved stone curbs
+        // Crisp delicate shoreline meniscus foam hugging carved stone curbs
         float shoreNoise = vnoise(vWorldPos.xz * 14.5 + vec2(t * 0.45, -t * 0.35));
-        float shoreWave = shore + 0.065 * (shoreNoise - 0.5) + 0.025 * sin(t * 2.6 + vWorldPos.x * 7.0 + vWorldPos.z * 6.0);
-        float shoreFoam = (1.0 - smoothstep(0.01, 0.20, shoreWave)) * (0.34 + 0.48 * shoreNoise);
-        float totalFoam = clamp(max(max(shoreFoam, plungeFoam), userRippleCrest * 0.42), 0.0, 1.0);
+        float shoreWave = shore + 0.055 * (shoreNoise - 0.5) + 0.020 * sin(t * 2.6 + vWorldPos.x * 7.0 + vWorldPos.z * 6.0);
+        float shoreFoam = (1.0 - smoothstep(0.01, 0.16, shoreWave)) * (0.28 + 0.42 * shoreNoise);
+        float totalFoam = clamp(max(max(shoreFoam, plungeFoam * 0.86), userRippleCrest * 0.42), 0.0, 1.0);
 
-        col = mix(col, uFoamCol, totalFoam * 0.88);
+        col = mix(col, uFoamCol, totalFoam * 0.86);
 
-        float baseAlpha = mix(0.40, 0.73, pow(opticalDepth, 0.76));
-        float alpha = clamp(max(baseAlpha + fresnel * 0.16, totalFoam * 0.95), 0.0, 0.97);
+        float baseAlpha = mix(0.56, 0.82, pow(opticalDepth, 0.78));
+        float alpha = clamp(max(baseAlpha + fresnel * 0.14, totalFoam * 0.94), 0.0, 0.96);
 
+        alpha *= smoothstep(.0, .22, uTime - uWaterStart);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -525,6 +467,11 @@ function createWaterSurfaceShader(
     depthWrite: false,
     side: THREE.FrontSide,
   });
+}
+
+// Same flight time for a ribbon, its landing spray and its foam rings.
+function flightSeconds(drop) {
+  return Math.sqrt(Math.max(0, drop)) * .29;
 }
 
 function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = false) {
@@ -542,10 +489,13 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
     },
     vertexShader: `
       uniform float uTime;
+      uniform float uWaterStart;
       uniform float uEdgeDissolve;
+      attribute float aFlight;
       attribute vec2 aFallUv; // x: across (-1..1), y: fall (-0.05..1.07)
       attribute vec3 aOutDir; // outward horizontal normal (dx, 0, dz)
 
+      varying float vFlight;
       varying vec2 vFallUv;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -563,6 +513,7 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
         pos += aOutDir * bow;
 
         vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+        vFlight = aFlight;
         vFallUv = aFallUv;
         vWorldPos = worldPos.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
@@ -572,6 +523,7 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uWaterStart;
       uniform float uDark;
       uniform vec3 uSunDir;
       uniform vec3 uShallowCol;
@@ -581,6 +533,7 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
       uniform vec3 uCloudMistCol;
       uniform float uEdgeDissolve;
 
+      varying float vFlight;
       varying vec2 vFallUv;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
@@ -627,15 +580,21 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
         float cloudDissolve = smoothstep(0.0, 0.53, vWorldPos.y - (${terraceMod.CLOUD_Y}) + 0.10 * (s1 - 0.5));
         float footAlpha = mix(poolFootAlpha, cloudDissolve, uEdgeDissolve);
 
-        float sheetMask = lateralAlpha * lipAlpha * footAlpha;
+        float age = t - uWaterStart - .16;
+        float front = age - vFlight * max(0.,fall) - .055*across*across + .035*(s2-.5);
+        float sheetMask = lateralAlpha * lipAlpha * footAlpha * smoothstep(0., .095, front);
         if (sheetMask < 0.01) discard;
 
-        float strands = smoothstep(0.24, 0.82, s1 * 0.44 + s2 * 0.34 + s3 * 0.30);
-        float lipCrest = exp(-pow(abs(fall - 0.028) / 0.092, 2.0)) * (0.58 + 0.52 * s2);
-        float edgeSpray = smoothstep(0.56, 0.96, abs(across)) * (0.42 + 0.52 * fine);
-        float plungeMist = smoothstep(0.62, 0.98, fall + 0.14 * (s1 - 0.5)) * (0.68 + 0.36 * fine);
+        // Silky, luminous translucent turquoise-aqua waterfall ribbon with crisp sunlit water streaks
+        // and clean froth concentrated at the crest lip & plunge collar (never opaque white fog!)
+        float strands = smoothstep(0.32, 0.86, s1 * 0.46 + s2 * 0.32 + s3 * 0.28);
+        float silkFilaments = pow(strands, 1.75) * 0.46;
+        float lipCrest = exp(-pow(abs(fall - 0.022) / 0.068, 2.0)) * (0.58 + 0.42 * s2);
+        float edgeSpray = smoothstep(0.68, 0.98, abs(across)) * (0.32 + 0.42 * fine);
+        float plungeFroth = smoothstep(0.80, 1.0, fall + 0.08 * (s1 - 0.5)) * (0.56 + 0.34 * fine);
 
-        vec3 col = mix(uMidCol * 1.15, uShallowCol, 0.34 + 0.50 * swell);
+        vec3 coreAqua = mix(uMidCol * 1.18, uShallowCol * 1.16, 0.36 + 0.48 * swell);
+        vec3 col = mix(coreAqua, uShallowCol * 1.32, silkFilaments * 0.55);
 
         vec3 N = normalize(vWorldNormal);
         vec3 V = isOrthographic
@@ -644,27 +603,28 @@ function createWaterfallShader(timeUniform, isDark, todParams, isEdgeSpillway = 
         vec3 L = normalize(uSunDir);
         vec3 H = normalize(L + V);
 
-        float fresnel = pow(1.0 - abs(dot(N, V)), 2.3);
-        float spec = pow(max(abs(dot(N, H)), 0.0), 76.0) * (0.55 + 1.15 * fine + 0.65 * lipCrest);
-        float sunWrap = 0.66 + 0.36 * max(dot(N, L), 0.0);
+        float fresnel = pow(1.0 - abs(dot(N, V)), 2.5);
+        float spec = pow(max(abs(dot(N, H)), 0.0), 82.0) * (0.58 + 1.05 * fine + 0.55 * lipCrest);
+        float sunWrap = 0.74 + 0.30 * max(dot(N, L), 0.0);
 
         col *= sunWrap;
-        col = mix(col, mix(uShallowCol * 1.25, uFoamCol, 0.45), fresnel * 0.46);
+        col = mix(col, mix(uShallowCol * 1.28, uFoamCol, 0.38), fresnel * 0.36);
 
-        float foam = clamp(max(max(lipCrest * 1.08, plungeMist), strands * 0.54 + edgeSpray * 0.72), 0.0, 1.0);
-        col = mix(col, uFoamCol, foam * 0.92);
+        float foam = clamp(max(max(lipCrest * 0.92, plungeFroth * 0.82), silkFilaments * 0.76 + edgeSpray * 0.54), 0.0, 0.92);
+        col = mix(col, uFoamCol, foam * 0.84);
 
-        // Blend lower half of sky-edge waterfall into soft cloud-mist color
+        // Blend lower tail of sky-edge waterfall softly into cloud mist color
         if (uEdgeDissolve > 0.5) {
-          float mistBlend = 1.0 - smoothstep(0.16, 1.12, vWorldPos.y - (${terraceMod.CLOUD_Y}));
-          col = mix(col, uCloudMistCol, mistBlend * 0.76);
+          float mistBlend = 1.0 - smoothstep(0.14, 1.02, vWorldPos.y - (${terraceMod.CLOUD_Y}));
+          col = mix(col, mix(uShallowCol, uCloudMistCol, 0.72), mistBlend * 0.72);
         }
 
-        col += uSunSpecCol * spec * 0.68;
+        col += uSunSpecCol * spec * 0.62;
 
-        float bodyOpacity = mix(0.66, 0.95, clamp(foam * 0.82 + strands * 0.24, 0.0, 1.0));
-        float edgeVeilScale = mix(1.0, 0.98, uEdgeDissolve);
-        float alpha = clamp(sheetMask * bodyOpacity * edgeVeilScale, 0.0, 0.96);
+        col = mix(col, uFoamCol, .46 * (1.-smoothstep(.06,.18,front)));
+        float bodyOpacity = mix(0.73, 0.92, clamp(foam * 0.68 + silkFilaments * 0.36, 0.0, 1.0));
+        float edgeVeilScale = mix(1.0, 0.96, uEdgeDissolve);
+        float alpha = clamp(sheetMask * bodyOpacity * edgeVeilScale, 0.0, 0.93);
 
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
@@ -1039,6 +999,7 @@ function buildWaterfallGeometry(falls) {
 
   const positions = [];
   const fallUvs = [];
+  const flights = [];
   const outDirs = [];
 
   for (const f of falls) {
@@ -1086,6 +1047,7 @@ function buildWaterfallGeometry(falls) {
     const pushV = (v) => {
       positions.push(v[0], v[1], v[2]);
       fallUvs.push(v[3], v[4]);
+      flights.push(flightSeconds(f.drop));
       outDirs.push(f.dx, 0, f.dz);
     };
 
@@ -1107,6 +1069,7 @@ function buildWaterfallGeometry(falls) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aFlight', new THREE.Float32BufferAttribute(flights, 1));
   geo.setAttribute('aFallUv', new THREE.Float32BufferAttribute(fallUvs, 2));
   geo.setAttribute('aOutDir', new THREE.Float32BufferAttribute(outDirs, 3));
   geo.computeVertexNormals();
@@ -1120,6 +1083,7 @@ function buildEdgeSpillwayGeometry(edgeSpills) {
 
   const positions = [];
   const fallUvs = [];
+  const flights = [];
   const outDirs = [];
 
   for (const s of edgeSpills) {
@@ -1172,6 +1136,7 @@ function buildEdgeSpillwayGeometry(edgeSpills) {
     const pushV = (v) => {
       positions.push(v[0], v[1], v[2]);
       fallUvs.push(v[3], v[4]);
+      flights.push(flightSeconds(drop));
       outDirs.push(ndx, 0, ndz);
     };
 
@@ -1195,6 +1160,7 @@ function buildEdgeSpillwayGeometry(edgeSpills) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aFlight', new THREE.Float32BufferAttribute(flights, 1));
   geo.setAttribute('aFallUv', new THREE.Float32BufferAttribute(fallUvs, 2));
   geo.setAttribute('aOutDir', new THREE.Float32BufferAttribute(outDirs, 3));
   geo.computeVertexNormals();
@@ -1214,37 +1180,40 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
   const origins = [];
   const velocities = [];
   const params = [];
+  const starts = [];
 
   for (const f of falls) {
     const px = f.dz;
     const pz = -f.dx;
-    const dropScale = Math.min(1.5, Math.max(0.62, Math.sqrt(f.drop / TIER_HEIGHT)));
-    const dropletCount = Math.round(18 + 12 * dropScale);
-    const mistCount = Math.round(11 + 8 * dropScale);
-    const lipCount = f.isShrine ? 9 : 6;
+    const dropScale = Math.min(1.4, Math.max(0.62, Math.sqrt(f.drop / TIER_HEIGHT)));
+    const dropletCount = Math.round(16 + 10 * dropScale);
+    const mistCount = Math.round(6 + 4 * dropScale);
+    const lipCount = f.isShrine ? 8 : 5;
 
     for (let i = 0; i < dropletCount; i++) {
-      const lat = (rand() * 2 - 1) * f.width * 0.96;
-      const fwd = (rand() - 0.32) * 0.10;
+      const lat = (rand() * 2 - 1) * f.width * 0.94;
+      const fwd = (rand() - 0.32) * 0.08;
       origins.push(f.x + px * lat + f.dx * fwd, f.bottomY + 0.018, f.z + pz * lat + f.dz * fwd);
-      const outSpd = (0.20 + rand() * 0.44) * dropScale;
-      const latSpd = (rand() * 2 - 1) * 0.38 * dropScale;
-      const upSpd = (0.72 + rand() * 0.78) * dropScale;
+      const outSpd = (0.18 + rand() * 0.38) * dropScale;
+      const latSpd = (rand() * 2 - 1) * 0.32 * dropScale;
+      const upSpd = (0.64 + rand() * 0.68) * dropScale;
       velocities.push(f.dx * outSpd + px * latSpd, upSpd, f.dz * outSpd + pz * latSpd);
-      const life = 0.44 + rand() * 0.38;
-      params.push(rand() * life, life, 3.0 + rand() * 3.0, 0.0);
+      const life = 0.42 + rand() * 0.34;
+      params.push(rand() * life, life, 2.8 + rand() * 2.6, 0.0);
+      starts.push(flightSeconds(f.drop));
     }
 
     for (let i = 0; i < mistCount; i++) {
-      const lat = (rand() * 2 - 1) * f.width * 1.28;
-      const fwd = (rand() - 0.15) * 0.20;
-      origins.push(f.x + px * lat + f.dx * fwd, f.bottomY + 0.025, f.z + pz * lat + f.dz * fwd);
-      const outSpd = (0.09 + rand() * 0.22) * dropScale;
-      const latSpd = (rand() * 2 - 1) * 0.22 * dropScale;
-      const upSpd = (0.18 + rand() * 0.28) * dropScale;
+      const lat = (rand() * 2 - 1) * f.width * 0.95;
+      const fwd = (rand() - 0.2) * 0.12;
+      origins.push(f.x + px * lat + f.dx * fwd, f.bottomY + 0.02, f.z + pz * lat + f.dz * fwd);
+      const outSpd = (0.06 + rand() * 0.14) * dropScale;
+      const latSpd = (rand() * 2 - 1) * 0.15 * dropScale;
+      const upSpd = (0.12 + rand() * 0.18) * dropScale;
       velocities.push(f.dx * outSpd + px * latSpd, upSpd, f.dz * outSpd + pz * latSpd);
-      const life = 1.08 + rand() * 0.82;
-      params.push(rand() * life, life, 13.5 + rand() * 10.5 * dropScale, 1.0);
+      const life = 0.85 + rand() * 0.58;
+      params.push(rand() * life, life, 7.2 + rand() * 5.2 * dropScale, 1.0);
+      starts.push(flightSeconds(f.drop));
     }
 
     for (let i = 0; i < lipCount; i++) {
@@ -1255,6 +1224,7 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
       velocities.push(f.dx * outSpd, upSpd, f.dz * outSpd);
       const life = 0.30 + rand() * 0.28;
       params.push(rand() * life, life, 2.8 + rand() * 2.4, 2.0);
+      starts.push(0);
     }
   }
 
@@ -1281,6 +1251,7 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
       velocities.push(ndx * (0.14 + rand() * 0.20) + px * ((rand() - 0.5) * 0.22), 0.18 + rand() * 0.24, ndz * (0.14 + rand() * 0.20) + pz * ((rand() - 0.5) * 0.22));
       const life = 1.45 + rand() * 0.95;
       params.push(rand() * life, life, 18.0 + rand() * 14.0, 1.0);
+      starts.push(flightSeconds(drop));
     }
   }
 
@@ -1290,6 +1261,7 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.Float32BufferAttribute(origins, 3));
     pGeo.setAttribute('aVel', new THREE.Float32BufferAttribute(velocities, 3));
+    pGeo.setAttribute('aStart', new THREE.Float32BufferAttribute(starts, 1));
     pGeo.setAttribute('aParam', new THREE.Float32BufferAttribute(params, 4));
 
     const pMat = new THREE.ShaderMaterial({
@@ -1302,8 +1274,10 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
       },
       vertexShader: `
         uniform float uTime;
+      uniform float uWaterStart;
         uniform float uPointScale;
         attribute vec3 aVel;
+        attribute float aStart;
         attribute vec4 aParam;
         varying float vAlpha;
         varying float vType;
@@ -1324,16 +1298,16 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
             size = baseSize * (0.70 + 0.48 * sin(u * 3.14159));
           } else if (kind < 1.5) {
             pos += aVel * (age * (1.0 - 0.34 * u));
-            pos.y += 0.16 * age;
-            alpha = sin(u * 3.14159) * 0.34;
-            size = baseSize * mix(0.72, 2.35, u);
+            pos.y += 0.11 * age;
+            alpha = sin(u * 3.14159) * 0.15;
+            size = baseSize * mix(0.68, 1.65, u);
           } else {
             pos += aVel * age;
             pos.y -= 0.78 * age * age;
             alpha = sin(u * 3.14159) * 0.88;
             size = baseSize * (0.62 + 0.56 * sin(u * 3.14159));
           }
-          vAlpha = alpha;
+          vAlpha = alpha * smoothstep(.16, .29, uTime - uWaterStart - aStart);
           vType = kind;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
           gl_PointSize = clamp(size * uPointScale, 1.5, 44.0);
@@ -1366,7 +1340,7 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
 
     const splashPoints = new THREE.Points(pGeo, pMat);
     splashPoints.frustumCulled = false;
-    splashPoints.renderOrder = 4;
+    splashPoints.renderOrder = 5;
     results.push({ obj: splashPoints, mat: pMat, kind: 'splash' });
   }
 
@@ -1391,14 +1365,14 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
         const c3 = [f.x - px * rx + f.dx * rf, y, f.z - pz * rx + f.dz * rf];
         rPos.push(...c0, ...c1, ...c2, ...c2, ...c3, ...c0);
         rUv.push(-1, -1, 1, -1, 1, 1, 1, 1, -1, 1, -1, -1);
-        for (let v = 0; v < 6; v++) rPhase.push(off, dur);
+        for (let v = 0; v < 6; v++) rPhase.push(off, dur, flightSeconds(f.drop));
       }
     }
 
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
     rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
-    rGeo.setAttribute('aRingPhase', new THREE.Float32BufferAttribute(rPhase, 2));
+    rGeo.setAttribute('aRingPhase', new THREE.Float32BufferAttribute(rPhase, 3));
 
     const rMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -1407,9 +1381,9 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
         uFoamCol: { value: new THREE.Vector3(...todParams.foamCol) },
       },
       vertexShader: `
-        attribute vec2 aRingPhase;
+        attribute vec3 aRingPhase;
         varying vec2 vUv;
-        varying vec2 vPhase;
+        varying vec3 vPhase;
         void main() {
           vUv = uv;
           vPhase = aRingPhase;
@@ -1418,10 +1392,11 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
       `,
       fragmentShader: `
         uniform float uTime;
+      uniform float uWaterStart;
         uniform float uDark;
         uniform vec3 uFoamCol;
         varying vec2 vUv;
-        varying vec2 vPhase;
+        varying vec3 vPhase;
         void main() {
           float u = fract((uTime + vPhase.x) / vPhase.y);
           float r = length(vUv * vec2(0.84, 1.06));
@@ -1435,6 +1410,7 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
           float env = smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.46, 1.0, u));
           float alpha = (band + innerBand) * clamp(froth, 0.12, 1.0) * env * mix(0.62, 0.48, uDark);
           if (alpha < 0.01) discard;
+          alpha *= smoothstep(.16, .29, uTime - uWaterStart - vPhase.z);
           gl_FragColor = vec4(uFoamCol, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -1449,14 +1425,14 @@ function buildSplashAndMistLayer(eco, falls, edgeSpills, timeUniform, pointScale
 
     const ringMesh = new THREE.Mesh(rGeo, rMat);
     ringMesh.frustumCulled = false;
-    ringMesh.renderOrder = 3;
+    ringMesh.renderOrder = 4;
     results.unshift({ obj: ringMesh, mat: rMat, kind: 'ring' });
   }
 
   return results;
 }
 
-export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOfDay = 'noon') {
+export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOfDay = 'noon', locationId = undefined, startedAt = -10) {
   const group = new THREE.Group();
   group.name = 'GardenWaterSystem';
 
@@ -1476,7 +1452,7 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
     };
   }
 
-  const todParams = getWaterTodParams(timeOfDay, isDark);
+  const todParams = getWaterTodParams(timeOfDay, isDark, locationId);
 
   // Normalize waterfall descriptors defensively across `terraceMesh.collectWaterfalls` fields.
   const rawFalls = readWaterfalls(eco);
@@ -1485,7 +1461,8 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
     const bottomY = f.bottomY ?? f.y;
     const run = f.run ?? Math.hypot(f.x - f.lipX, f.z - f.lipZ);
     const width = f.width;
-    const ribbonHalfWidth = Math.min(HALF * 0.96, (width / 0.91) * 0.98);
+    // Keep waterfall ribbons tucked cleanly inside carved stone spillway/canal curbs (zero lateral curb bleed).
+    const ribbonHalfWidth = Math.min(CANAL_INNER - 0.004, (width / 0.91) * 0.985);
     return {
       ...f,
       topY,
@@ -1530,7 +1507,7 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
       rippleVecs,
     );
     const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
-    surfaceMesh.renderOrder = 1;
+    surfaceMesh.renderOrder = 2;
     surfaceMesh.frustumCulled = false;
     group.add(surfaceMesh);
     disposable.push(surfaceGeo, surfaceMat);
@@ -1541,7 +1518,7 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
   if (fallGeo) {
     fallMat = createWaterfallShader(timeUniform, isDark, todParams, false);
     const fallMesh = new THREE.Mesh(fallGeo, fallMat);
-    fallMesh.renderOrder = 2;
+    fallMesh.renderOrder = 3;
     fallMesh.frustumCulled = false;
     group.add(fallMesh);
     disposable.push(fallGeo, fallMat);
@@ -1553,7 +1530,7 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
     edgeMat = createWaterfallShader(timeUniform, isDark, todParams, true);
     const edgeMesh = new THREE.Mesh(edgeGeo, edgeMat);
     edgeMesh.name = 'SkyEdgeCloudWaterfalls';
-    edgeMesh.renderOrder = 2;
+    edgeMesh.renderOrder = 3;
     edgeMesh.frustumCulled = false;
     group.add(edgeMesh);
     disposable.push(edgeGeo, edgeMat);
@@ -1569,6 +1546,10 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
     if (item.mat) disposable.push(item.mat);
   }
 
+  for (const mesh of group.children) {
+    mesh.material.uniforms.uWaterStart = { value: startedAt };
+  }
+
   function triggerRipple(worldX, worldZ, strength = 1.0) {
     if (!Number.isFinite(worldX) || !Number.isFinite(worldZ)) return;
     const s = Math.max(0.2, Math.min(2.0, Number.isFinite(strength) ? strength : 1.0));
@@ -1576,8 +1557,8 @@ export function createGardenWaterSystem(eco, timeUniform, isDark = false, timeOf
     rippleCursor = (rippleCursor + 1) % MAX_RIPPLES;
   }
 
-  function setTimeOfDay(nextTod = 'noon', nextDark = isDark) {
-    const p = getWaterTodParams(nextTod, nextDark);
+  function setTimeOfDay(nextTod = 'noon', nextDark = isDark, nextLocationId = locationId) {
+    const p = getWaterTodParams(nextTod, nextDark, nextLocationId);
     const darkVal = nextDark ? 1.0 : 0.0;
     if (surfaceMat) {
       surfaceMat.uniforms.uDark.value = darkVal;

@@ -16,6 +16,7 @@ import { buildGroveEnvironmentColliders } from './environmentColliders.js';
 import { hydrateHives, serializeHives, stepPollinators, syncHives } from './pollinators.js';
 import { sync3DVoxelsWithTiles, verify3DWfcConvergence, WFC_PROTOS } from './wfc3d.js';
 import { generateModularWorld, recomputeWorldHydrology, WORLD_GRID_SIZE } from './wfcGenerator.js';
+import { normalizeLocationId, VALID_CASTLE_ARCHETYPES } from './locations.js';
 
 export const GROVE_LEDGE_RADIUS = 0.86;
 
@@ -116,8 +117,9 @@ function blendShrineContexts(weightedEntries) {
  * emergent biological `Flower` organisms (chemistry + GeneVM + closed-2-manifold hypergraph + XPBD).
  */
 export class EdenicaModularEcosystem {
-  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, parcels, minimumGroves, noiseScale = 0.5, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
+  constructor({ seed = 2026, vertical = false, initialUnlockedRadius, parcels, minimumGroves, noiseScale = 0.5, noiseStrength, floatingAiriness, locationId, archetype, heightPreset, aqueductContext = BABYLON_AQUEDUCT_PRESETS[0] } = {}) {
     this.seed = seed;
+    this.locationId = normalizeLocationId(locationId);
     this.aqueductContext = normalizeContext(aqueductContext);
     this.shrineContexts = new Map(); // shrine tileIndex -> normalizedContext
     this._tileContextCache = null;
@@ -131,8 +133,13 @@ export class EdenicaModularEcosystem {
       parcels,
       minimumGroves,
       noiseScale,
+      ...(Number.isFinite(noiseStrength) ? { noiseStrength } : {}),
+      ...(Number.isFinite(floatingAiriness) ? { floatingAiriness } : {}),
       size: WORLD_GRID_SIZE,
       ...(initialUnlockedRadius ? { initialUnlockedRadius } : {}),
+      ...(locationId ? { locationId: this.locationId } : {}),
+      ...(archetype && archetype !== 'auto' ? { archetype } : {}),
+      ...(heightPreset && heightPreset !== 'balanced' ? { heightPreset } : {}),
     });
     this._ensureShrineContexts(this.aqueductContext);
     this.specimensByTile = new Map(); // tileIndex -> { tileIndex, nodeId, pinned, plantedSeason, soilEnrichment, flower }
@@ -381,24 +388,34 @@ export class EdenicaModularEcosystem {
     this._recordHistory();
   }
 
+  setLocation(id) {
+    this.locationId = normalizeLocationId(id);
+    return this.locationId;
+  }
+
   /**
    * Regenerates a brand-new seeded Hanging Gardens layout while optionally
    * replanting existing living flowers onto the new world's Grove beds!
    */
-  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical, initialUnlockedRadius, previewWorld } = {}) {
+  regenerateWorld(newSeed = Date.now(), { keepExistingFlora = true, vertical = this.world.vertical, initialUnlockedRadius, previewWorld, locationId, archetype, heightPreset } = {}) {
     this._flushPendingSeason();
     const preserved = keepExistingFlora
       ? [...this.specimensByTile.values()].filter((s) => s.flower)
       : [];
 
     const prevOrderedContexts = this.getUnlockedShrines().map((s) => this.getShrineContext(s.index));
+    const nextLocationId = locationId ?? previewWorld?.locationId;
     const nextWorld = previewWorld ?? generateModularWorld({
       seed: newSeed, vertical, initialUnlockedRadius,
       minimumGroves: preserved.length,
       parcels: initialUnlockedRadius ? undefined : this.ownedParcels(),
+      ...(nextLocationId ? { locationId: normalizeLocationId(nextLocationId) } : {}),
+      ...(archetype && archetype !== 'auto' ? { archetype } : {}),
+      ...(heightPreset && heightPreset !== 'balanced' ? { heightPreset } : {}),
     });
     if (preserved.length > nextWorld.tiles.filter(t => t.unlocked && t.blockType === 'grove').length) return false;
     this.seed = newSeed;
+    if (nextLocationId) this.locationId = normalizeLocationId(nextLocationId);
     this._rng = new DeterministicRng(newSeed);
     this.world = nextWorld;
     this.shrineContexts.clear();
@@ -1457,6 +1474,8 @@ export class EdenicaModularEcosystem {
     return {
       version: 'edenica-modular-1',
       seed: this.seed,
+      locationId: this.locationId,
+      ...(this.world.castleForm ? { castleForm: this.world.castleForm } : {}),
       vertical: this.world.vertical,
       season: this.season,
       naturalSelectionEnabled: this.naturalSelectionEnabled,
@@ -1498,7 +1517,9 @@ export class EdenicaModularEcosystem {
     if (snap.tiles.length < baseCount) return false;
 
     this.seed = Number.isFinite(Number(snap.seed)) ? Number(snap.seed) : 2026;
+    this.locationId = normalizeLocationId(snap.locationId);
     this.world.seed = this.seed;
+    this.world.castleForm = VALID_CASTLE_ARCHETYPES.includes(snap.castleForm) ? snap.castleForm : undefined;
     this.world.vertical = snap.vertical === true;
     this.season = Math.max(0, Number(snap.season) || 0);
     this.naturalSelectionEnabled = snap.naturalSelectionEnabled !== false;

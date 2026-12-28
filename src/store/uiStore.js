@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { DEFAULT_LOCATION_ID, getLocationDef, normalizeLocationId } from '../world/locations.js';
 
 const TIME_OF_DAY_KEY = 'edenica:timeOfDay:v1';
 const SOUND_KEY = 'edenica:sound:v1';
+const LOCATION_KEY = 'edenica:location:v1';
 const VALID_TIMES_OF_DAY = ['dawn', 'noon', 'sunset', 'night'];
 
 function readStored(key, fallback) {
@@ -44,8 +46,11 @@ export const useUiStore = defineStore('ui', () => {
   // 'lineage' -> Lineage & Chain (Specimens, Phylogenetic Tree, EDENICA1 Seeds, Milestones & TON)
   const activeScreen = ref('garden');
 
-  // Default to 'light' (04 // SOLAR LITHIC — Warm Alabaster & Lapis), optional 'dark' (02 // Obsidian & Gold)
-  const theme = ref('light');
+  // Default to 'solar_lithic' (04 // SOLAR LITHIC — Warm Alabaster & Turquoise),
+  // with 'obsidian_luxe', 'eco_organic', and 'golden_citadel' Sanctuary Locations.
+  const initialLocation = normalizeLocationId(readStored(LOCATION_KEY, DEFAULT_LOCATION_ID));
+  const locationId = ref(initialLocation);
+  const theme = ref(getLocationDef(initialLocation).theme);
   const initialTime = readStored(TIME_OF_DAY_KEY, 'noon');
   const timeOfDay = ref(VALID_TIMES_OF_DAY.includes(initialTime) ? initialTime : 'noon');
   const soundEnabled = ref(readStoredBool(SOUND_KEY, true));
@@ -77,8 +82,16 @@ export const useUiStore = defineStore('ui', () => {
     closeMenus();
   }
 
+  function setLocation(id) {
+    const next = normalizeLocationId(id);
+    locationId.value = next;
+    theme.value = getLocationDef(next).theme;
+    writeStored(LOCATION_KEY, next);
+    return next;
+  }
+
   function toggleTheme() {
-    theme.value = theme.value === 'light' ? 'dark' : 'light';
+    setLocation(theme.value === 'light' ? 'obsidian_luxe' : 'solar_lithic');
   }
 
   function setTimeOfDay(val) {
@@ -123,6 +136,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     activeScreen,
+    locationId,
     theme,
     timeOfDay,
     soundEnabled,
@@ -133,6 +147,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleMenu,
     toggleStoneMenu,
     setScreen,
+    setLocation,
     toggleTheme,
     setTimeOfDay,
     cycleTimeOfDay,

@@ -20,9 +20,9 @@ const palette = Object.fromEntries(
 );
 
 describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
-  it('verifies strict Profile Contract symmetry, OPEN_AIR enforcement, arcade->column dictation, and 3D diagonal laws across all 37x37x6 (8,214) directed pairs', () => {
+  it('verifies strict Profile Contract symmetry, OPEN_AIR enforcement, arcade->column dictation, chiral stair-corner rules, and 3D diagonal laws across all 45x45x6 (12,150) directed pairs', () => {
     const n = WFC_PROTOS.length;
-    expect(n).toBe(37);
+    expect(n).toBe(45);
     let checked = 0;
 
     for (let a = 0; a < n; a++) {
@@ -53,12 +53,22 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
             if ((d.dir === 4 || d.dir === 5) && pa.module === 'arcade') {
               expect(pb.module).not.toBe('arcade');
             }
-            // 6. Safety zone: stair downhill entry face MUST be empty AIR.
+            // 6. Safety zone: stair downhill entry faces MUST be empty AIR.
             if (pa.module === 'stair' && d.dir === ((pa.facing + 2) & 3)) {
               expect(pb.module).toBe('air');
             }
-            // 7. Safety zone: balcony, bridge, platform, stair, buttress, loggia MUST have empty AIR above (+Y).
-            if (d.dir === 4 && ['balcony', 'bridge', 'platform', 'stair', 'buttress', 'loggia'].includes(pa.module)) {
+            if (pa.module === 'stair_outer' && (d.dir === ((pa.facing + 2) & 3) || d.dir === ((pa.facing + 3) & 3))) {
+              expect(pb.module).toBe('air');
+            }
+            // 6b. Chiral stair-slope matching: STAIR_SLOPE_CW pairs ONLY with STAIR_SLOPE_CCW among stairs (never reversed slopes).
+            if (pa.sockets[d.dir] === PROFILE.STAIR_SLOPE_CW && pb.blockClass === 'stair') {
+              expect(pb.sockets[d.opp]).toBe(PROFILE.STAIR_SLOPE_CCW);
+            }
+            if (pa.sockets[d.dir] === PROFILE.STAIR_SLOPE_CCW && pb.blockClass === 'stair') {
+              expect(pb.sockets[d.opp]).toBe(PROFILE.STAIR_SLOPE_CW);
+            }
+            // 7. Safety zone: balcony, bridge, platform, stairs, buttress, loggia MUST have empty AIR above (+Y).
+            if (d.dir === 4 && ['balcony', 'bridge', 'platform', 'stair', 'stair_inner', 'stair_outer', 'buttress', 'loggia'].includes(pa.module)) {
               expect(pb.module).toBe('air');
             }
           }
@@ -68,6 +78,11 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     expect(checked).toBe(n * n * 6);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.ARCH_PASS)).toBe(false);
     expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_SIDE)).toBe(false);
+    expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_SLOPE_CW)).toBe(false);
+    expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_SLOPE_CCW)).toBe(false);
+    expect(socketsCompatible(PROFILE.STAIR_SLOPE_CW, PROFILE.STAIR_SLOPE_CCW)).toBe(true);
+    expect(socketsCompatible(PROFILE.STAIR_SLOPE_CW, PROFILE.STAIR_SLOPE_CW)).toBe(false);
+    expect(socketsCompatible(PROFILE.STAIR_SLOPE_CCW, PROFILE.STAIR_SLOPE_CCW)).toBe(false);
     expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.STAIR_UP)).toBe(true);
     expect(socketsCompatible(PROFILE.DECK_SPAN, PROFILE.ARCH_PASS)).toBe(false);
     expect(socketsCompatible(PROFILE.WALL_MOUNT, PROFILE.SOLID_WALL)).toBe(true);
@@ -84,11 +99,69 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
     ];
     const diagViolations = verify3DWfcConvergence(blockedStair);
     expect(diagViolations.some((v) => v.reason === 'diagonal_pattern_violation' && v.rule === 'uphill_landing_clear')).toBe(true);
+    // 9. Verify valid mitered outer-corner wraparound trio & valid inner-corner stair converge cleanly,
+    //    while mismatched chiral stair slopes (opposite directions side by side) are strictly rejected!
+    const validOuterTrio = [
+      // Ground floor support y=0
+      { x: 2, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 4, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 4, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 0, z: 5, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 5, protoId: 'wall', module: 'wall', facing: 0 },
+      // Upper corner terrace at (3,1,3) + perpendicular stairs (2,1,3)->E, (3,1,4)->N + outer corner (2,1,4)
+      { x: 3, y: 1, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 1, z: 3, protoId: 'stair_1', module: 'stair', facing: 1 },
+      { x: 3, y: 1, z: 4, protoId: 'stair_0', module: 'stair', facing: 0 },
+      { x: 2, y: 1, z: 4, protoId: 'stair_outer_0', module: 'stair_outer', facing: 0 },
+    ];
+    expect(verify3DWfcConvergence(validOuterTrio)).toEqual([]);
+
+    const validInnerCorner = [
+      { x: 2, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 0, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 1, z: 3, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 1, z: 3, protoId: 'stair_inner_0', module: 'stair_inner', facing: 0 },
+    ];
+    expect(verify3DWfcConvergence(validInnerCorner)).toEqual([]);
+
+    // Grand concave L-staircase: straight stair_0 (W) + stair_inner_0 + straight stair_1 (S)
+    const validInnerGrandL = [
+      ...validInnerCorner,
+      { x: 1, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 1, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 1, z: 4, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 1, y: 1, z: 3, protoId: 'stair_0', module: 'stair', facing: 0 },
+      { x: 2, y: 1, z: 4, protoId: 'stair_1', module: 'stair', facing: 1 },
+    ];
+    expect(verify3DWfcConvergence(validInnerGrandL)).toEqual([]);
+
+    const mismatchedSlopes = [
+      { x: 2, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 3, y: 0, z: 2, protoId: 'wall', module: 'wall', facing: 0 },
+      { x: 2, y: 1, z: 2, protoId: 'stair_0', module: 'stair', facing: 0 },
+      { x: 3, y: 1, z: 2, protoId: 'stair_2', module: 'stair', facing: 2 },
+    ];
+    expect(verify3DWfcConvergence(mismatchedSlopes).some((v) => v.reason === 'incompatible_profile_pair')).toBe(true);
   });
 
-  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 9 modules (576) and all playable block types in 3D geometry', () => {
+  it('handles every possible 6-axis conn6/cap6 bitmask (64) across all 11 modules (704) and all playable block types in 3D geometry', () => {
     const material = new MeshStandardMaterial();
-    const modules = ['wall', 'column', 'balcony', 'buttress', 'arcade', 'bridge', 'platform', 'loggia', 'stair'] as const;
+    const modules = ['wall', 'column', 'balcony', 'buttress', 'arcade', 'bridge', 'platform', 'loggia', 'stair', 'stair_inner', 'stair_outer'] as const;
     const blockTypes = Object.keys(BLOCK_TYPES);
 
     const makeTestWorld = (mod: string, conn6: number, blockType: string) => {
@@ -146,10 +219,10 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       geometry.dispose();
     };
 
-    // Exhaustive 64 masks x 9 modules = 576 3D neighborhood combinations
+    // Exhaustive 64 masks x 11 modules = 704 3D neighborhood combinations
     for (const mod of modules) {
       for (let conn6 = 0; conn6 < 64; conn6++) {
-        assertCleanMesh(makeTestWorld(mod, conn6, mod === 'stair' ? 'stair' : 'plaza'));
+        assertCleanMesh(makeTestWorld(mod, conn6, mod.startsWith('stair') ? 'stair' : 'plaza'));
       }
     }
 
@@ -407,5 +480,119 @@ describe('Rich 3D WFC Socket Connectivity, Convergence, and Geometry', () => {
       }
     }
     material.dispose();
+  });
+
+  it('produces unmistakably distinct architectural silhouettes across all six castle forms with zero violations', () => {
+    const parcels5x5 = new Set<number>();
+    for (let z = 1; z <= 5; z++) {
+      for (let x = 1; x <= 5; x++) parcels5x5.add(z * 7 + x);
+    }
+    const gen = (archetype: string) => generateModularWorld({
+      seed: 2026,
+      parcels: parcels5x5,
+      minimumGroves: 2,
+      locationId: 'solar_lithic',
+      archetype,
+      heightPreset: 'balanced',
+    });
+    const topGrid = (w: any) => {
+      const m = new Map<string, number>();
+      for (const v of w.voxels) {
+        const k = `${v.x},${v.z}`;
+        m.set(k, Math.max(m.get(k) ?? -1, v.y));
+      }
+      return (x: number, z: number) => m.get(`${x},${z}`) ?? 0;
+    };
+    const meanOf = (fn: (x: number, z: number) => number, coords: Array<[number, number]>) =>
+      coords.reduce((s, [x, z]) => s + fn(x, z), 0) / coords.length;
+
+    const zig = gen('imperial_ziggurat');
+    const clo = gen('cloister');
+    const twin = gen('twin_peaks');
+    const amph = gen('solar_amphitheater');
+    const sp = gen('cloud_spires');
+    const oas = gen('hanging_oasis');
+
+    for (const w of [zig, clo, twin, amph, sp, oas]) {
+      expect(verify3DWfcConvergence(w.voxels)).toEqual([]);
+      expect(w.voxels.some((v: any) => v.module === 'stair' && v.y === 0)).toBe(false);
+      const wet = w.tiles.filter((t: any) => t.unlocked && t.waterFlow > 0 && ['shrine', 'aqueduct', 'sluice', 'canal'].includes(t.blockType));
+      expect(wet.length).toBeGreaterThanOrEqual(2);
+    }
+
+    const inner3x3: Array<[number, number]> = [];
+    const outerRing: Array<[number, number]> = [];
+    for (let z = 1; z <= 5; z++) {
+      for (let x = 1; x <= 5; x++) {
+        if (x >= 2 && x <= 4 && z >= 2 && z <= 4) inner3x3.push([x, z]);
+        else outerRing.push([x, z]);
+      }
+    }
+
+    // Ziggurat: center & inner step ring clearly tower over the outer perimeter
+    const zigH = topGrid(zig);
+    expect(zigH(3, 3)).toBeGreaterThan(meanOf(zigH, outerRing) + 2.5);
+    expect(meanOf(zigH, inner3x3)).toBeGreaterThan(meanOf(zigH, outerRing) + 1.2);
+
+    // Cloister: tall perimeter ring clearly encloses a low sunken central courtyard
+    const cloH = topGrid(clo);
+    expect(meanOf(cloH, outerRing)).toBeGreaterThan(meanOf(cloH, inner3x3) + 1.5);
+
+    // Twin Peaks: left and right wings tower over the carved central diagonal canyon (x === z)
+    const twinH = topGrid(twin);
+    const canyon: Array<[number, number]> = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]];
+    const wings: Array<[number, number]> = [[1, 4], [1, 5], [2, 4], [4, 1], [5, 1], [5, 2]];
+    expect(meanOf(twinH, wings)).toBeGreaterThan(meanOf(twinH, canyon) + 1.5);
+
+    // Amphitheater: high back rim (-X/-Z) steps down cleanly to a low open front bowl (+X/+Z)
+    const amphH = topGrid(amph);
+    const backRim: Array<[number, number]> = [[1, 1], [2, 1], [3, 1], [1, 2], [1, 3]];
+    const frontBowl: Array<[number, number]> = [[3, 3], [4, 3], [3, 4], [4, 4], [5, 4], [4, 5], [5, 5]];
+    expect(meanOf(amphH, backRim)).toBeGreaterThan(meanOf(amphH, frontBowl) + 2.0);
+
+    // Cloud Spires: isolated tall spires rising sharply above mostly low misty plinths
+    const spHeights: number[] = [];
+    const spH = topGrid(sp);
+    for (let z = 1; z <= 5; z++) for (let x = 1; x <= 5; x++) spHeights.push(spH(x, z));
+    const lowPlinthCount = spHeights.filter((h) => h <= 1).length;
+    expect(Math.max(...spHeights)).toBeGreaterThanOrEqual(4);
+    expect(lowPlinthCount).toBeGreaterThanOrEqual(16);
+
+    // Hanging Oasis: features true stacked overhanging garden layers
+    expect(oas.tiles.some((t: any) => t.unlocked && t.isUpperLayer)).toBe(true);
+
+    // Corner stairs: verify BOTH inner and outer corner stairs generate cleanly across seeds & forms
+    let innerCount = 0;
+    let outerCount = 0;
+    for (const s of [42, 781, 2026, 693728, 12345]) {
+      for (const a of ['imperial_ziggurat', 'cloister', 'solar_amphitheater', 'twin_peaks', 'hanging_oasis']) {
+        const w = generateModularWorld({ seed: s, parcels: parcels5x5, minimumGroves: 2, locationId: 'solar_lithic', archetype: a, heightPreset: 'balanced' });
+        expect(verify3DWfcConvergence(w.voxels)).toEqual([]);
+        for (const v of w.voxels as any[]) {
+          if (v.module === 'stair_inner') innerCount++;
+          if (v.module === 'stair_outer') outerCount++;
+        }
+      }
+    }
+    expect(innerCount).toBeGreaterThan(0);
+    expect(outerCount).toBeGreaterThan(0);
+
+    // 3D Noise & Floating Island controls: changing noiseScale/noiseStrength/floatingAiriness
+    // deterministically reshapes geometry with 0 WFC violations while preserving floating multi-layer decks!
+    const grounded = generateModularWorld({
+      seed: 2026, parcels: parcels5x5, minimumGroves: 2, locationId: 'solar_lithic',
+      archetype: 'imperial_ziggurat', heightPreset: 'balanced',
+      noiseScale: 0.2, noiseStrength: 0.25, floatingAiriness: 0.15,
+    });
+    const floating = generateModularWorld({
+      seed: 2026, parcels: parcels5x5, minimumGroves: 2, locationId: 'solar_lithic',
+      archetype: 'imperial_ziggurat', heightPreset: 'balanced',
+      noiseScale: 0.85, noiseStrength: 0.85, floatingAiriness: 0.90,
+    });
+    expect(verify3DWfcConvergence(grounded.voxels)).toEqual([]);
+    expect(verify3DWfcConvergence(floating.voxels)).toEqual([]);
+    const sig = (w: any) => w.voxels.map((v: any) => `${v.x},${v.y},${v.z}:${v.protoId}`).join('|');
+    expect(sig(floating)).not.toBe(sig(grounded));
+    expect(floating.tiles.some((t: any) => t.unlocked && t.isUpperLayer)).toBe(true);
   });
 });

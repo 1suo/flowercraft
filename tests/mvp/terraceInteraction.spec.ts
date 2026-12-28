@@ -1,7 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { DoubleSide, Raycaster, Group, Mesh, MeshStandardMaterial, OrthographicCamera, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Raycaster, Group, Mesh, MeshStandardMaterial, OrthographicCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { useStore } from '../../src/store/index.js';
+import { REEL_LAYOUTS } from '../../src/world/locations.js';
+import { verify3DWfcConvergence } from '../../src/world/wfc3d.js';
+import { EdenicaModularEcosystem } from '../../src/world/modularEcosystem.js';
 import { generateModularWorld } from '../../src/world/wfcGenerator.js';
 import {
   BASE_FOUNDATION, TIER_HEIGHT, CLOUD_Y, TILE_SIZE, collectEdgeSpillways, collectLitWindows, computeTileFlows, terraceMesh,
@@ -10,6 +13,59 @@ import { createGardenWaterSystem } from '../../src/components/diorama/waterSyste
 import { createSkyAtmosphere, skySunPositions } from '../../src/components/diorama/skyAtmosphere.js';
 
 describe('Terrace rendering and direct editing', () => {
+  it('solves every reel layout on owned parcels and restores the chosen masonry', () => {
+    expect(new Set(REEL_LAYOUTS.map(p => p.seed)).size).toBe(9);
+    for (const radius of [1,2]) {
+      const parcels = new Set(Array.from({ length: 49 }, (_,i) => i)
+        .filter(i => Math.abs(i%7-3)<=radius && Math.abs(Math.floor(i/7)-3)<=radius));
+      for (const preset of REEL_LAYOUTS) {
+        const eco = new EdenicaModularEcosystem({
+          seed:preset.seed, locationId:preset.locationId, archetype:preset.form,
+          parcels, minimumGroves:2, noiseScale:.82, noiseStrength:.86, floatingAiriness:.85, heightPreset:'towering',
+        });
+        expect(verify3DWfcConvergence(eco.world.voxels)).toEqual([]);
+        expect(eco.ownedParcels()).toEqual(parcels);
+        const snapshot = eco.toSnapshot();
+        expect(snapshot.castleForm).toBe(preset.form);
+        expect(eco.hydrateFromSnapshot(snapshot)).toBe(true);
+        expect(eco.world.castleForm).toBe(preset.form);
+        const water = createGardenWaterSystem(eco, {value:8}, false, preset.phase, preset.locationId, 8);
+        for (const object of water.group.children) {
+          expect(object.material.uniforms.uWaterStart.value).toBe(8);
+          const attrs = object.geometry.attributes;
+          for (const key of ['aFlight','aStart','aRingPhase']) {
+            if (!attrs[key]) continue;
+            expect(attrs[key].count).toBe(attrs.position.count);
+            expect(attrs[key].array.every(Number.isFinite)).toBe(true);
+          }
+        }
+        water.dispose();
+      }
+    }
+  });
+
+  it('keeps the active garden during previews and moves living specimens on apply', () => {
+    setActivePinia(createPinia());
+    const store = useStore();
+    const eco = store.ecosystemRef;
+    const grove = eco.tiles.find(t => t.unlocked && t.blockType === 'grove');
+    store.sowFounderOnTile(store.founderCatalog[0].seedKey, grove.index);
+    const plant = eco.getSpecimenSlot(grove.index).flower;
+    expect(plant).toBeTruthy();
+    const owned = eco.ownedParcels();
+    const original = eco.seed;
+    for (const p of REEL_LAYOUTS) {
+      store.previewLayout(p.seed, .82, p.locationId, p.form, 'towering', .86, .85);
+      expect(eco.seed).toBe(original);
+      expect(store.layoutPreview.world.castleForm).toBe(p.form);
+      expect(store.layoutPreview.ownedParcels()).toEqual(owned);
+    }
+    store.generateNewProceduralWorld();
+    expect(store.layoutPreview).toBeNull();
+    expect(eco.ownedParcels()).toEqual(owned);
+    expect([...eco.specimensByTile.values()].some(slot => slot.flower === plant)).toBe(true);
+  });
+
   it('joins a sluice to the plaza without a transverse step or a hole in the perimeter', () => {
     const world = generateModularWorld({ seed: 781 });
     const material = new MeshStandardMaterial({ side: DoubleSide });
@@ -180,6 +236,58 @@ describe('Terrace rendering and direct editing', () => {
       sky.dispose();
       stone.geometry.dispose();
       stone.material.dispose();
+    }
+  });
+
+  it('includes live flower cloudOccluders in depth clipping and renders clouds before water and halos', () => {
+    const world = generateModularWorld({ seed: 2026 });
+    const time = { value: 0 };
+    const sky = createSkyAtmosphere(world, time);
+    const water = createGardenWaterSystem(world, time);
+    const garden = new Group();
+    const flower = new Mesh(new BufferGeometry());
+    flower.userData.cloudOccluder = true;
+    const camera = new OrthographicCamera(-6, 6, 6, -6, -30, 60);
+    const renderedScenes: Array<Array<{ geo: BufferGeometry; visible: boolean; frustumCulled: boolean }>> = [];
+    const renderer = {
+      getDrawingBufferSize: size => size.set(320, 320),
+      getRenderTarget: () => null,
+      setRenderTarget: () => {},
+      shadowMap: { needsUpdate: false },
+      render(scene) {
+        renderedScenes.push(scene.children.map(c => ({ geo: c.geometry, visible: c.visible, frustumCulled: c.frustumCulled })));
+      },
+    };
+    try {
+      const cloud = sky.group.getObjectByName('CitadelCloud');
+      const halos = sky.group.getObjectByName('SkyWindowGlowHalos');
+      const edgeFalls = water.group.getObjectByName('SkyEdgeCloudWaterfalls');
+      expect(cloud.renderOrder).toBeLessThan(edgeFalls.renderOrder);
+      if (halos) expect(cloud.renderOrder).toBeLessThan(halos.renderOrder);
+
+      // Give flower real positions so cloudOccluder proxy becomes active
+      const posAttr = new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3);
+      flower.geometry.setAttribute('position', posAttr);
+      garden.add(flower);
+
+      sky.prepareDepth(renderer, camera, garden);
+      expect(renderedScenes.length).toBe(1);
+      expect(renderedScenes[0][0].visible).toBe(true);
+      expect(renderedScenes[0][0].frustumCulled).toBe(false);
+
+      // Geometry swap (flower growth reallocation) updates proxy & triggers depth refresh
+      const nextGeo = new BufferGeometry();
+      nextGeo.setAttribute('position', posAttr);
+      flower.geometry.dispose();
+      flower.geometry = nextGeo;
+      sky.prepareDepth(renderer, camera, garden);
+      expect(renderedScenes.length).toBe(2);
+      expect(renderedScenes[1][0].geo).toBe(nextGeo);
+    } finally {
+      sky.dispose();
+      water.dispose();
+      flower.geometry.dispose();
+      flower.material.dispose();
     }
   });
 
