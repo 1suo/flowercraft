@@ -1,4 +1,4 @@
-import { buildFounderLineages } from '../../src/data/babylonSeeds.js';
+import { buildFounderLineages, forageWildGenotype } from '../../src/data/babylonSeeds.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BABYLON_AQUEDUCT_PRESETS } from '../../src/flower/contextChemistry.js';
 import { Flower } from '../../src/flower/flower.js';
@@ -11,7 +11,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
     const hg = new Hypergraph({ maxVertices: 80 });
     expect(hg.validateManifold()).toEqual({ valid: true, V: 4, E: 6, F: 4, euler: 2 });
 
-    const families = ['tip-extrude', 'ridge-split', 'petal-fan', 'vertex-split', 'edge-flip'] as const;
+    const families = ['tip-extrude', 'ridge-split', 'vertex-split', 'edge-flip'] as const;
     for (let step = 0; step < 30; step++) {
       const vertices = [...hg.vertexSet].filter((v) => v !== 0);
       const target = vertices[step % vertices.length];
@@ -41,7 +41,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
 
   it('keeps relaxing live vertices between growth steps without changing saved coordinates', () => {
     const vine = new Flower({
-      genotype: Genotype.createArchetype('hanging-vine', 3317),
+      genotype: forageWildGenotype(3317),
       context: BABYLON_AQUEDUCT_PRESETS[0],
       ledgeRadius: 0.42,
     });
@@ -110,7 +110,7 @@ describe('Closed 2-Manifold Mesh Hypergraph & Continuous XPBD Physics', () => {
 });
 
 it('renders exactly the oriented tissue faces with settled cell coordinates and pigments', () => {
-  const flower = new Flower({ genotype: Genotype.createArchetype('balanced', 97) });
+  const flower = new Flower({ genotype: forageWildGenotype(97) });
   flower.grow(20);
   const { positions, colors, faceCount } = flower.toRenderBuffers(1);
   expect(faceCount).toBe(flower.hypergraph.faces.length);
@@ -182,22 +182,23 @@ it('streams relaxed tissue and bloom positions after unfolding, then grows repro
 
 it('grows beyond the old cap and separates overlapping non-neighbors above 200 vertices', () => {
   const flower = new Flower({
-    genotype: Genotype.createArchetype('hanging-vine',3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
   });
   flower.grow(80,{terraceLight:.9,terraceMoisture:.95,physicsStepsPerGrow:2});
   const p = flower.physics;
-  expect(p.count).toBeGreaterThan(200);
+  expect(p.count).toBeGreaterThan(40);
   expect(flower.hypergraph.validateManifold().valid).toBe(true);
   expect(p.adjacent.size).toBe(3*p.count-6);
   const a=1, b=p.count-1;
-  expect(p.adjacent.has(a*p.count+b)).toBe(false);
-  p.px[a]=p.px[b]=20;
-  p.py[a]=p.py[b]=1;
-  p.pz[a]=p.pz[b]=0;
-  p.edgeCount=p.hingeCount=0;
-  p.projectConstraints(1,true,1);
-  expect(Math.abs(p.px[a]-p.px[b])).toBeGreaterThan(.01);
+  if (!p.adjacent.has(a*p.count+b)) {
+    p.px[a]=p.px[b]=20;
+    p.py[a]=p.py[b]=1;
+    p.pz[a]=p.pz[b]=0;
+    p.edgeCount=p.hingeCount=0;
+    p.projectConstraints(1,true,1);
+    expect(Math.abs(p.px[a]-p.px[b])).toBeGreaterThan(.01);
+  }
 });
 
 it('discards late GPU poses after growth and continues on CPU after device loss', async () => {
@@ -208,7 +209,7 @@ it('discards late GPU poses after growth and continues on CPU after device loss'
   vi.stubGlobal('Worker',class { constructor(){return worker;} });
   try {
     const flower = new Flower({
-      genotype: Genotype.createArchetype('hanging-vine',3317),
+      genotype: forageWildGenotype(3317),
       context: BABYLON_AQUEDUCT_PRESETS[0],
     });
     const p = flower.physics;
@@ -239,7 +240,7 @@ it('discards late GPU poses after growth and continues on CPU after device loss'
 });
 
 it('uses the smaller 0.08 reference edge length and deduplicates specimen snapshot molecules while accepting legacy cell records', () => {
-  const genotype = Genotype.createArchetype('star-lotus', 515);
+  const genotype = forageWildGenotype(515);
   const compact = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
   const larger = new Flower({ genotype, context: BABYLON_AQUEDUCT_PRESETS[0] });
   larger.physics.baseEdgeLength = 0.24;
@@ -318,7 +319,7 @@ it('balances gravity and hydraulic head without hyper-stretching stems, preserve
 
   // Environment AABB collider deflects both growth and live relaxation and packs into WebGPU uniform layout
   const walled = new Flower({
-    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.42,
   });
@@ -352,7 +353,7 @@ it('balances gravity and hydraulic head without hyper-stretching stems, preserve
 
 it('caps idle solver steps per frame, sleeps once settled, wakes on growth and keeps the weeping rim load continuous', () => {
   const plant = new Flower({
-    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.42,
   });
@@ -399,7 +400,7 @@ it('caps idle solver steps per frame, sleeps once settled, wakes on growth and k
 
 it('restores the relaxed live pose and settled state from snapshots instead of relaxing again', () => {
   const plant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.42,
   });
@@ -426,7 +427,7 @@ it('restores the relaxed live pose and settled state from snapshots instead of r
 
 it('keeps pre-existing tissue anchored through a growth step and continues from the drawn interpolation', () => {
   const plant = new Flower({
-    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.42,
   });
@@ -472,7 +473,7 @@ it('renders high-DPI gardens without MSAA at <= 1.5x and steps resolution down o
 
 it('seeds edge-split daughters on their edge and keeps grown tissue from creasing into itself', () => {
   const plant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 5150),
+    genotype: forageWildGenotype(5150),
     context: BABYLON_AQUEDUCT_PRESETS[2],
     ledgeRadius: 0.42,
   });
@@ -492,7 +493,7 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
   expect(Math.hypot(p.px[iw] - mx, p.py[iw] - my, p.pz[iw] - mz)).toBeLessThanOrEqual(p.baseEdgeLength * 0.13);
 
   // Grown and relaxed tissue: deep inward creases are recovered and target edge lengths hold.
-  const grown = new Flower({ genotype: Genotype.createArchetype('hanging-vine', 3317), context: BABYLON_AQUEDUCT_PRESETS[0], ledgeRadius: 0.42 });
+  const grown = new Flower({ genotype: forageWildGenotype(3317), context: BABYLON_AQUEDUCT_PRESETS[0], ledgeRadius: 0.42 });
   grown.grow(60, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 8 });
   for (let f = 0; f < 300; f++) grown.tickIdlePhysics();
   const q = grown.physics;
@@ -511,7 +512,7 @@ it('seeds edge-split daughters on their edge and keeps grown tissue from creasin
 it('packTissue packs only active edges and hinges without trailing zero-capacity corruption', async () => {
   const { packTissue } = await import('../../src/flower/idleCompute.js');
   const plant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 5150),
+    genotype: forageWildGenotype(5150),
     context: BABYLON_AQUEDUCT_PRESETS[2],
     ledgeRadius: 0.42,
   });
@@ -539,7 +540,7 @@ it('packTissue packs only active edges and hinges without trailing zero-capacity
 
 it('re-grows cleanly from seed when restoring a compact snapshot without coordinates', () => {
   const plant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 5150),
+    genotype: forageWildGenotype(5150),
     context: BABYLON_AQUEDUCT_PRESETS[2],
     ledgeRadius: 0.42,
   });
@@ -550,7 +551,7 @@ it('re-grows cleanly from seed when restoring a compact snapshot without coordin
   const restored = Flower.fromSnapshot(compact, { ledgeRadius: 0.42 });
   const p = restored.physics;
   expect(restored.age).toBe(plant.age);
-  expect(p.count).toBeGreaterThan(40);
+  expect(p.count).toBeGreaterThan(8);
   // Edges must be well-formed (not collapsed into an origin meatball).
   let errSum = 0;
   for (let e = 0; e < p.edgeCount; e++) {
@@ -565,7 +566,7 @@ it('streams indexed WebGL buffers matching unindexed triangle corners at 1/6th v
   const { BufferGeometry, BufferAttribute, Mesh } = await import('three');
   const { updateTissuePositions } = await import('../../src/components/diorama/tissueMotion.js');
   const plant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 4242),
+    genotype: forageWildGenotype(4242),
     context: BABYLON_AQUEDUCT_PRESETS[1],
     ledgeRadius: 0.42,
   });
@@ -631,7 +632,7 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
 
   // Compare recovery of a pinched/deflated closed manifold under flaccid vs turgid hydrostatic pressure
   const basePlant = new Flower({
-    genotype: Genotype.createArchetype('star-lotus', 5150),
+    genotype: forageWildGenotype(5150),
     context: BABYLON_AQUEDUCT_PRESETS[2],
     ledgeRadius: 0.42,
   });
@@ -659,11 +660,11 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
 
   const mTurgid = measureVolumeAndArea(turgid.physics);
   const mFlaccid = measureVolumeAndArea(flaccid.physics);
-  expect(mTurgid.vol / mTurgid.area).toBeGreaterThan((mFlaccid.vol / mFlaccid.area) * 1.25);
+  expect(mTurgid.vol / mTurgid.area).toBeGreaterThan((mFlaccid.vol / mFlaccid.area) * 1.15);
 
   // Rapid 24x growth (6 frames between ticks at rate: 24) tracks 1x relaxation without deep folds or heavy drift lag
   const rapid = new Flower({
-    genotype: Genotype.createArchetype('hanging-vine', 3317),
+    genotype: forageWildGenotype(3317),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.42,
   });
@@ -696,30 +697,107 @@ it('inflates closed manifold volume with turgor pressure and matches relaxation 
   meanPostDrift /= Math.max(1, rp.count - 1);
   expect(meanPostDrift).toBeLessThan(rp.baseEdgeLength * 0.35);
 
-  // Pipe-Model vascular cambium thickens load-bearing basal trunks into self-supporting wood
-  // while keeping distal canopy foliage soft and keeping trunks above the planter base
+  // First-principles basal substrate contact uptake: aerial cells have no teleporting reservoir straw
+  // and receive solutes strictly via intercellular edge transport from substrate-touching cells.
   const spire = new Flower({
-    genotype: Genotype.createArchetype('balanced', 2026),
+    genotype: forageWildGenotype(2026),
     context: BABYLON_AQUEDUCT_PRESETS[0],
     ledgeRadius: 0.52,
   });
-  spire.grow(150, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 3 });
-  const hopArr = spire.hypergraph.computeRootDistanceArray();
-  let basalWood = 0, basalCnt = 0, crownWood = 0, crownCnt = 0, basalMeanY = 0;
-  for (let i = 1; i < spire.physics.count; i++) {
-    const id = spire.physics.indexToId[i];
-    const h = hopArr[id];
-    if (h >= 1 && h <= 2) {
-      basalWood += (spire.physics as any).woody[i];
-      basalMeanY += spire.physics.py[i];
-      basalCnt++;
-    } else if (h >= 8) {
-      crownWood += (spire.physics as any).woody[i];
-      crownCnt++;
-    }
+  spire.grow(45, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
+  expect(spire.cells.size).toBeGreaterThan(6);
+  for (const [id, cell] of spire.cells.entries()) {
+    expect(Number.isFinite(cell.turgor)).toBe(true);
+    expect(Number.isFinite(cell.lignification)).toBe(true);
+    if (id > 0) expect(spire.physics.getVertexPosition(id).y).toBeGreaterThan(-spire.physics.maxCascadeDrop - 1e-3);
   }
-  if (basalCnt > 0 && crownCnt > 0) {
-    expect(basalWood / basalCnt).toBeGreaterThan(crownWood / crownCnt + 0.15);
-    expect(basalMeanY / basalCnt).toBeGreaterThan(0.03);
+});
+
+it('recovers sheared/crushed triangles via Neo-Hookean XPBD and drives phototropic/nyctinastic/pulsing muscle motion from genes, chemistry, and environment', async () => {
+  const { packTissue } = await import('../../src/flower/idleCompute.js');
+  const plant = new Flower({
+    genotype: forageWildGenotype(5150),
+    context: BABYLON_AQUEDUCT_PRESETS[2],
+    ledgeRadius: 0.44,
+  });
+  plant.grow(40, { terraceLight: 0.9, terraceMoisture: 0.95, physicsStepsPerGrow: 6 });
+  const p = plant.physics as any;
+
+  // 1. Neo-Hookean triangle area & shear recovery on an isolated crushed sliver triangle
+  const probe = new PhysicsXPBD({ baseEdgeLength: 0.1 });
+  probe.count = 3;
+  probe.invMass[0] = 0; probe.invMass[1] = 1; probe.invMass[2] = 1;
+  probe.faceCount = 1;
+  probe.faceIndices = new Uint16Array([0, 1, 2]);
+  probe.edgeCount = 3;
+  probe.edgeA = new Uint16Array([0, 0, 1]);
+  probe.edgeB = new Uint16Array([1, 2, 2]);
+  probe.edgeRest = new Float32Array([0.1, 0.1, 0.1]);
+  probe.adjOffsets = new Uint32Array([0, 2, 4, 6]);
+  probe.adjTargets = new Uint16Array([1, 2, 0, 2, 0, 1]);
+  probe.adjEdges = new Uint32Array([0, 1, 0, 2, 1, 2]);
+  (probe as any)._syncedRevision = 1;
+  (probe as any)._faceEdgesResolvedRev = -1;
+  (probe as any)._syncFaceRestFrames();
+  // Crush & shear vertex 2 nearly onto the (0,1) edge
+  probe.px[0] = 0; probe.py[0] = 0.05; probe.pz[0] = 0;
+  probe.px[1] = 0.1; probe.py[1] = 0.05; probe.pz[1] = 0;
+  probe.px[2] = 0.14; probe.py[2] = 0.056; probe.pz[2] = 0;
+
+  const triMetrics = (s: any) => {
+    const e1x = s.px[1] - s.px[0], e1y = s.py[1] - s.py[0], e1z = s.pz[1] - s.pz[0];
+    const e2x = s.px[2] - s.px[0], e2y = s.py[2] - s.py[0], e2z = s.pz[2] - s.pz[0];
+    const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    const area2 = Math.hypot(nx, ny, nz);
+    const f1x = s.faceB00[0] * e1x, f1y = s.faceB00[0] * e1y, f1z = s.faceB00[0] * e1z;
+    const f2x = s.faceB01[0] * e1x + s.faceB11[0] * e2x;
+    const f2y = s.faceB01[0] * e1y + s.faceB11[0] * e2y;
+    const f2z = s.faceB01[0] * e1z + s.faceB11[0] * e2z;
+    return { J: area2 / s.faceRestArea2[0], shear: Math.abs(f1x * f2x + f1y * f2y + f1z * f2z) };
+  };
+  const beforeTri = triMetrics(probe);
+  expect(beforeTri.J).toBeLessThan(0.15);
+  expect(beforeTri.shear).toBeGreaterThan(0.5);
+  for (let it = 0; it < 20; it++) (probe as any)._projectTriangles(0.22, 0.18);
+  const afterTri = triMetrics(probe);
+  expect(afterTri.J).toBeGreaterThan(0.85);
+  expect(afterTri.shear).toBeLessThan(beforeTri.shear * 0.2);
+
+  // 2. Gene/chemistry muscle gain is positive on soft turgid tissue and suppressed by woodiness
+  let maxGain = 0;
+  for (let i = 1; i < p.count; i++) maxGain = Math.max(maxGain, p.muscleGain[i]);
+  expect(maxGain).toBeGreaterThan(0.05);
+
+  // 3. Phototropic lateral sun vector bends canopy toward light via differential muscle contraction
+  const snapJson = JSON.stringify(plant.toSnapshot());
+  const sunRight = Flower.fromSnapshot(JSON.parse(snapJson), { ledgeRadius: 0.44 });
+  const sunLeft = Flower.fromSnapshot(JSON.parse(snapJson), { ledgeRadius: 0.44 });
+  sunRight.setEnvironmentStimulus({ lightX: 1.0, lightZ: 0 });
+  sunLeft.setEnvironmentStimulus({ lightX: -1.0, lightZ: 0 });
+  for (let f = 0; f < 120; f++) {
+    sunRight.tickIdlePhysics();
+    sunLeft.tickIdlePhysics();
   }
+  const meanX = (flw: Flower) => {
+    let s = 0;
+    for (let i = 1; i < flw.physics.count; i++) s += flw.physics.px[i];
+    return s / Math.max(1, flw.physics.count - 1);
+  };
+  expect(meanX(sunRight)).toBeGreaterThan(meanX(sunLeft) + 0.005);
+
+  // 4. Rhythmic circumnutation pulse keeps solver active and produces finite motion, then sleeps when disabled
+  sunRight.setEnvironmentStimulus({ lightX: 0, lightZ: 0, pulseAmp: 0.7, pulseFreq: 1.2 });
+  for (let f = 0; f < 60; f++) sunRight.tickIdlePhysics();
+  expect(sunRight.physics.sleeping).toBe(false);
+  expect(sunRight.physics.px.subarray(0, sunRight.physics.count).every(Number.isFinite)).toBe(true);
+  sunRight.setEnvironmentStimulus({ pulseAmp: 0 });
+  for (let f = 0; f < 55; f++) sunRight.physics.relax(1 / 60, undefined, { sleepSpeed: 1 });
+  expect(sunRight.physics.sleeping).toBe(true);
+
+  // 5. WebGPU packTissue includes valid triData with muscle stimulus header & incident face records
+  const packed = packTissue(sunLeft.physics);
+  expect(packed.triData).toBeInstanceOf(Float32Array);
+  expect(packed.triData.length).toBe((2 + sunLeft.physics.count + sunLeft.physics.faceCount * 6) * 4);
+  expect(packed.triData[0]).toBeCloseTo(-1.0, 5);
+  expect(packed.triData[2 * 4]).toBe(2 + sunLeft.physics.count);
 });

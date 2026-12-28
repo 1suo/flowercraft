@@ -729,7 +729,7 @@ export class Chemical {
       if (en > enMax) enMax = en;
       affinitySum += en;
       if (ELEM_METAL[z]) metalAtoms++;
-      const cap = Math.max(1, val + (z === 7 || z === 8 ? charge : 0));
+      const cap = Math.max(1, val);
       const open = Math.max(0, cap - bondOrderSum[i]);
       freeValence += open;
       if (open > 0) {
@@ -862,24 +862,12 @@ class Registry {
     this.transitionCache = new Map();
     this.coupleCache = new Map();
     this._nextRegId = 1;
-    this._h2 = null;
     this._finalizer = typeof FinalizationRegistry === 'function'
       ? new FinalizationRegistry(({ key, id, ref }) => {
         if (this.byStructuralKey.get(key) === ref) this.byStructuralKey.delete(key);
         if (this.byId.get(id) === ref) this.byId.delete(id);
       })
       : null;
-  }
-
-  _getH2() {
-    if (!this._h2 || !this.byStructuralKey.has(this._h2._structuralKey)) {
-      this._h2 = this.register(Chemical._fromPacked(
-        Uint16Array.from([packAtom(1, 0), packAtom(1, 0)]),
-        Uint32Array.from([packEdge(0, 1, 1)]),
-        { sorted: true },
-      ));
-    }
-    return this._h2;
   }
 
   _deref(entry) {
@@ -1025,10 +1013,8 @@ class Registry {
       let bestEIdx = -1;
       for (let i = 0; i < nFree; i++) {
         const u = freeSites[i];
-        if ((ap[u] & 0x1ff) === 1) continue;
         for (let j = i + 1; j < nFree; j++) {
           const v = freeSites[j];
-          if ((ap[v] & 0x1ff) === 1) continue;
           const lo = u < v ? u : v;
           const hi = u < v ? v : u;
           const hasEdge = chem.hasEdgeBetween(lo, hi);
@@ -1057,7 +1043,7 @@ class Registry {
       }
     }
 
-    // 1. Direct ring closure between two non-adjacent open-valence atoms (regioselective by catalyst bias)
+    // 1. Direct ring closure between two non-adjacent open-valence sites (regioselective by catalyst bias)
     if (n >= 3 && nFree >= 2) {
       let bestLo = -1;
       let bestHi = -1;
@@ -1065,10 +1051,8 @@ class Registry {
       let bestSpan = -1;
       for (let i = 0; i < nFree; i++) {
         const u = freeSites[i];
-        if ((ap[u] & 0x1ff) === 1) continue;
         for (let j = i + 1; j < nFree; j++) {
           const v = freeSites[j];
-          if ((ap[v] & 0x1ff) === 1) continue;
           const lo = u < v ? u : v;
           const hi = u < v ? v : u;
           if (chem.hasEdgeBetween(lo, hi)) continue;
@@ -1090,7 +1074,7 @@ class Registry {
       }
     }
 
-    // 2. Direct pi-bond order upgrade between two adjacent open-valence heavy atoms (pseudo-atom conjugation)
+    // 2. Direct pi-bond order upgrade between two adjacent open-valence sites
     if (nFree >= 2) {
       const freeMask = chem.freeMask;
       const useMask = n <= 31;
@@ -1106,7 +1090,6 @@ class Registry {
         const b = (p >>> 3) & 0xfff;
         const za = ap[a] & 0x1ff;
         const zb = ap[b] & 0x1ff;
-        if (za === 1 || zb === 1) continue;
         const bothOpen = useMask
           ? (((freeMask >>> a) & (freeMask >>> b) & 1) !== 0)
           : (openSet.has(a) && openSet.has(b));
@@ -1128,63 +1111,10 @@ class Registry {
         return { products: [this._addOrUpgradeEdgeProduct(chem, 0, 0, pickIdx)] };
       }
     }
-
-    // 3. Dehydrogenative conjugation: upgrade heavy-atom single bond -> double bond + release H2
-    if (n < 3) return null;
-    const hNeighborOf = new Int16Array(n).fill(-1);
-    for (let k = 0; k < ep.length; k++) {
-      const p = ep[k];
-      if ((p & 7) !== 1) continue;
-      const a = (p >>> 15) & 0xfff;
-      const b = (p >>> 3) & 0xfff;
-      const za = ap[a] & 0x1ff;
-      const zb = ap[b] & 0x1ff;
-      if (za === 1 && zb !== 1) hNeighborOf[b] = a;
-      else if (zb === 1 && za !== 1) hNeighborOf[a] = b;
-    }
-
-    for (let k = 0; k < ep.length; k++) {
-      const p = ep[k];
-      if ((p & 7) !== 1) continue;
-      const ea = (p >>> 15) & 0xfff;
-      const eb = (p >>> 3) & 0xfff;
-      if ((ap[ea] & 0x1ff) === 1 || (ap[eb] & 0x1ff) === 1) continue;
-      const hA = hNeighborOf[ea];
-      const hB = hNeighborOf[eb];
-      if (hA >= 0 && hB >= 0 && hA !== hB) {
-        const keptAtoms = new Uint16Array(n - 2);
-        if (_fragRemapScratch.length < n) _fragRemapScratch = new Int16Array(n * 2);
-        const remap = _fragRemapScratch;
-        let nextIdx = 0;
-        for (let i = 0; i < n; i++) {
-          if (i === hA || i === hB) {
-            remap[i] = -1;
-          } else {
-            remap[i] = nextIdx;
-            keptAtoms[nextIdx++] = ap[i];
-          }
-        }
-        const keptEdges = new Uint32Array(ep.length - 2);
-        let eOut = 0;
-        for (let j = 0; j < ep.length; j++) {
-          const op = ep[j];
-          const oa = (op >>> 15) & 0xfff;
-          const ob = (op >>> 3) & 0xfff;
-          const ra = remap[oa];
-          const rb = remap[ob];
-          if (ra < 0 || rb < 0) continue;
-          keptEdges[eOut++] = packEdge(ra, rb, j === k ? 2 : (op & 7));
-        }
-        const unsaturatedProduct = this.register(
-          Chemical._fromPacked(keptAtoms, eOut === keptEdges.length ? keptEdges : keptEdges.subarray(0, eOut), { sorted: true }),
-        );
-        return { products: [unsaturatedProduct, this._getH2()] };
-      }
-    }
     return null;
   }
 
-  _couplePacked(chemA, chemB, u, v, dropHA = -1, dropHB = -1) {
+  _couplePacked(chemA, chemB, u, v) {
     const apA = chemA.atomPacked;
     const apB = chemB.atomPacked;
     const epA = chemA.edgePacked;
@@ -1192,108 +1122,53 @@ class Registry {
     const nA = apA.length;
     const nB = apB.length;
 
-    if (dropHA < 0 && dropHB < 0) {
-      const mergedAtoms = new Uint16Array(nA + nB);
-      mergedAtoms.set(apA, 0);
-      mergedAtoms.set(apB, nA);
-      const mA = epA.length;
-      const mB = epB.length;
-      const mergedEdges = new Uint32Array(mA + mB + 1);
-      mergedEdges.set(epA, 0);
-      const newBridge = packEdge(u, v + nA, 1);
-      // Since u < nA <= aB + nA, newBridge sits strictly between epA (where a < nA, b < nA, or wait: b in epA < nA < v + nA!)
-      // Wait: if epA has an edge (u2, b2) with u2 > u, then packEdge(u2, b2) > packEdge(u, v + nA)!
-      // Insert newBridge into epA's sorted run, then append shifted epB (all with a >= nA)!
-      let ins = mA;
-      while (ins > 0 && mergedEdges[ins - 1] > newBridge) {
-        mergedEdges[ins] = mergedEdges[ins - 1];
-        ins--;
-      }
-      mergedEdges[ins] = newBridge;
-      const shiftBits = (nA << 15) + (nA << 3);
-      for (let k = 0; k < mB; k++) {
-        mergedEdges[mA + 1 + k] = (epB[k] + shiftBits) >>> 0;
-      }
-      return this.register(Chemical._fromPacked(mergedAtoms, mergedEdges, { sorted: true }));
+    const mergedAtoms = new Uint16Array(nA + nB);
+    mergedAtoms.set(apA, 0);
+    mergedAtoms.set(apB, nA);
+    const mA = epA.length;
+    const mB = epB.length;
+    const mergedEdges = new Uint32Array(mA + mB + 1);
+    mergedEdges.set(epA, 0);
+    const newBridge = packEdge(u, v + nA, 1);
+    let ins = mA;
+    while (ins > 0 && mergedEdges[ins - 1] > newBridge) {
+      mergedEdges[ins] = mergedEdges[ins - 1];
+      ins--;
     }
-
-    const totalLen = nA + nB - 2;
-    const mergedAtoms = new Uint16Array(totalLen);
-    const needRemap = Math.max(nA, nB);
-    if (_fragRemapScratch.length < needRemap * 2) _fragRemapScratch = new Int16Array(needRemap * 4);
-    const mapA = _fragRemapScratch;
-    const mapB = _fragRemapScratch.subarray(needRemap);
-    let idxOut = 0;
-    for (let i = 0; i < nA; i++) {
-      if (i === dropHA) mapA[i] = -1;
-      else { mapA[i] = idxOut; mergedAtoms[idxOut++] = apA[i]; }
+    mergedEdges[ins] = newBridge;
+    const shiftBits = (nA << 15) + (nA << 3);
+    for (let k = 0; k < mB; k++) {
+      mergedEdges[mA + 1 + k] = (epB[k] + shiftBits) >>> 0;
     }
-    for (let i = 0; i < nB; i++) {
-      if (i === dropHB) mapB[i] = -1;
-      else { mapB[i] = idxOut; mergedAtoms[idxOut++] = apB[i]; }
-    }
-    const linkA = mapA[u];
-    const linkB = mapB[v];
-    if (linkA < 0 || linkB < 0) return null;
-
-    const maxE = epA.length + epB.length + 1;
-    const tempEdges = new Uint32Array(maxE);
-    let eOut = 0;
-    for (let k = 0; k < epA.length; k++) {
-      const p = epA[k];
-      const ra = mapA[(p >>> 15) & 0xfff];
-      const rb = mapA[(p >>> 3) & 0xfff];
-      if (ra >= 0 && rb >= 0) tempEdges[eOut++] = packEdge(ra, rb, p & 7);
-    }
-    for (let k = 0; k < epB.length; k++) {
-      const p = epB[k];
-      const ra = mapB[(p >>> 15) & 0xfff];
-      const rb = mapB[(p >>> 3) & 0xfff];
-      if (ra >= 0 && rb >= 0) tempEdges[eOut++] = packEdge(ra, rb, p & 7);
-    }
-    tempEdges[eOut++] = packEdge(linkA < linkB ? linkA : linkB, linkA < linkB ? linkB : linkA, 1);
-    const finalEdges = eOut === tempEdges.length ? tempEdges : tempEdges.slice(0, eOut);
-    finalEdges.sort();
-    return this.register(Chemical._fromPacked(mergedAtoms, finalEdges, { sorted: true }));
+    return this.register(Chemical._fromPacked(mergedAtoms, mergedEdges, { sorted: true }));
   }
 
   /**
-   * Bimolecular Δb = +1 coupling or active-site-directed chelation:
+   * Bimolecular Δb = +1 coupling or affinity-directed site pairing:
    * Joins chemA and chemB within maxMoleculeAtoms via active-site (S1, S2) complementarity,
-   * free-valence addition, H2-elimination, or saturated terminal metathesis.
+   * electronegativity contrast, or saturated terminal metathesis.
    */
-  _tryChelateOrCondense(chemA, chemB, preferMetal, bias = 0, enzyme = null) {
+  _tryChelateOrCondense(chemA, chemB, preferContrast, bias = 0, enzyme = null) {
     // Exchange terminal groups when neither molecule has an open site.
-    if (preferMetal && !chemA.freeValence && !chemB.freeValence) {
+    if (preferContrast && !chemA.freeValence && !chemB.freeValence) {
       return this._tryConcertedExchange(chemA, chemB, bias, enzyme);
     }
     const totalAtoms = chemA.atomCount + chemB.atomCount;
     if (totalAtoms > config.chemistry.maxMoleculeAtoms) return null;
 
-    const apA = chemA.atomPacked;
-    const apB = chemB.atomPacked;
     const freeA = chemA.freeSites;
     const freeB = chemB.freeSites;
+    if (!freeA.length || !freeB.length) return null;
 
     // Active-site (S1, S2) joint site selection across open sites of chemA and chemB
-    if (enzyme && freeA.length && freeB.length) {
+    if (enzyme) {
       let bestU = -1;
       let bestV = -1;
       let bestScore = -Infinity;
-      let hasHeavyA = false;
-      for (let i = 0; i < freeA.length; i++) {
-        if ((apA[freeA[i]] & 0x1ff) !== 1) { hasHeavyA = true; break; }
-      }
-      let hasHeavyB = false;
-      for (let i = 0; i < freeB.length; i++) {
-        if ((apB[freeB[i]] & 0x1ff) !== 1) { hasHeavyB = true; break; }
-      }
       for (let ia = 0; ia < freeA.length; ia++) {
         const u = freeA[ia];
-        if (hasHeavyA && (apA[u] & 0x1ff) === 1) continue;
         for (let ib = 0; ib < freeB.length; ib++) {
           const v = freeB[ib];
-          if (hasHeavyB && (apB[v] & 0x1ff) === 1) continue;
           const score = this._pairAffinity(chemA, u, chemB, v, enzyme);
           if (score > bestScore) {
             bestScore = score;
@@ -1325,7 +1200,7 @@ class Registry {
     const pickSite = (chem, other) => {
       const ap = chem.atomPacked;
       const fs = chem.freeSites;
-      if (fs.length && (preferMetal || bias > 0) && chem._hasPseudoAtom) {
+      if (preferContrast || bias > 0) {
         const oAp = other.atomPacked;
         let sumEn = 0;
         for (let i = 0; i < oAp.length; i++) sumEn += ELEM_EN[oAp[i] & 0x1ff];
@@ -1346,60 +1221,15 @@ class Registry {
             bestSite = idx;
           }
         }
-        return { site: bestSite, dropH: -1 };
+        return bestSite;
       }
-      if (preferMetal) {
-        for (let k = 0; k < fs.length; k++) {
-          const idx = fs[k];
-          if (ELEM_METAL[ap[idx] & 0x1ff]) return { site: idx, dropH: -1 };
-        }
-        for (let k = 0; k < fs.length; k++) {
-          const idx = fs[k];
-          const z = ap[idx] & 0x1ff;
-          if (z === 7 || z === 8 || z === 16) return { site: idx, dropH: -1 };
-        }
-      }
-      for (let k = 0; k < fs.length; k++) {
-        const idx = fs[k];
-        if ((ap[idx] & 0x1ff) !== 1) return { site: idx, dropH: -1 };
-      }
-
-      // Find heavy atom bonded to a terminal H that can be condensed off
-      const ep = chem.edgePacked;
-      for (let k = 0; k < ep.length; k++) {
-        const p = ep[k];
-        if ((p & 7) !== 1) continue;
-        const a = (p >>> 15) & 0xfff;
-        const b = (p >>> 3) & 0xfff;
-        const za = ap[a] & 0x1ff;
-        const zb = ap[b] & 0x1ff;
-        if (za === 1 && zb !== 1) return { site: b, dropH: a };
-        if (zb === 1 && za !== 1) return { site: a, dropH: b };
-      }
-      if (fs.length > 0) return { site: fs[0], dropH: -1 };
-      return null;
+      return fs[0];
     };
 
-    const sA = pickSite(chemA, chemB);
-    const sB = pickSite(chemB, chemA);
-    if (!sA || !sB) return null;
-
-    // Only drop H atoms in pairs so eliminated H2 preserves exact stoichiometry
-    const eliminateH2 = sA.dropH >= 0 && sB.dropH >= 0;
-    if (!eliminateH2 && (sA.dropH >= 0 || sB.dropH >= 0)) return null;
-
-    const coupled = this._couplePacked(
-      chemA,
-      chemB,
-      sA.site,
-      sB.site,
-      eliminateH2 ? sA.dropH : -1,
-      eliminateH2 ? sB.dropH : -1,
-    );
-    if (!coupled) return null;
-    return {
-      products: eliminateH2 ? [coupled, this._getH2()] : [coupled],
-    };
+    const siteA = pickSite(chemA, chemB);
+    const siteB = pickSite(chemB, chemA);
+    const coupled = this._couplePacked(chemA, chemB, siteA, siteB);
+    return coupled ? { products: [coupled] } : null;
   }
 
   /**
@@ -1660,7 +1490,6 @@ class Registry {
         const order = p & 7;
         const za = ap[a] & 0x1ff;
         const zb = ap[b] & 0x1ff;
-        if (za === 1 || zb === 1) continue;
         const strength = (1 + Math.abs(ELEM_EN[za] - ELEM_EN[zb])) / (ELEM_RADIUS[za] + ELEM_RADIUS[zb]);
 
         if (order > 1) {

@@ -381,9 +381,10 @@ export class Hypergraph {
    * Executes a manifold-preserving vertex-local rewrite around `vertexId`.
    * Complete local genus-0 move basis:
    * - 'vertex-split': 1 -> 2 oriented cell cytokinesis across cyclic 1-ring (ΔV = +1)
+   * - 'ridge-split':  2 -> 4 shared-edge subdivision (ΔV = +1)
+   * - 'tip-extrude':  1 -> 3 face stellar subdivision (ΔV = +1)
    * - 'edge-flip':    2 -> 2 T1 neighbor intercalation / shear relaxation (ΔV = 0)
    * - 'collapse':     2 -> 1 link-safe apoptotic resorption into neighbor (ΔV = -1)
-   * Plus composite/subdivision modes ('tip-extrude', 'ridge-split', 'petal-fan').
    */
   applyRewrite(vertexId, family = 'tip-extrude', selectorBias = 0.5) {
     if (!this.vertexSet.has(vertexId)) return { applied: false, newVertices: [], parentPairs: [] };
@@ -401,11 +402,6 @@ export class Hypergraph {
     if (family === 'vertex-split') {
       const splitRes = this.applyVertexSplit(vertexId, bias);
       if (splitRes.applied) return splitRes;
-    }
-
-    if (family === 'petal-fan') {
-      const petalRes = this._applyPetalFan(vertexId, bias);
-      if (petalRes.applied) return petalRes;
     }
 
     if (family === 'ridge-split' || this.degree(vertexId) >= this.maxDegree - 1) {
@@ -769,33 +765,6 @@ export class Hypergraph {
       family: 'ridge-split',
       newVertices: [w],
       anchorEdges: [[a, b, c, d]],
-    };
-  }
-
-  _applyPetalFan(vertexId, selectorBias) {
-    if (vertexId === 0 || this.vertexCount + 1 > this.maxVertices) {
-      return { applied: false, newVertices: [], parentPairs: [] };
-    }
-
-    const first = this._applyTipExtrude(vertexId, selectorBias);
-    if (!first.applied) return first;
-
-    if (this.vertexCount + 1 <= this.maxVertices && this.degree(vertexId) < this.maxDegree - 1) {
-      const second = this._applyRidgeSplit(vertexId, 1 - selectorBias);
-      if (second.applied) {
-        return {
-          applied: true,
-          family: 'petal-fan',
-          newVertices: [...first.newVertices, ...second.newVertices],
-          anchorTriangles: first.anchorTriangles || [],
-          anchorEdges: second.anchorEdges || [],
-        };
-      }
-    }
-
-    return {
-      ...first,
-      family: 'petal-fan',
     };
   }
 

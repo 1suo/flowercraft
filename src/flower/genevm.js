@@ -6,7 +6,7 @@ import { clamp, clamp01 } from './determinism.js';
  *   0..3  (AA, AT, AC, AG): Sense environmental, chemical, chromophore & topological channels
  *   4..7  (TA, TT, TC, TG): Nonlinear Hill gate, phyllotaxis oscillator, lateral contrast, tropism steering
  *   8..11 (CA, CT, CC, CG): Catalyze condense, cyclize, chelate, cleave + epigenetic commit
- *  12..15 (GA, GT, GC, GG): Morphogenesis (tip-extrude, ridge-split, petal-fan) & reproductive bloom/seed
+ *  12..15 (GA, GT, GC, GG): Morphogenesis (vertex-split, ridge-split, tip-extrude, T1/collapse) & surface export
  */
 export const OPCODE_TABLE = Object.freeze([
   'AA', 'AT', 'AC', 'AG',

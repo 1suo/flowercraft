@@ -96,16 +96,16 @@ describe('Procedural Molecular-Graph Chemistry & GeneVM', () => {
     expect(drifted.molecules.length).toBeGreaterThanOrEqual(brewed.molecules.length);
   });
 
-  it('compiles hg01 genotypes, respects trait locks, recombines via homologous crossover, and executes GeneVM', () => {
-    const parentA = Genotype.createArchetype('star-lotus', 11);
-    const parentB = Genotype.createArchetype('hanging-vine', 22);
+  it('compiles hg01 genotypes, respects structural drift toggle, recombines via homologous crossover, and executes GeneVM', () => {
+    const parentA = new Genotype(null, 11);
+    const parentB = new Genotype(null, 22);
     const hex = parentA.toHexString();
     expect(isCanonicalGenotypeHex(hex)).toBe(true);
     expect(Genotype.fromHexString(hex).toHexString()).toBe(hex);
 
     const child = Genotype.crossover(parentA, parentB, new DeterministicRng(33)).mutate({
       stride: 'wild',
-      lockColor: true,
+      allowStructuralDrift: true,
       rng: new DeterministicRng(44),
     });
     expect(isCanonicalGenotypeHex(child.toHexString())).toBe(true);
@@ -149,10 +149,10 @@ it('balances the whole spring for self-coupling, cleavage and distinct reactants
   expect(inventory(spring)).toEqual(initial);
 });
 
-it('prevents copy number mutations from bypassing protected opcodes', () => {
-  const parent = Genotype.createArchetype('balanced', 17);
+it('preserves exact gene copy count when allowStructuralDrift is disabled', () => {
+  const parent = new Genotype(null, 17);
   for (let seed = 0; seed < 40; seed++) {
-    const child = parent.mutate({ stride: 'wild', lockShape: true, rng: new DeterministicRng(seed) });
+    const child = parent.mutate({ stride: 'wild', allowStructuralDrift: false, rng: new DeterministicRng(seed) });
     expect(child.genes).toHaveLength(parent.genes.length);
   }
 });
@@ -230,7 +230,7 @@ it('keeps repressed tissue quiet regardless of age or generation', () => {
 });
 
 it('decouples promoter/repressor/receptor profiles, supports catalyst-selective reactions, and upgrades pseudo-atom pi bonds', () => {
-  const genome = Genotype.createArchetype('star-lotus', 42);
+  const genome = new Genotype(null, 42);
   const contracts = genome.getCompiledContracts();
   // Promoters and repressors must not be locked to repressor[(c+3)&7] === 1 - promoter[c]
   let decoupled = 0;

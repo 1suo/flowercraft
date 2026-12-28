@@ -1,1788 +1,245 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import {
-  displaySmoothing,
-  growthEase,
-  growthProgress,
-  updateTissuePositions,
-} from '../components/diorama/tissueMotion.js';
-import { buildFounderLineages } from '../data/babylonSeeds.js';
-import {
-  buildPresetSelectionConfig,
-  cloneSelectionConfig,
-  evaluateMeshAestheticFitness,
-  linearRgbToOklab,
-  normalizeSelectionConfig,
-  randomizeSelectionConfig,
-} from '../flower/aestheticFitness.js';
-import { elementInfo } from '../flower/chemical.js';
-import {
-  BABYLON_AQUEDUCT_PRESETS,
-  mutateContextChemistry,
-  normalizeContext,
-  serializeCanonicalContext,
-  toCanonicalContextObject,
-} from '../flower/contextChemistry.js';
+import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../components/diorama/tissueMotion.js';
+import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
+import { BABYLON_AQUEDUCT_PRESETS, mutateContextChemistry, normalizeContext } from '../flower/contextChemistry.js';
 import { Flower } from '../flower/flower.js';
-import { Genotype } from '../flower/genotype.js';
 import { createIdleCompute } from '../flower/idleCompute.js';
+import { extractEmergentObservables } from '../flower/observables.js';
+import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
 
 const compute = createIdleCompute();
-const LAB_SPEEDS = [1, 4, 24];
-const CELL_CAPS = [3000, 8000, 24000];
-const COLOR_MODES = ['Pigments', 'Territories', 'Folding K', 'Gems & Veins', 'Hop Rings', 'Degree'];
-
-let speedIdx = 1; // 4x default when pressing Auto
-let capIdx = 1; // 8,000 cells default (lifted from 900; click to cycle up to 24k)
+const SPEEDS = [1, 4, 24];
+let speedIdx = 1;
 let autoGrow = false;
-let colorMode = 0;
 let showWire = false;
 let isDark = true;
-let activeChemTab = 'spring';
 
-let activeSelectionConfig = buildPresetSelectionConfig('balanced-climax-masterpiece');
-let configRevision = 1;
-const expandedGroupIds = new Set(['group_territories_and_blades', 'group_folding_venation_gems']);
-let breedWorkers = null;
-let breedingInFlight = false;
-let breedRound = 0;
+const catalog = buildFounderLineages(2026, BABYLON_AQUEDUCT_PRESETS[0]).map((item, i) => ({
+  id: item.seedKey,
+  name: item.name,
+  genotypeHex: item.genotypeHex,
+  context: BABYLON_AQUEDUCT_PRESETS[i % BABYLON_AQUEDUCT_PRESETS.length],
+}));
+let activeIdx = 0;
+let activeFlower = null;
 
-// Heterogeneous Multi-Worker Continuous Evolution State
-let evolutionRunning = false;
-let autoFocusBest = false;
-let evoTotalEvals = 0;
-let evoTotalUpgrades = 0;
-let evoBestScore = 0;
-let evoJobSeq = 1;
-const liveEvolvedByNiche = new Map(); // nicheKey -> catalog item
-const evolveWorkerHandles = new Map(); // workerId -> Worker
-let nextWorkerId = 1;
+const selectEl = document.getElementById('specimen-select');
+const statusEl = document.getElementById('stage-status');
+const vitalEl = document.getElementById('stage-vital');
+const obsGridEl = document.getElementById('obs-grid');
+const molStackEl = document.getElementById('mol-stack');
+const chemSummaryEl = document.getElementById('chem-summary');
+const titleEl = document.getElementById('info-title');
 
-// Common evolution settings shared across all workers
-const sharedEvoSettings = {
-  parentSource: 'elites', // 'elites' | 'current' | 'crossover' | 'immigrant'
-  stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
-  traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
-  climaxAge: 330, // 185 | 330 | 560
-  mutateChemistry: true,
-  chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
-};
-
-// Explicit Lab & Evolution Spring Mixture Choice:
-// 'specimen' = use each specimen/parent's own evolved context;
-// 'preset:0..3' = lock both Lab growth and Evolution to that Aqueduct preset;
-// 'custom' = lock both Lab growth and Evolution to `customSpringContext`.
-let labSpringMode = 'specimen';
-let customSpringContext = null;
-
-function resolveLabSpringContext(recordContext = null) {
-  if (labSpringMode.startsWith('preset:')) {
-    const idx = Number(labSpringMode.slice(7)) || 0;
-    return normalizeContext(BABYLON_AQUEDUCT_PRESETS[idx] || BABYLON_AQUEDUCT_PRESETS[0]);
-  }
-  if (labSpringMode === 'custom' && customSpringContext) {
-    return normalizeContext(customSpringContext);
-  }
-  return normalizeContext(recordContext || BABYLON_AQUEDUCT_PRESETS[0]);
+function refreshPicker() {
+  selectEl.innerHTML = catalog
+    .map((c, idx) => `<option value="${idx}" ${idx === activeIdx ? 'selected' : ''}>${c.name}</option>`)
+    .join('');
 }
 
-function makeWorkerSpec(overrides = {}) {
-  const id = nextWorkerId++;
-  return {
-    id,
-    enabled: true,
-    busy: false,
-    preset: 'active-ui', // 'active-ui' | presetId | 'randomized'
-    customConfig: null,
-    evals: 0,
-    upgrades: 0,
-    bestScore: 0,
-    lastMs: 0,
-    ...overrides,
-  };
+function loadActive(initialSteps = 20) {
+  const item = catalog[activeIdx];
+  activeFlower = new Flower({
+    name: item.name,
+    genotype: item.genotypeHex,
+    context: normalizeContext(item.context),
+    maxVertices: 8000,
+    ledgeRadius: 0.5,
+  });
+  if (initialSteps > 0) activeFlower.grow(initialSteps, { physicsStepsPerGrow: 6 });
+  lastSig = '';
+  renderTelemetry();
 }
 
-const workerConfigs = [
-  makeWorkerSpec({ preset: 'active-ui' }),
-  makeWorkerSpec({ preset: 'coiled-bonsai-gem' }),
-  makeWorkerSpec({ preset: 'orchid-venation-ribbon' }),
-  makeWorkerSpec({
-    preset: 'randomized',
-    customConfig: randomizeSelectionConfig(activeSelectionConfig, 20261222),
-  }),
-];
+function renderTelemetry() {
+  if (!activeFlower) return;
+  const obs = extractEmergentObservables(activeFlower);
+  statusEl.textContent = `Age ${activeFlower.age} · ${obs.spatial.cellCount} cells`;
+  vitalEl.textContent = `Energy ${Math.round(obs.metabolic.meanEnergy * 100)}% · Turgor ${Math.round(obs.metabolic.meanTurgor * 100)}%`;
+  titleEl.textContent = `${activeFlower.name} · ${obs.optics.spectralLabel}`;
 
-let catalog = []; // [{ group, label, record, isBaseline }]
-let activeIndex = 0;
-let flower = null;
-let matureAgeTarget = 560;
-let springKeys = new Set();
+  const cells = [
+    ['Height / Radius', `${obs.spatial.height} / ${obs.spatial.radius}`],
+    ['Cascade Drop', `${obs.spatial.cascadeDrop}`],
+    ['Wall Mass', `${Math.round(obs.metabolic.meanStructuralMass * 100)}%`],
+    ['Novel Molecules', `${obs.biochemistry.novelCount} synthesized`],
+    ['Surface Export', `${obs.biochemistry.surfaceExportFlux}`],
+    ['Luminescence', `${Math.round(obs.optics.maxLuminescence * 100)}%`],
+  ];
+  obsGridEl.innerHTML = cells
+    .map(([k, v]) => `<div class="obs-cell"><div style="color:var(--muted);font-size:11px;">${k}</div><div style="font-weight:700;margin-top:2px;">${v}</div></div>`)
+    .join('');
 
-let renderer = null;
-let scene = null;
-let camera = null;
-let controls = null;
-let plinth = null;
+  chemSummaryEl.textContent = `${activeFlower.context.title} · ${activeFlower.context.subtitle}`;
+  const novelRows = obs.biochemistry.novelSynthesizedMolecules.slice(0, 5).map((m) => {
+    const rgb = m.rgb.map((v) => Math.round(v * 255)).join(',');
+    return `<div class="mol-row"><span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:rgb(${rgb});margin-right:6px;"></i><strong>${m.name}</strong> (de novo)</span><span>× ${m.amount}</span></div>`;
+  });
+  const springRows = activeFlower.context.molecules.slice(0, 5).map(({ chemical, amount }) => {
+    const rgb = chemical.optics.rgb.map((v) => Math.round(v * 255)).join(',');
+    return `<div class="mol-row"><span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:rgb(${rgb});margin-right:6px;"></i>${chemical.name}</span><span>spring × ${amount}</span></div>`;
+  });
+  molStackEl.innerHTML = [...novelRows, ...springRows].join('');
+}
+
+const canvas = document.getElementById('studio-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
+camera.position.set(1.4, 1.05, 1.5);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.28, 0);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xfffaf0, 0xd8c3a3, 1.25));
+const sun = new THREE.DirectionalLight(0xfff2dc, 1.7);
+sun.position.set(3.5, 6, 4);
+scene.add(sun);
+
+const plinth = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.52, 0.58, 0.16, 32),
+  new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.8 }),
+);
+plinth.position.y = -0.07;
+scene.add(plinth);
+
 let flowerMesh = null;
 let wireMesh = null;
-let lastSignature = '';
-let unfolded = true;
-let easeFrames = 0;
-let lastTelemetryRev = '';
+let lastSig = '';
 
-function hopRgb(hop, maxHop) {
-  const t = maxHop > 0 ? hop / maxHop : 0;
-  const stops = [
-    [0.18, 0.54, 0.38],
-    [0.18, 0.45, 0.74],
-    [0.58, 0.38, 0.82],
-    [0.88, 0.44, 0.34],
-    [0.96, 0.76, 0.28],
-  ];
-  const s = t * (stops.length - 1);
-  const i = Math.min(stops.length - 2, Math.floor(s));
-  const f = s - i;
-  return [
-    stops[i][0] * (1 - f) + stops[i + 1][0] * f,
-    stops[i][1] * (1 - f) + stops[i + 1][1] * f,
-    stops[i][2] * (1 - f) + stops[i + 1][2] * f,
-  ];
-}
-
-function degreeRgb(deg) {
-  if (deg <= 3) return [0.95, 0.68, 0.16];
-  if (deg === 4) return [0.62, 0.84, 0.30];
-  if (deg >= 5 && deg <= 7) return [0.18, 0.72, 0.54];
-  return [0.92, 0.26, 0.32];
-}
-
-function rgbCss(rgb) {
-  const [r, g, b] = rgb || [0.4, 0.6, 0.45];
-  return `rgb(${Math.round(Math.min(1, r) * 255)}, ${Math.round(Math.min(1, g) * 255)}, ${Math.round(Math.min(1, b) * 255)})`;
-}
-
-// 2D Force-Directed Molecular Graph matching MoleculeGraphCard.vue
-function renderMoleculeSvg(chemical) {
-  const nodes = chemical.nodes || [];
-  const edges = chemical.edges || [];
-  const n = nodes.length;
-  if (!n) return '<svg viewBox="-26 -22 52 44" width="68" height="54"></svg>';
-
-  const pos = nodes.map((_, i) => {
-    if (n === 1) return { x: 0, y: 0 };
-    const a = (i / n) * Math.PI * 2;
-    const rad = Math.min(18, 7 + n * 1.15);
-    return { x: Math.cos(a) * rad, y: Math.sin(a) * rad };
-  });
-
-  for (let step = 0; step < 16; step++) {
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = pos[j].x - pos[i].x;
-        const dy = pos[j].y - pos[i].y;
-        const d = Math.hypot(dx, dy) || 0.1;
-        if (d < 11) {
-          const push = ((11 - d) / d) * 0.25;
-          pos[i].x -= dx * push;
-          pos[i].y -= dy * push;
-          pos[j].x += dx * push;
-          pos[j].y += dy * push;
-        }
-      }
-    }
-    for (const e of edges) {
-      const a = pos[e.a];
-      const b = pos[e.b];
-      if (!a || !b) continue;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy) || 0.1;
-      const pull = ((d - 10) / d) * 0.28;
-      a.x += dx * pull;
-      a.y += dy * pull;
-      b.x -= dx * pull;
-      b.y -= dy * pull;
-    }
-  }
-
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const p of pos) {
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
-  }
-  const cx = (minX + maxX) * 0.5;
-  const cy = (minY + maxY) * 0.5;
-  const scale = Math.min(1.2, 34 / Math.max(12, maxX - minX), 28 / Math.max(12, maxY - minY));
-
-  const atoms = nodes.map((node, idx) => {
-    const info = elementInfo(node.type);
-    return {
-      symbol: info.symbol,
-      x: ((pos[idx].x - cx) * scale).toFixed(2),
-      y: ((pos[idx].y - cy) * scale).toFixed(2),
-      ty: ((pos[idx].y - cy) * scale + 1.35).toFixed(2),
-      r: info.symbol === 'H' ? 2.6 : info.metal ? 4.4 : 3.7,
-      color: `hsl(${Math.round(info.en * 85)} 48% 58%)`,
-    };
-  });
-
-  const bondCol = isDark ? 'rgba(180, 195, 220, 0.6)' : 'rgba(118, 94, 64, 0.62)';
-  const bgCol = isDark ? '#171d28' : '#fbf8f2';
-
-  const bondsHtml = edges.map((e) => {
-    const a = atoms[e.a] || { x: 0, y: 0 };
-    const b = atoms[e.b] || { x: 0, y: 0 };
-    const order = e.order || (typeof e.type === 'number' ? e.type + 1 : 1);
-    return `
-      <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${bondCol}" stroke-width="${order >= 2 ? 2.3 : 1.35}" />
-      ${order >= 2 ? `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${bgCol}" stroke-width="0.75" />` : ''}
-    `;
-  }).join('');
-
-  const atomsHtml = atoms.map((a) => `
-    <circle cx="${a.x}" cy="${a.y}" r="${a.r}" fill="${a.color}" stroke="rgba(30,25,20,0.25)" stroke-width="0.45" />
-    <text x="${a.x}" y="${a.ty}" text-anchor="middle" font-size="4.1" font-weight="800" fill="#1f1810">${a.symbol}</text>
-  `).join('');
-
-  return `<svg viewBox="-26 -22 52 44" width="68" height="54">${bondsHtml}${atomsHtml}</svg>`;
-}
-
-// ---------------------------------------------------------------------------
-// Three.js Phyto-Lab Pedestal Scene (1:1 with PhytoLabScreen.vue)
-// ---------------------------------------------------------------------------
-function rebuildPedestal() {
-  if (!scene) return;
-  scene.background = new THREE.Color(isDark ? 0x131822 : 0xefe7d8);
-  if (plinth) {
-    scene.remove(plinth);
-  }
-  plinth = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: isDark ? 0x2a3140 : 0xe5d1b0,
-    roughness: 0.88,
-    metalness: 0.04,
-  });
-  const friezeMat = new THREE.MeshStandardMaterial({
-    color: isDark ? 0xd8ad63 : 0x264b82,
-    roughness: 0.5,
-    metalness: 0.14,
-  });
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: isDark ? 0x1d6f8a : 0x197e93,
-    roughness: 0.22,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.85,
-  });
-  const soilMat = new THREE.MeshStandardMaterial({
-    color: isDark ? 0x3b2d21 : 0x5c4734,
-    roughness: 0.92,
-  });
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.24, 32), stoneMat);
-  base.position.y = -0.14;
-  base.receiveShadow = true;
-  plinth.add(base);
-
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.97, 0.97, 0.06, 32), friezeMat);
-  band.position.y = -0.04;
-  plinth.add(band);
-
-  const waterRing = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.03, 32), waterMat);
-  waterRing.position.y = -0.005;
-  plinth.add(waterRing);
-
-  const soilCore = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 0.05, 24), soilMat);
-  soilCore.position.y = 0.005;
-  soilCore.receiveShadow = true;
-  plinth.add(soilCore);
-
-  plinth.scale.set(0.55, 1, 0.55);
-  scene.add(plinth);
-
-  if (wireMesh) {
-    wireMesh.material.color.setHex(isDark ? 0xfff3cc : 0x1e293b);
-  }
-  lastSignature = '';
-}
-
-const TERRITORY_PALETTE = [
-  [0.24, 0.62, 0.92],
-  [0.92, 0.44, 0.36],
-  [0.22, 0.80, 0.56],
-  [0.95, 0.75, 0.24],
-  [0.68, 0.42, 0.92],
-  [0.92, 0.38, 0.68],
-  [0.28, 0.82, 0.84],
-  [0.86, 0.58, 0.26],
-];
-
-function territoryRgb(geneIdx) {
-  if (!(geneIdx >= 0)) return [0.42, 0.46, 0.54];
-  return TERRITORY_PALETTE[geneIdx % TERRITORY_PALETTE.length];
-}
-
-function foldingRgb(kSmooth) {
-  // Positive kSmooth (>0): convex cupped dome (warm gold/coral)
-  // Near 0: silky flat/cylindrical lamina (emerald/slate)
-  // Negative kSmooth (<0): hyperbolic saddle waist / ruffled flare (lapis/violet)
-  const t = Math.max(-1, Math.min(1, kSmooth * 2.4));
-  if (t >= 0) {
-    return [
-      0.20 * (1 - t) + 0.96 * t,
-      0.66 * (1 - t) + 0.58 * t,
-      0.56 * (1 - t) + 0.24 * t,
-    ];
-  }
-  const s = -t;
-  return [
-    0.20 * (1 - s) + 0.46 * s,
-    0.66 * (1 - s) + 0.34 * s,
-    0.56 * (1 - s) + 0.94 * s,
-  ];
-}
-
-function formatCapLabel(cap) {
-  return cap >= 1000 ? `Cap ${+(cap / 1000).toFixed(cap % 1000 === 0 ? 0 : 1)}k` : `Cap ${cap}`;
-}
-
-function writeDiagnosticColors(flw, targetCol) {
-  const hg = flw.hypergraph;
-  const phys = flw.physics;
-  const { faceIndices, indexToId } = phys;
-  const cornerCount = phys.faceCount * 3;
-  const hopArr = hg.computeRootDistanceArray();
-  const edgeTable = hg.getUndirectedEdgeTable();
-  const { degrees, adjOffsets, adjTargets } = edgeTable;
-  let maxHop = 1;
-  for (const v of hg.vertexSet) {
-    if (hopArr[v] > maxHop) maxHop = hopArr[v];
-  }
-
-  let kSmooth2 = null;
-  let gemVeinRole = null; // 0 = host sheet, 1 = vascular vein rib, 2 = focal gem ocellus
-  if (colorMode === 2) {
-    const maxId = hg.maxVertexId + 2;
-    const k1 = new Float32Array(maxId);
-    kSmooth2 = new Float32Array(maxId);
-    for (const v of hg.vertexSet) {
-      if (v === 0) continue;
-      let sum = 6 - (degrees[v] || 6);
-      let cnt = 1;
-      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
-        const u = adjTargets[m];
-        if (u !== 0) {
-          sum += 6 - (degrees[u] || 6);
-          cnt++;
-        }
-      }
-      k1[v] = sum / cnt;
-    }
-    for (const v of hg.vertexSet) {
-      if (v === 0) continue;
-      let sum = k1[v];
-      let cnt = 1;
-      for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
-        const u = adjTargets[m];
-        if (u !== 0) {
-          sum += k1[u];
-          cnt++;
-        }
-      }
-      kSmooth2[v] = sum / cnt;
-    }
-  } else if (colorMode === 3) {
-    const maxId = hg.maxVertexId + 2;
-    gemVeinRole = new Uint8Array(maxId);
-    const vasc = new Float32Array(maxId);
-    const labs = new Array(maxId);
-    const geneSum = new Map();
-    for (const [v, cell] of flw.cells.entries()) {
-      const app = cell.getAppearance();
-      const lab = linearRgbToOklab(app.r, app.g, app.b);
-      labs[v] = lab;
-      vasc[v] = cell.lignification * 0.42 + Math.abs(cell.polarPump) * 0.36 + cell.structuralMass * 0.22;
-      const g = cell.lastGeneIndex;
-      if (g >= 0) {
-        const cur = geneSum.get(g) || [0, 0, 0, 0];
-        cur[0] += lab[0]; cur[1] += lab[1]; cur[2] += lab[2]; cur[3]++;
-        geneSum.set(g, cur);
-      }
-    }
-    for (const v of hg.vertexSet) {
-      const h = hopArr[v];
-      const lv = labs[v];
-      if (v === 0 || !lv) continue;
-      if (h >= 2 && h < maxHop) {
-        let transSum = 0, transN = 0, bestB = Infinity, bestA = Infinity;
-        for (let m = adjOffsets[v]; m < adjOffsets[v + 1]; m++) {
-          const u = adjTargets[m];
-          const lu = labs[u];
-          if (u === 0 || !lu) continue;
-          const d = Math.abs(vasc[v] - vasc[u]) + 0.65 * Math.hypot(lv[0] - lu[0], lv[1] - lu[1], lv[2] - lu[2]);
-          const dh = hopArr[u] - h;
-          if (dh === 0) { transSum += d; transN++; }
-          else if (dh === -1 && d < bestB) bestB = d;
-          else if (dh === 1 && d < bestA) bestA = d;
-        }
-        if (transN > 0 && bestB < Infinity && bestA < Infinity) {
-          const tm = transSum / transN;
-          const lm = 0.5 * (bestB + bestA);
-          if (tm >= 0.026 && tm / (lm + 0.012) >= 1.42) gemVeinRole[v] = 1;
-        }
-      }
-      const cell = flw.cells.get(v);
-      const gs = cell && geneSum.get(cell.lastGeneIndex);
-      const host = gs ? [gs[0] / gs[3], gs[1] / gs[3], gs[2] / gs[3]] : [0.5, 0, 0];
-      const dHost = Math.hypot(lv[0] - host[0], lv[1] - host[1], lv[2] - host[2]);
-      if (dHost >= 0.145 && lv[3] >= 0.065) gemVeinRole[v] = 2;
-    }
-  }
-
-  for (let k = 0; k < cornerCount; k++) {
-    const vId = indexToId[faceIndices[k]];
-    const dst = k * 3;
-    let r, g, b;
-    if (colorMode === 1) {
-      const cell = flw.cells.get(vId);
-      [r, g, b] = territoryRgb(cell ? cell.lastGeneIndex : -1);
-    } else if (colorMode === 2) {
-      [r, g, b] = foldingRgb(kSmooth2 ? kSmooth2[vId] : 0);
-    } else if (colorMode === 3) {
-      const role = gemVeinRole ? gemVeinRole[vId] : 0;
-      [r, g, b] = role === 2
-        ? [0.98, 0.24, 0.34] // Ruby gem ocellus
-        : role === 1
-          ? [0.20, 0.88, 0.78] // Vascular venation rib
-          : [0.22, 0.27, 0.38]; // Host lamina sheet
-    } else if (colorMode === 4) {
-      [r, g, b] = hopRgb(hopArr[vId] >= 0 ? hopArr[vId] : 0, maxHop);
-    } else {
-      [r, g, b] = degreeRgb(degrees[vId] || 5);
-    }
-    targetCol[dst] = r;
-    targetCol[dst + 1] = g;
-    targetCol[dst + 2] = b;
-  }
-}
-
-function syncSpecimen(now, dt = 0) {
-  if (!scene || !flower) return;
-  const speed = LAB_SPEEDS[speedIdx];
-  const activeRate = autoGrow ? speed : 1;
-  const lerp = growthProgress(flower, now, (2200 / speed) * 0.95);
-  const sig = `${flower.id}:${flower.age}:${flower.hypergraph.topologyRevision}:${flower._stateMutationRev}:${colorMode}`;
-  const moved = flower.physics.relax(dt, compute, { rate: activeRate });
-
-  if (sig === lastSignature && flowerMesh) {
-    if (moved || !unfolded) easeFrames = 30;
-    if (easeFrames > 0) {
-      easeFrames--;
-      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
-    }
-    unfolded = lerp >= 1;
-    updateStagePills();
-    return;
-  }
-
-  lastSignature = sig;
-  unfolded = lerp >= 1;
-
-  const existingGeo = flowerMesh?.geometry;
-  const existingPos = existingGeo?.getAttribute('position');
-  const existingCol = existingGeo?.getAttribute('color');
-  const cornerCount = flower.hypergraph.faceCount * 3;
-  const expectedLen = cornerCount * 3;
-  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length >= expectedLen);
-
-  let targetPos = canReuse ? existingPos.array : null;
-  let targetCol = canReuse ? existingCol.array : null;
-  if (!canReuse) {
-    let cap = Math.max(576, existingPos ? existingPos.array.length : 576);
-    while (cap < expectedLen) cap *= 2;
-    targetPos = new Float32Array(cap);
-    targetCol = new Float32Array(cap);
-  }
-
-  flower.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
-  if (colorMode !== 0) writeDiagnosticColors(flower, targetCol);
-  flower.physics.displayProgress = growthEase(lerp);
-
-  if (!flowerMesh) {
-    const geo = new THREE.BufferGeometry();
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.56,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
-    });
-    flowerMesh = new THREE.Mesh(geo, mat);
-    flowerMesh.castShadow = true;
-    flowerMesh.receiveShadow = true;
-    flowerMesh.frustumCulled = false;
-    scene.add(flowerMesh);
-
-    wireMesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({
-        wireframe: true,
-        transparent: true,
-        opacity: 0.45,
-        color: isDark ? 0xfff3cc : 0x1e293b,
-      }),
-    );
-    wireMesh.frustumCulled = false;
-    wireMesh.visible = showWire;
-    scene.add(wireMesh);
-  }
-
-  const geo = flowerMesh.geometry;
-  const posAttr = geo.getAttribute('position');
-  if (!canReuse) {
-    const nextGeo = new THREE.BufferGeometry();
-    nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
-    nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
-    nextGeo.setDrawRange(0, cornerCount);
-    nextGeo.computeBoundingSphere();
-    flowerMesh.geometry = nextGeo;
-    if (wireMesh) wireMesh.geometry = nextGeo;
-    geo.dispose();
-  } else {
-    geo.setDrawRange(0, cornerCount);
-    const colAttr = geo.getAttribute('color');
-    if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
-      posAttr.clearUpdateRanges();
-      posAttr.addUpdateRange(0, expectedLen);
-      colAttr.clearUpdateRanges();
-      colAttr.addUpdateRange(0, expectedLen);
-    }
-    posAttr.needsUpdate = true;
-    colAttr.needsUpdate = true;
-  }
-
-  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
-  easeFrames = 30;
-  updateStagePills();
-  refreshSidebarTelemetry();
-}
-
-function updateStagePills() {
-  if (!flower) return;
-  const state = flower.physics.sleeping ? 'settled' : 'relaxing';
-  document.getElementById('stage-status').textContent =
-    `Age ${flower.age} · ${flower.cells.size} cells · ${flower.hypergraph.faceCount} faces · ${state}`;
-
-  let sumE = 0, sumT = 0;
-  for (const c of flower.cells.values()) {
-    sumE += c.energy;
-    sumT += c.turgor;
-  }
-  const n = Math.max(1, flower.cells.size);
-  document.getElementById('stage-vital').textContent =
-    `Energy ${Math.round((sumE / n) * 100)}% · Turgor ${Math.round((sumT / n) * 100)}% · Genes ${flower.expressedGenes.size}/${flower.genotype.genes.length}`;
-}
-
-function findConfigNodeById(node, targetId) {
-  if (!node) return null;
-  if (node.id === targetId || node.criterion === targetId) return node;
-  if (Array.isArray(node.children)) {
-    for (const ch of node.children) {
-      const hit = findConfigNodeById(ch, targetId);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
-function syncJsonEditorText() {
-  const ta = document.getElementById('json-config-text');
-  if (ta && document.activeElement !== ta) {
-    ta.value = JSON.stringify(activeSelectionConfig, null, 2);
-  }
-}
-
-function renderCriteriaNodeHtml(evalNode) {
-  if (!evalNode) return '';
-  const nodeId = evalNode.id;
-  const pct = Math.round(Math.max(0, Math.min(1, evalNode.score || 0)) * 100);
-  const isGate = evalNode.role === 'gate';
-  const checkedAttr = evalNode.enabled !== false ? 'checked' : '';
-  const offClass = evalNode.enabled === false ? 'off' : '';
-  const weightVal = Number(evalNode.weight ?? 1).toFixed(2);
-  const controlCell = isGate
-    ? `<span class="gate-tag" title="Multiplicative gate (power ${Number(evalNode.gatePower ?? 1).toFixed(2)})">GATE</span>`
-    : `<input class="crit-weight" type="range" min="0.05" max="1" step="0.05" value="${weightVal}" data-weight-id="${nodeId}" title="Weight: ${weightVal}" />`;
-
-  if (evalNode.isGroup && Array.isArray(evalNode.children)) {
-    const openAttr = expandedGroupIds.has(nodeId) ? 'open' : '';
-    const childrenHtml = evalNode.children.map((ch) => renderCriteriaNodeHtml(ch)).join('');
-    return `
-      <details class="crit-group" data-group-id="${nodeId}" ${openAttr}>
-        <summary title="${evalNode.description || evalNode.mode || ''}">
-          <input type="checkbox" ${checkedAttr} data-enable-id="${nodeId}" />
-          <span class="crit-name ${offClass}"><span class="caret">▶</span>${evalNode.label}</span>
-          <div class="bar-track"><div class="bar-fill ${isGate ? 'gate' : ''}" style="width:${pct}%"></div></div>
-          ${controlCell}
-          <span class="metric-num">${Number(evalNode.score || 0).toFixed(2)}</span>
-        </summary>
-        <div class="crit-children">${childrenHtml}</div>
-      </details>
-    `;
-  }
-
-  return `
-    <div class="crit-leaf" title="${evalNode.description || evalNode.criterion || ''}">
-      <input type="checkbox" ${checkedAttr} data-enable-id="${nodeId}" />
-      <span class="crit-name ${offClass}">${evalNode.label}</span>
-      <div class="bar-track"><div class="bar-fill ${isGate ? 'gate' : ''}" style="width:${pct}%"></div></div>
-      ${controlCell}
-      <span class="metric-num">${Number(evalNode.score || 0).toFixed(2)}</span>
-    </div>
-  `;
-}
-
-function bindCriteriaTreeEvents(container) {
-  container.querySelectorAll('details.crit-group').forEach((det) => {
-    det.addEventListener('toggle', () => {
-      const gid = det.getAttribute('data-group-id');
-      if (!gid) return;
-      if (det.open) expandedGroupIds.add(gid);
-      else expandedGroupIds.delete(gid);
-    });
-  });
-
-  container.querySelectorAll('input[data-enable-id]').forEach((chk) => {
-    chk.addEventListener('click', (e) => e.stopPropagation());
-    chk.addEventListener('change', (e) => {
-      const id = e.currentTarget.getAttribute('data-enable-id');
-      const target = findConfigNodeById(activeSelectionConfig.criteriaTree, id);
-      if (target) {
-        target.enabled = e.currentTarget.checked;
-        configRevision++;
-        syncJsonEditorText();
-        refreshSidebarTelemetry(true);
-      }
-    });
-  });
-
-  container.querySelectorAll('input[data-weight-id]').forEach((rngEl) => {
-    rngEl.addEventListener('click', (e) => e.stopPropagation());
-    rngEl.addEventListener('change', (e) => {
-      const id = e.currentTarget.getAttribute('data-weight-id');
-      const target = findConfigNodeById(activeSelectionConfig.criteriaTree, id);
-      if (target) {
-        target.weight = Number(e.currentTarget.value);
-        configRevision++;
-        syncJsonEditorText();
-        refreshSidebarTelemetry(true);
-      }
-    });
-  });
-}
-
-function refreshSidebarTelemetry(force = false) {
-  const item = catalog[activeIndex];
-  if (!item || !flower) return;
-  const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}:${configRevision}`;
-  if (!force && rev === lastTelemetryRev) return;
-  lastTelemetryRev = rev;
-
-  const rec = item.record;
-  const liveEval = evaluateMeshAestheticFitness(flower, {
-    targetMinVertices: flower.age >= 450 ? 950 : 480,
-    idealVertices: flower.age >= 450 ? 1550 : 980,
-    maxCleanVertices: Math.max(12000, CELL_CAPS[capIdx]),
-    initialContextKeys: springKeys,
-    selectionConfig: activeSelectionConfig,
-    ontogenyTrace: rec.ontogenyTrace || null,
-  });
-  const diag = liveEval.diagnostics;
-
-  document.getElementById('info-title').textContent = item.title;
-  document.getElementById('info-niche').textContent = liveEval.niche?.label || item.subtitle;
-
-  const badge = document.getElementById('info-score');
-  const shownScore = flower.age >= 120 ? liveEval.aestheticScore : rec.score;
-  badge.textContent = `F = ${Number(shownScore).toFixed(3)}`;
-  badge.classList.toggle('warn', item.isBaseline || shownScore < 0.25);
-
-  const treeContainer = document.getElementById('criteria-list');
-  const topChildren = liveEval.criteriaTree?.children || [];
-  treeContainer.innerHTML = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
-  bindCriteriaTreeEvents(treeContainer);
-  syncJsonEditorText();
-
-  const gemTag = diag.gemClusterCount ? ` · ${diag.gemClusterCount} gems` : '';
-  const chambTag = diag.chamberCount ? `${diag.chamberCount} chamb · ` : '';
-  document.getElementById('hop-summary').textContent =
-    `H=${diag.maxHop} · ${chambTag}${diag.lobeCount} org · ${diag.effectiveTerritories ?? 1} terr${gemTag} · κ=${diag.ballPackingDensity}`;
-
-  const levels = diag.levelCounts || [1];
-  const maxL = Math.max(1, ...levels);
-  document.getElementById('hop-strip').innerHTML = levels.map((cnt, h) => {
-    const [r, g, b] = hopRgb(h, Math.max(1, levels.length - 1));
-    const col = `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
-    return `<div class="hop-bar" title="Hop ${h}: ${cnt} cells" style="height:${Math.max(8, Math.round((cnt / maxL) * 100))}%; background:${col}"></div>`;
-  }).join('');
-
-  renderChemistryPanel();
-}
-
-function renderChemistryPanel() {
-  if (!flower) return;
-  const ctx = flower.context;
-  const springMols = ctx.molecules || [];
-
-  const cellTotals = new Map();
-  const nCells = Math.max(1, flower.cells.size);
-  for (const cell of flower.cells.values()) {
-    for (const [sk, entry] of cell.chemicals.entries()) {
-      const prev = cellTotals.get(sk);
-      if (prev) prev.amount += entry.amount;
-      else {
-        cellTotals.set(sk, {
-          chemical: entry.chemical,
-          amount: entry.amount,
-          synth: !springKeys.has(sk),
-        });
-      }
-    }
-  }
-  const inCellList = [...cellTotals.values()].sort((a, b) => (b.synth - a.synth) || (b.amount - a.amount));
-  const synthCount = inCellList.filter((m) => m.synth).length;
-
-  const sumEl = document.getElementById('chem-summary');
-  const stackEl = document.getElementById('mol-stack');
-
-  if (activeChemTab === 'spring') {
-    const modeTag = labSpringMode === 'specimen' ? 'Specimen spring' : 'Locked override';
-    sumEl.textContent = `${ctx.title} (${modeTag}) · Flow ${Number(ctx.infusionRate || 0.28).toFixed(2)} · ${springMols.length} clusters`;
-    stackEl.innerHTML = springMols.map((m) => {
-      const c = m.chemical;
-      return `
-        <div class="mol-row">
-          <div class="mol-svg">${renderMoleculeSvg(c)}</div>
-          <div class="mol-meta">
-            <div class="mol-line1">
-              <span>${c.name}</span>
-              <span>${Number(m.amount).toFixed(2)} M</span>
-            </div>
-            <div class="mol-line2">
-              <span>${c.formula}</span>
-              <span>${c.freeValence} open sites</span>
-            </div>
-            <div class="pigment-row">
-              <span>Pigment</span>
-              <div class="pigment-track">
-                <div class="pigment-fill" style="width:${Math.max(22, Math.round(c.optics.chromophore * 100))}%; background:${rgbCss(c.optics.rgb)}"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  } else {
-    sumEl.textContent = `${synthCount} synthesized products + ${inCellList.length - synthCount} absorbed substrates across ${nCells} cells`;
-    stackEl.innerHTML = inCellList.slice(0, 14).map((m) => {
-      const c = m.chemical;
-      return `
-        <div class="mol-row">
-          <div class="mol-svg">${renderMoleculeSvg(c)}</div>
-          <div class="mol-meta">
-            <div class="mol-line1">
-              <span>${c.name}</span>
-              <span style="color:${m.synth ? 'var(--green)' : 'var(--muted)'}">${(m.amount / nCells).toFixed(2)} M · ${m.synth ? 'SYNTH' : 'SPRING'}</span>
-            </div>
-            <div class="mol-line2">
-              <span>${c.formula}</span>
-              <span>mob ${c.traits.mobility.toFixed(2)} · rig ${c.traits.rigidity.toFixed(2)}</span>
-            </div>
-            <div class="pigment-row">
-              <span>Pigment</span>
-              <div class="pigment-track">
-                <div class="pigment-fill" style="width:${Math.max(22, Math.round(c.optics.chromophore * 100))}%; background:${rgbCss(c.optics.rgb)}"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-}
-
-function loadSpecimenAt(index, { startFromSeed = false } = {}) {
-  if (!catalog.length) return;
-  activeIndex = ((index % catalog.length) + catalog.length) % catalog.length;
-  document.getElementById('specimen-select').value = String(activeIndex);
-
-  const item = catalog[activeIndex];
-  const rec = item.record;
-  const normCtx = resolveLabSpringContext(rec.context);
-  springKeys = new Set(normCtx.molecules.map((m) => m.chemical.getStructuralKey()));
-
-  flower = new Flower({
-    genotype: Genotype.fromHexString(rec.genotypeHex),
-    context: normCtx,
-    maxVertices: CELL_CAPS[capIdx],
-    maxCascadeDrop: 0.28,
-  });
-  if (flowerMesh) {
-    flowerMesh.userData.tissueDisplay = null;
-  }
-
-  if (!startFromSeed) {
-    flower.grow(matureAgeTarget, {
-      terraceLight: 0.9,
-      terraceMoisture: 0.9,
-      physicsStepsPerGrow: matureAgeTarget > 240 ? 3 : 4,
-    });
-    flower.physics.step(14);
-    flower.lastGrowAt = 0;
-    flower.physics.wake();
-    autoGrow = false;
-  } else {
-    autoGrow = true;
-  }
-  syncAutoBtn();
-  lastSignature = '';
-  lastTelemetryRev = '';
-  syncSpecimen(performance.now(), 0);
-}
-
-function syncAutoBtn() {
-  const btn = document.getElementById('btn-auto');
-  btn.textContent = autoGrow ? 'Pause' : 'Auto';
-  btn.classList.toggle('active', autoGrow);
-}
-
-// ---------------------------------------------------------------------------
-// Mount Single Studio Canvas + OrbitControls + Main Loop
-// ---------------------------------------------------------------------------
-function mountThreeStage() {
-  const wrap = document.getElementById('canvas-wrap');
-  const canvas = document.getElementById('studio-canvas');
-
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(36, 1, 0.1, 48);
-  camera.position.set(2.35, 1.66, 2.45);
-
-  controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.48, 0);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.minDistance = 0.8;
-  controls.maxDistance = 22;
-  controls.maxPolarAngle = Math.PI * 0.495;
-  controls.update();
-
-  scene.add(new THREE.HemisphereLight(0xfffaf0, 0xd8c3a3, 1.25));
-  const sun = new THREE.DirectionalLight(0xfff2dc, 1.75);
-  sun.position.set(3.5, 6, 4);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(512, 512);
-  scene.add(sun);
-
-  const rim = new THREE.DirectionalLight(0xd9eff8, 0.5);
-  rim.position.set(-3, 3, -3);
-  scene.add(rim);
-
-  rebuildPedestal();
-
-  const resize = () => {
-    const w = Math.max(64, wrap.clientWidth);
-    const h = Math.max(64, wrap.clientHeight);
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-  };
-  resize();
-  new ResizeObserver(resize).observe(wrap);
-
-  let prev = performance.now();
-  let growAccum = 0;
-  let currentFlw = null;
-
-  const loop = (now) => {
-    requestAnimationFrame(loop);
-    const dt = Math.min(0.08, (now - prev) / 1000);
-    prev = now;
-
-    if (currentFlw !== flower) {
-      currentFlw = flower;
-      growAccum = 0;
-    }
-
-    if (autoGrow && flower && flower.cells.size < flower.hypergraph.maxVertices) {
-      const interval = 2.2 / LAB_SPEEDS[speedIdx];
-      growAccum += dt;
-      if (growAccum >= interval) {
-        growAccum = Math.min(growAccum - interval, interval);
-        flower.grow(1, {
-          terraceLight: 0.9,
-          terraceMoisture: 0.9,
-          physicsStepsPerGrow: flower.cells.size > 1400 ? 4 : 5,
-        });
-      }
-    } else {
-      growAccum = 0;
-    }
-
-    controls.update();
-    syncSpecimen(now, dt);
-    renderer.render(scene, camera);
-  };
-  requestAnimationFrame(loop);
-}
-
-// UI Bindings
-document.getElementById('specimen-select').addEventListener('change', (e) => {
-  loadSpecimenAt(Number(e.target.value), { startFromSeed: false });
-});
-document.getElementById('btn-prev-spec').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex - 1, { startFromSeed: false });
-});
-document.getElementById('btn-next-spec').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex + 1, { startFromSeed: false });
-});
-
-document.getElementById('btn-grow-once').addEventListener('click', () => {
-  if (!flower) return;
-  autoGrow = false;
-  syncAutoBtn();
-  flower.grow(1, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
-  syncSpecimen(performance.now(), 0);
-});
-
-document.getElementById('btn-auto').addEventListener('click', () => {
-  autoGrow = !autoGrow;
-  syncAutoBtn();
-});
-
-document.getElementById('btn-speed').addEventListener('click', (e) => {
-  speedIdx = (speedIdx + 1) % LAB_SPEEDS.length;
-  e.currentTarget.textContent = `${LAB_SPEEDS[speedIdx]}×`;
-});
-
-document.getElementById('btn-restart').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex, { startFromSeed: true });
-});
-
-document.getElementById('btn-mature').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex, { startFromSeed: false });
-});
-
-document.getElementById('btn-cap').addEventListener('click', (e) => {
-  capIdx = (capIdx + 1) % CELL_CAPS.length;
-  const nextCap = CELL_CAPS[capIdx];
-  e.currentTarget.textContent = formatCapLabel(nextCap);
-  if (flower) {
-    flower.hypergraph.maxVertices = nextCap;
-    lastTelemetryRev = '';
-    updateStagePills();
-    refreshSidebarTelemetry(true);
-  }
-});
-
-document.getElementById('btn-color').addEventListener('click', (e) => {
-  colorMode = (colorMode + 1) % COLOR_MODES.length;
-  e.currentTarget.textContent = COLOR_MODES[colorMode];
-  lastSignature = '';
-});
-
-document.getElementById('btn-wire').addEventListener('click', (e) => {
-  showWire = !showWire;
-  e.currentTarget.classList.toggle('active', showWire);
-  if (wireMesh) wireMesh.visible = showWire;
-});
-
-document.getElementById('btn-theme').addEventListener('click', (e) => {
-  isDark = !isDark;
+function updateTheme() {
   document.body.classList.toggle('dark', isDark);
-  e.currentTarget.textContent = isDark ? 'Light' : 'Dark';
-  rebuildPedestal();
-  refreshSidebarTelemetry(true);
-});
-
-document.getElementById('tab-spring').addEventListener('click', (e) => {
-  activeChemTab = 'spring';
-  e.currentTarget.classList.add('active');
-  document.getElementById('tab-cells').classList.remove('active');
-  refreshSidebarTelemetry(true);
-});
-document.getElementById('tab-cells').addEventListener('click', (e) => {
-  activeChemTab = 'cells';
-  e.currentTarget.classList.add('active');
-  document.getElementById('tab-spring').classList.remove('active');
-  refreshSidebarTelemetry(true);
-});
-
-function rebuildSpecimenSelect() {
-  const sel = document.getElementById('specimen-select');
-  sel.innerHTML = '';
-  const groups = new Map();
-  catalog.forEach((item, idx) => {
-    if (!groups.has(item.group)) {
-      const og = document.createElement('optgroup');
-      og.label = item.group;
-      groups.set(item.group, og);
-      sel.appendChild(og);
-    }
-    const opt = document.createElement('option');
-    opt.value = String(idx);
-    opt.textContent = item.optionLabel;
-    groups.get(item.group).appendChild(opt);
-  });
+  scene.background = new THREE.Color(isDark ? 0x161920 : 0xf4ede0);
+  plinth.material.color.setHex(isDark ? 0x2a2f3a : 0xe9dec9);
 }
 
-function ensureBreedWorkerPool() {
-  if (breedWorkers) return breedWorkers;
-  const count = Math.max(2, Math.min(4, navigator.hardwareConcurrency || 4));
-  breedWorkers = Array.from(
-    { length: count },
-    () => new Worker(new URL('./beautyBreedWorker.js', import.meta.url), { type: 'module' }),
-  );
-  return breedWorkers;
+function resize() {
+  const wrap = canvas.parentElement;
+  const w = Math.max(64, wrap.clientWidth);
+  const h = Math.max(64, wrap.clientHeight);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
 }
+new ResizeObserver(resize).observe(canvas.parentElement);
 
-async function breedVariantsFromCurrent() {
-  if (breedingInFlight || !catalog[activeIndex]) return;
-  const parentItem = catalog[activeIndex];
-  const parentRec = parentItem.record;
-  if (!parentRec?.genotypeHex) return;
-
-  breedingInFlight = true;
-  breedRound++;
-  const btn = document.getElementById('btn-breed');
-  btn.classList.add('active');
-  btn.textContent = 'Breeding 0/8…';
-
-  const pool = ensureBreedWorkerPool();
-  const nonBaselinePeers = catalog.filter((c, i) => !c.isBaseline && i !== activeIndex && c.record?.genotypeHex);
-  const cfgSnapshot = cloneSelectionConfig(activeSelectionConfig);
-  const contextObj = toCanonicalContextObject(resolveLabSpringContext(parentRec.context));
-  const seedBase = Date.now() ^ (breedRound * 0x9e3779b1);
-
-  let completed = 0;
-  const jobs = Array.from({ length: 8 }, (_, variantIndex) => {
-    const peer = nonBaselinePeers.length
-      ? nonBaselinePeers[(variantIndex * 3 + breedRound) % nonBaselinePeers.length].record.genotypeHex
-      : null;
-    return {
-      jobId: `${breedRound}:${variantIndex}`,
-      parentHex: parentRec.genotypeHex,
-      mateHex: peer,
-      context: contextObj,
-      selectionConfig: cfgSnapshot,
-      mutateChemistry: sharedEvoSettings.mutateChemistry,
-      chemMutRate: sharedEvoSettings.mutateChemistry ? sharedEvoSettings.chemMutRate : 0,
-      variantIndex,
-      seed: seedBase,
-    };
-  });
-
-  const results = await new Promise((resolve) => {
-    const out = [];
-    let nextIdx = 0;
-    const assign = (worker) => {
-      if (nextIdx >= jobs.length) return;
-      const job = jobs[nextIdx++];
-      worker.onmessage = (ev) => {
-        out.push(ev.data);
-        completed++;
-        btn.textContent = `Breeding ${completed}/8…`;
-        if (out.length === jobs.length) resolve(out);
-        else assign(worker);
-      };
-      worker.postMessage(job);
-    };
-    for (const w of pool) assign(w);
-  });
-
-  results.sort((a, b) => b.score - a.score);
-  const topChildren = results.slice(0, 4);
-  const newItems = topChildren.map((r, rank) => {
-    const d = r.mature.diagnostics || {};
-    const rec = {
-      id: `live_r${breedRound}_${rank + 1}`,
-      generation: (parentRec.generation || 0) + 1,
-      origin: r.origin,
-      score: r.score,
-      nicheLabel: r.mature.niche?.label || 'Live Bred Variant',
-      genotypeHex: r.genotypeHex,
-      context: r.context,
-      diagnostics: d,
-      ontogenyTrace: r.ontogenyTrace,
-    };
-    return {
-      group: '★ Live Bred Offspring',
-      optionLabel: `★ R${breedRound}.${rank + 1} [F=${r.score.toFixed(2)}] ${rec.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.gemClusterCount || 0} gem)`,
-      title: `Live Bred #${rank + 1} (Round ${breedRound} · ${r.origin})`,
-      subtitle: rec.nicheLabel,
-      record: rec,
-      isBaseline: false,
-    };
-  });
-
-  catalog = [...newItems, ...catalog];
-  rebuildSpecimenSelect();
-  breedingInFlight = false;
-  btn.classList.remove('active');
-  btn.textContent = 'Breed 8';
-  loadSpecimenAt(0, { startFromSeed: false });
-}
-
-document.getElementById('btn-breed').addEventListener('click', () => {
-  breedVariantsFromCurrent();
-});
-
-// ---------------------------------------------------------------------------
-// Heterogeneous Multi-Worker Continuous Evolution Engine
-// ---------------------------------------------------------------------------
-const WORKER_PRESETS = [
-  ['active-ui', 'Active UI Config'],
-  ['balanced-climax-masterpiece', 'Balanced Climax'],
-  ['clean-regular-topology', 'Clean Mesh Topology'],
-  ['coiled-bonsai-gem', 'Coiled Bonsai & Gem'],
-  ['orchid-venation-ribbon', 'Veined Orchid'],
-  ['fenestrated-apoptotic-crown', 'Apoptotic Crown'],
-  ['randomized', 'Random Mix 🎲'],
-];
-
-const SHORT_CRITERION_NAMES = {
-  'topology.degree6_regularity': 'Deg6',
-  'topology.edge_valence_uniformity': 'Valence',
-  'territories.gene_compartmentalization': 'Terr',
-  'territories.biomechanic_counterpoise': 'Arch',
-  'blades.dual_surface_anisotropy': 'Blades',
-  'blades.helical_chirality': 'Helix',
-  'architecture.multi_chamber_rhythm': 'Chamb',
-  'architecture.spatulate_hierarchy': 'Organs',
-  'patterning.gaussian_folding': 'Fold',
-  'patterning.vascular_venation': 'Veins',
-  'patterning.focal_gem_ocelli': 'Gems',
-  'patterning.motif_symmetry': 'Sym',
-  'patterning.multi_zone_chromatics': 'Chroma',
-  'patterning.pollinator_salience': 'Pollen',
-  'remodeling.apoptotic_and_t1_sculpting': 'Apopt',
-  'ontogeny.multi_stage_metamorphosis': 'Meta',
-  'ontogeny.climax_self_arrest': 'Arrest',
-};
-
-function summarizeWorkerCriteria(cfg) {
-  const leaves = [];
-  function walk(node, pathW) {
-    if (!node || node.enabled === false || node.role === 'gate' || node.id === 'group_foundation_gate') return;
-    if (!Array.isArray(node.children)) {
-      const cid = node.criterion || node.id;
-      const effW = pathW * (Number(node.weight) || 0);
-      if (effW > 0 && SHORT_CRITERION_NAMES[cid]) {
-        leaves.push([SHORT_CRITERION_NAMES[cid], effW]);
-      }
-      return;
-    }
-    const activeCh = node.children.filter((c) => c.enabled !== false && c.role !== 'gate' && (Number(c.weight) || 0) > 0);
-    const wSum = activeCh.reduce((s, c) => s + (Number(c.weight) || 0), 0) || 1;
-    for (const ch of activeCh) {
-      walk(ch, pathW * ((Number(ch.weight) || 0) / wSum));
+function syncMesh(now, dt) {
+  if (!activeFlower) return;
+  const rate = autoGrow ? SPEEDS[speedIdx] : 1;
+  const lerp = growthProgress(activeFlower, now, (2200 / rate) * 0.95);
+  activeFlower.physics.relax(dt, compute, { rate });
+  const sig = `${activeFlower.id}:${activeFlower.age}:${activeFlower.hypergraph.topologyRevision}:${activeFlower._stateMutationRev}`;
+  if (sig !== lastSig || !flowerMesh) {
+    lastSig = sig;
+    const buffers = activeFlower.toIndexedRenderBuffers(lerp);
+    activeFlower.physics.displayProgress = growthEase(lerp);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(new THREE.BufferAttribute(buffers.indices, 1));
+    geo.setDrawRange(0, buffers.indexCount);
+    if (!flowerMesh) {
+      flowerMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, side: THREE.DoubleSide, flatShading: true }));
+      wireMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.45, color: 0xfff3cc }));
+      scene.add(flowerMesh, wireMesh);
+    } else {
+      const old = flowerMesh.geometry;
+      flowerMesh.geometry = geo;
+      wireMesh.geometry = geo;
+      old.dispose();
     }
   }
-  walk(cfg?.criteriaTree, 1.0);
-  leaves.sort((a, b) => b[1] - a[1]);
-  return leaves.slice(0, 3).map(([name, w]) => `${name} ${Math.round(w * 100)}%`).join(' · ') || 'Custom criteria';
-}
-
-function randomizeWorkerCriteria(w) {
-  w.preset = 'randomized';
-  w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
-}
-
-function resolveWorkerSelectionConfig(w) {
-  if (w.preset === 'active-ui') return cloneSelectionConfig(activeSelectionConfig);
-  if (w.preset === 'randomized') {
-    if (!w.customConfig) {
-      w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
-    }
-    return cloneSelectionConfig(w.customConfig);
-  }
-  return buildPresetSelectionConfig(w.preset);
-}
-
-function pickEliteRecordForWorker() {
-  const pool = catalog.filter((c) => !c.isBaseline && c.record?.genotypeHex);
-  const currentItem = catalog[activeIndex];
-  if (sharedEvoSettings.parentSource === 'current' && currentItem?.record?.genotypeHex) {
-    return {
-      parentHex: currentItem.record.genotypeHex,
-      mateHex: pool.length ? pool[Math.floor(Math.random() * pool.length)].record.genotypeHex : null,
-      context: toCanonicalContextObject(resolveLabSpringContext(currentItem.record.context)),
-    };
-  }
-  if (!pool.length) {
-    return {
-      parentHex: null,
-      mateHex: null,
-      context: toCanonicalContextObject(
-        resolveLabSpringContext(BABYLON_AQUEDUCT_PRESETS[Math.floor(Math.random() * BABYLON_AQUEDUCT_PRESETS.length)]),
-      ),
-    };
-  }
-  const pickOne = () => {
-    const a = pool[Math.floor(Math.random() * pool.length)];
-    const b = pool[Math.floor(Math.random() * pool.length)];
-    const c = pool[Math.floor(Math.random() * pool.length)];
-    const sa = a.record.score || 0;
-    const sb = b.record.score || 0;
-    const sc = c.record.score || 0;
-    return sa >= sb && sa >= sc ? a : sb >= sc ? b : c;
-  };
-  const pA = pickOne();
-  let pB = pickOne();
-  if (pB === pA && pool.length > 1) pB = pool[Math.floor(Math.random() * pool.length)];
-  return {
-    parentHex: pA.record.genotypeHex,
-    mateHex: pB.record.genotypeHex,
-    context: toCanonicalContextObject(resolveLabSpringContext(pA.record.context)),
-  };
-}
-
-function updateEvolutionHeaderUi() {
-  const activeCnt = workerConfigs.filter((w) => w.enabled).length;
-  const stageBtn = document.getElementById('btn-evolve-stage');
-  const panelBtn = document.getElementById('btn-evolve-toggle');
-  const statusEl = document.getElementById('evo-status');
-  const label = evolutionRunning ? 'Stop Evolve' : 'Start Evolve';
-
-  if (stageBtn) {
-    stageBtn.textContent = label;
-    stageBtn.classList.toggle('running', evolutionRunning);
-  }
-  if (panelBtn) {
-    panelBtn.textContent = label;
-    panelBtn.classList.toggle('running', evolutionRunning);
-    panelBtn.classList.toggle('primary', !evolutionRunning);
-  }
-  if (statusEl) {
-    statusEl.textContent = evolutionRunning
-      ? `Running · ${activeCnt}W · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades · best F=${evoBestScore.toFixed(3)}`
-      : `Idle · ${activeCnt}/${workerConfigs.length} workers · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades`;
+  if (flowerMesh) {
+    wireMesh.visible = showWire;
+    updateTissuePositions(activeFlower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, rate));
   }
 }
 
-function renderOptionsHtml(pairs, selectedVal) {
-  return pairs.map(([val, lbl]) => (
-    `<option value="${val}" ${String(val) === String(selectedVal) ? 'selected' : ''}>${lbl}</option>`
-  )).join('');
-}
-
-function renderWorkerListUi() {
-  const listEl = document.getElementById('worker-list');
-  if (!listEl) return;
-  listEl.innerHTML = workerConfigs.map((w, idx) => {
-    const summary = summarizeWorkerCriteria(resolveWorkerSelectionConfig(w));
-    return `
-      <div class="worker-card ${w.busy ? 'busy' : ''}" data-wid="${w.id}">
-        <div class="worker-head">
-          <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
-            <input type="checkbox" data-w-field="enabled" data-wid="${w.id}" ${w.enabled ? 'checked' : ''} />
-            <span>W${idx + 1}${w.busy ? ' ●' : ''}</span>
-          </label>
-          <span class="worker-stat" data-w-stat="${w.id}">${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}</span>
-          <div style="display:flex; gap:4px;">
-            <button class="btn" type="button" data-w-inspect="${w.id}" style="padding:1px 6px; font-size:10px;" title="Load W${idx + 1}'s criteria into the editor above">View</button>
-            <button class="btn" type="button" data-w-rand="${w.id}" style="padding:1px 6px; font-size:10.5px;" title="Randomize W${idx + 1}'s nested criteria">🎲</button>
-          </div>
-        </div>
-        <div class="worker-crit-row">
-          <select class="worker-sel" data-w-field="preset" data-wid="${w.id}" title="Selection criteria for W${idx + 1}">${renderOptionsHtml(WORKER_PRESETS, w.preset)}</select>
-          <span class="worker-crit-summary" title="${summary}">${summary}</span>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  listEl.querySelectorAll('[data-w-field]').forEach((el) => {
-    el.addEventListener('change', (e) => {
-      const wid = Number(e.currentTarget.getAttribute('data-wid'));
-      const field = e.currentTarget.getAttribute('data-w-field');
-      const w = workerConfigs.find((x) => x.id === wid);
-      if (!w) return;
-      if (field === 'enabled') {
-        w.enabled = e.currentTarget.checked;
-        if (evolutionRunning && w.enabled && !w.busy) dispatchEvolutionJob(w);
-      } else if (field === 'preset') {
-        w.preset = e.currentTarget.value;
-        w.customConfig = w.preset === 'randomized'
-          ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
-          : null;
-        renderWorkerListUi();
-      }
-      updateEvolutionHeaderUi();
-    });
-  });
-
-  listEl.querySelectorAll('[data-w-rand]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const wid = Number(e.currentTarget.getAttribute('data-w-rand'));
-      const w = workerConfigs.find((x) => x.id === wid);
-      if (!w) return;
-      randomizeWorkerCriteria(w);
-      renderWorkerListUi();
-      updateEvolutionHeaderUi();
-    });
-  });
-
-  listEl.querySelectorAll('[data-w-inspect]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const wid = Number(e.currentTarget.getAttribute('data-w-inspect'));
-      const w = workerConfigs.find((x) => x.id === wid);
-      if (!w) return;
-      activeSelectionConfig = resolveWorkerSelectionConfig(w);
-      const presetSel = document.getElementById('preset-select');
-      if (presetSel) presetSel.value = activeSelectionConfig.id || 'randomized';
-      configRevision++;
-      syncJsonEditorText();
-      refreshSidebarTelemetry(true);
-    });
-  });
-}
-
-function updateWorkerStatDom(w) {
-  const stat = document.querySelector(`[data-w-stat="${w.id}"]`);
-  if (stat) {
-    stat.textContent = `${w.evals} ev · ${w.upgrades} up · best ${w.bestScore.toFixed(2)}${w.lastMs ? ` · ${(w.lastMs / 1000).toFixed(1)}s` : ''}`;
-  }
-  const card = document.querySelector(`.worker-card[data-wid="${w.id}"]`);
-  if (card) card.classList.toggle('busy', w.busy);
-}
-
-function syncLiveEvolvedIntoCatalog(newestItem = null, isNewGlobalBest = false) {
-  const currentItem = catalog[activeIndex];
-  const baseCatalog = catalog.filter((c) => c.group !== '⚡ Live Evolved Elites');
-  const liveItems = [...liveEvolvedByNiche.values()]
-    .sort((a, b) => (b.record.score || 0) - (a.record.score || 0))
-    .slice(0, 24);
-  catalog = [...liveItems, ...baseCatalog];
-  rebuildSpecimenSelect();
-
-  if (autoFocusBest && isNewGlobalBest && newestItem) {
-    const targetIdx = catalog.indexOf(newestItem);
-    if (targetIdx >= 0) {
-      loadSpecimenAt(targetIdx, { startFromSeed: false });
-      return;
-    }
-  }
-
-  const preservedIdx = currentItem ? catalog.indexOf(currentItem) : 0;
-  activeIndex = preservedIdx >= 0 ? preservedIdx : 0;
-  document.getElementById('specimen-select').value = String(activeIndex);
-}
-
-function getOrCreateEvolveWorker(w) {
-  let handle = evolveWorkerHandles.get(w.id);
-  if (handle) return handle;
-  handle = new Worker(new URL('./beautyBreedWorker.js', import.meta.url), { type: 'module' });
-  handle.onmessage = (ev) => handleEvolutionWorkerMessage(w, ev.data);
-  evolveWorkerHandles.set(w.id, handle);
-  return handle;
-}
-
-function handleEvolutionWorkerMessage(w, msg) {
-  w.busy = false;
-  w.evals++;
-  w.lastMs = msg.durationMs || 0;
-  evoTotalEvals++;
-
-  if (!msg.earlyRejected && msg.mature) {
-    const score = Number(msg.score || 0);
-    if (score > w.bestScore) w.bestScore = score;
-    const nicheKey = msg.mature.niche?.key || '0-0-0';
-    const prevLive = liveEvolvedByNiche.get(nicheKey);
-    const isUpgrade = !prevLive || score > (prevLive.record.score || 0);
-
-    if (isUpgrade && score >= 0.15) {
-      w.upgrades++;
-      evoTotalUpgrades++;
-      const isNewGlobalBest = score > evoBestScore;
-      if (isNewGlobalBest) evoBestScore = score;
-
-      const wNum = workerConfigs.indexOf(w) + 1;
-      const d = msg.mature.diagnostics || {};
-      const rec = {
-        id: `live_w${wNum}_${nicheKey}_${evoTotalEvals}`,
-        generation: evoTotalEvals,
-        origin: `W${wNum}:${msg.origin}`,
-        score,
-        nicheKey,
-        nicheLabel: msg.mature.niche?.label || 'Live Evolved',
-        genotypeHex: msg.genotypeHex,
-        context: msg.context,
-        diagnostics: d,
-        ontogenyTrace: msg.ontogenyTrace,
-      };
-      const item = {
-        group: '⚡ Live Evolved Elites',
-        optionLabel: `⚡ W${wNum} [F=${score.toFixed(2)}] ${rec.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
-        title: `Live Evolved (W${wNum} · ${msg.origin} · Age ${msg.climaxAge})`,
-        subtitle: rec.nicheLabel,
-        record: rec,
-        isBaseline: false,
-      };
-      liveEvolvedByNiche.set(nicheKey, item);
-      syncLiveEvolvedIntoCatalog(item, isNewGlobalBest);
-    }
-  }
-
-  updateWorkerStatDom(w);
-  updateEvolutionHeaderUi();
-
-  if (evolutionRunning && w.enabled && workerConfigs.includes(w)) {
-    dispatchEvolutionJob(w);
-  }
-}
-
-function dispatchEvolutionJob(w) {
-  if (!evolutionRunning || !w.enabled || w.busy) return;
-  const handle = getOrCreateEvolveWorker(w);
-  const parents = pickEliteRecordForWorker();
-  const selCfg = resolveWorkerSelectionConfig(w);
-  w.busy = true;
-  updateWorkerStatDom(w);
-
-  handle.postMessage({
-    mode: 'evolve',
-    jobId: evoJobSeq++,
-    workerIndex: w.id,
-    parentHex: parents.parentHex,
-    mateHex: parents.mateHex,
-    context: parents.context,
-    selectionConfig: selCfg,
-    parentSource: sharedEvoSettings.parentSource,
-    stride: sharedEvoSettings.stride,
-    traitLock: sharedEvoSettings.traitLock,
-    climaxAge: sharedEvoSettings.climaxAge,
-    mutateChemistry: sharedEvoSettings.mutateChemistry,
-    chemMutRate: sharedEvoSettings.mutateChemistry ? sharedEvoSettings.chemMutRate : 0,
-    earlyReject: true,
-    seed: Date.now() ^ (w.id * 2654435761) ^ (evoJobSeq * 1013904223),
-  });
-}
-
-function setEvolutionRunning(nextRunning) {
-  evolutionRunning = Boolean(nextRunning);
-  if (evolutionRunning) {
-    for (const w of workerConfigs) {
-      if (w.enabled && !w.busy) dispatchEvolutionJob(w);
-    }
-  } else {
-    for (const [wid, handle] of evolveWorkerHandles.entries()) {
-      handle.terminate();
-      evolveWorkerHandles.delete(wid);
-    }
-    for (const w of workerConfigs) {
-      w.busy = false;
-      updateWorkerStatDom(w);
-    }
-  }
-  updateEvolutionHeaderUi();
-}
-
-document.getElementById('btn-evolve-stage').addEventListener('click', () => {
-  setEvolutionRunning(!evolutionRunning);
+selectEl.addEventListener('change', (e) => {
+  activeIdx = Number(e.target.value) || 0;
+  loadActive(20);
 });
-document.getElementById('btn-evolve-toggle').addEventListener('click', () => {
-  setEvolutionRunning(!evolutionRunning);
+document.getElementById('btn-forage').addEventListener('click', () => {
+  const ctx = activeFlower?.context || BABYLON_AQUEDUCT_PRESETS[0];
+  const g = forageWildGenotype(Date.now(), ctx);
+  catalog.unshift({ id: `wild-${Date.now()}`, name: `Wild ${catalog.length + 1}`, genotypeHex: g.toHexString(), context: ctx });
+  activeIdx = 0;
+  refreshPicker();
+  loadActive(16);
 });
-
-document.getElementById('btn-rand-workers').addEventListener('click', () => {
-  for (const w of workerConfigs) randomizeWorkerCriteria(w);
-  renderWorkerListUi();
-  updateEvolutionHeaderUi();
+document.getElementById('btn-grow-once').addEventListener('click', () => {
+  autoGrow = false;
+  activeFlower?.grow(1, { physicsStepsPerGrow: 4 });
+  renderTelemetry();
 });
-
-document.getElementById('btn-worker-add').addEventListener('click', () => {
-  if (workerConfigs.length >= 8) return;
-  const w = makeWorkerSpec();
-  randomizeWorkerCriteria(w);
-  workerConfigs.push(w);
-  renderWorkerListUi();
-  updateEvolutionHeaderUi();
-  if (evolutionRunning && w.enabled) dispatchEvolutionJob(w);
+document.getElementById('btn-auto').addEventListener('click', (e) => {
+  autoGrow = !autoGrow;
+  e.target.textContent = autoGrow ? 'Pause' : 'Auto';
 });
-
-document.getElementById('evo-shared-source').addEventListener('change', (e) => {
-  sharedEvoSettings.parentSource = e.currentTarget.value;
+document.getElementById('btn-speed').addEventListener('click', (e) => {
+  speedIdx = (speedIdx + 1) % SPEEDS.length;
+  e.target.textContent = `${SPEEDS[speedIdx]}×`;
 });
-document.getElementById('evo-shared-stride').addEventListener('change', (e) => {
-  sharedEvoSettings.stride = e.currentTarget.value;
-});
-document.getElementById('evo-shared-lock').addEventListener('change', (e) => {
-  sharedEvoSettings.traitLock = e.currentTarget.value;
-});
-document.getElementById('evo-shared-age').addEventListener('change', (e) => {
-  sharedEvoSettings.climaxAge = Number(e.currentTarget.value);
-});
-document.getElementById('evo-shared-chem').addEventListener('change', (e) => {
-  sharedEvoSettings.chemMutRate = Number(e.currentTarget.value);
-  sharedEvoSettings.mutateChemistry = sharedEvoSettings.chemMutRate > 0;
-  const chk = document.getElementById('chk-mutate-chem');
-  if (chk) chk.checked = sharedEvoSettings.mutateChemistry;
-});
-
-document.getElementById('chk-mutate-chem').addEventListener('change', (e) => {
-  sharedEvoSettings.mutateChemistry = e.currentTarget.checked;
-  const sel = document.getElementById('evo-shared-chem');
-  if (sel) {
-    sel.disabled = !sharedEvoSettings.mutateChemistry;
-    if (sharedEvoSettings.mutateChemistry && sharedEvoSettings.chemMutRate <= 0) {
-      sharedEvoSettings.chemMutRate = 0.25;
-      sel.value = '0.25';
-    }
-  }
-});
-
-function populateSpringChoiceSelect() {
-  const sel = document.getElementById('spring-choice');
-  if (!sel) return;
-  const opts = [
-    `<option value="specimen">Spring: Specimen's Own Evolved Mixture</option>`,
-    ...BABYLON_AQUEDUCT_PRESETS.map((p, idx) => `<option value="preset:${idx}">Spring: ${p.title} (Preset ${idx + 1})</option>`),
-    `<option value="custom">Spring: Custom / Mutated Mixture</option>`,
-  ];
-  sel.innerHTML = opts.join('');
-  sel.value = labSpringMode;
-}
-
-document.getElementById('spring-choice').addEventListener('change', (e) => {
-  labSpringMode = e.currentTarget.value;
-  if (labSpringMode === 'custom' && !customSpringContext) {
-    customSpringContext = toCanonicalContextObject(
-      flower?.context || catalog[activeIndex]?.record?.context || BABYLON_AQUEDUCT_PRESETS[0],
-    );
-  }
-  loadSpecimenAt(activeIndex, { startFromSeed: false });
-});
-
+document.getElementById('btn-restart').addEventListener('click', () => loadActive(0));
+document.getElementById('btn-wire').addEventListener('click', () => { showWire = !showWire; });
+document.getElementById('btn-theme').addEventListener('click', () => { isDark = !isDark; updateTheme(); });
 document.getElementById('btn-mutate-spring').addEventListener('click', () => {
-  const base = resolveLabSpringContext(flower?.context || catalog[activeIndex]?.record?.context);
-  const mutated = mutateContextChemistry(base, Math.floor(Math.random() * 0x7fffffff), 0.24);
-  customSpringContext = toCanonicalContextObject(mutated);
-  labSpringMode = 'custom';
-  const sel = document.getElementById('spring-choice');
-  if (sel) sel.value = 'custom';
-  loadSpecimenAt(activeIndex, { startFromSeed: false });
+  if (!activeFlower) return;
+  const nextCtx = mutateContextChemistry(activeFlower.context, Date.now(), 0.25);
+  catalog[activeIdx].context = nextCtx;
+  activeFlower.setContext(nextCtx);
+  renderTelemetry();
 });
-
-document.getElementById('btn-rand-active-criteria').addEventListener('click', () => {
-  activeSelectionConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
-  const presetSel = document.getElementById('preset-select');
-  if (presetSel) presetSel.value = 'randomized';
-  configRevision++;
-  syncJsonEditorText();
-  refreshSidebarTelemetry(true);
-  renderWorkerListUi();
-});
-
-document.getElementById('btn-worker-del').addEventListener('click', () => {
-  if (workerConfigs.length <= 1) return;
-  const removed = workerConfigs.pop();
-  const handle = evolveWorkerHandles.get(removed.id);
-  if (handle) {
-    handle.terminate();
-    evolveWorkerHandles.delete(removed.id);
-  }
-  renderWorkerListUi();
-  updateEvolutionHeaderUi();
-});
-
-document.getElementById('chk-autofocus-best').addEventListener('change', (e) => {
-  autoFocusBest = e.currentTarget.checked;
-});
-
-document.getElementById('btn-export-live').addEventListener('click', () => {
-  const elites = [...liveEvolvedByNiche.values()]
-    .map((x) => x.record)
-    .sort((a, b) => (b.score || 0) - (a.score || 0));
-  const payload = {
-    exportedAt: new Date().toISOString(),
-    selectionConfig: activeSelectionConfig,
-    sharedEvoSettings: { ...sharedEvoSettings },
-    workerConfigs: workerConfigs.map(({ busy, ...rest }) => rest),
-    stats: { evoTotalEvals, evoTotalUpgrades, evoBestScore },
-    liveElites: elites,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `edenica-live-evolution-${Date.now()}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-
-document.getElementById('preset-select').addEventListener('change', (e) => {
-  const val = e.target.value;
-  activeSelectionConfig = val === 'randomized'
-    ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
-    : buildPresetSelectionConfig(val);
-  const cps = activeSelectionConfig.ontogeny?.checkpoints;
-  if (Array.isArray(cps) && cps.length) {
-    matureAgeTarget = cps[cps.length - 1];
-    document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
-  }
-  configRevision++;
-  syncJsonEditorText();
-  refreshSidebarTelemetry(true);
-  renderWorkerListUi();
-});
-
-document.getElementById('btn-toggle-json').addEventListener('click', (e) => {
-  const drawer = document.getElementById('json-drawer');
-  const open = drawer.classList.toggle('open');
-  e.currentTarget.classList.toggle('active', open);
-  if (open) syncJsonEditorText();
-});
-
-document.getElementById('btn-apply-config').addEventListener('click', () => {
-  const statusEl = document.getElementById('json-status');
-  try {
-    const parsed = JSON.parse(document.getElementById('json-config-text').value);
-    activeSelectionConfig = normalizeSelectionConfig(parsed);
-    const cps = activeSelectionConfig.ontogeny?.checkpoints;
-    if (Array.isArray(cps) && cps.length) {
-      matureAgeTarget = cps[cps.length - 1];
-      document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
-    }
-    configRevision++;
-    statusEl.textContent = `Applied "${activeSelectionConfig.title || activeSelectionConfig.id}"`;
-    refreshSidebarTelemetry(true);
-  } catch (err) {
-    statusEl.textContent = `Invalid JSON: ${err.message}`;
-  }
-});
-
-document.getElementById('btn-copy-config').addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  await navigator.clipboard.writeText(JSON.stringify(activeSelectionConfig, null, 2));
-  btn.textContent = 'Copied!';
-  setTimeout(() => { btn.textContent = 'Copy'; }, 1000);
-});
-
-document.getElementById('btn-copy-dna').addEventListener('click', async (e) => {
-  const rec = catalog[activeIndex]?.record;
-  if (!rec?.genotypeHex) return;
-  const btn = e.currentTarget;
-  await navigator.clipboard.writeText(rec.genotypeHex);
-  btn.textContent = 'Copied!';
-  setTimeout(() => { btn.textContent = 'Copy hg01'; }, 1100);
-});
-
-document.getElementById('btn-copy-chem').addEventListener('click', async (e) => {
-  if (!flower) return;
-  const btn = e.currentTarget;
-  await navigator.clipboard.writeText(serializeCanonicalContext(flower.context));
-  btn.textContent = 'Copied!';
-  setTimeout(() => { btn.textContent = 'Copy hg-chem-1'; }, 1100);
-});
-
-async function boot() {
-  mountThreeStage();
-  let data = null;
-  try {
-    const res = await fetch(`/evolution/beauty-archive.json?t=${Date.now()}`);
-    if (res.ok) data = await res.json();
-  } catch {}
-
-  const rawFounders = buildFounderLineages(2026);
-  catalog = [];
-
-  if (data) {
-    if (data.selectionConfig) {
-      activeSelectionConfig = normalizeSelectionConfig(data.selectionConfig);
-      const presetSel = document.getElementById('preset-select');
-      if (presetSel && data.selectionConfig.id) presetSel.value = data.selectionConfig.id;
-    }
-    matureAgeTarget = data.benchmark?.matureAge || activeSelectionConfig.ontogeny?.checkpoints?.slice(-1)[0] || 560;
-    document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
-    document.getElementById('archive-summary').textContent =
-      `${data.benchmark?.occupiedNiches || 0}/64 niches · Gen ${data.benchmark?.generations || 0}`;
-
-    const champs = data.diverseChampions || [];
-    champs.forEach((c, i) => {
-      const d = c.diagnostics || {};
-      catalog.push({
-        group: 'Evolved Champions',
-        optionLabel: `#${i + 1} [F=${c.score.toFixed(2)}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
-        title: `Champion #${i + 1} · Gen ${c.generation} (${c.origin})`,
-        subtitle: c.nicheLabel,
-        record: c,
-        isBaseline: false,
-      });
+document.getElementById('btn-breed').addEventListener('click', () => {
+  if (!activeFlower) return;
+  const batch = screenDiverseMutationBatch({
+    primaryParentGenotype: activeFlower.genotype,
+    context: activeFlower.context,
+    stride: 'explore',
+    previewAge: 28,
+    batchSize: 4,
+    seed: Date.now(),
+  });
+  batch.forEach((cand, idx) => {
+    catalog.unshift({
+      id: cand.id,
+      name: `Variant ${idx + 1} (${cand.traitBadges.join(' · ')})`,
+      genotypeHex: cand.genotypeHex,
+      context: cand.context,
     });
+  });
+  activeIdx = 0;
+  refreshPicker();
+  loadActive(28);
+});
+document.getElementById('btn-copy-dna').addEventListener('click', () => {
+  if (activeFlower) navigator.clipboard?.writeText(activeFlower.genotype.toHexString());
+});
 
-    const champIds = new Set(champs.map((c) => c.id));
-    for (const e of (data.archiveElites || [])) {
-      if (champIds.has(e.id)) continue;
-      const d = e.diagnostics || {};
-      catalog.push({
-        group: 'All MAP-Elites Niches',
-        optionLabel: `[F=${e.score.toFixed(2)}] ${e.nicheLabel} (H=${d.maxHop} · ${d.lobeCount} org)`,
-        title: `Niche ${e.nicheKey} · Gen ${e.generation}`,
-        subtitle: e.nicheLabel,
-        record: e,
-        isBaseline: false,
-      });
+updateTheme();
+refreshPicker();
+resize();
+loadActive(20);
+
+let prev = performance.now();
+let acc = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.08, (now - prev) / 1000);
+  prev = now;
+  if (autoGrow && activeFlower) {
+    const interval = 2.2 / SPEEDS[speedIdx];
+    acc += dt;
+    if (acc >= interval) {
+      acc -= interval;
+      activeFlower.grow(1, { physicsStepsPerGrow: 4 });
+      renderTelemetry();
     }
-
-    (data.founderBaseline || []).forEach((f, idx) => {
-      if (!f.genotypeHex && rawFounders[idx]) f.genotypeHex = rawFounders[idx].genotypeHex;
-      if (!f.context) f.context = toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[idx % 4]);
-      const d = f.diagnostics || {};
-      catalog.push({
-        group: 'Random ATCG Founders (Baseline)',
-        optionLabel: `ATCG ${f.name} [F=${f.score.toFixed(2)}] (${d.vertexCount}v · H=${d.maxHop} · κ=${d.ballPackingDensity ?? '?'})`,
-        title: `${f.name} · Random ATCG Baseline`,
-        subtitle: f.niche || 'Unselected Pólya-urn nucleotide distribution',
-        record: f,
-        isBaseline: true,
-      });
-    });
-  } else {
-    rawFounders.forEach((f, idx) => {
-      catalog.push({
-        group: 'Random ATCG Founders',
-        optionLabel: f.name,
-        title: f.name,
-        subtitle: 'Baseline founder',
-        record: {
-          genotypeHex: f.genotypeHex,
-          context: toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[idx % 4]),
-          score: 0,
-        },
-        isBaseline: true,
-      });
-    });
   }
-
-  rebuildSpecimenSelect();
-  populateSpringChoiceSelect();
-  syncJsonEditorText();
-  renderWorkerListUi();
-  updateEvolutionHeaderUi();
-  loadSpecimenAt(0, { startFromSeed: false });
+  controls.update();
+  syncMesh(now, dt);
+  renderer.render(scene, camera);
 }
-
-boot();
+requestAnimationFrame(loop);

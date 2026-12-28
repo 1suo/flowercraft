@@ -1,31 +1,30 @@
 import { config } from '../config.js';
-import { evaluateMeshAestheticFitness } from './aestheticFitness.js';
 import { mutateContextChemistry, normalizeContext } from './contextChemistry.js';
 import { clamp01, DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
+import { extractEmergentObservables } from './observables.js';
 
 /**
- * Extracts a 12D normalized phenotypic feature vector combining physical span,
- * ecological vitality, dominant optics, and intrinsic mesh-graph beauty axes.
+ * Extracts a 12D normalized first-principles observable vector combining physical span,
+ * surface-to-volume ratio, metabolic vitality, synthesized chemical diversity, and optical response.
+ * Zero organ templates or hardcoded botanical preferences.
  */
-export function extractPhenotypeVector(flower, precomputedAesthetic = null) {
-  const summary = flower.getTelemetrySummary();
-  const topPigment = summary.spectrum[0]?.rgb || [0.3, 0.6, 0.35];
-  const aesthetic = precomputedAesthetic || evaluateMeshAestheticFitness(flower, { targetMinVertices: 14, idealVertices: 36 });
+export function extractPhenotypeVector(flower, precomputedObs = null) {
+  const obs = precomputedObs || extractEmergentObservables(flower);
   return [
-    clamp01(summary.span.height / 2.2),
-    clamp01(summary.span.radius / 1.5),
-    clamp01(summary.span.cascade / 1.2),
-    clamp01(summary.fitness.pollenExport ?? summary.fitness.reproductiveBloom ?? 0),
-    clamp01(summary.fitness.score),
-    topPigment[0],
-    topPigment[1],
-    topPigment[2],
-    aesthetic.architectureScore,
-    aesthetic.symmetryScore,
-    aesthetic.chromaticScore,
-    clamp01(aesthetic.diagnostics.lobeCount / 6),
+    clamp01(obs.spatial.height / 1.6),
+    clamp01(obs.spatial.radius / 1.2),
+    clamp01(obs.spatial.cascadeDrop / 0.9),
+    clamp01(obs.spatial.areaToVolume / 8.0),
+    clamp01(obs.metabolic.vitality),
+    clamp01(obs.metabolic.meanStructuralMass),
+    clamp01(obs.biochemistry.novelCount / 5),
+    clamp01(obs.biochemistry.surfaceExportFlux * 2.5),
+    obs.optics.dominantRgb[0],
+    obs.optics.dominantRgb[1],
+    obs.optics.dominantRgb[2],
+    clamp01(obs.optics.chromophoreMean + obs.optics.maxLuminescence * 0.5),
   ];
 }
 
@@ -39,37 +38,39 @@ export function phenotypeDistance(vecA, vecB) {
   return Math.sqrt(sum / Math.max(1, len));
 }
 
-function describeCandidateTraits(candidateFlower, parentSummary, novelty, aesthetic) {
+function describeCandidateObservables(candidateFlower, novelty, obs) {
   const sum = candidateFlower.getTelemetrySummary();
-  const badges = [sum.formLabel];
+  const badges = [`${obs.spatial.cellCount} cells · ${obs.spatial.height.toFixed(2)}h`];
 
-  if (aesthetic && aesthetic.symmetryScore >= 0.58 && aesthetic.diagnostics.lobeCount >= 3) {
-    badges.push(`${aesthetic.diagnostics.lobeCount}-Lobe Whorl`);
-  } else if (aesthetic && aesthetic.chromaticScore >= 0.62) {
-    badges.push('Floral Contrast');
+  if (obs.biochemistry.novelCount > 0) {
+    badges.push(`${obs.biochemistry.novelCount} novel mol${obs.biochemistry.novelCount === 1 ? '' : 's'}`);
   }
-
-  const fitDelta = Math.round((sum.fitness.score - parentSummary.fitness.score) * 100);
-  if (fitDelta >= 4) badges.push(`+${fitDelta}% Fit`);
-  else if ((sum.fitness.pollenExport || 0) >= 0.36) badges.push('Rich Pollen');
-
-  if (sum.span.cascade >= 0.22) badges.push('Weeping Vine');
-  else if (sum.spectrum[0]?.luminescence >= 0.25) badges.push('Bioluminescent');
+  if (obs.optics.maxLuminescence >= 0.16) {
+    badges.push(`${Math.round(obs.optics.maxLuminescence * 100)}% lum`);
+  } else if (obs.optics.spectralBand !== 'alabaster') {
+    badges.push(obs.optics.spectralLabel);
+  }
+  if (obs.spatial.cascadeDrop >= 0.16) {
+    badges.push(`${obs.spatial.cascadeDrop.toFixed(2)} drop`);
+  } else if (obs.biochemistry.surfaceExportFlux >= 0.12) {
+    badges.push('Surface export');
+  }
 
   return {
     formLabel: sum.formLabel,
     noveltyPercent: Math.round(clamp01(novelty * 2.4) * 100),
-    aestheticScore: aesthetic ? aesthetic.aestheticScore : undefined,
+    observables: obs,
     traitBadges: badges.slice(0, 3),
     summary: sum,
   };
 }
 
 /**
- * Fast artificial-selection breeding funnel:
- * Generates an oversampled pool of mutated / crossbred candidates, grows them to preview maturity,
- * filters low-vitality duds, and selects `batchSize` phenotypically diverse offspring via k-medoids
- * farthest-point sampling.
+ * Unbiased first-principles selection funnel:
+ * Generates an oversampled pool of mutated / recombined offspring, grows them to preview maturity,
+ * filters strictly by metabolic viability (non-collapsed dividing organism with positive energy),
+ * and picks `batchSize` maximally diverse phenotypes via farthest-point sampling so the human
+ * player acts as the sole aesthetic selector.
  */
 export function screenDiverseMutationBatch({
   primaryParentGenotype,
@@ -78,10 +79,9 @@ export function screenDiverseMutationBatch({
   parentGeneration = 0,
   parentNodeIds = [],
   stride = 'explore',
-  lockShape = false,
-  lockColor = false,
+  allowStructuralDrift = true,
   mutateChemistry = false,
-  previewAge = config.selection.candidatePreviewAge,
+  previewAge = 34,
   batchSize = config.selection.candidateBatchSize,
   terraceLight = 0.85,
   terraceMoisture = 0.9,
@@ -98,19 +98,18 @@ export function screenDiverseMutationBatch({
     : null;
   const baseContext = normalizeContext(context);
 
-  // Reference grown parent baseline for delta & novelty metrics
   const parentRef = new Flower({
     genotype: baseGenotype.clone(),
     context: baseContext,
     generation: parentGeneration,
-    maxVertices: 96,
+    maxVertices: 160,
   });
   parentRef.grow(previewAge, { terraceLight, terraceMoisture, physicsStepsPerGrow: 4 });
   parentRef.physics.step(4, { lightDirectionY: terraceLight });
-  const parentVec = extractPhenotypeVector(parentRef);
-  const parentSummary = parentRef.getTelemetrySummary();
+  const parentObs = extractEmergentObservables(parentRef, baseContext);
+  const parentVec = extractPhenotypeVector(parentRef, parentObs);
 
-  const poolSize = Math.max(batchSize + 3, batchSize * 2);
+  const poolSize = Math.max(batchSize + 4, batchSize * 2 + 2);
   const pool = [];
 
   for (let i = 0; i < poolSize; i++) {
@@ -121,8 +120,7 @@ export function screenDiverseMutationBatch({
 
     childGenotype = childGenotype.mutate({
       stride,
-      lockShape,
-      lockColor,
+      allowStructuralDrift,
       rng: branchRng,
     });
 
@@ -135,7 +133,7 @@ export function screenDiverseMutationBatch({
       context: childContext,
       generation: parentGeneration + 1,
       parentIds: parentNodeIds,
-      maxVertices: 110,
+      maxVertices: 180,
     });
     specimen.grow(previewAge, {
       terraceLight,
@@ -144,13 +142,16 @@ export function screenDiverseMutationBatch({
     });
     specimen.physics.step(4, { lightDirectionY: terraceLight });
 
-    const aesthetic = evaluateMeshAestheticFitness(specimen, { targetMinVertices: 12, idealVertices: 36 });
-    const vec = extractPhenotypeVector(specimen, aesthetic);
+    const obs = extractEmergentObservables(specimen, childContext);
+    const vec = extractPhenotypeVector(specimen, obs);
     const novelty = phenotypeDistance(vec, parentVec);
-    const viability = specimen.fitness.score * 0.65
-      + aesthetic.aestheticScore * 0.45
-      + novelty * 0.35
-      + (specimen.cells.size >= 8 ? 0.2 : -0.4);
+    // Viability checks ONLY thermodynamic survival & active morphogenesis — zero shape/organ bias.
+    const survivalGate = obs.metabolic.viable ? 1.0 : 0.15;
+    const viability = survivalGate * (
+      specimen.fitness.vitality * 0.55
+      + clamp01(obs.spatial.cellCount / 24) * 0.25
+      + novelty * 0.20
+    );
     pool.push({
       index: i,
       flower: specimen,
@@ -159,13 +160,12 @@ export function screenDiverseMutationBatch({
       vector: vec,
       novelty,
       viability,
-      aesthetic,
+      obs,
     });
   }
 
-  // Sort by viability and run farthest-point k-medoids diversity selection
   pool.sort((a, b) => b.viability - a.viability);
-  const viablePool = pool.slice(0, Math.max(batchSize, pool.length - 1));
+  const viablePool = pool.slice(0, Math.max(batchSize, pool.length - 2));
   const selected = [viablePool[0]];
   const used = new Set([viablePool[0].index]);
 
@@ -180,7 +180,7 @@ export function screenDiverseMutationBatch({
         const d = phenotypeDistance(cand.vector, picked.vector);
         if (d < minDist) minDist = d;
       }
-      const combined = minDist * 0.65 + cand.viability * 0.35;
+      const combined = minDist * 0.72 + cand.viability * 0.28;
       if (combined > bestScore) {
         bestScore = combined;
         bestCand = cand;
@@ -193,7 +193,7 @@ export function screenDiverseMutationBatch({
   }
 
   return selected.map((entry, slot) => {
-    const meta = describeCandidateTraits(entry.flower, parentSummary, entry.novelty, entry.aesthetic);
+    const meta = describeCandidateObservables(entry.flower, entry.novelty, entry.obs);
     return {
       slot,
       id: entry.flower.id,

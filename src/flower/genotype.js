@@ -97,27 +97,6 @@ const STRIDE_SCALE = Object.freeze({
   bold: 2.15,
 });
 
-// 16-bit opcode category masks:
-// MORPH_OPCODES:   TA(4), TT(5), TG(7), GA(12), GT(13), GC(14)
-// PIGMENT_OPCODES: AC(2), CA(8), CT(9), CC(10), GG(15)
-const MORPH_MASK = (1 << 4) | (1 << 5) | (1 << 7) | (1 << 12) | (1 << 13) | (1 << 14);
-const PIGMENT_MASK = (1 << 2) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 15);
-
-function buildOpcodePool(lockMask) {
-  const allowed = [];
-  for (let op = 0; op < 16; op++) {
-    if (((lockMask >>> op) & 1) === 0) allowed.push(op);
-  }
-  return Uint8Array.from(allowed.length ? allowed : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-}
-
-const POOL_BY_LOCK = [
-  buildOpcodePool(0),
-  buildOpcodePool(MORPH_MASK),
-  buildOpcodePool(PIGMENT_MASK),
-  buildOpcodePool(MORPH_MASK | PIGMENT_MASK),
-];
-
 function asRng(rngOrSeed) {
   if (rngOrSeed instanceof DeterministicRng) return rngOrSeed;
   if (rngOrSeed && typeof rngOrSeed.next === 'function') {
@@ -320,26 +299,20 @@ export class Genotype {
   }
 
   /**
-   * Applies stride-scaled point mutations, cis-promoter drift, and occasional gene duplication
-   * while respecting optional morphology or pigment locks.
+   * Applies unbiased stride-scaled point mutations, cis-promoter drift, and optional
+   * structural gene copy-number evolution (duplication/deletion).
    */
   mutate({
     stride = 'explore',
     geneRate = 0.28,
     opcodeRate = 0.14,
-    lockShape = false,
-    lockColor = false,
+    allowStructuralDrift = true,
     rng = null,
   } = {}) {
     const rand = asRng(rng);
     const scale = STRIDE_SCALE[stride] || 1.0;
     const effGeneRate = clamp(geneRate * scale, 0.05, 0.92);
     const effOpRate = clamp(opcodeRate * scale, 0.03, 0.55);
-
-    const lockIdx = (lockShape ? 1 : 0) | (lockColor ? 2 : 0);
-    const lockMask = (lockShape ? MORPH_MASK : 0) | (lockColor ? PIGMENT_MASK : 0);
-    const pool = POOL_BY_LOCK[lockIdx];
-    const poolLen = pool.length;
 
     const nextGenes = new Array(this.genes.length);
     for (let g = 0; g < this.genes.length; g++) {
@@ -353,14 +326,12 @@ export class Genotype {
       const dst = new Uint8Array(opCount);
       for (let i = 0; i < opCount; i++) {
         const current = src[i];
-        const locked = ((lockMask >>> current) & 1) !== 0;
-        if (!locked && rand.chance(effOpRate)) {
-          // Half the time do a nearby 1-bit (1-nucleotide) transition, half a full opcode jump
+        if (rand.chance(effOpRate)) {
+          // Half the time do a nearby 1-bit (1-nucleotide) transition, half an unbiased uniform opcode draw
           if (rand.chance(0.55)) {
-            const candidate = (current ^ (1 << rand.int(0, 3))) & 15;
-            dst[i] = ((lockMask >>> candidate) & 1) !== 0 ? current : candidate;
+            dst[i] = (current ^ (1 << rand.int(0, 3))) & 15;
           } else {
-            dst[i] = pool[Math.floor(rand.next() * poolLen)];
+            dst[i] = Math.floor(rand.next() * 16);
           }
         } else {
           dst[i] = current;
@@ -372,13 +343,12 @@ export class Genotype {
     const gt = Object.create(Genotype.prototype);
     gt._compiled = null;
 
-    // Copy-number changes would bypass the mutation locks.
-    if (lockShape || lockColor) {
+    if (!allowStructuralDrift) {
       gt.genes = nextGenes;
       return gt;
     }
 
-    // Structural genome evolution on wild/explore strides: duplicate & diverge a regulatory gene
+    // Unbiased structural genome evolution: duplicate & diverge or delete a gene
     if (scale >= 1.0 && rand.chance(0.18 * scale) && nextGenes.length < config.genotype.bounds.maxGenes) {
       const donor = rand.pick(nextGenes).clone();
       nextGenes.push(donor);

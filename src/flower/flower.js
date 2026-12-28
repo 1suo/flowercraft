@@ -62,10 +62,6 @@ export class Flower {
     this._usedStamp = new Uint32Array(0);
     this._usedStampGen = 0;
     this._cellById = [];
-    this._pipeLoad = new Float32Array(0);
-    this._hopCounts = new Uint32Array(0);
-    this._hopOffsets = new Uint32Array(0);
-    this._hopOrder = new Uint32Array(0);
 
     this.fitness = {
       solarCapture: 0.65,
@@ -156,57 +152,67 @@ export class Flower {
       this.expressedGenes.clear();
       this._refillBasin(terraceMoisture, s === 0 ? upstreamCascade : null);
 
-      const hopArr = this.hypergraph.computeRootDistanceArray();
       const edgeTable = this.hypergraph.getUndirectedEdgeTable();
-      const degrees = edgeTable.degrees;
-      let maxHop = 1;
+      const { degrees, adjOffsets, adjTargets } = edgeTable;
 
-      // Compute current vertical height span for canopy light shading & index cells by ID
       const px = this.physics.px;
       const py = this.physics.py;
       const pz = this.physics.pz;
       const idToIdx = this.physics._idToIdx;
+      const L = this.physics.baseEdgeLength;
+      const basalFilmY = L * 1.28;
+      const ledgeR = this.physics.ledgeRadius;
       const cellById = this._cellById;
       if (cellById.length <= this.hypergraph.maxVertexId + 1) {
         cellById.length = this.hypergraph.maxVertexId + 32;
       }
-      let minY = 0;
-      let maxY = this.physics.baseEdgeLength;
       for (const [v, cell] of this.cells.entries()) {
         cellById[v] = cell;
-        const d = hopArr[v];
-        if (d > maxHop) maxHop = d;
-        const idx = idToIdx[v];
-        const y = idx >= 0 ? py[idx] : 0.2;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
       }
-      const heightSpan = maxY - minY;
-      const invRadialSpan = 1 / (this.physics.baseEdgeLength * 2.6);
-      this._computeVascularPipeLoad(hopArr, maxHop, edgeTable, cellById);
 
       const rewriteRequests = [];
 
-      // 1. Cellular uptake, sensing, GeneVM execution, and molecular reactions
+      // 1. Strictly cell-local sensing, basal-only substrate uptake, GeneVM execution, and reactions
       for (const [v, cell] of this.cells.entries()) {
-        const hop = hopArr[v] > 0 ? hopArr[v] : 0;
-        const apexSignal = maxHop > 0 ? hop / maxHop : 0;
         const idx = idToIdx[v];
         const x = idx >= 0 ? px[idx] : 0;
-        const y = idx >= 0 ? py[idx] : 0.2;
+        const y = idx >= 0 ? py[idx] : L * 0.72;
         const z = idx >= 0 ? pz[idx] : 0;
-        const canopyNorm = clamp01((y - minY) / heightSpan);
-        const radialOut = clamp01(Math.sqrt(x * x + z * z) * invRadialSpan);
+        const r = Math.hypot(x, z);
 
-        // Canopy & outward leaves capture peak sunlight; inner shaded stems receive filtered light
-        cell.lightExposure = clamp01(terraceLight * (0.34 + canopyNorm * 0.44 + radialOut * 0.28));
+        // Local canopy self-shading & neighbor energy/chemical gradient (zero global minY/maxY or maxHop)
+        const start = adjOffsets[v];
+        const end = adjOffsets[v + 1];
+        const deg = Math.max(1, end - start);
+        let overheadCount = 0;
+        let higherChemNeighbors = 0;
+        const myTotalChem = cell.totalChemicalAmount();
+        for (let m = start; m < end; m++) {
+          const nbId = adjTargets[m];
+          const nbIdx = nbId < idToIdx.length ? idToIdx[nbId] : -1;
+          if (nbIdx >= 0 && py[nbIdx] > y + L * 0.24) overheadCount++;
+          const nbCell = cellById[nbId];
+          if (nbCell && nbCell.totalChemicalAmount() > myTotalChem + 0.05) higherChemNeighbors++;
+        }
+        const localOpenSky = 1 - (overheadCount / deg) * 0.72;
+        cell.lightExposure = clamp01(terraceLight * (0.28 + localOpenSky * 0.72));
 
-        // Root-proximal cells drink heavily from the stone basin; distal cells rely on vascular transport
-        const rootProximity = 1 / (1 + hop * 0.65);
-        cell.absorbFromReservoir(this.basinReservoir, 0.24 * rootProximity * terraceMoisture, compiled[cell.lastGeneIndex] ?? null);
+        // Basal-only reservoir uptake: only cells physically touching the wet planter substrate
+        // absorb directly from basinReservoir; all aerial cells rely on edge-to-edge transport.
+        const inSoilContact = v === 0 || (y <= basalFilmY && r <= ledgeR + L * 0.25);
+        const contactWeight = v === 0
+          ? 1.0
+          : inSoilContact
+            ? clamp01(1 - Math.max(0, y - 0.02) / Math.max(1e-4, basalFilmY))
+            : 0;
+        if (contactWeight > 0) {
+          cell.absorbFromReservoir(this.basinReservoir, 0.34 * contactWeight * terraceMoisture, compiled[cell.lastGeneIndex] ?? null);
+        }
 
         const degree = degrees[v];
-        const state8 = cell.updateStateVector(apexSignal, degree);
+        // Local vascular depletion channel: 0 at direct wet substrate contact, rising locally downstream
+        const localDepletion = clamp01((1 - contactWeight) * (0.45 + 0.35 * (higherChemNeighbors / deg) + 0.20 * clamp01(1 - myTotalChem / 3.5)));
+        const state8 = cell.updateStateVector(localDepletion, degree);
         const intent = this.vm.execute(compiled, state8, cell.epigenetic, cell.age, this.generation, this._intentScratch, cell.ligands);
 
         for (let g = 0; g < (intent.activeGeneCount || 0); g++) {
@@ -216,9 +222,8 @@ export class Flower {
         cell.metabolize(intent, this.exudateBuffer, compiled[intent.primaryGene] ?? null);
 
         if (intent.rewriteFamily !== 'none' && intent.rewriteWeight > 0.18 && cell.canDivide(0.36)) {
-          const apicalFactor = 0.18 + apexSignal ** 2 + Math.max(0, -cell.polarPump) * (1 - apexSignal) * 0.45;
-          const priority = intent.rewriteWeight * apicalFactor
-            * (0.55 + cell.state8[4] + cell.polarPump * 0.2);
+          // Purely local morphogenetic division priority (zero global hop/maxHop apical formula)
+          const priority = intent.rewriteWeight * (0.42 + cell.energy * 0.36 + cell.state8[4] * 0.22 + Math.max(0, cell.polarPump) * 0.15);
           if (priority > 0.14) {
             rewriteRequests.push({
               vertexId: v,
@@ -229,7 +234,6 @@ export class Flower {
             });
           }
         } else if (v > 3 && cell.age >= 6 && cell.energy < 0.09 && (intent.apoptosisDrive || 0) > 0.26 && this.cells.size > 6) {
-          // Purely vertex-local apoptotic resorption of starved shaded cells
           rewriteRequests.push({
             vertexId: v,
             family: 'collapse',
@@ -238,7 +242,6 @@ export class Flower {
             extrudeDrive: 0,
           });
         } else if (v > 0 && degree >= 5 && (intent.intercalateDrive || 0) > 0.44 && cell.energy >= 0.18 && ((this.age + v) & 3) === 0) {
-          // Vertex-local T1 neighbor intercalation (convergent extension without division)
           rewriteRequests.push({
             vertexId: v,
             family: 'edge-flip',
@@ -249,8 +252,8 @@ export class Flower {
         }
       }
 
-      // 2. Vascular chemical & energy transport across hypergraph edges
-      this._transportAcrossTissue(hopArr, edgeTable);
+      // 2. Purely edge-local chemical & energy transport across tissue graph
+      this._transportAcrossTissue(edgeTable);
 
       // 3. Apply top purely vertex-local closed-manifold hypergraph rewrites
       let appliedRewrites = 0;
@@ -362,7 +365,7 @@ export class Flower {
               continue;
             }
             const anchor = triangle || this.hypergraph.getNeighbors(newId);
-            const extrude = res.family === 'petal-fan' ? 0.52 : (req.extrudeDrive || 0.42);
+            const extrude = req.extrudeDrive || 0.42;
             this.physics.seedNewVertex(newId, anchor, extrude, daughter.morphogenesis.tropism);
           }
         }
@@ -386,73 +389,6 @@ export class Flower {
     return this;
   }
 
-  // O(V + E) reverse-hop Pipe-Model vascular drainage: sums downstream cellular
-  // transpiration/metabolic demand through lower-hop vascular conduits so trunks and
-  // primary boughs naturally thicken into wood while terminal organs remain soft.
-  _computeVascularPipeLoad(hopArr, maxHop, edgeTable, cellById) {
-    const nCells = this.cells.size;
-    if (nCells <= 16) {
-      for (const cell of this.cells.values()) cell._pipeLoad = 0;
-      return;
-    }
-    const maxId = this.hypergraph.maxVertexId + 2;
-    if (this._pipeLoad.length < maxId) {
-      this._pipeLoad = new Float32Array(Math.max(128, maxId * 2));
-    }
-    if (this._hopCounts.length <= maxHop + 2) {
-      const hCap = Math.max(64, (maxHop + 4) * 2);
-      this._hopCounts = new Uint32Array(hCap);
-      this._hopOffsets = new Uint32Array(hCap);
-    }
-    if (this._hopOrder.length < nCells) {
-      this._hopOrder = new Uint32Array(Math.max(128, nCells * 2));
-    }
-    const pipeLoad = this._pipeLoad;
-    const hopCounts = this._hopCounts;
-    const hopOffsets = this._hopOffsets;
-    const hopOrder = this._hopOrder;
-    hopCounts.fill(0, 0, maxHop + 2);
-
-    for (const [v, cell] of this.cells.entries()) {
-      const h = hopArr[v] > 0 ? hopArr[v] : 0;
-      hopCounts[h]++;
-      pipeLoad[v] = 0.16 + cell.energy * 0.34;
-    }
-    let sum = 0;
-    for (let h = 0; h <= maxHop; h++) {
-      hopOffsets[h] = sum;
-      sum += hopCounts[h];
-    }
-    for (const v of this.cells.keys()) {
-      const h = hopArr[v] > 0 ? hopArr[v] : 0;
-      hopOrder[hopOffsets[h]++] = v;
-    }
-
-    const { adjOffsets, adjTargets } = edgeTable;
-    for (let idx = sum - 1; idx >= 0; idx--) {
-      const v = hopOrder[idx];
-      const h = hopArr[v];
-      if (!(h > 0)) continue;
-      const start = adjOffsets[v];
-      const end = adjOffsets[v + 1];
-      let parentCount = 0;
-      for (let m = start; m < end; m++) {
-        const u = adjTargets[m];
-        if (hopArr[u] === h - 1 && cellById[u]) parentCount++;
-      }
-      if (parentCount > 0) {
-        const share = pipeLoad[v] / parentCount;
-        for (let m = start; m < end; m++) {
-          const u = adjTargets[m];
-          if (hopArr[u] === h - 1 && cellById[u]) pipeLoad[u] += share;
-        }
-      }
-    }
-    for (const [v, cell] of this.cells.entries()) {
-      cell._pipeLoad = pipeLoad[v];
-    }
-  }
-
   _transferSolutes(source, sink) {
     const srcLen = source._chemCount;
     if (srcLen === 0) return;
@@ -462,6 +398,7 @@ export class Flower {
     const srcRefs = source._chemRefs;
     const sinkIds = sink._chemIds;
     const sinkAmts = sink._chemAmts;
+    const rate = 0.20 * (1 + Math.max(0, source.polarPump) * 0.45);
 
     let moved = 0;
     let sourceChanged = false;
@@ -470,7 +407,7 @@ export class Flower {
 
     for (let i = 0; i < srcLen; i++) {
       const srcAmt = srcAmts[i];
-      if (srcAmt <= 0.04) continue;
+      if (srcAmt <= 0.03) continue;
       const chemId = srcIds[i];
       const chem = srcRefs[i];
 
@@ -486,19 +423,19 @@ export class Flower {
 
       const sinkAmt = sinkSlot >= 0 ? sinkAmts[sinkSlot] : 0;
       const delta = srcAmt - sinkAmt;
-      if (delta <= 0.03) continue;
+      if (delta <= 0.02) continue;
       const flux = delta * chem.traits.mobility;
-      if (flux <= 0.025) continue;
+      if (flux <= 0.015) continue;
 
       let accepted;
       if (sinkSlot >= 0) {
-        accepted = Math.min(12 - sinkAmt, flux * 0.12);
+        accepted = Math.min(12 - sinkAmt, flux * rate);
         if (accepted > 0) {
           sinkAmts[sinkSlot] = sinkAmt + accepted;
           sinkChanged = true;
         }
       } else {
-        accepted = sink.importChemical(chem, flux * 0.12);
+        accepted = sink.importChemical(chem, flux * rate);
       }
       if (accepted > 0) {
         const rem = srcAmt - accepted;
@@ -527,7 +464,7 @@ export class Flower {
     if (sinkChanged) sink._chemRevision++;
   }
 
-  _transportAcrossTissue(hopArr, edgeTable = this.hypergraph.getUndirectedEdgeTable()) {
+  _transportAcrossTissue(edgeTable = this.hypergraph.getUndirectedEdgeTable()) {
     // Jacobi-buffered energy diffusion eliminates vertex-ID teleportation across hops in one tick.
     const cap = this.hypergraph.maxVertexId + 2;
     if (this._energySnap.length < cap) {
@@ -555,20 +492,16 @@ export class Flower {
       const cell = cellById[v];
       const nb = cellById[nbId];
       if (!cell || !nb) continue;
-      const hopV = hopArr[v] > 0 ? hopArr[v] : 0;
-      const hopNb = hopArr[nbId] > 0 ? hopArr[nbId] : 0;
 
-      // Vascular energy equilibration (biased upward from root -> tips),
-      // bounded by per-edge share so Jacobi accumulation strictly conserves energy in [0, 1].
-      const upSign = hopNb > hopV ? 1 : hopNb < hopV ? -1 : 0;
-      const pumpBias = (cell.polarPump + nb.polarPump) * 0.03 * upSign;
+      // Purely edge-local energy diffusion + antisymmetric polarPump differential (zero global hopArr)
+      const pumpBias = (cell.polarPump - nb.polarPump) * 0.03;
       const eV = eSnap[v];
       const eNb = eSnap[nbId];
       const degV = degrees[v] || 1;
       const degNb = degrees[nbId] || 1;
       const maxOut = Math.min(eV / degV, (1 - eNb) / degNb);
       const maxIn = Math.min(eNb / degNb, (1 - eV) / degV);
-      const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.12 + pumpBias));
+      const eFlux = Math.max(-maxIn, Math.min(maxOut, (eV - eNb) * 0.14 + pumpBias));
       eDelta[v] -= eFlux;
       eDelta[nbId] += eFlux;
 
@@ -703,16 +636,14 @@ export class Flower {
     }
   }
 
-  // Top vertices bearing emergent surface-pool molecules, ranked by optical attraction.
+  // Top vertices bearing emergent surface-pool molecules, ranked strictly by optical attraction.
   getPollenSites(maxSites = 6) {
     const sites = [];
-    const hops = this.hypergraph.computeRootDistances();
     for (const [v, cell] of this.cells.entries()) {
       if (v === 0) continue;
       const amount = cell.surfacePollenAmount();
       if (amount <= 0.01) continue;
-      const hop = hops.get(v) || 0;
-      const attraction = cell.surfacePollenAttraction() * (1 + hop * 0.08);
+      const attraction = cell.surfacePollenAttraction();
       sites.push({ vertexId: v, amount, attraction, appearance: cell.getAppearance() });
     }
     sites.sort((a, b) => b.attraction - a.attraction);
@@ -728,7 +659,7 @@ export class Flower {
     return taken;
   }
 
-  // Offer arbitrary chemicals (e.g. bee pollen load) through normal competitive uptake.
+  // Offer surface chemicals (e.g. bee pollen load) through normal competitive uptake on exposed cells.
   // When debitEntries is true, subtracts the exact accepted amount from each input entry.
   offerChemicals(entries, { maxDose = 0.5, debitEntries = false } = {}) {
     if (!entries?.length) return 0;
@@ -737,14 +668,10 @@ export class Flower {
     const initial = initialByEntry.reduce((s, a) => s + a, 0);
     if (initial <= 1e-4) return 0;
     const contracts = this.genotype.getCompiledContracts();
-    const hops = this.hypergraph.computeRootDistanceArray();
-    let maxHop = 1;
-    for (const v of this.hypergraph.vertexSet) if (hops[v] > maxHop) maxHop = hops[v];
     const competitors = [...this.context.molecules, ...dose];
     for (const cell of this.cells.values()) {
-      if (dose.every(e => e.amount <= 0.005)) break;
-      const apical = (hops[cell.id] > 0 ? hops[cell.id] : 0) / maxHop;
-      const access = 0.14 + apical * 0.22;
+      if (dose.every((e) => e.amount <= 0.005)) break;
+      const access = 0.10 + clamp01(cell.lightExposure) * 0.24;
       cell.absorbFromReservoir(dose, access, contracts[cell.lastGeneIndex], competitors);
     }
     let accepted = 0;
@@ -762,22 +689,31 @@ export class Flower {
     return accepted;
   }
 
-  tickIdlePhysics(dt = 1 / 60) {
-    return this.physics.relax(dt);
+  setEnvironmentStimulus(stimulus = {}) {
+    return this.physics.setEnvironmentStimulus(stimulus);
   }
 
-  // A finite dose of one spring species competes against the complete
-  // mixture for binding. Only accepted material enters cell inventories.
+  tickIdlePhysics(dt = 1 / 60, options = undefined) {
+    return this.physics.relax(dt, undefined, options);
+  }
+
+  // A finite root drench of one spring species enters basal substrate-contact cells
+  // and competes against the complete mixture for receptor binding.
   offerCompound(id) {
-    const source = this.context.molecules.find(entry => entry.chemical.id === id);
+    const source = this.context.molecules.find((entry) => entry.chemical.id === id);
     if (!source) return 0;
     const dose = { ...source };
     const contracts = this.genotype.getCompiledContracts();
-    const hops = this.hypergraph.computeRootDistances();
+    const basalFilmY = this.physics.baseEdgeLength * 1.65;
+    const idToIdx = this.physics._idToIdx;
+    const py = this.physics.py;
     for (const cell of this.cells.values()) {
-      if (dose.amount <= .01) break;
-      const access = .24 / (1 + (hops.get(cell.id) || 0)*.65);
-      cell.absorbFromReservoir([dose], access, contracts[cell.lastGeneIndex], this.context.molecules);
+      if (dose.amount <= 0.01) break;
+      const idx = cell.id < idToIdx.length ? idToIdx[cell.id] : -1;
+      const y = idx >= 0 ? py[idx] : 0.05;
+      if (cell.id !== 0 && y > basalFilmY) continue;
+      const contact = cell.id === 0 ? 1 : clamp01(1 - Math.max(0, y - 0.02) / basalFilmY);
+      cell.absorbFromReservoir([dose], 0.28 * contact, contracts[cell.lastGeneIndex], this.context.molecules);
     }
     const accepted = source.amount - dose.amount;
     if (accepted > 0) {

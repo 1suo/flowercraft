@@ -73,7 +73,8 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function setScreen(screen) {
-    activeScreen.value = ['garden', 'lab', 'lineage'].includes(screen) ? screen : 'garden';
+    const normalized = screen === 'codex' ? 'lineage' : screen;
+    activeScreen.value = ['garden', 'lab', 'lineage'].includes(normalized) ? normalized : 'garden';
     closeMenus();
   }
 

@@ -3,6 +3,7 @@ import { buildFounderLineages } from '../data/babylonSeeds.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
+  generateGeologicalSprings,
   normalizeContext,
   serializeCanonicalContext,
   toCanonicalContextObject,
@@ -169,6 +170,14 @@ export class EdenicaModularEcosystem {
       .sort((a, b) => (b.elevation - a.elevation) || (a.index - b.index));
   }
 
+  getGeologicalSprings(count = 6) {
+    if (!this._geologicalSprings || this._geologicalSpringsSeed !== this.seed || this._geologicalSprings.length < count) {
+      this._geologicalSpringsSeed = this.seed;
+      this._geologicalSprings = generateGeologicalSprings(this.seed, count);
+    }
+    return this._geologicalSprings;
+  }
+
   _ensureShrineContexts(defaultContext = this.aqueductContext) {
     const shrines = this.getUnlockedShrines();
     const validIndices = new Set(shrines.map((t) => t.index));
@@ -176,15 +185,16 @@ export class EdenicaModularEcosystem {
       if (!validIndices.has(idx)) this.shrineContexts.delete(idx);
     }
 
+    const strata = this.getGeologicalSprings(6);
     for (const shrine of shrines) {
       if (this.shrineContexts.has(shrine.index)) continue;
       if (this.shrineContexts.size === 0) {
-        this.shrineContexts.set(shrine.index, normalizeContext(defaultContext));
+        this.shrineContexts.set(shrine.index, normalizeContext(defaultContext || strata[0]));
       } else {
         const usedKeys = new Set([...this.shrineContexts.values()].map((c) => c.key));
-        const unusedPreset = BABYLON_AQUEDUCT_PRESETS.find((p) => !usedKeys.has(p.key));
-        const fresh = unusedPreset
-          ? normalizeContext(unusedPreset)
+        const unusedStratum = strata.find((p) => !usedKeys.has(p.key));
+        const fresh = unusedStratum
+          ? normalizeContext(unusedStratum)
           : generateAqueductContext(this.seed * 31 + shrine.index + 1);
         this.shrineContexts.set(shrine.index, fresh);
       }
@@ -1142,18 +1152,8 @@ export class EdenicaModularEcosystem {
       this.season++;
       this._ensureHydrologyCurrent();
 
-      let pollenGain = 0;
-      let stoneGain = 4; // Base quarry trickle (keeps browser/dev mode playable without Stars)
-
-      for (const tile of this.tiles) {
-        if (!tile.unlocked) continue;
-        const def = getBlockDef(tile.blockType);
-        const flowFactor = def.waterConductive ? Math.max(0.25, tile.waterFlow) : 1.0;
-        stoneGain += def.yieldPerSeason.stone || 0;
-        if (tile.blockType !== 'grove') {
-          pollenGain += (def.yieldPerSeason.pollen || 0) * flowFactor;
-        }
-      }
+      const pollenGain = 0;
+      const stoneGain = 3; // Base quarry upkeep (+3 Stone/season); living irrigated Groves add +3 Stone each
 
       // Step occupied groves from highest elevation down to lowest (0)
       const activeGroves = [...this.specimensByTile.values()]
@@ -1188,10 +1188,12 @@ export class EdenicaModularEcosystem {
         for (const upIdx of tile.upstreamIndices) {
           const upEx = job.exudateByTile.get(upIdx);
           if (!upEx) continue;
+          const carry = tile.upstreamCarry?.[upIdx] || 0.5;
           for (const [sk, entry] of upEx.entries()) {
+            const delta = (entry.amount * carry) / Math.max(1, job.outlets[upIdx]);
             const cur = cascade.get(sk);
-            if (cur) cur.amount = Math.min(5, cur.amount + entry.amount * 0.5 / job.outlets[upIdx]);
-            else cascade.set(sk, { chemical: entry.chemical, amount: entry.amount * 0.5 / job.outlets[upIdx] });
+            if (cur) cur.amount = Math.min(5, cur.amount + delta);
+            else cascade.set(sk, { chemical: entry.chemical, amount: delta });
           }
         }
 
@@ -1214,13 +1216,13 @@ export class EdenicaModularEcosystem {
           job.exudateByTile.set(tile.index, new Map(slot.flower.exudateBuffer));
         }
 
-        // Cultivated beds turn reliable irrigation into construction income.
-        if (!this.naturalSelectionEnabled && tile.irrigation >= 0.45) job.stoneGain += 2;
+        // Unified Sanctuary Upkeep: every occupied irrigated Grove earns +3 Stone per season
+        if (tile.irrigation >= 0.45) job.stoneGain += 3;
 
         const prestigeMult = 1 + tile.prestigeBonus;
-        const pollenMult = 0.6 + (slot.flower.fitness.pollenExport || 0) * 0.9;
-        // Small baseline yield from healthy beds; bees amplify & cross-pollinate via emergent pollen.
-        job.pollenGain += (2 + slot.flower.fitness.score * 4) * prestigeMult * pollenMult;
+        const pollenMult = 0.65 + (slot.flower.fitness.pollenExport || 0) * 0.95;
+        // Pollen is harvested strictly from living planted Groves + foraging Apiary bees (zero passive block yield)
+        job.pollenGain += (2.5 + slot.flower.fitness.score * 4.5) * prestigeMult * pollenMult;
       }
 
       if (job.cursor < job.activeGroves.length) {
@@ -1231,8 +1233,13 @@ export class EdenicaModularEcosystem {
     // Clear pending marker before post-growth turnover/dispersal mutations
     this._pendingSeason = null;
 
-    // Natural selection: withering on severely dry/maladapted groves & seed dispersal into empty irrigated groves
-    if (this.naturalSelectionEnabled) {
+    // Unified Per-Bed Ecology:
+    // - Pinned (`★ Kept`) specimens are safe perennials that never wither or senesce.
+    // - Unpinned (`☆ Open`) specimens can wither/senesce into +0.25 soilEnrichment, resting for 1 season.
+    // - Empty irrigated Groves (`irrigation >= 0.38`) act as Nursery Beds catching Bee Cross-Seedlings & natural dispersal.
+    let nurseryBirthCount = 0;
+    let beeCrossBirthCount = 0;
+    if (this.naturalSelectionEnabled !== false) {
       const uprootedThisSeason = new Set();
       for (const slot of job.activeGroves) {
         if (slot.pinned || !slot.flower || this.specimensByTile.get(slot.tileIndex)?.flower !== slot.flower) continue;
@@ -1260,7 +1267,7 @@ export class EdenicaModularEcosystem {
         const fertile = job.activeGroves.filter(
           (s) => this.specimensByTile.get(s.tileIndex)?.flower === s.flower && s.flower
             && s.flower.age >= config.selection.matureAge
-            && (s.flower.fitness.score >= 0.48 || s.pinned),
+            && (s.flower.fitness.score >= 0.45 || s.pinned),
         );
 
         if (fertile.length > 0) {
@@ -1268,7 +1275,7 @@ export class EdenicaModularEcosystem {
           const sortedParents = fertile
             .slice()
             .sort((a, b) => (b.flower.fitness.score + (b.pinned ? 0.2 : 0)) - (a.flower.fitness.score + (a.pinned ? 0.2 : 0)));
-          // Prefer cross-pollinated seeds deposited by bees when available.
+          // Prefer cross-pollinated seeds deposited by foraging Apiary bees when available.
           let crossSeed = null;
           let crossOwner = null;
           for (const s of sortedParents) {
@@ -1311,6 +1318,7 @@ export class EdenicaModularEcosystem {
             physicsStepsPerGrow: job.physicsStepsPerGrow ?? 8,
           });
 
+          const isBeeCross = Boolean(crossSeed);
           let newNodeId = seedling.id;
           if (typeof job.onNaturalBirth === 'function') {
             const reg = job.onNaturalBirth({
@@ -1320,13 +1328,16 @@ export class EdenicaModularEcosystem {
               context: targetContext,
               generation: nextGen,
               parentIds,
+              isBeeCross,
             });
             if (reg?.nodeId) newNodeId = reg.nodeId;
           }
 
           this.placeSpecimenOnTile(targetTile.index, seedling, { nodeId: newNodeId, pinned: false });
+          nurseryBirthCount += 1;
+          if (isBeeCross) beeCrossBirthCount += 1;
           this._logEvent(
-            `${seedling.name} (G${nextGen}) took root in irrigated Grove (${targetTile.x + 1},${targetTile.z + 1})`,
+            `${seedling.name} (G${nextGen}) sprouted in Nursery Bed (${targetTile.x + 1},${targetTile.z + 1})`,
           );
         }
       }
@@ -1347,6 +1358,8 @@ export class EdenicaModularEcosystem {
         visits: poll.totalVisits,
         crossSeeds: poll.crossSeeds,
         pollenFromBees: Math.round(poll.pollenGain),
+        nurseryBirths: nurseryBirthCount,
+        beeCrossBirths: beeCrossBirthCount,
       },
     };
     if (typeof job.onComplete === 'function') {
@@ -1426,6 +1439,12 @@ export class EdenicaModularEcosystem {
 
     const totalVertices = this.getTotalVertices();
     const maxGardenVertices = config.hypergraph.maxGardenVertices || 100000;
+    const apiaryCount = unlockedTiles.filter((t) => t.blockType === 'apiary').length;
+    const shrineCount = unlockedTiles.filter((t) => t.blockType === 'shrine').length;
+    const confluenceGroveCount = groves.filter((t) => {
+      const activeSources = (t.shrineSources || []).filter((s) => s.weight >= 0.15);
+      return activeSources.length >= 2 && Boolean(this.specimensByTile.get(t.index)?.flower);
+    }).length;
     return {
       season: this.season,
       unlockedCount: this.ownedParcels().size,
@@ -1433,13 +1452,17 @@ export class EdenicaModularEcosystem {
       groveCount: groves.length,
       irrigatedGroveCount: irrigatedGroves.length,
       plantedCount: livingSlots.length,
+      pinnedCount: livingSlots.filter((s) => s.pinned).length,
+      apiaryCount,
+      shrineCount,
+      confluenceGroveCount,
       totalVertices,
       maxGardenVertices,
       vertexCapReached: totalVertices >= maxGardenVertices,
       flowingWaterTiles: waterTiles.length,
       meanFitness: livingSlots.length ? Number((fitSum / livingSlots.length).toFixed(3)) : 0,
       highestGeneration: maxGen,
-      mode: this.naturalSelectionEnabled ? 'Succession' : 'Cultivation',
+      mode: 'Unified Ecology',
       irrigatedPlants: livingSlots.filter(s => this.tiles[s.tileIndex].irrigation >= 0.45).length,
       nurserySlots: groves.filter(t => t.irrigation >= 0.38 && !this.specimensByTile.get(t.index)?.flower).length,
       diversity: pairs ? Number(clamp01((distSum / pairs) * 2.4).toFixed(3)) : 0,

@@ -6,7 +6,7 @@ const MAX_FLIGHT_HOPS = 2;
 export function createHiveState(tileIndex) {
   return {
     tileIndex,
-    preference: [0.62, 0.52, 0.28], // emergent spectral preference, learned from reward
+    preference: [0.5, 0.5, 0.5], // neutral start; spectral preference emerges purely from reward
     pollenDelivered: 0,
     crossPollinations: 0,
   };
@@ -213,7 +213,7 @@ export function hydrateHives(eco, data) {
         tileIndex: idx,
         preference: Array.isArray(h.preference) && h.preference.length === 3
           ? h.preference.map(v => clamp01(Number(v) || 0.5))
-          : [0.62, 0.52, 0.28],
+          : [0.5, 0.5, 0.5],
         pollenDelivered: Number(h.pollenDelivered) || 0,
         crossPollinations: Number(h.crossPollinations) || 0,
       });

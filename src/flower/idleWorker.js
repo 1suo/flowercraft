@@ -12,6 +12,7 @@ struct Env { params:vec4f, extra:vec4f, boxes:array<Box,48> }
 @group(0) @binding(5) var<storage,read_write> predicted:array<vec4f>;
 @group(0) @binding(6) var<storage,read_write> heads:array<atomic<u32>>;
 @group(0) @binding(7) var<storage,read_write> chain:array<u32>;
+@group(0) @binding(8) var<storage,read> triData:array<vec4f>;
 fn hash(c:vec3i)->u32 {
   let h=vec3u(c)*vec3u(73856093,19349663,83492791);
   return (h.x^h.y^h.z)%arrayLength(&heads);
@@ -33,39 +34,15 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   if(i>0u && w>0.){
     let f=(env.params.x/277.)*pace;
     let r=length(p.xz);
-    let effTrop=select(t.y,t.y*(1.-wood*.92)+wood*.52,wood>0.);
-    let flex=1.-wood*.82;
-    let grav=(.09+.14*(1.-t.x)*flex+.11*r*flex)*(1.-wood*.45);
+    let flex=1.-wood*.78;
+    let grav=.09+.15*(1.-t.x)*flex+.10*r*flex;
     let head=1./(1.+max(0.,p.y)*.55);
-    let liftMass=select(min(1.12,w),min(1.12,w+wood*(.95-w)),wood>0.);
-    let upLift=(.42+max(0.,effTrop)*.96)*env.params.w*(.40+.60*t.x)*liftMass*head;
-    let weeping=select(0.,min(1.,-effTrop*8.5)*flex,effTrop<0.);
-    if(weeping<=0.){
-      p.y+=f*(upLift-grav);
-      if(r>.0001){
-        let spread=(f*.12*flex/(1.+r*1.1))/r;
-        p.x+=p.x*spread;
-        p.z+=p.z*spread;
-      }
-    }else{
-      // Smooth arching/trailing blend across the rim band (RIM_BAND = .06).
-      let uprightVy=upLift-grav;
-      let rim=env.params.y+.08;
-      let outer=smoothstep(0.,1.,clamp((r-rim+.06)/.12,0.,1.));
-      var weepV=vec3f(0.);
-      if(outer<1.){
-        var dir=p.xz/max(r,.0001);
-        if(r<=.0001){dir=vec2f(cos(f32(i)*2.4),sin(f32(i)*2.4));}
-        let archFade=(.45+.55*(1.-r/rim))*(1.-outer);
-        weepV=vec3f(dir.x*.92*archFade,(.14*t.x-grav*.42)*(1.-outer),dir.y*.92*archFade);
-      }
-      if(outer>0.){
-        let s=(.08/(1.+(r-rim)*2.5))/r*outer;
-        weepV+=vec3f(p.x*s,(effTrop*1.05-grav)*outer,p.z*s);
-      }
-      p.x+=f*weeping*weepV.x;
-      p.z+=f*weeping*weepV.z;
-      p.y+=f*((1.-weeping)*uprightVy+weeping*weepV.y);
+    let tropDrive=(.36+t.y*.95)*env.params.w*(.38+.62*t.x)*min(1.12,w)*head;
+    p.y+=f*(tropDrive-grav);
+    if(r>.0001){
+      let lateral=(f*(.12+max(0.,-t.y)*.42)*flex/(1.+r*1.15))/r;
+      p.x+=p.x*lateral;
+      p.z+=p.z*lateral;
     }
   }
   if(i==0u){p=x;}
@@ -85,6 +62,10 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
   if(i==0u || i>=arrayLength(&state)){return;}
   let x=predicted[i].xyz;
   let mass=traits[i].pos.w;
+  let mGainI=traits[i].prev.w;
+  let mEnv0=triData[0u];
+  let mEnv1=triData[1u];
+  let hasMuscle=abs(mEnv0.x)>1e-4 || abs(mEnv0.y)>1e-4 || abs(mEnv0.z)>1e-4 || mEnv0.w>1e-4;
   var correction=vec3f(0.);
   for(var k=offsets[i];k<offsets[i+1u];k++){
     let link=links[k];
@@ -92,7 +73,73 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     let delta=predicted[j].xyz-x;
     let d=length(delta);
     if(d>.000001){
-      correction+=delta*((d-link.y)/d*.10*mix(.06+.10*link.w,.92,link.z)*mass/(mass+traits[j].pos.w));
+      var rest=link.y;
+      if(hasMuscle && link.z>.5){
+        let gain=(mGainI+traits[j].prev.w)*.5;
+        if(gain>1e-4){
+          let midXZ=(x.xz+predicted[j].xz)*.5;
+          let axial=abs(delta.y)/d;
+          let act=clamp(-(midXZ.x*mEnv0.x+midXZ.y*mEnv0.y)*2.6*axial+link.w*mEnv0.z+mEnv0.w*sin(mEnv1.x+link.w*3.14159265),-1.,1.);
+          rest*=1.+.22*gain*act;
+        }
+      }
+      let hWood=select(link.w,0.,link.z>.5);
+      correction+=delta*((d-rest)/d*.10*mix(.06+.10*hWood,.92,link.z)*mass/(mass+traits[j].pos.w));
+    }
+  }
+  let triHdr=triData[2u+i];
+  let triStart=u32(triHdr.x);
+  let triEnd=u32(triHdr.y);
+  let maxTriDisp=env.params.x*.12;
+  for(var tk=triStart;tk<triEnd;tk+=2u){
+    let d0=triData[tk];
+    let d1=triData[tk+1u];
+    let j=u32(d0.x);
+    let kv=u32(d0.y);
+    let restA2=d0.z;
+    let w1=traits[j].pos.w;
+    let w2=traits[kv].pos.w;
+    if(restA2>1e-12 && (mass+w1+w2)>0.){
+      let e1=predicted[j].xyz-x;
+      let e2=predicted[kv].xyz-x;
+      let N=cross(e1,e2);
+      let n2=dot(N,N);
+      if(n2>1e-18){
+        let nLen=sqrt(n2);
+        let invA2=1./restA2;
+        let J=nLen*invA2;
+        let cA=J-1.;
+        if(abs(cA)>.015){
+          let u=N/nLen;
+          let g1=cross(e2,u)*invA2;
+          let g2=cross(u,e1)*invA2;
+          let g0=-(g1+g2);
+          let denom=mass*dot(g0,g0)+w1*dot(g1,g1)+w2*dot(g2,g2);
+          if(denom>1e-12){
+            let effA=select(.045,min(.11,.06/max(.35,J)),cA<0.);
+            var stepA=-(effA*cA/denom)*mass*g0;
+            let sLen=length(stepA);
+            if(sLen>maxTriDisp){stepA*=maxTriDisp/sLen;}
+            correction+=stepA;
+          }
+        }
+      }
+      let f1=d0.w*e1;
+      let f2=d1.x*e1+d1.y*e2;
+      let cS=dot(f1,f2);
+      if(abs(cS)>.015){
+        let g1=d0.w*f2+d1.x*f1;
+        let g2=d1.y*f1;
+        let g0=-(g1+g2);
+        let denom=mass*dot(g0,g0)+w1*dot(g1,g1)+w2*dot(g2,g2);
+        if(denom>1e-12){
+          let effS=min(.08,.045*(1.+d1.z*.8));
+          var stepS=-(effS*cS/denom)*mass*g0;
+          let sLen=length(stepS);
+          if(sLen>maxTriDisp){stepS*=maxTriDisp/sLen;}
+          correction+=stepS;
+        }
+      }
     }
   }
   let cell=bin(x);
@@ -113,17 +160,6 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
     }
   }
   var p=x+correction;
-  if(i<=3u && arrayLength(&state)>=4u){
-    let cWood=(traits[1u].prev.z+traits[2u].prev.z+traits[3u].prev.z)*.33333334;
-    if(cWood>.02){
-      let cPull=min(.22,.16*cWood);
-      let yC=.02+env.params.x*.68;
-      let cXZ=(predicted[1u].xz+predicted[2u].xz+predicted[3u].xz)*.33333334*cPull;
-      p.x-=cXZ.x;
-      p.z-=cXZ.y;
-      p.y=max(.044,p.y+(yC-p.y)*cPull);
-    }
-  }
   let r=length(p.xz);
   p.y=max(p.y,select(env.extra.x,.03,r<env.params.y));
   if(p.y<.02 && r<env.params.y+.06){
@@ -186,12 +222,12 @@ async function setup(hardwareOnly){
   pipelines=await Promise.all(['predict','solve'].map(entryPoint=>
     device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint}})));
 }
-function upload({state,traits,offsets,links,params}){
+function upload({state,traits,offsets,links,params,triData}){
   buffers?.forEach(b=>b.destroy());
   readback?.destroy();
   const U=GPUBufferUsage;
   const n=state.length/8;
-  buffers=[state,traits,offsets,links,params,n*16,n*16,n*4].map((value,i)=>{
+  buffers=[state,traits,offsets,links,params,n*16,n*16,n*4,triData].map((value,i)=>{
     const usage=(i===4?U.UNIFORM:U.STORAGE)|U.COPY_DST|(i===0?U.COPY_SRC:0);
     const buffer=device.createBuffer({size:value.byteLength ?? value,usage});
     if(value.byteLength) device.queue.writeBuffer(buffer,0,value);
@@ -199,7 +235,7 @@ function upload({state,traits,offsets,links,params}){
   });
   groups=pipelines.map((pipeline,i)=>device.createBindGroup({
     layout:pipeline.getBindGroupLayout(0),
-    entries:(i?[0,1,2,3,4,5,6,7]:[0,1,4,5,6,7]).map(binding=>({binding,resource:{buffer:buffers[binding]}}))
+    entries:(i?[0,1,2,3,4,5,6,7,8]:[0,1,4,5,6,7]).map(binding=>({binding,resource:{buffer:buffers[binding]}}))
   }));
   readback=device.createBuffer({size:state.byteLength,usage:U.COPY_DST|U.MAP_READ});
 }

@@ -7,7 +7,7 @@ import { beginCell, Dictionary, toNano } from '@ton/core';
 import { storeDeployDna } from './DnaStore_DnaStore';
 import { projectCjmState } from '../contracts/cjm.js';
 import { nodeIdToUint128 } from '../contracts/lineage.js';
-import { normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
+import { normalizeCjmProgress, normalizeSanctuaryRecord } from '../contracts/sanctuaryState.js';
 import { tonMessageAddress } from '../contracts/tonAddress.js';
 import {
   formatReferralCode,
@@ -16,7 +16,7 @@ import {
   REFERRAL_REWARD_INVITEE_STONE,
   REFERRAL_REWARD_INVITER_STONE,
 } from '../contracts/userState.js';
-import { buildFounderLineages } from '../data/babylonSeeds.js';
+import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   generateAqueductContext,
@@ -28,6 +28,7 @@ import {
 } from '../flower/contextChemistry.js';
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
+import { extractEmergentObservables } from '../flower/observables.js';
 import { screenDiverseMutationBatch } from '../flower/phenotypeSelection.js';
 import { BUILDABLE_BLOCK_LIST, getBlockDef, MAX_ELEVATION } from '../world/blocks.js';
 import { EdenicaModularEcosystem, GROVE_LEDGE_RADIUS } from '../world/modularEcosystem.js';
@@ -124,6 +125,17 @@ function readReferralStartParam(initData) {
   return null;
 }
 
+export const BREED_COSTS = Object.freeze({
+  refine: 28,
+  explore: 40,
+  wild: 55,
+});
+export const BREED_CHEM_EXTRA_COST = 12;
+export const FORAGE_SEED_BASE_COST = 20;
+export const CRUCIBLE_REACTION_COST = Object.freeze({ pollen: 18, stone: 0 });
+export const PROSPECT_SPRING_COST = Object.freeze({ pollen: 30, stone: 0 });
+export const ATLAS_DISCOVERY_STONE = 12;
+
 export function formatResource(value) {
   const n = Math.max(0, Math.floor(Number(value) || 0));
   if (n >= 10000) return `${(n / 1000).toFixed(1)}K`;
@@ -195,14 +207,14 @@ export const useStore = defineStore('edenica', () => {
     return 0;
   }
 
-  const cjmProgress = ref({
-    plantsTended: 0,
-    blocksBuilt: 0,
-    labGrows: 0,
-    bredGenerations: 0,
-    alchemyInfusions: 0,
-    parcelsUnlocked: 0,
-    claimedIds: [],
+  const cjmProgress = ref(normalizeCjmProgress());
+  const gardenObservablesRef = shallowRef({
+    maxPlantNovelMolecules: 0,
+    maxLiveHeight: 0,
+    maxLiveSpanOut: 0,
+    maxLiveChromophore: 0,
+    maxHealthyCells: 0,
+    liveSpectralBands: [],
   });
 
   // --- Modular World & Garden State ---
@@ -238,8 +250,7 @@ export const useStore = defineStore('edenica', () => {
   const labMode = ref('ontogenesis'); // 'breed' | 'ontogenesis'
   const breeding = ref({
     stride: 'explore', // 'refine' | 'explore' | 'wild'
-    lockShape: false,
-    lockColor: false,
+    allowStructuralDrift: true,
     mutateChemistry: false,
   });
   const breedingCandidates = shallowRef([]);
@@ -250,8 +261,30 @@ export const useStore = defineStore('edenica', () => {
   function followChapter(chapter) {
     if (!chapter) return;
     if (chapter.targetScreen === 'lab') {
-      labMode.value = chapter.id === 'royal-breeding' ? 'breed' : 'ontogenesis';
+      labMode.value = (chapter.id === 'royal-breeding' || chapter.kind === 'spectral-chromophore') ? 'breed' : 'ontogenesis';
       uiStore.setScreen('lab');
+      return;
+    }
+    if (chapter.id === 'apiary-harvest' || chapter.kind === 'bee-nursery') {
+      uiStore.setScreen('garden');
+      const apiaryTile = tilesView.value.find((t) => t.unlocked && t.blockType === 'apiary');
+      if (apiaryTile) {
+        selectBuildTool(null);
+        selectedTileIndex.value = apiaryTile.index;
+        gardenView.value = 'garden';
+        inspectorOpen.value = true;
+      } else {
+        selectBuildTool('apiary');
+      }
+      return;
+    }
+    if (chapter.kind === 'shrine-confluence') {
+      uiStore.setScreen('garden');
+      if (unlockedShrines.value.length < 2) {
+        selectBuildTool('shrine');
+      } else {
+        showShrine();
+      }
       return;
     }
     if (chapter.id === 'alchemical-spring' || chapter.targetScreen === 'alchemy') {
@@ -263,7 +296,7 @@ export const useStore = defineStore('edenica', () => {
     }
     if (chapter.targetScreen === 'garden') {
       uiStore.setScreen('garden');
-      if (chapter.step === 1) {
+      if (chapter.step === 1 || chapter.kind) {
         if (worldStats.value.plantedCount > 0) {
           showCare();
         } else {
@@ -290,9 +323,15 @@ export const useStore = defineStore('edenica', () => {
     uiStore.setScreen(chapter.targetScreen);
   }
 
-  // --- Lineage Registry & TON State ---
-  const lineages = ref([]); // Array of { nodeId, name, genotypeHex, context, generation, parentNodeIds, tonDnaId, createdAt }
+  // --- Lineage Registry, Market & TON State ---
+  const lineages = ref([]); // Array of { nodeId, name, genotypeHex, context, generation, parentNodeIds, guestStock, tonDnaId, createdAt }
   const mintBusyNodeId = ref(null);
+  const marketItems = ref([]);
+  const marketTotal = ref(0);
+  const marketLoading = ref(false);
+  const marketError = ref('');
+  const marketMineOnly = ref(false);
+  const marketStandalone = ref(false);
 
   function bumpSim() {
     simRevision.value++;
@@ -403,11 +442,15 @@ export const useStore = defineStore('edenica', () => {
     generation = 0,
     parentIds = [],
     tonDnaId = null,
+    guestStock = null,
     persistRemote = false,
   }) {
     const id = nodeId && /^[0-9a-f-]{36}$/i.test(nodeId) ? nodeId.toLowerCase() : uuidv4();
     const canonicalCtx = toCanonicalContextObject(context || ecosystemRef.value.aqueductContext);
     const idx = lineages.value.findIndex((x) => x.nodeId === id);
+    const isGuest = guestStock !== null
+      ? Boolean(guestStock)
+      : (idx >= 0 ? Boolean(lineages.value[idx].guestStock) : false);
     const record = {
       nodeId: id,
       name: String(name || 'Edenica Specimen').slice(0, 64),
@@ -415,6 +458,8 @@ export const useStore = defineStore('edenica', () => {
       context: canonicalCtx,
       generation: Number(generation) || 0,
       parentNodeIds: Array.isArray(parentIds) ? parentIds.filter(Boolean).slice(0, 2) : [],
+      guestStock: isGuest,
+      originLabel: isGuest ? 'guest' : 'sanctuary',
       tonDnaId: tonDnaId ?? (idx >= 0 ? lineages.value[idx].tonDnaId : null),
       createdAt: idx >= 0 ? lineages.value[idx].createdAt : Date.now(),
     };
@@ -799,7 +844,7 @@ export const useStore = defineStore('edenica', () => {
               purchasedStoneApplied = Math.max(0, Math.floor(Number(chosen.purchasedStoneApplied)));
             }
             applyPurchasedStoneDelta(profile.value);
-            if (chosen.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...chosen.cjmProgress };
+            if (chosen.cjmProgress) cjmProgress.value = normalizeCjmProgress({ ...cjmProgress.value, ...chosen.cjmProgress });
             if (!blocking) {
               bumpSim();
               scheduleSave({ deferLocal: true });
@@ -851,7 +896,7 @@ export const useStore = defineStore('edenica', () => {
           if (Number.isFinite(Number(bestLocalWorld.purchasedStoneApplied))) {
             purchasedStoneApplied = Math.max(0, Math.floor(Number(bestLocalWorld.purchasedStoneApplied)));
           }
-          if (bestLocalWorld.cjmProgress) cjmProgress.value = { ...cjmProgress.value, ...bestLocalWorld.cjmProgress };
+          if (bestLocalWorld.cjmProgress) cjmProgress.value = normalizeCjmProgress({ ...cjmProgress.value, ...bestLocalWorld.cjmProgress });
         }
       } catch {
         hydrated = false;
@@ -859,7 +904,7 @@ export const useStore = defineStore('edenica', () => {
     }
 
     if (!hydrated) {
-      ecosystemRef.value.naturalSelectionEnabled = false;
+      ecosystemRef.value.naturalSelectionEnabled = true;
       ecosystemRef.value.populateFounderGroves({
         initialAge: 16,
         onRegisterLineage: ({ name, genotypeHex, context, generation, parentIds }) =>
@@ -882,8 +927,7 @@ export const useStore = defineStore('edenica', () => {
     if (localSession?.breeding && typeof localSession.breeding === 'object') {
       breeding.value = {
         stride: ['refine', 'explore', 'wild'].includes(localSession.breeding.stride) ? localSession.breeding.stride : 'explore',
-        lockShape: Boolean(localSession.breeding.lockShape),
-        lockColor: Boolean(localSession.breeding.lockColor),
+        allowStructuralDrift: localSession.breeding.allowStructuralDrift !== false,
         mutateChemistry: Boolean(localSession.breeding.mutateChemistry),
       };
     }
@@ -953,6 +997,7 @@ export const useStore = defineStore('edenica', () => {
     }
 
     hydratingSession = false;
+    scanSanctuaryObservables({ notifyDiscoveries: false });
 
     // Advance bounded offline seasons (CPU time-budgeted to <= 200ms)
     const lastSavedAt = Number(hydratedRecord?.savedAt ?? hydratedRecord?.updatedAt ?? localSession?.savedAt) || 0;
@@ -973,6 +1018,121 @@ export const useStore = defineStore('edenica', () => {
     }
   }
 
+  // --- Emergent Observables, Atlas Discoveries & Sanctuary Records ---
+  function recordSpecimenObservables(flower, sourceContext, { holderName = '', season = 0, notifyDiscoveries = true } = {}) {
+    const obs = extractEmergentObservables(flower, sourceContext);
+    const known = new Set((cjmProgress.value.discoveredMolecules || []).map((m) => m.key));
+    let newlyDiscovered = 0;
+    let firstFormula = '';
+
+    const nextDiscovered = Array.isArray(cjmProgress.value.discoveredMolecules)
+      ? cjmProgress.value.discoveredMolecules.slice()
+      : [];
+
+    for (const mol of obs.biochemistry.novelSynthesizedMolecules) {
+      if (known.has(mol.structuralKey)) continue;
+      known.add(mol.structuralKey);
+      newlyDiscovered += 1;
+      if (!firstFormula) firstFormula = mol.formula;
+      if (nextDiscovered.length < 128) {
+        nextDiscovered.unshift({
+          key: mol.structuralKey,
+          formula: mol.formula,
+          name: mol.name,
+          rgb: mol.rgb,
+          season,
+        });
+      }
+    }
+
+    if (newlyDiscovered > 0) {
+      cjmProgress.value.discoveredMolecules = nextDiscovered;
+      if (notifyDiscoveries) {
+        const stoneBonus = newlyDiscovered * ATLAS_DISCOVERY_STONE;
+        resources.value.stone += stoneBonus;
+        uiStore.addToast({
+          type: 'success',
+          title: newlyDiscovered === 1
+            ? `Atlas Discovery · ${firstFormula}`
+            : `+${newlyDiscovered} De Novo Molecules Discovered`,
+          message: `Enzyme synthesis recorded in Codex (+${stoneBonus} Stone).`,
+        });
+      }
+    }
+
+    const rec = { ...(cjmProgress.value.records || {}) };
+    const maybeUpdate = (field, val) => {
+      const prev = Number(rec[field]?.value ?? rec[field]) || 0;
+      if (val > prev + 1e-4) {
+        rec[field] = {
+          value: Number(val.toFixed(3)),
+          holder: String(holderName || flower?.name || 'Sanctuary Flora').slice(0, 48),
+          season,
+        };
+      }
+    };
+    const spanOut = Math.max(obs.spatial.overhang, obs.spatial.cascadeDrop);
+    maybeUpdate('maxHeight', obs.spatial.height);
+    maybeUpdate('maxCascade', spanOut);
+    maybeUpdate('maxCells', obs.spatial.cellCount);
+    maybeUpdate('maxLuminescence', obs.optics.maxLuminescence);
+    maybeUpdate('maxPollenFlux', obs.biochemistry.surfaceExportFlux);
+    maybeUpdate('maxGeneration', Number(flower?.generation) || 0);
+    cjmProgress.value.records = rec;
+
+    return obs;
+  }
+
+  function scanSanctuaryObservables({ notifyDiscoveries = true } = {}) {
+    const eco = ecosystemRef.value;
+    const lineageById = new Map(lineages.value.map((l) => [l.nodeId, l]));
+    let maxPlantNovelMolecules = 0;
+    let maxLiveHeight = 0;
+    let maxLiveSpanOut = 0;
+    let maxLiveChromophore = 0;
+    let maxHealthyCells = 0;
+    const bandSet = new Set();
+
+    for (const slot of eco.specimensByTile.values()) {
+      if (!slot?.flower) continue;
+      const tile = eco.tiles[slot.tileIndex];
+      if (!tile?.unlocked || tile.blockType !== 'grove') continue;
+      const lin = slot.nodeId ? lineageById.get(slot.nodeId) : null;
+      // Fair-play rule: Guest Stock specimens can grow and breed, while Atlas first-discoveries,
+      // Sanctuary Records, and Royal Commissions strictly measure Sanctuary-origin organisms.
+      if (lin?.guestStock) continue;
+
+      const obs = recordSpecimenObservables(
+        slot.flower,
+        eco.getContextForTile(slot.tileIndex),
+        { holderName: slot.flower.name, season: eco.season, notifyDiscoveries },
+      );
+
+      if (obs.biochemistry.novelCount > maxPlantNovelMolecules) {
+        maxPlantNovelMolecules = obs.biochemistry.novelCount;
+      }
+      if (obs.spatial.height > maxLiveHeight) maxLiveHeight = obs.spatial.height;
+      const spanOut = Math.max(obs.spatial.overhang, obs.spatial.cascadeDrop);
+      if (spanOut > maxLiveSpanOut) maxLiveSpanOut = spanOut;
+      if (obs.optics.chromophoreMean > maxLiveChromophore) maxLiveChromophore = obs.optics.chromophoreMean;
+      if (obs.metabolic.vitality >= 0.5 && obs.spatial.cellCount > maxHealthyCells) {
+        maxHealthyCells = obs.spatial.cellCount;
+      }
+      if (obs.optics.spectralBand && obs.optics.spectralBand !== 'alabaster') {
+        bandSet.add(obs.optics.spectralBand);
+      }
+    }
+
+    gardenObservablesRef.value = {
+      maxPlantNovelMolecules,
+      maxLiveHeight,
+      maxLiveSpanOut,
+      maxLiveChromophore,
+      maxHealthyCells,
+      liveSpectralBands: [...bandSet],
+    };
+  }
+
   // --- Computed Projections ---
   const worldStats = computed(() => {
     void simRevision.value;
@@ -981,10 +1141,98 @@ export const useStore = defineStore('edenica', () => {
 
   const cjmState = computed(() => {
     void simRevision.value;
-    return projectCjmState(cjmProgress.value, worldStats.value);
+    return projectCjmState(
+      cjmProgress.value,
+      { ...worldStats.value, seed: ecosystemRef.value.seed },
+      gardenObservablesRef.value,
+    );
   });
 
   const sanctuaryLevel = computed(() => cjmState.value.level);
+
+  const currentBreedCost = computed(() => (
+    (BREED_COSTS[breeding.value.stride] || 40)
+    + (breeding.value.mutateChemistry ? BREED_CHEM_EXTRA_COST : 0)
+  ));
+
+  const forageSeedCost = computed(() => {
+    void simRevision.value;
+    const noLiving = ecosystemRef.value.getStats().plantedCount === 0;
+    const lowPollen = resources.value.pollen < FORAGE_SEED_BASE_COST;
+    const freeRescue = noLiving && lowPollen;
+    return {
+      pollen: freeRescue ? 0 : FORAGE_SEED_BASE_COST,
+      stone: 0,
+      freeRescue,
+    };
+  });
+
+  const geologicalSprings = computed(() => {
+    void simRevision.value;
+    return ecosystemRef.value.getGeologicalSprings(6);
+  });
+
+  const selectedPlantObservables = computed(() => {
+    void simRevision.value;
+    const slot = selectedSpecimenSlot.value;
+    if (!slot?.flower) return null;
+    return extractEmergentObservables(slot.flower, ecosystemRef.value.getContextForTile(slot.tileIndex));
+  });
+
+  const labObservables = computed(() => {
+    void simRevision.value;
+    return labFlowerRef.value ? extractEmergentObservables(labFlowerRef.value) : null;
+  });
+
+  const canRerollCommissions = computed(() => (
+    (Number(cjmProgress.value.lastRerollSeason) ?? -1) < worldStats.value.season
+  ));
+
+  function claimRoyalCommission(commissionId) {
+    const target = cjmState.value.commissions.find((c) => c.id === commissionId);
+    if (!target || !target.claimable) return false;
+
+    resources.value.stone += target.reward.stone || 0;
+    resources.value.pollen += target.reward.pollen || 0;
+    cjmProgress.value.completedCommissions = (Number(cjmProgress.value.completedCommissions) || 0) + 1;
+    const slots = Array.isArray(cjmProgress.value.commissionSlots)
+      ? cjmProgress.value.commissionSlots.slice()
+      : [0, 0, 0];
+    slots[target.slotIndex] = (Number(slots[target.slotIndex]) || 0) + 1;
+    cjmProgress.value.commissionSlots = slots;
+
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'success',
+      priority: 'milestone',
+      duration: 4800,
+      title: `Commission Fulfilled · ${target.title}`,
+      message: `+${target.reward.stone || 0} Stone · +${target.reward.pollen || 0} Pollen`,
+    });
+    return true;
+  }
+
+  function rerollRoyalCommissions() {
+    if (!canRerollCommissions.value) {
+      uiStore.addToast({
+        type: 'info',
+        title: 'Reroll Used This Season',
+        message: 'Advance to the next season for another free Commission reroll.',
+      });
+      return false;
+    }
+    cjmProgress.value.lastRerollSeason = worldStats.value.season;
+    cjmProgress.value.commissionNonce = (Number(cjmProgress.value.commissionNonce) || 0) + 1;
+    bumpSim();
+    scheduleSave();
+    uiStore.addToast({
+      type: 'info',
+      title: 'Royal Commissions Refreshed',
+      message: 'Three new Sanctuary mandates posted in the Codex.',
+    });
+    return true;
+  }
 
   const tilesView = computed(() => {
     void simRevision.value;
@@ -1064,9 +1312,13 @@ export const useStore = defineStore('edenica', () => {
   function getLightweightCjmStats() {
     const eco = ecosystemRef.value;
     let unlockedCount = 0;
+    let apiaryCount = 0;
     const limit = eco.size * eco.size;
-    for (let i = 0; i < limit && i < eco.tiles.length; i++) {
-      if (eco.tiles[i].unlocked) unlockedCount++;
+    for (let i = 0; i < eco.tiles.length; i++) {
+      const t = eco.tiles[i];
+      if (!t.unlocked) continue;
+      if (i < limit) unlockedCount++;
+      if (t.blockType === 'apiary') apiaryCount++;
     }
     let highestGeneration = 0;
     for (const s of eco.specimensByTile.values()) {
@@ -1074,7 +1326,7 @@ export const useStore = defineStore('edenica', () => {
         highestGeneration = s.flower.generation;
       }
     }
-    return { season: eco.season, unlockedCount, highestGeneration };
+    return { season: eco.season, seed: eco.seed, unlockedCount, apiaryCount, highestGeneration };
   }
 
   function autoClaimReadyCjmChapters() {
@@ -1653,19 +1905,21 @@ export const useStore = defineStore('edenica', () => {
     simSpeed.value = simSpeed.value > 0 ? 0 : lastActiveSpeed || 1;
   }
 
-  function setGardenMode(mode) {
-    if (mode !== 'Cultivation' && mode !== 'Succession') return;
-    ecosystemRef.value._flushPendingSeason();
-    simSpeed.value = 0;
-    ecosystemRef.value.naturalSelectionEnabled = mode === 'Succession';
+  function setGardenMode(_mode) {
+    // Unified Per-Bed Ecology replaced the global Cultivation/Succession mode pause toggle.
+    ecosystemRef.value.naturalSelectionEnabled = true;
     bumpSim();
-    scheduleSave();
   }
 
   function applySeasonHarvest(res) {
-    resources.value.pollen += res.harvest.pollen || 0;
-    resources.value.stone += res.harvest.stone || 0;
+    resources.value.pollen += res.harvest?.pollen || 0;
+    resources.value.stone += res.harvest?.stone || 0;
+    if (res.pollinators) {
+      cjmProgress.value.beeVisits = (Number(cjmProgress.value.beeVisits) || 0) + (Number(res.pollinators.visits) || 0);
+      cjmProgress.value.nurseryBirths = (Number(cjmProgress.value.nurseryBirths) || 0) + (Number(res.pollinators.nurseryBirths) || 0);
+    }
     profile.value.amber = Math.max(profile.value.amber, resources.value.pollen);
+    scanSanctuaryObservables({ notifyDiscoveries: !hydratingSession });
   }
 
   async function buyStonePack(packId) {
@@ -1838,9 +2092,11 @@ export const useStore = defineStore('edenica', () => {
       genotypeHex: founder.genotypeHex,
       context: tileContext,
       generation: 0,
+      guestStock: false,
       persistRemote: true,
     });
-    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), { nodeId: reg.nodeId });
+    ecosystemRef.value.placeSpecimenOnTile(tileIndex, markRaw(flw), { nodeId: reg.nodeId, pinned: true });
+    scanSanctuaryObservables({ notifyDiscoveries: true });
     bumpSim();
     scheduleSave();
   }
@@ -1867,14 +2123,53 @@ export const useStore = defineStore('edenica', () => {
     uiStore.setScreen('lab');
   }
 
-  function createRandomSeed() {
-    const genotypeHex = new Genotype().toHexString();
+  function forageWildSeed({ plantOnTileIndex = null, free = false } = {}) {
+    const costInfo = forageSeedCost.value;
+    const cost = free ? { pollen: 0, stone: 0 } : { pollen: costInfo.pollen, stone: 0 };
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Needs ${cost.pollen} Pollen`,
+        message: 'Harvest Pollen from living Groves and Apiary bees to forage wild seeds.',
+      });
+      return null;
+    }
+
+    const targetContext = Number.isInteger(plantOnTileIndex) && ecosystemRef.value.tiles[plantOnTileIndex]
+      ? ecosystemRef.value.getContextForTile(plantOnTileIndex)
+      : activeShrineContext.value;
+    const rngSeed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+    const genotypeHex = forageWildGenotype(rngSeed, targetContext).toHexString();
+    spendCost(cost);
+
     const { nodeId } = registerLineage({
-      name: 'Seed ' + genotypeHex.slice(8, 14).toUpperCase(),
-      genotypeHex, context: activeShrineContext.value, persistRemote: true,
+      name: `Wild ${genotypeHex.slice(-4).toUpperCase()}`,
+      genotypeHex,
+      context: targetContext,
+      generation: 0,
+      guestStock: false,
+      persistRemote: true,
     });
+
+    if (Number.isInteger(plantOnTileIndex) && ecosystemRef.value.canPlant(plantOnTileIndex)) {
+      plantLineageOnTile(nodeId, plantOnTileIndex);
+      return nodeId;
+    }
+
     openLineageInLab(nodeId, 0, { mode: 'ontogenesis' });
     scheduleSave();
+    if (costInfo.freeRescue && !free) {
+      uiStore.addToast({
+        type: 'info',
+        title: 'Emergency Wild Seed Foraged (Free)',
+        message: 'Sanctuary rescue seed granted — plant it in an irrigated Grove to harvest Pollen.',
+      });
+    }
+    return nodeId;
+  }
+
+  function createRandomSeed() {
+    return forageWildSeed();
   }
 
   function openLineageInLab(nodeId, initialAge = 18, { mode = null, switchScreen = true } = {}) {
@@ -1934,8 +2229,18 @@ export const useStore = defineStore('edenica', () => {
     scheduleSave({ deferLocal: true });
   }
 
-  function generateLabBreedingBatch() {
-    if (!labFlowerRef.value) return;
+  function generateLabBreedingBatch({ free = false } = {}) {
+    if (!labFlowerRef.value) return false;
+    const cost = { pollen: free ? 0 : currentBreedCost.value, stone: 0 };
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Needs ${cost.pollen} Pollen`,
+        message: 'Harvest Pollen from living Groves and Apiary bees to breed 4 seedlings.',
+      });
+      return false;
+    }
+
     const mateRecord = labMateNodeId.value
       ? lineages.value.find((x) => x.nodeId === labMateNodeId.value)
       : null;
@@ -1950,14 +2255,14 @@ export const useStore = defineStore('edenica', () => {
       parentGeneration: parentGen,
       parentNodeIds: parentIds,
       stride: breeding.value.stride,
-      lockShape: breeding.value.lockShape,
-      lockColor: breeding.value.lockColor,
+      allowStructuralDrift: breeding.value.allowStructuralDrift !== false,
       mutateChemistry: breeding.value.mutateChemistry,
-      previewAge: 20,
+      previewAge: 34,
       batchSize: 4,
       seed: Date.now(),
     });
 
+    spendCost(cost);
     breedingCandidates.value = batch.map((c) => ({
       ...c,
       flower: markRaw(c.flower),
@@ -1966,18 +2271,27 @@ export const useStore = defineStore('edenica', () => {
     }));
     labMode.value = 'breed';
     bumpSim();
+    scheduleSave({ deferLocal: true });
+    return true;
   }
 
   function adoptBredCandidate(candidate, plantImmediately = false) {
+    // Fair-play rule: breeding in your Lab (even from a Guest Stock parent) produces a true Sanctuary lineage!
     const reg = registerLineage({
       name: candidate.flower.name,
       genotypeHex: candidate.genotypeHex,
       context: candidate.context,
       generation: candidate.generation,
       parentIds: candidate.parentIds,
+      guestStock: false,
       persistRemote: true,
     });
 
+    recordSpecimenObservables(candidate.flower, candidate.context, {
+      holderName: candidate.flower.name,
+      season: ecosystemRef.value.season,
+      notifyDiscoveries: true,
+    });
     loadFlowerIntoLab(candidate.flower, reg.nodeId);
     cjmProgress.value.bredGenerations += 1;
     labMode.value = 'ontogenesis';
@@ -1989,7 +2303,7 @@ export const useStore = defineStore('edenica', () => {
       uiStore.addToast({
         type: 'success',
         title: `${candidate.flower.name} (G${candidate.generation}) Kept`,
-        message: 'Saved to Lineage Tree and active in Phyto-Lab.',
+        message: 'Registered as Sanctuary stock and loaded in Phyto-Lab.',
       });
     }
   }
@@ -2033,6 +2347,7 @@ export const useStore = defineStore('edenica', () => {
     });
     selectedTileIndex.value = tileIndex;
     gardenView.value = 'care';
+    scanSanctuaryObservables({ notifyDiscoveries: true });
     bumpSim();
     scheduleSave();
     uiStore.addToast({
@@ -2065,9 +2380,18 @@ export const useStore = defineStore('edenica', () => {
     return applied;
   }
 
-  function selectSpringPreset(presetKey, shrineTileIndex = activeShrineIndex.value) {
-    const preset = BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
-    if (!preset) return;
+  function selectSpringPreset(presetKey, shrineTileIndex = activeShrineIndex.value, { enforceUnlock = false } = {}) {
+    const preset = geologicalSprings.value.find((p) => p.key === presetKey)
+      || BABYLON_AQUEDUCT_PRESETS.find((p) => p.key === presetKey);
+    if (!preset) return false;
+    if (enforceUnlock && (preset.unlockLevel || 1) > sanctuaryLevel.value) {
+      uiStore.addToast({
+        type: 'info',
+        title: `Unlocks at LV ${preset.unlockLevel}`,
+        message: 'Advance your Sanctuary Rank to tap deeper geological strata.',
+      });
+      return false;
+    }
     const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
     applySpring(preset, true, targetIdx);
     const fed = targetIdx !== null ? ecosystemRef.value.getShrineFedGroves(targetIdx).length : 0;
@@ -2076,28 +2400,58 @@ export const useStore = defineStore('edenica', () => {
       title: `${preset.title} Infused`,
       message: fed > 0 ? `Flowing to ${fed} downstream grove${fed === 1 ? '' : 's'}.` : 'Active on selected Shrine.',
     });
+    return true;
   }
 
-  function brewNewMolecularSpring(shrineTileIndex = activeShrineIndex.value) {
+  function brewNewMolecularSpring(shrineTileIndex = activeShrineIndex.value, { free = false } = {}) {
+    const cost = free ? { pollen: 0, stone: 0 } : PROSPECT_SPRING_COST;
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Needs ${cost.pollen} Pollen`,
+        message: 'Harvest Pollen from living Groves to prospect a new geological spring.',
+      });
+      return null;
+    }
+    spendCost(cost);
     const brewed = generateAqueductContext(Date.now());
     applySpring(brewed, true, shrineTileIndex);
     uiStore.addToast({
       type: 'success',
       title: brewed.title,
-      message: `Synthesized ${brewed.molecules.length} procedural molecular graphs.`,
+      message: `Prospected ${brewed.molecules.length} new molecular species.`,
     });
+    return brewed;
   }
 
-  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense', shrineTileIndex = activeShrineIndex.value) {
+  function previewCrucibleReaction(molIndexA, molIndexB, mode = 'condense', shrineTileIndex = activeShrineIndex.value) {
+    const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
+    const baseCtx = targetIdx !== null
+      ? ecosystemRef.value.getShrineContext(targetIdx)
+      : activeShrineContext.value;
+    return reactSpring(baseCtx, molIndexA, molIndexB, mode);
+  }
+
+  function catalyzeCrucibleReaction(molIndexA, molIndexB, mode = 'condense', shrineTileIndex = activeShrineIndex.value, { free = false } = {}) {
+    const cost = free ? { pollen: 0, stone: 0 } : CRUCIBLE_REACTION_COST;
+    if (!canAfford(cost)) {
+      uiStore.addToast({
+        type: 'error',
+        title: `Needs ${cost.pollen} Pollen`,
+        message: 'Harvest Pollen from living Groves and Apiary bees to run Crucible reactions.',
+      });
+      return null;
+    }
     const targetIdx = shrineTileIndex ?? activeShrineIndex.value;
     const baseCtx = targetIdx !== null
       ? ecosystemRef.value.getShrineContext(targetIdx)
       : activeShrineContext.value;
     const result = reactSpring(baseCtx, molIndexA, molIndexB, mode);
     if (!result) {
-      uiStore.addToast({ type: 'info', title: 'No reaction', message: 'Try another pair or reaction. The shrine spring is unchanged.' });
+      uiStore.addToast({ type: 'info', title: 'No Reaction', message: 'Try another reactant pair or reaction mode. No Pollen spent.' });
       return null;
     }
+    spendCost(cost);
     applySpring(result.context, true, targetIdx);
     const mainProd = result.product;
     uiStore.addToast({
@@ -2224,13 +2578,76 @@ export const useStore = defineStore('edenica', () => {
       genotypeHex: genotype.toHexString(),
       context,
       generation,
+      guestStock: true,
       persistRemote: true,
     });
     openLineageInLab(reg.nodeId);
     uiStore.addToast({
       type: 'success',
-      title: `${name} Imported`,
-      message: 'Opened in Phyto-Lab — ready to grow or plant on your terraces.',
+      title: `${name} Imported (Guest Stock)`,
+      message: 'Plant on your terraces or cross-breed in Lab to create Sanctuary offspring.',
+    });
+    return reg.nodeId;
+  }
+
+  async function fetchTonMarket({ mineOnly = marketMineOnly.value } = {}) {
+    marketMineOnly.value = Boolean(mineOnly);
+    marketError.value = '';
+    if (!rawInitData) {
+      marketStandalone.value = true;
+      const localMinted = lineages.value
+        .filter((l) => l.tonDnaId !== null && l.tonDnaId !== undefined)
+        .map((l) => ({
+          tonDnaId: l.tonDnaId,
+          nodeId: l.nodeId,
+          genotypeHex: l.genotypeHex,
+          ownerAddress: profile.value.walletAddress || 'Local Sanctuary',
+          forSale: false,
+          priceNano: '0',
+          thumbnailUrl: null,
+          generation: l.generation || 0,
+          name: l.name,
+        }));
+      marketItems.value = localMinted;
+      marketTotal.value = localMinted.length;
+      return { items: localMinted, total: localMinted.length, standalone: true };
+    }
+
+    marketStandalone.value = false;
+    marketLoading.value = true;
+    try {
+      const qs = marketMineOnly.value ? '?limit=24&mine=1' : '?limit=24';
+      const data = await apiRequest(`/api/market${qs}`, { method: 'GET', timeoutMs: 8000 });
+      const items = Array.isArray(data?.items) ? data.items : [];
+      marketItems.value = items;
+      marketTotal.value = Number(data?.total) || items.length;
+      return { items, total: marketTotal.value, standalone: false };
+    } catch (err) {
+      marketError.value = String(err?.message || err);
+      return { items: [], total: 0, error: marketError.value };
+    } finally {
+      marketLoading.value = false;
+    }
+  }
+
+  function importMarketSpecimen(item) {
+    if (!item?.genotypeHex) return null;
+    const genotype = Genotype.fromHexString(item.genotypeHex);
+    const reg = registerLineage({
+      nodeId: item.nodeId || null,
+      name: item.name || `TON DNA #${item.tonDnaId}`,
+      genotypeHex: genotype.toHexString(),
+      context: activeShrineContext.value,
+      generation: Number(item.generation) || 0,
+      tonDnaId: Number.isFinite(Number(item.tonDnaId)) ? Number(item.tonDnaId) : null,
+      guestStock: true,
+      persistRemote: true,
+    });
+    openLineageInLab(reg.nodeId);
+    uiStore.addToast({
+      type: 'success',
+      title: `TON DNA #${item.tonDnaId} Loaded (Guest Stock)`,
+      message: 'Opened in Phyto-Lab — cross-breed in Lab to create Sanctuary offspring.',
     });
     return reg.nodeId;
   }
@@ -2356,6 +2773,15 @@ export const useStore = defineStore('edenica', () => {
     cjmProgress,
     cjmState,
     sanctuaryLevel,
+    currentBreedCost,
+    forageSeedCost,
+    geologicalSprings,
+    selectedPlantObservables,
+    labObservables,
+    canRerollCommissions,
+    claimRoyalCommission,
+    rerollRoyalCommissions,
+    scanSanctuaryObservables,
 
     ecosystemRef,
     layoutPreview,
@@ -2395,6 +2821,14 @@ export const useStore = defineStore('edenica', () => {
 
     lineages,
     mintBusyNodeId,
+    marketItems,
+    marketTotal,
+    marketLoading,
+    marketError,
+    marketMineOnly,
+    marketStandalone,
+    fetchTonMarket,
+    importMarketSpecimen,
 
     initializeSession,
     followChapter,
@@ -2438,6 +2872,7 @@ export const useStore = defineStore('edenica', () => {
     sowFounderOnTile,
 
     openTileInLab,
+    forageWildSeed,
     createRandomSeed,
     openLineageInLab,
     growLabSpecimen,
@@ -2450,6 +2885,7 @@ export const useStore = defineStore('edenica', () => {
 
     selectSpringPreset,
     brewNewMolecularSpring,
+    previewCrucibleReaction,
     catalyzeCrucibleReaction,
     driftSpringChemistry,
     setSpringFlowRate,

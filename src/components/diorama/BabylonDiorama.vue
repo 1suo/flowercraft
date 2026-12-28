@@ -236,6 +236,23 @@ function currentTimeOfDay() {
   return uiStore.timeOfDay || 'noon';
 }
 
+const STIMULUS_BY_TOD = (() => {
+  const normXZ = (arr, lightLevel) => {
+    const len = Math.hypot(arr[0], arr[2]) || 1;
+    return Object.freeze({
+      lightX: Number((arr[0] / len).toFixed(4)),
+      lightZ: Number((arr[2] / len).toFixed(4)),
+      lightLevel,
+    });
+  };
+  return Object.freeze({
+    noon: Object.freeze({ lightX: 0, lightZ: 0, lightLevel: 0.85 }),
+    dawn: normXZ(skySunPositions.dawn, 0.72),
+    sunset: normXZ(skySunPositions.sunset, 0.72),
+    night: Object.freeze({ lightX: 0, lightZ: 0, lightLevel: 0.24 }),
+  });
+})();
+
 function currentSoundEnabled() {
   return uiStore.soundEnabled !== false;
 }
@@ -1942,11 +1959,13 @@ function syncFlowerGeometries(nowMs, dt = 0) {
         ? BASE_FOUNDATION + selTile.elevation * TIER_HEIGHT + 0.12
         : 0.14;
       selectionFrameMesh.position.set(wx, topY, wz);
-      selectionFrameMesh.visible = (store.inspectorOpen || store.controllingShrine) && !store.layoutPreview;
+      selectionFrameMesh.visible = (store.inspectorOpen || store.controllingShrine || store.caring) && !store.layoutPreview;
     } else {
       selectionFrameMesh.visible = false;
     }
   }
+
+  const todStimulus = STIMULUS_BY_TOD[currentTimeOfDay()] || STIMULUS_BY_TOD.noon;
 
   for (const [tileIndex, handle] of flowerMeshByTile.entries()) {
     const slot = eco.getSpecimenSlot(tileIndex);
@@ -1969,10 +1988,10 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     let moved = false;
     handle.relaxDt = (handle.relaxDt || 0) + dt;
     if (focused || (slot.flower === computeOwner && compute.isReady)) {
-      moved = slot.flower.physics.relax(handle.relaxDt, compute, { rate: activeRate });
+      moved = slot.flower.physics.relax(handle.relaxDt, compute, { rate: activeRate, stimulus: todStimulus });
       handle.relaxDt = 0;
     } else if ((relaxFrame + tileIndex) % BACKGROUND_RELAX_INTERVAL === 0) {
-      moved = slot.flower.physics.relax(handle.relaxDt, undefined, { ...BACKGROUND_RELAX, rate: activeRate });
+      moved = slot.flower.physics.relax(handle.relaxDt, undefined, { ...BACKGROUND_RELAX, rate: activeRate, stimulus: todStimulus });
       handle.relaxDt = 0;
     }
     if (handle.stateKey === stateKey) {

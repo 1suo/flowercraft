@@ -539,7 +539,9 @@ export function recomputeWorldHydrology(world) {
     t.irrigation = 0.24;
     t.sunlight = clamp01(0.52 + t.elevation * 0.16);
     t.prestigeBonus = 0;
+    t.microclimate = { sunDelta: 0, moistureDelta: 0 };
     t.upstreamIndices = [];
+    t.upstreamCarry = {};
     t.shrineSources = [];
   }
 
@@ -619,6 +621,8 @@ export function recomputeWorldHydrology(world) {
     let bestWater = t.elevation === 0 ? 0.35 : 0.22;
     let aura = 0;
     let shade = 0;
+    let sunMod = 0;
+    let moistureMod = 0;
     const contribByShrine = sources.length && t.unlocked ? new Map() : null;
 
     if (contribByShrine && getBlockDef(t.blockType).waterSource) {
@@ -660,8 +664,11 @@ export function recomputeWorldHydrology(world) {
             }
           }
 
-          if (nbDef.prestigeAura > 0 && dist <= 1.5 && dy <= 2) {
-            aura += nbDef.prestigeAura * (dist <= 1.05 ? 1.0 : 0.5);
+          if (dist <= 1.5 && dy <= 2) {
+            const prox = dist <= 1.05 ? 1.0 : 0.5;
+            if (nbDef.prestigeAura > 0) aura += nbDef.prestigeAura * prox;
+            if (nbDef.lightMod) sunMod += nbDef.lightMod * prox;
+            if (nbDef.moistureMod) moistureMod += nbDef.moistureMod * prox;
           }
 
           if (dist === 0 && nb.elevation > t.elevation) {
@@ -686,12 +693,18 @@ export function recomputeWorldHydrology(world) {
       }
     }
 
-    t.irrigation = Number(clamp01(bestWater).toFixed(3));
+    const clampedSunMod = Math.max(-0.36, Math.min(0.36, sunMod));
+    const clampedMoistureMod = Math.max(0, Math.min(0.35, moistureMod));
+    t.microclimate = {
+      sunDelta: Number(clampedSunMod.toFixed(3)),
+      moistureDelta: Number(clampedMoistureMod.toFixed(3)),
+    };
+    t.irrigation = Number(clamp01(bestWater + clampedMoistureMod).toFixed(3));
     t.prestigeBonus = Number(Math.min(0.65, aura).toFixed(3));
-    t.sunlight = Number(clamp01(t.sunlight - shade + (t.blockType === 'shrine' ? 0.1 : 0)).toFixed(3));
+    t.sunlight = Number(clamp01(t.sunlight - shade + clampedSunMod + (t.blockType === 'shrine' ? 0.1 : 0)).toFixed(3));
   }
 
-  // Trace live downhill 3D metabolite paths.
+  // Trace live downhill 3D metabolite paths (Sluices carry 75% of root exudates vs 50% default).
   const beds = tiles.filter(t => t.unlocked && t.blockType === 'grove');
   for (const bed of beds) {
     const reached = new Set();
@@ -701,19 +714,23 @@ export function recomputeWorldHydrology(world) {
       }
     }
     for (const channel of reached) {
+      const carry = getBlockDef(channel.blockType).exudateCarry || 0.5;
       for (const d of CARDINAL_DIRS) {
         for (const n of tilesAt(channel.x + d.dx, channel.z + d.dz)) {
           if (!n.unlocked || n.elevation > channel.elevation) continue;
           if (channel.waterConnections[d.dir]) reached.add(n);
-          if (n.blockType === 'grove' && n.elevation < bed.elevation
-            && !n.upstreamIndices.includes(bed.index)) n.upstreamIndices.push(bed.index);
+          if (n.blockType === 'grove' && n.elevation < bed.elevation) {
+            if (!n.upstreamIndices.includes(bed.index)) n.upstreamIndices.push(bed.index);
+            n.upstreamCarry[bed.index] = Math.max(n.upstreamCarry[bed.index] || 0, carry);
+          }
         }
       }
       for (const below of tilesAt(channel.x, channel.z)) {
         if (below.index === channel.index || !below.unlocked || below.elevation >= channel.elevation) continue;
         if (getBlockDef(below.blockType).waterConductive) reached.add(below);
-        if (below.blockType === 'grove' && !below.upstreamIndices.includes(bed.index)) {
-          below.upstreamIndices.push(bed.index);
+        if (below.blockType === 'grove') {
+          if (!below.upstreamIndices.includes(bed.index)) below.upstreamIndices.push(bed.index);
+          below.upstreamCarry[bed.index] = Math.max(below.upstreamCarry[bed.index] || 0, carry);
         }
       }
     }

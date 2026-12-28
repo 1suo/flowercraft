@@ -13,7 +13,7 @@
         v-show="uiStore.activeScreen === 'garden'"
         class="h-full w-full"
         :style="{
-          paddingTop: store.layoutPreview ? '146px' : '92px',
+          paddingTop: store.layoutPreview ? '146px' : '48px',
           paddingBottom: store.layoutPreview
             ? 'calc(176px + var(--ed-safe-bottom))'
             : store.gardenView === 'build'

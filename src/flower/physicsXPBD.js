@@ -1,8 +1,6 @@
 import { config } from '../config.js';
-import { clamp } from './determinism.js';
+import { clamp, clamp01 } from './determinism.js';
 
-// Half-width of the weeping rim blend band (simulation units).
-export const RIM_BAND = 0.06;
 // Margin around the live tissue bounds when culling environment boxes.
 const BOX_CULL_MARGIN = 0.3;
 // Verlet contact-list skin as a fraction of the separation radius.
@@ -33,6 +31,12 @@ export const HINGE_CURVE_GAIN = 0.28;
 const BEND_DEADBAND = 0.01;
 const DIHEDRAL_GRAD_SIGN = -1;
 const HALF_PI = Math.PI * 0.5;
+// Neo-Hookean 2D membrane (triangle area & shear) XPBD parameters.
+const TRI_AREA_STIFF = 0.18;
+const TRI_SHEAR_STIFF = 0.14;
+const TRI_DEADBAND = 0.015;
+// Algovivo-inspired contractile muscle max rest-length strain (+-22%).
+export const MUSCLE_MAX_STRAIN = 0.22;
 
 // Minimax 9th-degree odd polynomial atan2 (< 2e-5 rad max error, 500x tighter than BEND_DEADBAND).
 function fastAtan2(y, x) {
@@ -83,11 +87,26 @@ export class PhysicsXPBD {
     this.prevPy = new Float32Array(0);
     this.prevPz = new Float32Array(0);
 
-    // Botanical growth target directions (tropism & phyllotaxis) + cured wood stiffness
+    // Botanical growth target directions (tropism & phyllotaxis) + cured wood stiffness + muscle actuation
     this.invMass = new Float32Array(0);
     this.tropism = new Float32Array(0);
     this.turgor = new Float32Array(0);
     this.woody = new Float32Array(0);
+    this.muscleGain = new Float32Array(0);
+    this.musclePhase = new Float32Array(0);
+
+    // Live environmental stimulus driving gene/chemistry-mapped muscle actuation:
+    // lightX/Z (phototropic lateral sun vector), lightLevel (nyctinastic open/close, 0.85 neutral),
+    // pulseAmp/Freq/Phase (circumnutation / turgor breathing).
+    this.muscleStimulus = {
+      lightX: 0,
+      lightY: 1,
+      lightZ: 0,
+      lightLevel: 0.85,
+      pulseAmp: 0,
+      pulseFreq: 0.45,
+      pulsePhase: 0,
+    };
 
     this.edgeA = new Uint16Array(0);
     this.edgeB = new Uint16Array(0);
@@ -101,6 +120,13 @@ export class PhysicsXPBD {
 
     this.faceIndices = new Uint16Array(0);
     this.faceCount = 0;
+    this.faceE0 = new Uint32Array(0);
+    this.faceE1 = new Uint32Array(0);
+    this.faceE2 = new Uint32Array(0);
+    this.faceRestArea2 = new Float32Array(0);
+    this.faceB00 = new Float32Array(0);
+    this.faceB01 = new Float32Array(0);
+    this.faceB11 = new Float32Array(0);
     this.adjOffsets = new Uint32Array(0);
     this.adjTargets = new Uint16Array(0);
     this.adjEdges = new Uint32Array(0);
@@ -173,6 +199,8 @@ export class PhysicsXPBD {
     this.tropism = grow(this.tropism);
     this.turgor = grow(this.turgor);
     this.woody = grow(this.woody);
+    this.muscleGain = grow(this.muscleGain);
+    this.musclePhase = grow(this.musclePhase);
     this.capacity = nextCap;
   }
 
@@ -214,6 +242,8 @@ export class PhysicsXPBD {
       this.tropism[i] = 0.25;
       this.turgor[i] = 0.75;
       this.woody[i] = 0;
+      this.muscleGain[i] = 0;
+      this.musclePhase[i] = 0;
     }
   }
 
@@ -259,6 +289,43 @@ export class PhysicsXPBD {
     this.envBoxCount = Math.min(Math.max(0, count | 0), Math.floor(this.envBoxes.length / 7));
     this.envSafeRadiusSq = safeRadius > 0 ? safeRadius * safeRadius : 0;
     this.solveVersion = (this.solveVersion ?? 0) + 1;
+  }
+
+  // Updates live environmental stimulus for gene/chemistry-mapped muscle actuation.
+  // lightX/Z: horizontal phototropic sun direction; lightLevel: 0..1 (0.85 neutral);
+  // pulseAmp/pulseFreq/pulsePhase: rhythmic circumnutation / turgor breathing.
+  setEnvironmentStimulus({
+    lightX,
+    lightY,
+    lightZ,
+    lightLevel,
+    pulseAmp,
+    pulseFreq,
+    pulsePhase,
+  } = {}) {
+    const s = this.muscleStimulus;
+    let changed = false;
+    if (Number.isFinite(lightX) && Math.abs(lightX - s.lightX) > 1e-5) { s.lightX = clamp(lightX, -1, 1); changed = true; }
+    if (Number.isFinite(lightY) && Math.abs(lightY - s.lightY) > 1e-5) { s.lightY = clamp(lightY, -1, 1); changed = true; }
+    if (Number.isFinite(lightZ) && Math.abs(lightZ - s.lightZ) > 1e-5) { s.lightZ = clamp(lightZ, -1, 1); changed = true; }
+    if (Number.isFinite(lightLevel) && Math.abs(lightLevel - s.lightLevel) > 1e-5) { s.lightLevel = clamp(lightLevel, 0, 1); changed = true; }
+    if (Number.isFinite(pulseAmp) && Math.abs(pulseAmp - s.pulseAmp) > 1e-5) { s.pulseAmp = clamp(pulseAmp, 0, 1); changed = true; }
+    if (Number.isFinite(pulseFreq) && Math.abs(pulseFreq - s.pulseFreq) > 1e-5) { s.pulseFreq = clamp(pulseFreq, 0, 4); changed = true; }
+    if (Number.isFinite(pulsePhase) && Math.abs(pulsePhase - s.pulsePhase) > 1e-5) { s.pulsePhase = pulsePhase; changed = true; }
+    if (changed) {
+      this.solveVersion = (this.solveVersion ?? 0) + 1;
+      this.wake();
+    }
+    return changed;
+  }
+
+  _hasActiveMuscleStimulus() {
+    const s = this.muscleStimulus;
+    if (!s) return false;
+    return Math.abs(s.lightX) > 1e-4
+      || Math.abs(s.lightZ) > 1e-4
+      || Math.abs(s.lightLevel - 0.85) > 1e-4
+      || s.pulseAmp > 1e-4;
   }
 
   needsEnvironmentSettle() {
@@ -370,8 +437,9 @@ export class PhysicsXPBD {
   // Options: maxSteps caps 60 Hz solver steps per call (no backlog catch-up);
   // sleepSpeed is the per-step peak vertex speed below which tissue may sleep;
   // rate scales relaxation speed and damping reduction to match rapid growth (e.g. 4x / 24x).
-  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5, rate = 1 } = {}) {
+  relax(dt, accelerator, { maxSteps = 2, sleepSpeed = this.baseEdgeLength * 5e-5, rate = 1, stimulus = null } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return false;
+    if (stimulus) this.setEnvironmentStimulus(stimulus);
     const h = 1 / 60;
     const pace = rate > 1 ? Math.min(4.8, 1 + Math.log2(rate) * 0.85) : 1;
     this._relaxPace = pace;
@@ -448,7 +516,7 @@ export class PhysicsXPBD {
     // its reference, rest lengths or colliders.
     this._sleepSpeedSq = sleepSpeed * sleepSpeed;
     if (this.sleeping) {
-      if (this._sleepPose === pose && this._sleepVersion === this.solveVersion) {
+      if (this._sleepPose === pose && this._sleepVersion === this.solveVersion && !(this.muscleStimulus?.pulseAmp > 1e-4)) {
         this.accumulator = 0;
         return initializedPose;
       }
@@ -492,9 +560,12 @@ export class PhysicsXPBD {
       // Ongoing tropism/gravity settle + gentle hydrostatic turgor pressure balanced against the restoring spring.
       this.applyTropism(this.baseEdgeLength * hh * 13 * pace);
       this._applyTurgorInflation(this.baseEdgeLength * hh * TURGOR_RELAX_INFLATE * Math.min(2.2, pace));
+      if (this.muscleStimulus.pulseAmp > 1e-4) {
+        this.muscleStimulus.pulsePhase += h * this.muscleStimulus.pulseFreq * Math.PI * 2;
+      }
       // Run both separation (Verlet-cached) and dihedral bending every step at 1x scale
       // so contact and hinge forces never ping-pong across even/odd frames.
-      this.projectConstraints(.16, true, projStrength, edgePasses, 1, true, 1);
+      this.projectConstraints(.16, true, projStrength, edgePasses, 1, true, 1, 1, true);
       this._trackMotion(speedSq, 1);
       this._carryUnfoldStart(lastX, lastY, lastZ);
     }
@@ -505,6 +576,10 @@ export class PhysicsXPBD {
   // Per-step peak vertex speed (squared). Sustained sub-threshold motion is
   // invisible creep, so the solver stops until something changes.
   _trackMotion(speedSq, steps) {
+    if (this.muscleStimulus?.pulseAmp > 1e-4) {
+      this._calmSteps = 0;
+      return;
+    }
     if (speedSq < (this._sleepSpeedSq ?? 0)) {
       this._calmSteps = (this._calmSteps ?? 0) + steps;
       if (this._calmSteps >= 45) {
@@ -623,6 +698,8 @@ export class PhysicsXPBD {
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
     this.woody[idx] = 0;
+    this.muscleGain[idx] = 0;
+    this.musclePhase[idx] = 0;
   }
 
   // Edge split (a -> b shared by oriented faces (a, b, c) and (b, a, d)): the
@@ -659,6 +736,8 @@ export class PhysicsXPBD {
     this.tropism[idx] = tropismBias;
     this.turgor[idx] = 0.75;
     this.woody[idx] = 0;
+    this.muscleGain[idx] = 0;
+    this.musclePhase[idx] = 0;
   }
 
   // Vertex without a position (e.g. topology arriving before seeding): place
@@ -700,6 +779,8 @@ export class PhysicsXPBD {
     this.tropism[idx] = 0.2;
     this.turgor[idx] = 0.75;
     this.woody[idx] = 0;
+    this.muscleGain[idx] = 0;
+    this.musclePhase[idx] = 0;
   }
 
   seedPatchVertex(id, face, corner, morph) {
@@ -788,6 +869,8 @@ export class PhysicsXPBD {
       this.tropism[idx] = this.tropism[last];
       this.turgor[idx] = this.turgor[last];
       this.woody[idx] = this.woody[last];
+      this.muscleGain[idx] = this.muscleGain[last];
+      this.musclePhase[idx] = this.musclePhase[last];
 
       if (this.reference) {
         const ref = this.reference;
@@ -869,7 +952,24 @@ export class PhysicsXPBD {
           ? 0.42 / (1 + wWood * wWood * 10.0)
           : 1 / (0.85 + wallMass * 0.85 + lignMass * 1.15 + wWood * wWood * 14.0);
       this.tropism[i] = cell ? cell.morphogenesis.tropism : 0.2;
-      this.turgor[i] = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
+      const cellTurgor = cell ? clamp(cell.turgor * 0.55 + cell.energy * 0.45, 0.2, 1.0) : 0.7;
+      this.turgor[i] = cellTurgor;
+      // Algovivo-inspired contractile motor traits mapped from genes + chemistry:
+      // unlignified flex × turgor/ATP fuel × genetic polarPump/curvature/photoreceptor gain.
+      if (cell && id > 0) {
+        const flex = (1 - wWood) * (1 - wWood);
+        const fuel = cellTurgor * (0.25 + 0.75 * cell.energy);
+        const polar = cell.polarPump || 0;
+        const curv = cell.morphogenesis ? (cell.morphogenesis.curvature || 0) : 0;
+        const chromo = cell._photoChromoNorm || 0;
+        const geneMotor = clamp(Math.abs(polar) * 0.65 + Math.abs(curv) * 0.35 + chromo * 0.35, 0, 1);
+        this.muscleGain[i] = flex * fuel * geneMotor;
+        const epi1 = cell.epigenetic ? cell.epigenetic[1] : 0;
+        this.musclePhase[i] = clamp(polar * 0.6 + epi1 * 0.4, -1, 1);
+      } else {
+        this.muscleGain[i] = 0;
+        this.musclePhase[i] = 0;
+      }
     }
 
     const L = this.baseEdgeLength;
@@ -1051,12 +1151,12 @@ export class PhysicsXPBD {
       }
 
       this._hingeEdgesResolvedRev = -1;
+      this._faceEdgesResolvedRev = -1;
       this._syncedRevision = hypergraph.topologyRevision;
     }
 
-    // Root-distance gradients define a local growth axis. Anisotropy
-    // lengthens longitudinal bonds at the expense of transverse bonds.
-    const hopArr = hypergraph.computeRootDistanceArray();
+    // Cell-local polarity difference across each edge defines local bond anisotropy
+    // without any global root-distance BFS.
     const cellsByIdx = this._cellsByIndex;
     const turgor = this.turgor;
     const edgeA = this.edgeA;
@@ -1073,10 +1173,13 @@ export class PhysicsXPBD {
       const cB = cellsByIdx[ib];
       const scaleA = cA ? cA.morphogenesis.edgeScale : 1.0;
       const scaleB = cB ? cB.morphogenesis.edgeScale : 1.0;
-      const axial = hopArr[cA.id] !== hopArr[cB.id];
-      const ratio = (cA.morphogenesis.anisotropy + cB.morphogenesis.anisotropy) * 0.5;
+      const polA = cA ? (cA.epigenetic[0] + cA.polarPump * 0.55) : 0;
+      const polB = cB ? (cB.epigenetic[0] + cB.polarPump * 0.55) : 0;
+      const polarBlend = clamp01(Math.abs(polA - polB) * 1.5);
+      const ratio = ((cA ? cA.morphogenesis.anisotropy : 1) + (cB ? cB.morphogenesis.anisotropy : 1)) * 0.5;
+      const anisoFactor = (1 / ratio) * (1 - polarBlend) + ratio * polarBlend;
       const swelling = 0.65 + 0.175 * (turgor[ia] + turgor[ib]);
-      edgeRest[e] = L * swelling * (scaleA + scaleB) * 0.5 * (axial ? ratio : 1 / ratio);
+      edgeRest[e] = L * swelling * (scaleA + scaleB) * 0.5 * anisoFactor;
       const wA = invMass[ia];
       const wB = invMass[ib];
       const wSum = wA + wB;
@@ -1102,6 +1205,62 @@ export class PhysicsXPBD {
       hingeTheta[h] = HINGE_BASE_ANGLE + curve * HINGE_CURVE_GAIN;
     }
     this._hingeRestDirty = true;
+    this._syncFaceRestFrames();
+  }
+
+  // Precomputes per-face 2D rest material inverse Dm^-1 (b00, b01, b11) and 2*A0
+  // from edgeRest so Neo-Hookean area & shear projection is O(1) per triangle.
+  _syncFaceRestFrames() {
+    const fCount = this.faceCount;
+    if (fCount <= 0) return;
+    if (!this.faceE0 || this.faceE0.length < fCount) {
+      let cap = Math.max(64, this.faceE0?.length || 64);
+      while (cap < fCount) cap *= 2;
+      this.faceE0 = new Uint32Array(cap);
+      this.faceE1 = new Uint32Array(cap);
+      this.faceE2 = new Uint32Array(cap);
+      this.faceRestArea2 = new Float32Array(cap);
+      this.faceB00 = new Float32Array(cap);
+      this.faceB01 = new Float32Array(cap);
+      this.faceB11 = new Float32Array(cap);
+    }
+    const faceIndices = this.faceIndices;
+    const faceE0 = this.faceE0;
+    const faceE1 = this.faceE1;
+    const faceE2 = this.faceE2;
+    if (this._faceEdgesResolvedRev !== this._syncedRevision) {
+      for (let f = 0; f < fCount; f++) {
+        const b = f * 3;
+        const i0 = faceIndices[b], i1 = faceIndices[b + 1], i2 = faceIndices[b + 2];
+        faceE0[f] = this._findEdgeIndex(i0, i1);
+        faceE1[f] = this._findEdgeIndex(i0, i2);
+        faceE2[f] = this._findEdgeIndex(i1, i2);
+      }
+      this._faceEdgesResolvedRev = this._syncedRevision;
+    }
+    const L = this.baseEdgeLength;
+    const minLen = L * 0.2;
+    const edgeRest = this.edgeRest;
+    const edgeCount = this.edgeCount;
+    const restArea2 = this.faceRestArea2;
+    const b00Arr = this.faceB00;
+    const b01Arr = this.faceB01;
+    const b11Arr = this.faceB11;
+    for (let f = 0; f < fCount; f++) {
+      const e0 = faceE0[f], e1 = faceE1[f], e2 = faceE2[f];
+      const a = Math.max(minLen, e0 < edgeCount ? edgeRest[e0] : L);
+      const b = Math.max(minLen, e1 < edgeCount ? edgeRest[e1] : L);
+      const c = Math.max(minLen, e2 < edgeCount ? edgeRest[e2] : L);
+      // Clamp rest angle cosine to [-0.92, 0.92] so every rest triangle is strictly well-conditioned
+      const cos0 = clamp((a * a + b * b - c * c) / (2 * a * b), -0.92, 0.92);
+      const u2 = b * cos0;
+      const v2 = b * Math.sqrt(1 - cos0 * cos0);
+      const area2 = a * v2;
+      restArea2[f] = area2;
+      b00Arr[f] = 1 / a;
+      b01Arr[f] = -u2 / area2;
+      b11Arr[f] = 1 / v2;
+    }
   }
 
   ensureHingeRest() {
@@ -1558,7 +1717,6 @@ export class PhysicsXPBD {
   applyTropism(forceScale) {
     const lightDirectionY = this.lightDirectionY ?? 1;
     const { px, py, pz, invMass, tropism, turgor, woody, count } = this;
-    const rim = this.ledgeRadius + 0.08;
     for (let i = 1; i < count; i++) {
       const w = invMass[i];
       if (w === 0) continue;
@@ -1570,58 +1728,37 @@ export class PhysicsXPBD {
       const z = pz[i];
       const r = Math.sqrt(x * x + z * z);
 
-      // Reaction wood straightens secondary-lignified trunks upright while keeping
-      // unlignified herbaceous tissue (wood === 0) bit-for-bit unaltered.
-      const effTrop = wood > 0 ? trop * (1 - wood * 0.92) + wood * 0.52 : trop;
-      const flex = 1 - wood * 0.82;
-
-      // Continuous gravity + cantilever overhang sag balanced against upright hydraulic lift.
-      // Compensate invMass reduction on cured wood so lignification never makes (upLift - grav) negative.
-      const grav = (0.09 + 0.14 * (1 - turg) * flex + 0.11 * r * flex) * (1 - wood * 0.45);
+      // Single continuous force law across all space: cell-local tropism & turgor
+      // versus uniform downward gravity (no reaction-wood override, no planter-rim weeping curve).
+      const flex = 1 - wood * 0.78;
+      const grav = 0.09 + 0.15 * (1 - turg) * flex + 0.10 * r * flex;
       const head = 1 / (1 + Math.max(0, y) * 0.55);
-      const liftMass = wood > 0 ? Math.min(1.12, w + wood * (0.95 - w)) : Math.min(1.12, w);
-      const upLift = (0.42 + Math.max(0, effTrop) * 0.96) * lightDirectionY * (0.40 + 0.60 * turg) * liftMass * head;
-      const weeping = effTrop < 0 ? Math.min(1, -effTrop * 8.5) * flex : 0;
+      const tropDrive = (0.36 + trop * 0.95) * lightDirectionY * (0.38 + 0.62 * turg) * Math.min(1.12, w) * head;
 
-      if (weeping <= 0) {
-        py[i] = y + forceScale * (upLift - grav);
-        if (r > 1e-4) {
-          const spread = (forceScale * 0.12 * flex / (1 + r * 1.1)) / r;
-          px[i] = x + x * spread;
-          pz[i] = z + z * spread;
+      py[i] = y + forceScale * (tropDrive - grav);
+      if (r > 1e-4) {
+        const lateral = (forceScale * (0.12 + Math.max(0, -trop) * 0.42) * flex / (1 + r * 1.15)) / r;
+        px[i] = x + x * lateral;
+        pz[i] = z + z * lateral;
+      }
+
+      // Heliotropic lateral tracking driven by gene/chemistry muscleGain when sun is off-zenith
+      if (!this._inGrowthStep && this.muscleStimulus && this.muscleGain) {
+        const mg = this.muscleGain[i];
+        if (mg > 1e-4) {
+          const slx = this.muscleStimulus.lightX;
+          const slz = this.muscleStimulus.lightZ;
+          if (slx !== 0 || slz !== 0) {
+            const hScale = forceScale * 0.55 * mg;
+            px[i] += slx * hScale;
+            pz[i] += slz * hScale;
+          }
         }
-      } else {
-        // Blend the arching (inside) and trailing (outside) loads across a
-        // band around the rim. A hard switch makes rim vertices chatter forever.
-        const uprightVy = upLift - grav;
-        const edge = clamp((r - rim + RIM_BAND) / (2 * RIM_BAND), 0, 1);
-        const outer = edge * edge * (3 - 2 * edge);
-        let weepVx = 0;
-        let weepVz = 0;
-        let weepVy = 0;
-        if (outer < 1) {
-          const inner = 1 - outer;
-          const rx = r > 1e-4 ? x / r : Math.cos(i * 2.4);
-          const rz = r > 1e-4 ? z / r : Math.sin(i * 2.4);
-          const archFade = (0.45 + 0.55 * (1 - r / rim)) * inner;
-          weepVx = rx * 0.92 * archFade;
-          weepVz = rz * 0.92 * archFade;
-          weepVy = (0.14 * turg - grav * 0.42) * inner;
-        }
-        if (outer > 0) {
-          const s = (0.08 / (1 + (r - rim) * 2.5)) / r * outer;
-          weepVx += x * s;
-          weepVz += z * s;
-          weepVy += (effTrop * 1.05 - grav) * outer;
-        }
-        px[i] = x + forceScale * weeping * weepVx;
-        pz[i] = z + forceScale * weeping * weepVz;
-        py[i] = y + forceScale * ((1 - weeping) * uprightVy + weeping * weepVy);
       }
     }
   }
 
-  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true, bendScale = 1, overRelax = 1) {
+  projectConstraints(alpha, separate, strength, edgePasses = 2, separationScale = 1, bend = true, bendScale = 1, overRelax = 1, applyMuscles = false) {
     const n = this.count;
     const { px, py, pz, invMass, edgeA, edgeB, edgeRest, edgeCount, hingeCount } = this;
 
@@ -1634,12 +1771,27 @@ export class PhysicsXPBD {
       this._separate(strength * .32 * (.35 + alpha * .65) * separationScale);
     }
 
-    // 4. Structural edge distance constraints AFTER bending/separation so target
-    // edge length always has final authority over mesh geometry.
+    // 3b. Neo-Hookean 2D membrane triangle area & shear resistance (prevents skinny/inverted
+    // triangles on thin petals and during rapid growth or contractile muscle flexing).
+    if (this.faceCount > 0 && this.faceRestArea2 && this.faceRestArea2.length >= this.faceCount) {
+      this._projectTriangles(strength * TRI_AREA_STIFF, strength * TRI_SHEAR_STIFF);
+    }
+
+    // 4. Structural edge distance constraints AFTER bending/separation/membrane so target
+    // edge length (modulated by live muscle actuation when active) has final authority.
     const edgeStiff = Math.min(0.95, strength * 0.92);
     const sorStiff = overRelax > 1 ? Math.min(1.16, edgeStiff * overRelax) : edgeStiff;
     const edgeWA = this.edgeWA;
     const edgeWB = this.edgeWB;
+    const useMuscles = applyMuscles && this._hasActiveMuscleStimulus();
+    const mGain = useMuscles ? this.muscleGain : null;
+    const mPhase = useMuscles ? this.musclePhase : null;
+    const stim = useMuscles ? this.muscleStimulus : null;
+    const sLightX = stim ? stim.lightX : 0;
+    const sLightZ = stim ? stim.lightZ : 0;
+    const sLightDelta = stim ? (stim.lightLevel - 0.85) * 1.4 : 0;
+    const sPulseAmp = stim ? stim.pulseAmp : 0;
+    const sPulsePhase = stim ? stim.pulsePhase : 0;
     if (edgeWA && edgeWA.length >= edgeCount) {
       for (let pass = 0; pass < edgePasses; pass++) {
         const passStiff = pass < edgePasses - 1 ? sorStiff : edgeStiff;
@@ -1655,7 +1807,24 @@ export class PhysicsXPBD {
           const d2 = dx * dx + dy * dy + dz * dz;
           if (d2 < 1e-12) continue;
           const dist = Math.sqrt(d2);
-          const corr = ((dist - edgeRest[e]) / dist) * passStiff;
+          let targetRest = edgeRest[e];
+          if (useMuscles) {
+            const gain = (mGain[a] + mGain[b]) * 0.5;
+            if (gain > 1e-4) {
+              const phase = (mPhase[a] + mPhase[b]) * 0.5;
+              const mx = (px[a] + px[b]) * 0.5;
+              const mz = (pz[a] + pz[b]) * 0.5;
+              // Weight phototropic differential contraction by axial/vertical alignment |dy|/dist
+              // (beam bending: sunward axial fibers contract, shaded fibers elongate -> bends toward sun).
+              const axial = (dy < 0 ? -dy : dy) / dist;
+              let act = -(mx * sLightX + mz * sLightZ) * 2.6 * axial + phase * sLightDelta;
+              if (sPulseAmp > 1e-4) act += sPulseAmp * Math.sin(sPulsePhase + phase * Math.PI);
+              if (act > 1) act = 1;
+              else if (act < -1) act = -1;
+              targetRest *= 1 + MUSCLE_MAX_STRAIN * gain * act;
+            }
+          }
+          const corr = ((dist - targetRest) / dist) * passStiff;
           const cA = corr * rA;
           const cB = corr * rB;
           px[a] += dx * cA;
@@ -1682,7 +1851,25 @@ export class PhysicsXPBD {
           const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (dist < 1e-6) continue;
 
-          const corr = ((dist - edgeRest[e]) / dist) * (edgeStiff / wSum);
+          let targetRest = edgeRest[e];
+          if (useMuscles) {
+            const gain = (mGain[a] + mGain[b]) * 0.5;
+            if (gain > 1e-4) {
+              const phase = (mPhase[a] + mPhase[b]) * 0.5;
+              const mx = (px[a] + px[b]) * 0.5;
+              const mz = (pz[a] + pz[b]) * 0.5;
+              // Weight phototropic differential contraction by axial/vertical alignment |dy|/dist
+              // (beam bending: sunward axial fibers contract, shaded fibers elongate -> bends toward sun).
+              const axial = (dy < 0 ? -dy : dy) / dist;
+              let act = -(mx * sLightX + mz * sLightZ) * 2.6 * axial + phase * sLightDelta;
+              if (sPulseAmp > 1e-4) act += sPulseAmp * Math.sin(sPulsePhase + phase * Math.PI);
+              if (act > 1) act = 1;
+              else if (act < -1) act = -1;
+              targetRest *= 1 + MUSCLE_MAX_STRAIN * gain * act;
+            }
+          }
+
+          const corr = ((dist - targetRest) / dist) * (edgeStiff / wSum);
           const cA = corr * wA;
           const cB = corr * wB;
           px[a] += dx * cA;
@@ -1695,26 +1882,10 @@ export class PhysicsXPBD {
       }
     }
 
-    // 5. Stone planter basin, root-collar moment clamp & surrounding architectural colliders
+    // 5. Root anchor & surrounding 3D architectural colliders
     px[0] = 0;
     py[0] = 0.02;
     pz[0] = 0;
-    if (n >= 4 && this.woody) {
-      const collarWood = (this.woody[1] + this.woody[2] + this.woody[3]) * 0.33333334;
-      if (collarWood > 0.02) {
-        const cPull = Math.min(0.45, strength * 0.48 * collarWood);
-        const yCollar = 0.02 + this.baseEdgeLength * 0.68;
-        // Azimuth-invariant cantilever collar clamp: keep basal ring (1,2,3) level
-        // and centered directly over root (0, 0.02, 0) without twisting its grown yaw.
-        const cx = (px[1] + px[2] + px[3]) * 0.33333334 * cPull;
-        const cz = (pz[1] + pz[2] + pz[3]) * 0.33333334 * cPull;
-        for (let c = 1; c <= 3; c++) {
-          px[c] -= cx;
-          pz[c] -= cz;
-          py[c] = Math.max(0.044, py[c] + (yCollar - py[c]) * cPull);
-        }
-      }
-    }
     const boxCount = this._cullEnvironmentBoxes();
     const boxes = this._localBoxes;
     if (boxCount === 0) {
@@ -1976,6 +2147,123 @@ export class PhysicsXPBD {
       px[x2] += l2 * u2x; py[x2] += l2 * u2y; pz[x2] += l2 * u2z;
       px[x3] += l3 * u3x; py[x3] += l3 * u3y; pz[x3] += l3 * u3z;
       px[x4] += l4 * u4x; py[x4] += l4 * u4y; pz[x4] += l4 * u4z;
+    }
+  }
+
+  // Neo-Hookean-inspired 2D membrane triangle constraint in 3D:
+  // 1) Area / hydrostatic invariant C_A = J - 1 (with 1/J anti-collapse stiffening when J < 1)
+  // 2) Pure shear invariant C_S = f1 . f2 (keeps triangles from shearing into skinny slivers)
+  // Both gradients lie strictly in the triangle plane and sum to zero (momentum-conserving).
+  _projectTriangles(areaStiff, shearStiff) {
+    const fCount = this.faceCount;
+    if (fCount <= 0 || (areaStiff <= 0 && shearStiff <= 0)) return;
+    const {
+      px, py, pz, invMass, woody, faceIndices,
+      faceRestArea2, faceB00, faceB01, faceB11,
+    } = this;
+    const maxDisp = this.baseEdgeLength * 0.12;
+    const maxDispSq = maxDisp * maxDisp;
+
+    for (let f = 0; f < fCount; f++) {
+      const b = f * 3;
+      const i0 = faceIndices[b];
+      const i1 = faceIndices[b + 1];
+      const i2 = faceIndices[b + 2];
+      const w0 = invMass[i0], w1 = invMass[i1], w2 = invMass[i2];
+      if ((w0 + w1 + w2) === 0) continue;
+
+      const restA2 = faceRestArea2[f];
+      if (!(restA2 > 1e-12)) continue;
+
+      let x0 = px[i0], y0 = py[i0], z0 = pz[i0];
+      let e1x = px[i1] - x0, e1y = py[i1] - y0, e1z = pz[i1] - z0;
+      let e2x = px[i2] - x0, e2y = py[i2] - y0, e2z = pz[i2] - z0;
+
+      // 1. Area / anti-collapse constraint: C_A = (||e1 x e2|| / (2 A0)) - 1
+      if (areaStiff > 0) {
+        const nx = e1y * e2z - e1z * e2y;
+        const ny = e1z * e2x - e1x * e2z;
+        const nz = e1x * e2y - e1y * e2x;
+        const n2 = nx * nx + ny * ny + nz * nz;
+        if (n2 > 1e-18) {
+          const nLen = Math.sqrt(n2);
+          const invA2 = 1 / restA2;
+          const J = nLen * invA2;
+          const cA = J - 1;
+          if (cA < -TRI_DEADBAND || cA > TRI_DEADBAND) {
+            const invN = 1 / nLen;
+            const ux = nx * invN, uy = ny * invN, uz = nz * invN;
+            // dJ/dp1 = (e2 x u) / (2 A0), dJ/dp2 = (u x e1) / (2 A0), dJ/dp0 = -(dJ/dp1 + dJ/dp2)
+            const g1x = (e2y * uz - e2z * uy) * invA2;
+            const g1y = (e2z * ux - e2x * uz) * invA2;
+            const g1z = (e2x * uy - e2y * ux) * invA2;
+            const g2x = (uy * e1z - uz * e1y) * invA2;
+            const g2y = (uz * e1x - ux * e1z) * invA2;
+            const g2z = (ux * e1y - uy * e1x) * invA2;
+            const g0x = -(g1x + g2x), g0y = -(g1y + g2y), g0z = -(g1z + g2z);
+            const g0sq = g0x * g0x + g0y * g0y + g0z * g0z;
+            const g1sq = g1x * g1x + g1y * g1y + g1z * g1z;
+            const g2sq = g2x * g2x + g2y * g2y + g2z * g2z;
+            const denom = w0 * g0sq + w1 * g1sq + w2 * g2sq;
+            if (denom > 1e-12) {
+              // Neo-Hookean -ln(J) anti-collapse boost when J < 1; gentler when J > 1
+              const effArea = cA < 0
+                ? Math.min(0.45, areaStiff / Math.max(0.35, J))
+                : areaStiff * 0.65;
+              let lambda = -(effArea * cA) / denom;
+              const m0 = w0 * w0 * g0sq, m1 = w1 * w1 * g1sq, m2 = w2 * w2 * g2sq;
+              const maxG = m0 > m1 ? (m0 > m2 ? m0 : m2) : (m1 > m2 ? m1 : m2);
+              if (maxG > 1e-24 && lambda * lambda * maxG > maxDispSq) {
+                lambda = (lambda < 0 ? -maxDisp : maxDisp) / Math.sqrt(maxG);
+              }
+              const l0 = lambda * w0, l1 = lambda * w1, l2 = lambda * w2;
+              px[i0] += l0 * g0x; py[i0] += l0 * g0y; pz[i0] += l0 * g0z;
+              px[i1] += l1 * g1x; py[i1] += l1 * g1y; pz[i1] += l1 * g1z;
+              px[i2] += l2 * g2x; py[i2] += l2 * g2y; pz[i2] += l2 * g2z;
+              x0 = px[i0]; y0 = py[i0]; z0 = pz[i0];
+              e1x = px[i1] - x0; e1y = py[i1] - y0; e1z = pz[i1] - z0;
+              e2x = px[i2] - x0; e2y = py[i2] - y0; e2z = pz[i2] - z0;
+            }
+          }
+        }
+      }
+
+      // 2. Pure shear constraint: C_S = f1 . f2, where F = [e1, e2] * Dm^-1
+      if (shearStiff > 0) {
+        const b00 = faceB00[f], b01 = faceB01[f], b11 = faceB11[f];
+        const f1x = b00 * e1x, f1y = b00 * e1y, f1z = b00 * e1z;
+        const f2x = b01 * e1x + b11 * e2x;
+        const f2y = b01 * e1y + b11 * e2y;
+        const f2z = b01 * e1z + b11 * e2z;
+        const cS = f1x * f2x + f1y * f2y + f1z * f2z;
+        if (cS < -TRI_DEADBAND || cS > TRI_DEADBAND) {
+          const g1x = b00 * f2x + b01 * f1x;
+          const g1y = b00 * f2y + b01 * f1y;
+          const g1z = b00 * f2z + b01 * f1z;
+          const g2x = b11 * f1x;
+          const g2y = b11 * f1y;
+          const g2z = b11 * f1z;
+          const g0x = -(g1x + g2x), g0y = -(g1y + g2y), g0z = -(g1z + g2z);
+          const g0sq = g0x * g0x + g0y * g0y + g0z * g0z;
+          const g1sq = g1x * g1x + g1y * g1y + g1z * g1z;
+          const g2sq = g2x * g2x + g2y * g2y + g2z * g2z;
+          const denom = w0 * g0sq + w1 * g1sq + w2 * g2sq;
+          if (denom > 1e-12) {
+            const fWood = woody ? (woody[i0] + woody[i1] + woody[i2]) * 0.33333334 : 0;
+            const effShear = Math.min(0.32, shearStiff * (1 + fWood * 0.8));
+            let lambda = -(effShear * cS) / denom;
+            const m0 = w0 * w0 * g0sq, m1 = w1 * w1 * g1sq, m2 = w2 * w2 * g2sq;
+            const maxG = m0 > m1 ? (m0 > m2 ? m0 : m2) : (m1 > m2 ? m1 : m2);
+            if (maxG > 1e-24 && lambda * lambda * maxG > maxDispSq) {
+              lambda = (lambda < 0 ? -maxDisp : maxDisp) / Math.sqrt(maxG);
+            }
+            const l0 = lambda * w0, l1 = lambda * w1, l2 = lambda * w2;
+            px[i0] += l0 * g0x; py[i0] += l0 * g0y; pz[i0] += l0 * g0z;
+            px[i1] += l1 * g1x; py[i1] += l1 * g1y; pz[i1] += l1 * g1z;
+            px[i2] += l2 * g2x; py[i2] += l2 * g2y; pz[i2] += l2 * g2z;
+          }
+        }
+      }
     }
   }
 

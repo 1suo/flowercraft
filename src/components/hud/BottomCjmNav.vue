@@ -33,9 +33,9 @@
         </svg>
         <span class="leading-none truncate max-w-full">{{ tab.label }}</span>
         <span
-          v-if="uiStore.activeScreen !== tab.id && activeChapterScreen === tab.id"
+          v-if="uiStore.activeScreen !== tab.id && hasBadgeForTab(tab.id)"
           class="cjm-quest-dot absolute top-1.5 right-[22%] h-2 w-2 rounded-full"
-          title="Next milestone here"
+          title="Active objective or reward ready"
           aria-hidden="true"
         />
       </button>
@@ -54,10 +54,16 @@ const uiStore = useUiStore();
 const navTabs = [
   { id: 'garden', icon: 'M2 9L12 3 22 9Z M5 11V18M10 11V18M14 11V18M19 11V18M3 21H21', label: 'Garden' },
   { id: 'lab', icon: 'M12 21V12Q12 4 3 4Q3 13 12 13M12 17Q12 8 21 8Q21 17 12 17', label: 'Lab' },
-  { id: 'lineage', icon: 'M9 3H15V9H9ZM12 9V12M5 15V12H19V15M2 15H8V21H2ZM16 15H22V21H16Z', label: 'Lineage' },
+  { id: 'lineage', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z', label: 'Codex' },
 ];
 
 const activeChapterScreen = computed(() => store.cjmState.activeChapter?.targetScreen || null);
+const hasClaimableCommission = computed(() => Boolean(store.cjmState.claimableCommission));
+
+function hasBadgeForTab(tabId) {
+  if (tabId === 'lineage' && hasClaimableCommission.value) return true;
+  return activeChapterScreen.value === tabId;
+}
 
 function onSelectTab(id) {
   if (id === 'garden' && uiStore.activeScreen === 'garden') {

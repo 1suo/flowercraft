@@ -196,25 +196,67 @@ it('previews layouts without editing the planted garden and applies the exact se
   expect(restored.seed).toBe(0);
 });
 
-it('switches modes without advancing time and pays only occupied irrigated beds', () => {
+it('runs unified per-bed ecology, microclimate modifiers, 2-currency economy, anti-softlock forage rescue, and Guest Stock fair-play crossover', () => {
   setActivePinia(createPinia());
   const store = useStore();
   const garden = store.ecosystemRef;
-  garden.populateFounderGroves({initialAge:2});
-  const baseline = new EdenicaModularEcosystem();
-  baseline.hydrateFromSnapshot(garden.toSnapshot());
-  store.simSpeed = 3;
-  store.setGardenMode('Cultivation');
-  expect(store.simSpeed).toBe(0);
-  expect(store.worldStats.mode).toBe('Cultivation');
-  expect(store.worldStats.season).toBe(0);
-  const bonus = store.worldStats.irrigatedPlants*2;
-  expect(bonus).toBeGreaterThan(0);
-  expect(garden.stepSeason().harvest.stone).toBe(baseline.stepSeason().harvest.stone+bonus);
-  baseline.hydrateFromSnapshot(garden.toSnapshot());
-  expect(baseline.naturalSelectionEnabled).toBe(false);
-  store.setGardenMode('Succession');
-  expect(garden.naturalSelectionEnabled).toBe(true);
+  garden.populateFounderGroves({ initialAge: 16 });
+
+  // 1. Unified Stone upkeep: +3 base quarry + +3 per irrigated living Grove (zero passive block printing)
+  expect(store.worldStats.mode).toBe('Unified Ecology');
+  const expectedStone = 3 + store.worldStats.irrigatedPlants * 3;
+  expect(expectedStone).toBeGreaterThanOrEqual(6);
+  const seasonRes = garden.stepSeason();
+  expect(seasonRes.harvest.stone).toBe(expectedStone);
+  expect(seasonRes.harvest.pollen).toBeGreaterThan(0);
+
+  // 2. Microclimate blocks modify adjacent tile sunlight & moisture
+  const groveTile = garden.tiles.find((t) => t.unlocked && t.blockType === 'grove')!;
+  const adjPlaza = garden.tiles.find(
+    (t) => t.unlocked && t.blockType === 'plaza' && Math.abs(t.x - groveTile.x) + Math.abs(t.z - groveTile.z) === 1,
+  )!;
+  adjPlaza.elevation = groveTile.elevation;
+  garden.setTileBlock(adjPlaza.index, 'plaza');
+  const baseSun = groveTile.sunlight;
+  const baseMoist = groveTile.irrigation;
+
+  garden.setTileBlock(adjPlaza.index, 'pillar'); // Sun Pillar (+0.22 light)
+  expect(groveTile.sunlight).toBeGreaterThan(baseSun);
+  expect(groveTile.microclimate.sunDelta).toBeGreaterThan(0);
+
+  garden.setTileBlock(adjPlaza.index, 'pavilion'); // Shade Pavilion (-0.18 light, +0.20 moisture)
+  expect(groveTile.sunlight).toBeLessThan(baseSun);
+  expect(groveTile.irrigation).toBeGreaterThanOrEqual(baseMoist);
+
+  // 3. Guest Stock fair-play: imported EDENICA1 seed is flagged guestStock, while Lab breeding produces Sanctuary stock
+  const starterSlot = [...garden.specimensByTile.values()].find((s) => s.flower)!;
+  store.saveTileToLibrary(starterSlot.tileIndex);
+  const exported = store.exportSeedCode(store.lineages[0].nodeId);
+  const importedId = store.importSeedCode(exported);
+  const guestRec = store.lineages.find((l) => l.nodeId === importedId)!;
+  expect(guestRec.guestStock).toBe(true);
+
+  store.resources.pollen = 200;
+  expect(store.generateLabBreedingBatch()).toBe(true);
+  expect(store.breedingCandidates.length).toBe(4);
+  store.adoptBredCandidate(store.breedingCandidates[0], false);
+  expect(store.lineages[0].guestStock).toBe(false);
+
+  // 4. Royal Commissions & reroll (1/season)
+  expect(store.cjmState.commissions).toHaveLength(3);
+  expect(store.rerollRoyalCommissions()).toBe(true);
+  expect(store.rerollRoyalCommissions()).toBe(false);
+
+  // 5. Anti-softlock rescue: when 0 plants are alive and Pollen < 20, Forage Wild Seed costs 0 Pollen
+  for (const slot of [...garden.specimensByTile.values()]) {
+    if (slot.flower) store.uprootTileSpecimen(slot.tileIndex);
+  }
+  store.resources.pollen = 5;
+  expect(store.forageSeedCost.freeRescue).toBe(true);
+  expect(store.forageSeedCost.pollen).toBe(0);
+  const rescuedId = store.forageWildSeed();
+  expect(rescuedId).toBeTruthy();
+  expect(store.resources.pollen).toBe(5);
 });
 
 it('opens distinct random founders in the lab without planting them', () => {

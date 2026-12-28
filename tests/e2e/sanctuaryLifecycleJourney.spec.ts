@@ -112,7 +112,7 @@ describe('Edenica Modular Sanctuary & Lineage E2E API Journey', () => {
 
     // 3. Save a prized hg01 Lineage + hg-chem-1 Aqueduct Context
     const nodeId = uuidv4();
-    const genotypeHex = Genotype.createArchetype('star-lotus', 909).toHexString();
+    const genotypeHex = new Genotype(null, 909).toHexString();
     const saveLinRes = mockRes();
     await lineagesHandler(
       {

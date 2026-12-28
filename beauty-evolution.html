@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Edenica — Mature Evolution Lab</title>
+  <title>Edenica — Emergent Organism Studio</title>
   <style>
     :root {
       --bg: #f5efe4;
@@ -13,7 +13,6 @@
       --text: #1f242d;
       --muted: #68707d;
       --lapis: #264b82;
-      --terracotta: #c46d52;
       --green: #1d7f58;
     }
     body.dark {
@@ -24,7 +23,6 @@
       --text: #e7ecf5;
       --muted: #8f9bb3;
       --lapis: #4b83d8;
-      --terracotta: #e58365;
       --green: #34d399;
     }
     * { box-sizing: border-box; }
@@ -37,7 +35,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     .layout {
-      max-width: 1320px;
+      max-width: 1280px;
       height: 100dvh;
       margin: 0 auto;
       padding: 14px 18px;
@@ -47,10 +45,7 @@
     }
     @media (max-width: 960px) {
       html, body { height: auto; }
-      .layout {
-        height: auto;
-        grid-template-columns: 1fr;
-      }
+      .layout { height: auto; grid-template-columns: 1fr; }
     }
     .card {
       background: var(--card);
@@ -69,15 +64,9 @@
       min-height: 380px;
       cursor: grab;
     }
-    .canvas-wrap:active { cursor: grabbing; }
-    #studio-canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-    .overlay-top {
+    #studio-canvas { display: block; width: 100%; height: 100%; }
+    .overlay-top, .overlay-bottom {
       position: absolute;
-      top: 12px;
       left: 12px;
       right: 12px;
       display: flex;
@@ -86,13 +75,9 @@
       gap: 8px;
       pointer-events: none;
     }
+    .overlay-top { top: 12px; }
+    .overlay-bottom { bottom: 12px; }
     .overlay-top > * { pointer-events: auto; }
-    .picker-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-    }
     select.specimen-select {
       background: var(--card);
       color: var(--text);
@@ -101,20 +86,7 @@
       padding: 6px 10px;
       font-size: 12.5px;
       font-weight: 700;
-      max-width: 390px;
-      outline: none;
-      cursor: pointer;
-    }
-    .overlay-bottom {
-      position: absolute;
-      bottom: 12px;
-      left: 12px;
-      right: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      pointer-events: none;
-      font-size: 12px;
+      max-width: 360px;
     }
     .pill {
       background: var(--card);
@@ -132,7 +104,6 @@
       gap: 7px;
       padding: 10px 12px;
       border-top: 1px solid var(--border);
-      background: var(--card);
     }
     .btn {
       appearance: none;
@@ -145,550 +116,62 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .btn:hover { border-color: var(--lapis); }
-    .btn.primary {
-      background: var(--lapis);
-      border-color: var(--lapis);
-      color: #fff;
-    }
-    .btn.active {
-      border-color: var(--lapis);
-      color: var(--lapis);
-    }
-    .btn.running {
-      background: var(--green);
-      border-color: var(--green);
-      color: #0d1612;
-    }
-    .worker-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .worker-card {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      padding: 7px 8px;
-      border-radius: 9px;
-      background: var(--card-muted);
-      border: 1px solid var(--border);
-    }
-    .worker-card.busy {
-      border-color: var(--lapis);
-    }
-    .worker-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .worker-stat {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-    }
-    .shared-evo-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 4px;
-    }
-    @media (max-width: 1180px) {
-      .shared-evo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-    .worker-crit-row {
-      display: grid;
-      grid-template-columns: 146px 1fr;
-      align-items: center;
-      gap: 6px;
-    }
-    .worker-crit-summary {
-      font-size: 10.5px;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .worker-sel {
-      width: 100%;
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 3px 4px;
-      font-size: 10.5px;
-      font-weight: 600;
-      outline: none;
-    }
-    .evo-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-    .evo-chk {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 11px;
-      color: var(--muted);
-      cursor: pointer;
-    }
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-    .panel {
-      padding: 13px 15px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .panel-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .panel-title {
-      font-size: 14px;
-      font-weight: 700;
-      margin: 0;
-    }
-    .panel-sub {
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .score-badge {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--card-muted);
-      color: var(--green);
-    }
-    .score-badge.warn { color: var(--terracotta); }
-    .metric-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .metric-row {
-      display: grid;
-      grid-template-columns: 142px 1fr 42px;
-      align-items: center;
-      gap: 8px;
-      font-size: 11.5px;
-    }
-    .metric-label { color: var(--muted); }
-    .bar-track {
-      height: 6px;
-      border-radius: 999px;
-      background: var(--card-muted);
-      overflow: hidden;
-    }
-      .bar-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: var(--lapis);
-    }
-    .bar-fill.gate { background: var(--green); }
-    .metric-num {
-      text-align: right;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-    .preset-bar {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .preset-select {
-      flex: 1;
-      min-width: 170px;
-      background: var(--card-muted);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 5px 8px;
-      font-size: 11.5px;
-      font-weight: 600;
-      outline: none;
-    }
-    .json-drawer {
-      display: none;
-      flex-direction: column;
-      gap: 6px;
-      padding: 8px;
-      border-radius: 9px;
-      background: var(--card-muted);
-      border: 1px solid var(--border);
-    }
-    .json-drawer.open { display: flex; }
-    .json-textarea {
-      width: 100%;
-      min-height: 150px;
-      max-height: 260px;
-      resize: vertical;
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 7px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.8px;
-      line-height: 1.38;
-    }
-    .crit-tree {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    details.crit-group {
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      background: var(--card-muted);
-      padding: 5px 8px;
-    }
-    details.crit-group details.crit-group {
-      background: var(--card);
-      margin-top: 5px;
-    }
-    details.crit-group > summary {
-      list-style: none;
-      cursor: pointer;
-      display: grid;
-      grid-template-columns: auto 1fr 64px 52px 38px;
-      align-items: center;
-      gap: 6px;
-      font-size: 11.5px;
-      font-weight: 700;
-    }
-    details.crit-group > summary::-webkit-details-marker { display: none; }
-    .crit-children {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 6px 0 2px 12px;
-      border-left: 1.5px solid var(--border);
-      margin-left: 6px;
-      margin-top: 4px;
-    }
-    .crit-leaf {
-      display: grid;
-      grid-template-columns: auto 1fr 64px 52px 38px;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      padding: 2px 0;
-    }
-    .crit-name {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .crit-name.off {
-      opacity: 0.45;
-      text-decoration: line-through;
-    }
-    .crit-weight {
-      width: 52px;
-      accent-color: var(--lapis);
-      cursor: pointer;
-      margin: 0;
-    }
-    .gate-tag {
-      font-size: 9.5px;
-      font-weight: 800;
-      text-align: center;
-      color: var(--green);
-      letter-spacing: 0.04em;
-    }
-    .caret {
-      display: inline-block;
-      font-size: 9px;
-      margin-right: 4px;
-      color: var(--muted);
-      transition: transform 0.12s ease;
-    }
-    details[open] > summary .caret { transform: rotate(90deg); }
-    .hop-strip {
-      display: flex;
-      align-items: flex-end;
-      gap: 2px;
-      height: 36px;
-      padding: 5px 6px;
-      border-radius: 9px;
-      background: var(--card-muted);
-    }
-    .hop-bar {
-      flex: 1;
-      border-radius: 2px 2px 0 0;
-      background: var(--lapis);
-      min-height: 2px;
-    }
-    .tabs {
-      display: inline-flex;
-      background: var(--card-muted);
-      padding: 2px;
-      border-radius: 9px;
-      gap: 2px;
-    }
-    .tab-btn {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 11.5px;
-      font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 7px;
-      cursor: pointer;
-    }
-    .tab-btn.active {
-      background: var(--card);
-      color: var(--text);
-    }
-    .mol-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .mol-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 10px;
-      border-radius: 11px;
-      background: var(--card-muted);
-      border: 1px solid var(--border);
-    }
-    .mol-svg {
-      width: 74px;
-      height: 58px;
-      flex-shrink: 0;
-      border-radius: 9px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .mol-meta {
-      flex: 1;
-      min-width: 0;
-    }
-    .mol-line1 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .mol-line2 {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .pigment-row {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      margin-top: 6px;
-      font-size: 10.5px;
-      color: var(--muted);
-    }
-    .pigment-track {
-      flex: 1;
-      height: 6px;
-      border-radius: 999px;
-      background: var(--card);
-      overflow: hidden;
-    }
-    .pigment-fill {
-      height: 100%;
-      border-radius: 999px;
-    }
+    .btn.primary { background: var(--lapis); border-color: var(--lapis); color: #fff; }
+    .sidebar { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .panel { padding: 13px 15px; display: flex; flex-direction: column; gap: 10px; }
+    .panel-title { font-size: 14px; font-weight: 700; margin: 0; }
+    .panel-sub { font-size: 11.5px; color: var(--muted); }
+    .obs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 12px; }
+    .obs-cell { padding: 8px 10px; border-radius: 9px; background: var(--card-muted); }
+    .mol-stack { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    .mol-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 9px; background: var(--card-muted); }
   </style>
 </head>
 <body class="dark">
   <main class="layout">
-    <!-- Left: Single Clean Phyto-Lab 3D Stage -->
     <section class="card stage-card">
-      <div id="canvas-wrap" class="canvas-wrap">
+      <div class="canvas-wrap">
         <canvas id="studio-canvas"></canvas>
-
         <div class="overlay-top">
-          <div class="picker-group">
-            <button id="btn-prev-spec" class="btn" type="button" title="Previous specimen">◀</button>
+          <div style="display:flex; gap:6px; align-items:center;">
             <select id="specimen-select" class="specimen-select"></select>
-            <button id="btn-next-spec" class="btn" type="button" title="Next specimen">▶</button>
+            <button id="btn-forage" class="btn" type="button">Forage Wild</button>
           </div>
           <div style="display:flex; gap:6px;">
-            <button id="btn-color" class="btn" type="button">Pigments</button>
             <button id="btn-wire" class="btn" type="button">Wire</button>
-            <button id="btn-theme" class="btn" type="button">Light</button>
+            <button id="btn-theme" class="btn" type="button">Theme</button>
           </div>
         </div>
-
         <div class="overlay-bottom">
           <span id="stage-status" class="pill">Age 0 · 4 cells</span>
           <span id="stage-vital" class="pill">Energy — · Turgor —</span>
         </div>
       </div>
-
-      <!-- Exact Phyto-Lab Growth Bar -->
       <div class="controls-bar">
-        <button id="btn-grow-once" class="btn primary" type="button">Grow once</button>
+        <button id="btn-grow-once" class="btn primary" type="button">Grow +1</button>
         <button id="btn-auto" class="btn" type="button">Auto</button>
         <button id="btn-speed" class="btn" type="button">4×</button>
-        <button id="btn-restart" class="btn" type="button">Restart (Age 0)</button>
-        <button id="btn-mature" class="btn" type="button">Mature (560)</button>
-        <button id="btn-cap" class="btn" type="button" title="Toggle maximum tissue cell ceiling">Cap 8k</button>
-        <button id="btn-breed" class="btn" type="button" title="Breed 8 variants from current specimen using the configured nested selection tree">Breed 8</button>
-        <button id="btn-evolve-stage" class="btn" type="button" title="Start or stop continuous multi-worker evolution">Start Evolve</button>
+        <button id="btn-restart" class="btn" type="button">Restart</button>
+        <button id="btn-breed" class="btn" type="button">Mutate Batch (4)</button>
         <button id="btn-copy-dna" class="btn" type="button" style="margin-left:auto;">Copy hg01</button>
       </div>
     </section>
-
-    <!-- Right: Expandable Nested Criteria Configurator & Spring Mixture Cards -->
     <aside class="sidebar">
       <section class="card panel">
-        <div class="panel-head">
-          <div>
-            <h2 id="info-title" class="panel-title">Specimen</h2>
-            <div id="info-niche" class="panel-sub">—</div>
-          </div>
-          <span id="info-score" class="score-badge">F = —</span>
-        </div>
-
-        <div class="preset-bar">
-          <select id="preset-select" class="preset-select" title="Selection configuration preset">
-            <option value="balanced-climax-masterpiece">Preset: Balanced 2000-Cell Climax</option>
-            <option value="clean-regular-topology">Preset: Clean &amp; Regular Mesh Topology</option>
-            <option value="coiled-bonsai-gem">Preset: Coiled Bonsai &amp; Gem Nodes</option>
-            <option value="orchid-venation-ribbon">Preset: Veined Dual-Blade Orchid</option>
-            <option value="fenestrated-apoptotic-crown">Preset: Apoptotic Sculpted Crown</option>
-            <option value="randomized">Preset: Randomized Criteria Mix</option>
-          </select>
-          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize active nested criteria weights and modes">🎲</button>
-          <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Config JSON</button>
-        </div>
-
-        <div id="json-drawer" class="json-drawer">
-          <textarea id="json-config-text" class="json-textarea" spellcheck="false"></textarea>
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-            <span id="json-status" class="panel-sub">Nested criteria config defines live score &amp; Breed 8 selection</span>
-            <div style="display:flex; gap:6px;">
-              <button id="btn-copy-config" class="btn" type="button" style="padding:4px 8px; font-size:11px;">Copy</button>
-              <button id="btn-apply-config" class="btn primary" type="button" style="padding:4px 9px; font-size:11px;">Apply Config</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="criteria-list" class="crit-tree"></div>
-
-        <div>
-          <div class="panel-head" style="margin-bottom:4px;">
-            <span class="panel-sub" id="hop-summary">Geodesic hop widths |L_h|</span>
-            <span class="panel-sub" id="archive-summary"></span>
-          </div>
-          <div id="hop-strip" class="hop-strip"></div>
-        </div>
+        <h2 id="info-title" class="panel-title">Emergent Observables</h2>
+        <div id="info-sub" class="panel-sub">First-principles physical, metabolic &amp; biochemical telemetry</div>
+        <div id="obs-grid" class="obs-grid"></div>
       </section>
-
-      <section class="card panel">
-        <div class="panel-head">
-          <div>
-            <h2 class="panel-title">Evolution Workers</h2>
-            <div id="evo-status" class="panel-sub">Idle · 4 workers with independent criteria</div>
-          </div>
-          <div style="display:flex; gap:5px;">
-            <button id="btn-evolve-toggle" class="btn primary" type="button" style="padding:4px 10px; font-size:11.5px;">Start Evolve</button>
-            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize each worker's nested selection criteria">Randomize Criteria</button>
-          </div>
-        </div>
-        <div class="evo-toolbar">
-          <button id="btn-worker-del" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Remove worker">−W</button>
-          <button id="btn-worker-add" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Add worker">+W</button>
-          <label class="evo-chk" title="Allow Evolution Workers and Breed 8 to mutate the spring chemistry mixture">
-            <input id="chk-mutate-chem" type="checkbox" checked />
-            Mutate chem
-          </label>
-          <label class="evo-chk" title="Automatically display new best evolved specimens on the pedestal">
-            <input id="chk-autofocus-best" type="checkbox" />
-            Auto-focus
-          </label>
-          <button id="btn-export-live" class="btn" type="button" style="margin-left:auto; padding:3px 8px; font-size:11px;" title="Download live evolved archive JSON">Export JSON</button>
-        </div>
-        <div class="shared-evo-grid" title="Common evolution settings shared across all workers">
-          <select id="evo-shared-source" class="worker-sel" title="Parent source (common to all workers)">
-            <option value="elites" selected>Src: Elites</option>
-            <option value="current">Src: Current</option>
-            <option value="crossover">Src: Crossover</option>
-            <option value="immigrant">Src: Immigrant</option>
-          </select>
-          <select id="evo-shared-stride" class="worker-sel" title="Mutation stride (common to all workers)">
-            <option value="refine">Mut: Refine</option>
-            <option value="explore" selected>Mut: Explore</option>
-            <option value="wild">Mut: Wild</option>
-            <option value="immigrant">Mut: Fresh Seed</option>
-          </select>
-          <select id="evo-shared-lock" class="worker-sel" title="Trait lock (common to all workers)">
-            <option value="free" selected>Lock: Free</option>
-            <option value="lock-shape">Color Polish</option>
-            <option value="lock-color">Morph Polish</option>
-          </select>
-          <select id="evo-shared-age" class="worker-sel" title="Evaluation age (common to all workers)">
-            <option value="185">Age 185 (Fast)</option>
-            <option value="330" selected>Age 330 (Macro)</option>
-            <option value="560">Age 560 (Climax)</option>
-          </select>
-          <select id="evo-shared-chem" class="worker-sel" title="Spring chemistry mutation rate (common to all workers)">
-            <option value="0">Chem 0%</option>
-            <option value="0.25" selected>Chem 25%</option>
-            <option value="0.5">Chem 50%</option>
-            <option value="1">Chem 100%</option>
-          </select>
-        </div>
-        <div id="worker-list" class="worker-list"></div>
-      </section>
-
       <section class="card panel" style="flex:1;">
-        <div class="panel-head">
-          <div class="tabs">
-            <button id="tab-spring" class="tab-btn active" type="button">Spring Mixture</button>
-            <button id="tab-cells" class="tab-btn" type="button">In-Cell Molecules</button>
-          </div>
-          <div style="display:flex; gap:5px;">
-            <button id="btn-mutate-spring" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Mutate the active spring mixture and regrow on it">Mutate 🎲</button>
-            <button id="btn-copy-chem" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Copy hg-chem-1</button>
-          </div>
-        </div>
-        <div class="preset-bar">
-          <select id="spring-choice" class="preset-select" title="Explicit spring chemistry mixture used for both Lab growth and Evolution">
-            <option value="specimen" selected>Spring: Specimen's Own Evolved Mixture</option>
-          </select>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 class="panel-title">Synthesized &amp; Spring Molecules</h2>
+          <button id="btn-mutate-spring" class="btn" type="button">Vary Spring</button>
         </div>
         <div id="chem-summary" class="panel-sub"></div>
         <div id="mol-stack" class="mol-stack"></div>
       </section>
     </aside>
   </main>
-
   <script type="module" src="/src/dev/beautyEvolution.js"></script>
 </body>
 </html>

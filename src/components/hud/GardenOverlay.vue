@@ -1,15 +1,17 @@
 <template>
-  <PlantCare v-if="store.caring" />
-  <ShrineChemistry v-else-if="store.controllingShrine" />
-
   <!-- Layout Preview Mode (Top Generator Controls + Bottom Apply Bar) -->
-  <template v-else-if="store.layoutPreview">
-    <div class="fixed top-[calc(48px+env(safe-area-inset-top,0px))] z-30 inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[432px] max-w-[calc(100vw-16px)] ed-card p-2.5 sm:p-3 space-y-2">
+  <template v-if="store.layoutPreview">
+    <div class="fixed top-[calc(52px+env(safe-area-inset-top,0px))] z-30 inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[432px] max-w-[calc(100vw-16px)] ed-card p-2.5 sm:p-3 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <button type="button" class="build-util-btn !h-9 disabled:opacity-40"
-            :disabled="!previousLayouts.length" aria-label="Previous layout" title="Previous layout"
-            @click="previousLayout">←</button>
+          <button
+            type="button"
+            class="build-util-btn !h-9 disabled:opacity-40"
+            :disabled="!previousLayouts.length"
+            aria-label="Previous layout"
+            title="Previous layout"
+            @click="previousLayout"
+          >←</button>
           <label class="flex items-center gap-1.5 min-w-0">
             <span class="text-[11px] font-semibold shrink-0" style="color: var(--ed-text-muted)">Seed</span>
             <input
@@ -75,336 +77,88 @@
     </div>
   </template>
 
-  <!-- Main Garden + Build Overlays -->
+  <!-- Main Garden HUD: Slim Top Objective Chip + 1 Unified Bottom Context Dock -->
   <template v-else>
-    <!-- Top-Right / Floating Area: Tile Inspector OR CJM Guide Card -->
+    <!-- 1. Slim Single-Line Active Objective / Royal Commission Chip below 48px Header -->
     <div
-      v-if="!store.pendingPlantNodeId"
-      class="pointer-events-none fixed top-[90px] md:top-[100px] inset-x-2 md:inset-x-auto md:right-3 z-30 md:w-[320px] max-w-[calc(100vw-16px)]"
+      v-if="topGuideBanner && !store.pendingPlantNodeId && store.gardenView !== 'build'"
+      class="pointer-events-none fixed top-[54px] inset-x-2 z-30 flex justify-center"
     >
-      <!-- 1. Action-Oriented Tile Inspector Card -->
       <div
-        v-if="tile && store.inspectorOpen"
-        class="pointer-events-auto ed-card px-2.5 py-2 md:px-3 md:py-2.5 space-y-1.5 md:space-y-2 overflow-y-auto ed-scroll-y max-h-[38dvh] md:max-h-[46dvh]"
+        v-if="!chapterCollapsed"
+        class="pointer-events-auto ed-card px-2.5 py-1.5 min-h-[38px] w-full max-w-[468px] flex items-center justify-between gap-1.5 shadow-sm"
+        :style="topGuideBanner.claimable ? { borderColor: 'var(--ed-gold)' } : {}"
       >
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <BlockIsoIcon :type="tile.unlocked ? tile.blockType : 'expand'" size="xs" />
-            <div class="min-w-0 leading-tight">
-              <div class="text-xs font-bold truncate">
-                {{ tile.unlocked ? (tile.hasFlower ? tile.flowerName : tile.def.name) : 'Locked Outer Parcel' }}
-              </div>
-              <div class="text-[10.5px] font-mono-num" style="color: var(--ed-text-muted)">
-                Terrace {{ romanTier(tile.elevation) }} · ({{ tile.x + 1 }}, {{ tile.z + 1 }})
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="h-7 w-7 rounded-lg flex items-center justify-center border text-sm shrink-0 cursor-pointer"
-            style="background: var(--ed-card-muted); border-color: var(--ed-border); color: var(--ed-text-muted)"
-            aria-label="Close inspector"
-            @click="store.inspectorOpen = false"
-          >
-            ×
-          </button>
-        </div>
-
-        <button v-if="store.gardenView === 'build' && tile.unlocked && buildCards.some(b => b.id === tile.blockType)"
-          type="button" class="ed-btn w-full !min-h-[36px]" @click="store.pickBuildBlock(tile.index)">
-          Use {{ tile.def.name }} as brush
+        <span
+          class="rounded-md px-1.5 py-0.5 text-[10px] font-bold font-mono-num uppercase tracking-wider shrink-0"
+          :style="topGuideBanner.claimable
+            ? { background: 'var(--ed-gold-tint)', color: 'var(--ed-gold)' }
+            : { background: 'var(--ed-emerald-tint)', color: 'var(--ed-emerald)' }"
+        >
+          {{ topGuideBanner.tag }}
+        </span>
+        <span
+          class="text-xs font-bold truncate min-w-0 flex-1"
+          style="color: var(--ed-text)"
+          :title="topGuideBanner.subtitle"
+        >
+          {{ topGuideBanner.title }}
+        </span>
+        <span
+          v-if="topGuideBanner.progress"
+          class="hidden sm:inline text-[10.5px] font-mono-num shrink-0"
+          style="color: var(--ed-text-muted)"
+        >
+          {{ topGuideBanner.progress }}
+        </span>
+        <button
+          v-if="topGuideBanner.claimable"
+          type="button"
+          class="ed-btn ed-btn-gold shrink-0 !py-1 !px-2.5 !min-h-[28px] !text-[11px] whitespace-nowrap"
+          @click="store.claimRoyalCommission(topGuideBanner.id)"
+        >
+          Claim +{{ topGuideBanner.reward.stone }}◆
         </button>
-        <!-- Unlocked Tile Irrigation Status & Details -->
-        <template v-if="tile.unlocked">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="font-semibold" :style="{ color: irrigationStatus.color }">
-                {{ irrigationStatus.label }}
-              </span>
-              <span class="font-mono-num font-bold" :style="{ color: irrigationStatus.color }">
-                {{ Math.round(tile.irrigation * 100) }}%
-              </span>
-            </div>
-            <div class="h-1.5 w-full rounded-full overflow-hidden" style="background: var(--ed-card-muted)">
-              <div
-                class="h-full rounded-full transition-all duration-300"
-                :style="{
-                  width: `${Math.round(tile.irrigation * 100)}%`,
-                  background: irrigationStatus.color,
-                }"
-              />
-            </div>
-          </div>
-
-          <div class="text-[11px] leading-snug" style="color: var(--ed-text-muted)">
-            <template v-if="tile.hasFlower">
-              Gen {{ tile.flowerGen }} · {{ tile.flowerSummary?.formLabel }} · Fit {{ Math.round((tile.flowerSummary?.fitness?.score || 0) * 100) }}%
-              <template v-if="tile.effectiveSpringTitle"> · {{ tile.effectiveSpringTitle }}</template>
-            </template>
-            <template v-else-if="tile.blockType === 'shrine' && tile.shrineTitle">
-              {{ tile.shrineTitle }} · {{ tile.def.description }}
-            </template>
-            <template v-else>
-              {{ tile.def.description }}
-            </template>
-          </div>
-
-          <!-- Contextual Tile Actions -->
-          <div class="flex flex-wrap gap-1.5 pt-0.5">
-            <!-- Living Flower Actions -->
-            <template v-if="tile.hasFlower">
-              <button
-                type="button"
-                class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px] flex-1"
-                @click="store.showCare(tile.index)"
-              >
-                Care &amp; Feed
-              </button>
-              <button
-                type="button"
-                class="ed-btn !py-1 !px-2.5 !min-h-[32px]"
-                @click="store.openTileInLab(tile.index)"
-              >
-                Lab
-              </button>
-              <button
-                type="button"
-                class="ed-btn !py-1 !px-2 !min-h-[32px]"
-                @click="store.togglePinTile(tile.index)"
-              >
-                {{ tile.pinned ? '★ Kept' : '☆ Keep' }}
-              </button>
-              <button
-                type="button"
-                class="ed-btn ed-btn-danger !py-1 !px-2 !min-h-[32px]"
-                @click="store.uprootTileSpecimen(tile.index)"
-              >
-                Uproot
-              </button>
-            </template>
-
-            <!-- Empty Grove Actions -->
-            <template v-else-if="tile.blockType === 'grove'">
-              <button
-                type="button"
-                class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px] flex-1"
-                @click="sowQuickFounder"
-              >
-                Sow Seed
-              </button>
-              <button
-                type="button"
-                class="ed-btn !py-1 !px-2.5 !min-h-[32px]"
-                @click="store.labMode = 'breed'; uiStore.setScreen('lab')"
-              >
-                Breed in Lab
-              </button>
-            </template>
-
-            <!-- Open Terrace Actions -->
-            <template v-else-if="tile.blockType === 'plaza'">
-              <button
-                v-if="selectedBuildDef"
-                type="button"
-                class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px] flex-1"
-                :disabled="!canAffordSelectedBlock"
-                @click="store.buildBlockOnTile(tile.index, selectedBuildDef.id)"
-              >
-                Place {{ selectedBuildDef.shortLabel }} ({{ formatCost(selectedBuildDef.cost) }})
-              </button>
-              <button
-                v-else
-                type="button"
-                class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px] flex-1"
-                @click="openBuildMode('blocks')"
-              >
-                Build Here
-              </button>
-            </template>
-
-            <!-- Shrine & Other Architecture Actions -->
-            <template v-else>
-              <button
-                v-if="tile.blockType === 'shrine'"
-                type="button"
-                class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px] flex-1"
-                @click="store.showShrine(tile.index)"
-              >
-                Tune Shrine
-              </button>
-              <button
-                type="button"
-                class="ed-btn !py-1 !px-2.5 !min-h-[32px]"
-                @click="store.rotateSelectedBlock()"
-              >
-                ↻ Rotate
-              </button>
-              <button
-                v-if="store.gardenView !== 'build'"
-                type="button"
-                class="ed-btn !py-1 !px-2.5 !min-h-[32px]"
-                @click="openBuildMode('blocks')"
-              >
-                Edit Terrace
-              </button>
-              <button
-                v-else-if="!tile.hasFlower && !isLastShrine"
-                type="button"
-                class="ed-btn ed-btn-danger !py-1 !px-2.5 !min-h-[32px]"
-                title="Clear back to open terrace (50% Stone refund)"
-                @click="store.clearTileBlock(tile.index)"
-              >
-                ✕ Clear
-              </button>
-            </template>
-
-            <!-- Quick Height Sculpting when inspecting inside Build mode -->
-            <div v-if="store.gardenView === 'build'" class="flex items-center gap-1.5 w-full pt-1 border-t" style="border-color: var(--ed-border)">
-              <button
-                type="button"
-                class="ed-btn !py-1 !min-h-[30px] flex-1"
-                :disabled="tile.elevation <= 0 || !canAffordSculpt"
-                @click="store.sculptSelectedElevation(-1)"
-              >
-                ▼ Lower
-              </button>
-              <span class="text-[11px] font-mono-num font-bold shrink-0" style="color: var(--ed-gold)">20 ◆</span>
-              <button
-                type="button"
-                class="ed-btn !py-1 !min-h-[30px] flex-1"
-                :disabled="tile.elevation >= MAX_ELEVATION || !canAffordSculpt"
-                @click="store.sculptSelectedElevation(1)"
-              >
-                ▲ Raise
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <!-- Locked Outer Expansion Parcel -->
-        <template v-else>
-          <div class="text-[11px] leading-snug" style="color: var(--ed-text-muted)">
-            Unlock this outer parcel to expand your sanctuary and build groves, aqueducts, or pavilions here.
-          </div>
-          <button
-            type="button"
-            class="ed-btn ed-btn-gold w-full !py-1.5"
-            @click="store.unlockSelectedParcel(tile.index)"
-          >
-            Unlock Parcel · {{ formatCost(unlockCost) }}
-          </button>
-        </template>
+        <button
+          v-else
+          type="button"
+          class="ed-btn ed-btn-lapis shrink-0 !py-1 !px-2.5 !min-h-[28px] !text-[11px] whitespace-nowrap"
+          @click="onFollowTopGuide"
+        >
+          {{ topGuideBanner.ctaLabel }} →
+        </button>
+        <button
+          type="button"
+          class="h-6 w-6 rounded-md flex items-center justify-center text-xs shrink-0 cursor-pointer"
+          style="color: var(--ed-text-muted)"
+          aria-label="Minimize objective bar"
+          title="Minimize objective"
+          @click="chapterCollapsed = true"
+        >
+          —
+        </button>
       </div>
 
-      <!-- 2. Guided Customer Journey Map (CJM) Quest Card (Collapsible) -->
-      <div
-        v-else-if="activeChapter && !store.activeBuildTool && store.gardenView !== 'build'"
-        class="pointer-events-auto"
+      <button
+        v-else
+        type="button"
+        class="pointer-events-auto ed-surface rounded-full px-3 py-1 text-[11px] font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer"
+        @click="chapterCollapsed = false"
       >
-        <!-- Mobile (< 768px): Ultra-Compact Single-Row Quest Strip (~42px tall, leaves 3D sanctuary clear) -->
-        <div
-          v-if="!chapterCollapsed"
-          class="md:hidden ed-card px-2 py-1.5 min-h-[42px] w-full flex items-center justify-between gap-1.5"
-        >
-          <span
-            class="rounded-md px-1.5 py-0.5 text-[10px] font-bold font-mono-num uppercase tracking-wider shrink-0"
-            style="background: var(--ed-emerald-tint); color: var(--ed-emerald)"
-          >
-            Q{{ activeChapter.step }}/{{ store.cjmState.totalChapters }}
-          </span>
-          <span
-            class="text-[12px] font-bold truncate min-w-0 flex-1"
-            style="color: var(--ed-text)"
-            :title="activeChapter.statusHint || activeChapter.subtitle"
-          >
-            {{ activeChapter.title }}
-          </span>
-          <button
-            type="button"
-            class="ed-btn ed-btn-lapis shrink-0 !py-1 !px-2.5 !min-h-[30px] !text-[11.5px] whitespace-nowrap"
-            @click="store.followChapter(activeChapter)"
-          >
-            {{ chapterCtaLabel }} →
-          </button>
-          <button
-            type="button"
-            class="h-7 w-7 rounded-md flex items-center justify-center text-xs shrink-0 transition-colors cursor-pointer"
-            style="color: var(--ed-text-muted)"
-            aria-label="Minimize guide bar"
-            title="Minimize guide"
-            @click="chapterCollapsed = true"
-          >
-            —
-          </button>
-        </div>
-
-        <!-- Desktop (>= 768px): Rich Editorial 2-Line Quest Card -->
-        <div
-          v-if="!chapterCollapsed"
-          class="hidden md:block ed-card px-3 py-2.5 w-full space-y-2"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span
-                class="rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0"
-                style="background: var(--ed-emerald-tint); color: var(--ed-emerald)"
-              >
-                Quest {{ activeChapter.step }}/{{ store.cjmState.totalChapters }}
-              </span>
-              <span class="text-[10.5px] font-mono-num font-semibold truncate" style="color: var(--ed-gold)">
-                +{{ activeChapter.reward.pollen }}✿ +{{ activeChapter.reward.stone }}◆
-              </span>
-            </div>
-            <button
-              type="button"
-              class="h-6 w-6 rounded-md flex items-center justify-center text-xs transition-colors cursor-pointer"
-              style="color: var(--ed-text-muted)"
-              aria-label="Minimize guide card"
-              title="Minimize guide"
-              @click="chapterCollapsed = true"
-            >
-              —
-            </button>
-          </div>
-
-          <div class="flex items-center justify-between gap-2.5">
-            <div class="min-w-0">
-              <div class="font-display text-[17px] leading-tight">
-                {{ activeChapter.title }}
-              </div>
-              <div class="text-xs mt-0.5 leading-snug" style="color: var(--ed-text-muted)">
-                {{ activeChapter.statusHint || activeChapter.subtitle }}
-              </div>
-            </div>
-            <button
-              type="button"
-              class="ed-btn ed-btn-lapis shrink-0 !py-1.5 !px-3"
-              @click="store.followChapter(activeChapter)"
-            >
-              {{ chapterCtaLabel }} →
-            </button>
-          </div>
-        </div>
-
-        <!-- Minimized Quest Pill -->
-        <div v-else class="flex justify-end">
-          <button
-            type="button"
-            class="ed-surface rounded-full px-3 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors hover:border-[var(--ed-emerald)] max-w-full"
-            @click="chapterCollapsed = false"
-          >
-            <span class="h-2 w-2 rounded-full shrink-0" style="background: var(--ed-emerald)" aria-hidden="true" />
-            <span class="truncate max-w-[200px]">Q{{ activeChapter.step }}: {{ activeChapter.title }}</span>
-            <span class="opacity-60">▾</span>
-          </button>
-        </div>
-      </div>
+        <span
+          class="h-2 w-2 rounded-full shrink-0"
+          :style="{ background: topGuideBanner.claimable ? 'var(--ed-gold)' : 'var(--ed-emerald)' }"
+          aria-hidden="true"
+        />
+        <span class="truncate max-w-[210px]">{{ topGuideBanner.tag }}: {{ topGuideBanner.title }}</span>
+        <span class="opacity-60">▾</span>
+      </button>
     </div>
 
-    <!-- Planting Specimen Mode Banner (from Lab or Lineage) -->
+    <!-- Planting Specimen Mode Banner (from Lab or Codex) -->
     <div
       v-if="store.pendingPlantNodeId"
-      class="pointer-events-auto fixed top-[90px] md:top-[100px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[430px] max-w-[calc(100vw-16px)] z-40 ed-card px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+      class="pointer-events-auto fixed top-[54px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[440px] max-w-[calc(100vw-16px)] z-40 ed-card px-3 py-2 flex flex-wrap items-center justify-between gap-2"
       style="border-color: var(--ed-emerald)"
     >
       <div class="min-w-0 flex-1">
@@ -416,22 +170,22 @@
         </div>
         <div class="text-[11px] mt-0.5 leading-snug" style="color: var(--ed-text-muted)">
           {{ hasFreeGrove
-            ? 'Tap any outlined empty grove in the garden to root it.'
-            : 'All groves are occupied — build a new Palm Grove first.' }}
+            ? 'Tap any outlined empty Grove in the garden to root it (★ Kept).'
+            : 'All Groves are occupied — build a new Botanical Grove first.' }}
         </div>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <button
           v-if="!hasFreeGrove"
           type="button"
-          class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[34px]"
+          class="ed-btn ed-btn-lapis !py-1 !px-2.5 !min-h-[32px]"
           @click="store.beginBuildingGroveFromPlanting()"
         >
           + Build Grove
         </button>
         <button
           type="button"
-          class="ed-btn !py-1 !px-2.5 !min-h-[34px]"
+          class="ed-btn !py-1 !px-2.5 !min-h-[32px]"
           @click="store.pendingPlantNodeId = null"
         >
           Cancel
@@ -439,23 +193,213 @@
       </div>
     </div>
 
-    <!-- Floating Bottom Action Bar (Default Garden Mode) -->
+    <!-- ======================================================================
+         2. UNIFIED BOTTOM CONTEXT DOCK (One Dock per Tile State — Zero Duplicate Popups)
+         ====================================================================== -->
+    <!-- 2A: Planted Grove -> PlantCare -->
+    <PlantCare v-if="store.caring" />
+
+    <!-- 2B: Spring Shrine -> ShrineChemistry -->
+    <ShrineChemistry v-else-if="store.controllingShrine" />
+
+    <!-- 2C: Empty Grove, Other Architecture, or Locked Outer Parcel Context Dock -->
+    <section
+      v-else-if="tile && store.inspectorOpen && !store.pendingPlantNodeId && store.gardenView !== 'build'"
+      class="context-dock"
+      aria-label="Selected terrace context"
+    >
+      <div class="ed-card px-3 sm:px-3.5 py-2.5 sm:py-3 space-y-2.5 max-h-[46dvh] overflow-y-auto ed-scroll-y">
+        <!-- Context Header -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <BlockIsoIcon :type="tile.unlocked ? tile.blockType : 'expand'" size="xs" />
+            <div class="min-w-0 leading-tight">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <strong class="text-xs sm:text-sm font-bold truncate">
+                  {{ tile.unlocked ? tile.def.name : 'Locked Outer Parcel' }}
+                </strong>
+                <span class="text-[10.5px] font-mono-num" style="color: var(--ed-text-muted)">
+                  Tier {{ romanTier(tile.elevation) }} · ({{ tile.x + 1 }}, {{ tile.z + 1 }})
+                </span>
+              </div>
+              <div v-if="tile.unlocked" class="flex flex-wrap items-center gap-1.5 text-[10.5px] mt-0.5">
+                <span class="font-semibold font-mono-num" :style="{ color: irrigationStatus.color }">
+                  💧 {{ Math.round(tile.irrigation * 100) }}% {{ irrigationStatus.label }}
+                </span>
+                <span class="font-mono-num" style="color: var(--ed-text-muted)">
+                  · ☀ {{ Math.round(tile.sunlight * 100) }}%
+                </span>
+                <span
+                  v-if="microclimateBadge"
+                  class="rounded px-1.5 py-0 text-[10px] font-bold"
+                  style="background: var(--ed-emerald-tint); color: var(--ed-emerald)"
+                >
+                  {{ microclimateBadge }}
+                </span>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="ed-btn !p-0 h-8 w-8 text-sm leading-none shrink-0"
+            aria-label="Close terrace dock"
+            @click="store.inspectorOpen = false"
+          >
+            ×
+          </button>
+        </div>
+
+        <!-- EMPTY GROVE: Seed Library Picker + Forage Wild Seed + Nursery Bed Status -->
+        <template v-if="tile.unlocked && tile.blockType === 'grove'">
+          <div
+            v-if="tile.irrigation >= 0.38"
+            class="rounded-lg px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2"
+            style="background: var(--ed-card-muted); border: 1px solid var(--ed-border)"
+          >
+            <span style="color: var(--ed-text-muted)">
+              <strong style="color: var(--ed-emerald)">✦ Active Nursery Bed</strong>
+              — catches wild bee cross-seedlings on even seasons when left open.
+            </span>
+          </div>
+
+          <!-- Saved Codex Lineages Quick-Plant Strip -->
+          <div v-if="store.lineages.length" class="space-y-1">
+            <span class="ed-kicker block">Plant from Codex</span>
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                v-for="lin in store.lineages.slice(0, 6)"
+                :key="lin.nodeId"
+                type="button"
+                class="ed-card-muted px-2.5 py-1.5 rounded-lg text-left shrink-0 hover:border-[var(--ed-emerald)] transition-colors cursor-pointer max-w-[148px]"
+                @click="plantFromDock(lin.nodeId)"
+              >
+                <div class="text-[11px] font-bold truncate">{{ lin.name }}</div>
+                <div class="text-[10px] font-mono-num" style="color: var(--ed-text-muted)">
+                  G{{ lin.generation }}{{ lin.guestStock ? ' · Guest' : '' }}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t" style="border-color: var(--ed-border)">
+            <button
+              type="button"
+              class="ed-btn ed-btn-lapis !py-1.5 !px-3 !min-h-[36px] flex-1 whitespace-nowrap"
+              :disabled="!store.canAfford(store.forageSeedCost)"
+              @click="store.forageWildSeed({ plantOnTileIndex: tile.index })"
+            >
+              ✦ Forage &amp; Plant · {{ store.forageSeedCost.freeRescue ? 'Free' : `${store.forageSeedCost.pollen}✿` }}
+            </button>
+            <button
+              type="button"
+              class="ed-btn !py-1.5 !px-2.5 !min-h-[36px]"
+              @click="sowQuickFounder"
+            >
+              Sow Founder
+            </button>
+            <button
+              type="button"
+              class="ed-btn !py-1.5 !px-2.5 !min-h-[36px]"
+              @click="openBuildMode('blocks')"
+            >
+              Edit
+            </button>
+          </div>
+        </template>
+
+        <!-- OTHER UNLOCKED ARCHITECTURE / HYDROLOGY / MICROCLIMATE BLOCK -->
+        <template v-else-if="tile.unlocked">
+          <p class="text-xs leading-snug" style="color: var(--ed-text-muted)">
+            {{ tile.def.description }}
+          </p>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-if="tile.blockType === 'plaza'"
+              type="button"
+              class="ed-btn ed-btn-lapis !py-1 !px-3 !min-h-[34px] flex-1"
+              @click="openBuildMode('blocks')"
+            >
+              Build on Terrace
+            </button>
+            <button
+              v-else
+              type="button"
+              class="ed-btn !py-1 !px-2.5 !min-h-[34px]"
+              @click="store.rotateSelectedBlock()"
+            >
+              ↻ Rotate
+            </button>
+            <button
+              type="button"
+              class="ed-btn !py-1 !px-2.5 !min-h-[34px]"
+              :disabled="tile.elevation <= 0 || !canAffordSculpt"
+              @click="store.sculptSelectedElevation(-1)"
+            >
+              ▼ Lower 20◆
+            </button>
+            <button
+              type="button"
+              class="ed-btn !py-1 !px-2.5 !min-h-[34px]"
+              :disabled="tile.elevation >= MAX_ELEVATION || !canAffordSculpt"
+              @click="store.sculptSelectedElevation(1)"
+            >
+              ▲ Raise 20◆
+            </button>
+            <button
+              v-if="tile.blockType !== 'plaza' && !isLastShrine"
+              type="button"
+              class="ed-btn ed-btn-danger !py-1 !px-2.5 !min-h-[34px] ml-auto"
+              title="Clear to open terrace (50% Stone refund)"
+              @click="store.clearTileBlock(tile.index)"
+            >
+              ✕ Clear
+            </button>
+          </div>
+        </template>
+
+        <!-- LOCKED OUTER EXPANSION PARCEL -->
+        <template v-else>
+          <p class="text-xs leading-snug" style="color: var(--ed-text-muted)">
+            Expand your Hanging Gardens outward to unlock new elevations, aqueduct routes, and grove beds.
+          </p>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="ed-btn ed-btn-gold !py-1.5 !px-3 !min-h-[36px] flex-1"
+              @click="store.unlockSelectedParcel(tile.index)"
+            >
+              Unlock Parcel · {{ formatCost(unlockCost) }}
+            </button>
+            <button
+              v-if="plan.indices.length > 1"
+              type="button"
+              class="ed-btn ed-btn-lapis !py-1.5 !px-3 !min-h-[36px]"
+              @click="store.autoExpand()"
+            >
+              Auto +{{ plan.indices.length }} · {{ formatCost(plan.cost) }}
+            </button>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <!-- 2D: Unselected Garden State -> Minimalist Floating [Build] [Shrine] Pill -->
     <div
-      v-if="!store.pendingPlantNodeId && store.gardenView !== 'build'"
+      v-else-if="!store.pendingPlantNodeId && store.gardenView !== 'build'"
       class="pointer-events-none fixed z-30 bottom-[calc(62px+var(--ed-safe-bottom))] inset-x-2 flex justify-center"
     >
-      <div class="pointer-events-auto ed-surface rounded-2xl p-1.5 flex items-center justify-center gap-1 sm:gap-1.5 shadow-lg max-w-full">
+      <div class="pointer-events-auto ed-surface rounded-2xl p-1.5 flex items-center justify-center gap-1.5 shadow-lg max-w-full">
         <button
-          v-if="store.worldStats.plantedCount"
           type="button"
-          class="garden-dock-btn"
-          @click="store.showCare()"
+          class="garden-dock-btn garden-dock-btn-build"
+          @click="openBuildMode('blocks')"
         >
-          <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="var(--ed-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 21V12Q12 4 3 4Q3 13 12 13M12 17Q12 8 21 8Q21 17 12 17" />
+          <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3L3 8l9 5 9-5-9-5z" />
+            <path d="M3 13l9 5 9-5" />
+            <path d="M3 18l9 5 9-5" />
           </svg>
-          <span>Plants</span>
-          <span class="dock-count-pill font-mono-num">{{ store.worldStats.plantedCount }}</span>
+          <span>Build</span>
         </button>
 
         <button
@@ -472,29 +416,27 @@
         </button>
 
         <button
+          v-if="store.worldStats.plantedCount"
           type="button"
-          class="garden-dock-btn garden-dock-btn-build"
-          @click="openBuildMode('blocks')"
+          class="garden-dock-btn"
+          @click="store.showCare()"
         >
-          <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3L3 8l9 5 9-5-9-5z" />
-            <path d="M3 13l9 5 9-5" />
-            <path d="M3 18l9 5 9-5" />
-          </svg>
-          <span>Build</span>
+          <span class="text-xs" style="color: var(--ed-emerald)" aria-hidden="true">✿</span>
+          <span>Groves</span>
+          <span class="dock-count-pill font-mono-num">{{ store.worldStats.plantedCount }}</span>
         </button>
       </div>
     </div>
 
     <!-- ======================================================================
-         UNIFIED MODULAR BLOCK SYSTEM BUILD DOCK (Mobile-First & Desktop Responsive)
+         2E: MODULAR BLOCK BUILD DOCK (7 Focused Progressive Blocks + Sculpt Tools)
          ====================================================================== -->
     <section
       v-if="!store.pendingPlantNodeId && store.gardenView === 'build'"
       class="pointer-events-none fixed bottom-[calc(58px+var(--ed-safe-bottom))] inset-x-0 z-30 flex justify-center px-1.5 sm:px-3"
       aria-label="Build Sanctuary"
     >
-      <div ref="dock" class="pointer-events-auto relative w-[min(calc(100vw-12px),760px)] max-w-full ed-surface rounded-2xl border px-2.5 sm:px-3.5 pt-2 pb-2 shadow-lg overflow-hidden">
+      <div ref="dock" class="pointer-events-auto relative w-[min(calc(100vw-12px),720px)] max-w-full ed-surface rounded-2xl border px-2.5 sm:px-3.5 pt-2 pb-2 shadow-lg overflow-hidden">
         <!-- Crisp Stepped Mesopotamian Gold Top Cornice SVG -->
         <svg
           viewBox="0 0 400 14"
@@ -513,24 +455,58 @@
         </svg>
 
         <div class="build-tools" role="toolbar" aria-label="Direct build tools">
-          <button v-for="[id, icon, label] in brushes" :key="id" type="button"
-            :title="label" :aria-label="label" :aria-pressed="store.activeBuildTool === id"
-            @click="store.selectBuildTool(id)">
+          <button
+            v-for="[id, icon, label] in brushes"
+            :key="id"
+            type="button"
+            :title="label"
+            :aria-label="label"
+            :aria-pressed="store.activeBuildTool === id"
+            @click="store.selectBuildTool(id)"
+          >
             <span aria-hidden="true">{{ icon }}</span>{{ label }}
           </button>
           <button type="button" title="Undo (Z)" :disabled="!store.canUndoBuild" @click="store.undoLastBuild()">↩ Undo</button>
         </div>
+
         <div class="flex items-center justify-between gap-1 my-1">
-          <button type="button" class="build-paint-btn" title="Paint (P)" :aria-pressed="store.buildPaintMode"
-            :class="{ 'build-paint-active': store.buildPaintMode }" @click="store.toggleBuildPaintMode()">✎ Paint</button>
-          <button type="button" class="build-util-btn" :aria-pressed="!store.activeBuildTool" title="Inspect (I)" @click="store.selectBuildTool(null)">Inspect</button>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="build-paint-btn"
+              title="Paint (P)"
+              :aria-pressed="store.buildPaintMode"
+              :class="{ 'build-paint-active': store.buildPaintMode }"
+              @click="store.toggleBuildPaintMode()"
+            >
+              ✎ Paint
+            </button>
+            <button
+              type="button"
+              class="build-util-btn"
+              :aria-pressed="!store.activeBuildTool"
+              title="Inspect (I)"
+              @click="store.selectBuildTool(null)"
+            >
+              Inspect
+            </button>
+            <button
+              v-if="tile && tile.unlocked && buildCards.some((b) => b.id === tile.blockType) && store.activeBuildTool !== tile.blockType"
+              type="button"
+              class="build-util-btn"
+              :title="`Sample ${tile.def.name} brush`"
+              @click="store.pickBuildBlock(tile.index)"
+            >
+              Pick {{ tile.def.shortLabel }}
+            </button>
+          </div>
+
           <div class="flex items-center gap-1">
             <button
               v-if="!store.simSpeed"
               type="button"
               class="build-util-btn"
-              title="Advance one season to earn Stone & Pollen"
-              aria-label="Advance one season"
+              title="Advance one season"
               @click="store.stepSeason(1)"
             >
               +1<span class="hidden md:inline"> season</span>
@@ -539,7 +515,6 @@
               type="button"
               class="build-util-btn"
               title="Preview procedural sanctuary layouts"
-              aria-label="Preview procedural sanctuary layouts"
               @click="store.previewLayout()"
             >
               Layouts
@@ -555,137 +530,69 @@
           </div>
         </div>
 
-        <!-- Row 2: Live Instruction & Hydrology Tip Strip -->
+        <!-- Live Instruction & Microclimate / Hydrology Strip -->
         <div
           class="build-guide-strip mb-1.5"
           :class="{ 'build-guide-warn': Boolean(selectedBlockShortfall) || (isSculptBrush && !canAffordSculpt) || (store.activeBuildTool === 'skybridge' && !canAffordSkyBridge) }"
         >
-          <!-- Direct Brush: Raise -->
           <template v-if="store.activeBuildTool === 'raise'">
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <span class="step-badge">▲</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
-                  <strong style="color: var(--ed-text)">Tap any terrace to lift +1 tier (20 ◆)</strong>
-                  <span style="color: var(--ed-text-muted)"> · Raise blocks to create dramatic waterfalls.</span>
-                </div>
-                <div v-if="!canAffordSculpt" class="text-[10.5px] font-semibold mt-0.5" style="color: var(--ed-danger)">
-                  Need {{ 20 - store.resources.stone }} more Stone to sculpt
-                </div>
-                <div v-else-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
+              <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
+                <strong>Tap any terrace to lift +1 tier (20 ◆)</strong>
+                <span style="color: var(--ed-text-muted)"> · Creates waterfall cascades &amp; higher sunlight.</span>
               </div>
             </div>
-            <button
-              v-if="!canAffordSculpt"
-              type="button"
-              class="build-mini-cta shrink-0"
-              @click="uiStore.toggleStoneMenu()"
-            >
-              + Stone
-            </button>
+            <button v-if="!canAffordSculpt" type="button" class="build-mini-cta shrink-0" @click="uiStore.toggleStoneMenu()">+ Stone</button>
           </template>
 
-          <!-- Direct Brush: Lower -->
           <template v-else-if="store.activeBuildTool === 'lower'">
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <span class="step-badge">▼</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
-                  <strong style="color: var(--ed-text)">Tap any terrace to lower -1 tier (20 ◆)</strong>
-                  <span style="color: var(--ed-text-muted)"> · Lower channels so water flows downhill.</span>
-                </div>
-                <div v-if="!canAffordSculpt" class="text-[10.5px] font-semibold mt-0.5" style="color: var(--ed-danger)">
-                  Need {{ 20 - store.resources.stone }} more Stone to sculpt
-                </div>
-                <div v-else-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
+              <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
+                <strong>Tap any terrace to lower -1 tier (20 ◆)</strong>
+                <span style="color: var(--ed-text-muted)"> · Routes downhill channels from Spring Shrines.</span>
               </div>
             </div>
-            <button
-              v-if="!canAffordSculpt"
-              type="button"
-              class="build-mini-cta shrink-0"
-              @click="uiStore.toggleStoneMenu()"
-            >
-              + Stone
-            </button>
+            <button v-if="!canAffordSculpt" type="button" class="build-mini-cta shrink-0" @click="uiStore.toggleStoneMenu()">+ Stone</button>
           </template>
 
-          <!-- Direct Brush: Sky Deck -->
           <template v-else-if="store.activeBuildTool === 'skybridge'">
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <span class="step-badge">⇪</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
-                  <strong style="color: var(--ed-text)">Tap any lower terrace with headroom to span a Sky Deck (65 ◆)</strong>
-                  <span style="color: var(--ed-text-muted)"> · Builds a hanging gallery 3 tiers above.</span>
-                </div>
-                <div v-if="!canAffordSkyBridge" class="text-[10.5px] font-semibold mt-0.5" style="color: var(--ed-danger)">
-                  Need {{ 65 - store.resources.stone }} more Stone for a Sky Deck
-                </div>
-                <div v-else-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
+              <div class="text-[11px] sm:text-[11.5px] font-medium truncate">
+                <strong>Tap a lower terrace to span a hanging Sky Deck 3 tiers above (65 ◆)</strong>
               </div>
             </div>
-            <button
-              v-if="!canAffordSkyBridge"
-              type="button"
-              class="build-mini-cta shrink-0"
-              @click="uiStore.toggleStoneMenu()"
-            >
-              + Stone
-            </button>
+            <button v-if="!canAffordSkyBridge" type="button" class="build-mini-cta shrink-0" @click="uiStore.toggleStoneMenu()">+ Stone</button>
           </template>
 
-          <!-- Direct Brush: Rotate -->
           <template v-else-if="store.activeBuildTool === 'rotate'">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
+            <div class="flex items-center gap-2 min-w-0 flex-1 text-[11px] sm:text-[11.5px] font-medium truncate">
               <span class="step-badge">↻</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <span class="text-[11px] sm:text-[11.5px] font-medium truncate block">
-                  <strong style="color: var(--ed-text)">Tap any structure to rotate 90° (Free).</strong>
-                </span>
-                <div v-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
-              </div>
+              <strong>Tap any structure to rotate 90° (Free).</strong>
             </div>
           </template>
 
-          <!-- Direct Brush: Clear -->
           <template v-else-if="store.activeBuildTool === 'clear'">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
+            <div class="flex items-center gap-2 min-w-0 flex-1 text-[11px] sm:text-[11.5px] font-medium truncate">
               <span class="step-badge" style="background: var(--ed-danger)">✕</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <span class="text-[11px] sm:text-[11.5px] font-medium truncate block">
-                  <strong style="color: var(--ed-text)">Tap any structure to clear back to an open terrace</strong>
-                  <span style="color: var(--ed-text-muted)"> (50% ◆ stone refund).</span>
-                </span>
-                <div v-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
-              </div>
+              <span><strong>Tap any structure to clear</strong> (50% ◆ Stone refund; right-click also breaks/lowers).</span>
             </div>
           </template>
 
-          <!-- Expand Mode -->
           <template v-else-if="store.activeBuildTool === 'expand'">
             <div class="min-w-0 flex-1 text-[11px]">
               <strong>{{ store.worldStats.unlockedCount }} / 49 parcels</strong>
-              <div v-if="plan.nextCost">Next plot · {{ formatCost(plan.nextCost) }}</div>
-              <div v-else>All parcels unlocked</div>
+              <span v-if="plan.nextCost" style="color: var(--ed-text-muted)"> · Next plot {{ formatCost(plan.nextCost) }}</span>
+              <span v-else style="color: var(--ed-emerald)"> · All parcels unlocked</span>
             </div>
-            <button v-if="plan.indices.length" class="ed-btn ed-btn-lapis !min-h-[34px]" @click="store.autoExpand()">
+            <button v-if="plan.indices.length" class="ed-btn ed-btn-lapis !min-h-[32px] !py-1" @click="store.autoExpand()">
               Auto-Expand +{{ plan.indices.length }} · {{ formatCost(plan.cost) }}
             </button>
-            <button v-else-if="plan.nextCost" class="build-mini-cta" @click="uiStore.toggleStoneMenu()">Get Stone</button>
+            <button v-else-if="plan.nextCost" class="build-mini-cta" @click="uiStore.toggleStoneMenu()">+ Stone</button>
           </template>
 
-          <!-- Selected Modular Block Guidance -->
           <template v-else-if="selectedBuildDef">
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <BlockIsoIcon :type="selectedBuildDef.id" size="xs" />
@@ -694,96 +601,81 @@
                   <strong class="text-[11.5px] font-bold truncate">{{ selectedBuildDef.name }}</strong>
                   <span
                     class="rounded px-1.5 py-0.5 text-[10px] font-bold font-mono-num shrink-0"
-                    :style="canAffordSelectedBlock
+                    :style="canAffordSelectedBlock && !selectedBuildDef.locked
                       ? { background: 'var(--ed-emerald-tint)', color: 'var(--ed-emerald)' }
                       : { background: 'color-mix(in srgb, var(--ed-danger) 14%, transparent)', color: 'var(--ed-danger)' }"
                   >
-                    {{ formatCost(selectedBuildDef.cost) }}
+                    {{ selectedBuildDef.locked ? `Unlocks LV ${selectedBuildDef.unlockLevel}` : formatCost(selectedBuildDef.cost) }}
                   </span>
                   <span class="hidden sm:inline text-[11px] truncate" style="color: var(--ed-text-muted)">
                     · {{ selectedBuildDef.effect }}
                   </span>
                 </div>
                 <div
-                  class="text-[10.5px] sm:text-[11px] truncate mt-0.5 font-medium"
-                  :style="{ color: selectedBlockShortfall ? 'var(--ed-danger)' : 'var(--ed-emerald)' }"
+                  class="text-[10.5px] truncate mt-0.5 font-medium"
+                  :style="{ color: selectedBlockShortfall || selectedBuildDef.locked ? 'var(--ed-danger)' : 'var(--ed-emerald)' }"
                 >
-                  <template v-if="selectedBlockShortfall">
+                  <template v-if="selectedBuildDef.locked">
+                    Reach Sanctuary Rank LV {{ selectedBuildDef.unlockLevel }} via Commissions &amp; Milestones
+                  </template>
+                  <template v-else-if="selectedBlockShortfall">
                     {{ selectedBlockShortfall }}
                   </template>
-                  <template v-else-if="store.buildPaintMode">
-                    Drag to paint · Turn Paint off to orbit
-                  </template>
                   <template v-else>
-                    Tap top to place · Side to extend · Tap again to rotate
+                    {{ selectedBuildDef.effect }}
                   </template>
                 </div>
               </div>
             </div>
-            <div v-if="selectedBlockNeedsStone" class="flex items-center shrink-0">
-              <button
-                type="button"
-                class="build-mini-cta"
-                @click="uiStore.toggleStoneMenu()"
-              >
-                + Stone
-              </button>
-            </div>
+            <button v-if="selectedBlockNeedsStone && !selectedBuildDef.locked" type="button" class="build-mini-cta shrink-0" @click="uiStore.toggleStoneMenu()">
+              + Stone
+            </button>
           </template>
 
-          <!-- Idle / Pick a Block -->
           <template v-else>
-            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1 text-[11px] sm:text-[11.5px] truncate">
               <span class="step-badge">1</span>
-              <div class="min-w-0 flex-1 leading-tight">
-                <span class="text-[11px] sm:text-[11.5px] font-medium truncate block">
-                  <strong style="color: var(--ed-text)">Pick a block or tap a tile to inspect</strong>
-                  <span class="hidden sm:inline" style="color: var(--ed-text-muted)"> · Middle-click to pick · Right-click to break</span>
-                </span>
-                <div v-if="store.buildPaintMode" class="text-[10.5px] font-semibold mt-0.5 truncate" style="color: var(--ed-emerald)">
-                  Drag to paint · Turn Paint off to orbit
-                </div>
-              </div>
+              <span>
+                <strong>Select a block (1–7) or brush</strong>
+                <span class="hidden sm:inline" style="color: var(--ed-text-muted)"> · Middle-click picks · Right-click breaks/lowers</span>
+              </span>
             </div>
-            <button
-              type="button"
-              class="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-bold shrink-0 px-2 py-0.5 rounded-md cursor-pointer"
-              style="background: var(--ed-card); border: 1px solid var(--ed-border); color: var(--ed-text-muted)"
-              @click="uiStore.menuOpen = true"
-            >
-              {{ store.worldStats.mode }} ▾
-            </button>
           </template>
         </div>
 
+        <!-- 7 Progressive Functional & Microclimate Blocks (Lv 1 -> Lv 6) -->
         <div class="block-slots" role="group" aria-label="Block hotbar">
-          <button v-for="(block, index) in buildCards" :key="block.id" type="button"
-            :aria-label="(index+1) + ' ' + block.name + ' ' + formatCost(block.cost)"
+          <button
+            v-for="(block, index) in buildCards"
+            :key="block.id"
+            type="button"
+            :aria-label="(index + 1) + ' ' + block.name + ' ' + formatCost(block.cost)"
             :aria-pressed="store.activeBuildTool === block.id"
-            :title="block.name + ' · ' + formatCost(block.cost) + ' · ' + block.description"
-            @click="onPickStructure(block.id)">
-            <b>{{ index+1 }}</b>
+            :class="{ 'opacity-55': block.locked }"
+            :title="block.name + ' · ' + (block.locked ? `Unlocks at LV ${block.unlockLevel}` : formatCost(block.cost)) + ' · ' + block.description"
+            @click="onPickStructure(block.id)"
+          >
+            <b>{{ index + 1 }}</b>
             <BlockIsoIcon :type="block.id" size="xs" />
-            <span class="hidden sm:block capitalize">{{ block.id }}</span>
-            <span :style="{color: block.affordable ? 'var(--ed-text)' : 'var(--ed-danger)'}">
-              {{ block.locked ? 'L' + block.unlockLevel : block.cost.stone + '◆' }}
+            <span class="hidden sm:block truncate max-w-full px-0.5">{{ block.shortName }}</span>
+            <span :style="{ color: block.locked ? 'var(--ed-gold)' : (block.affordable ? 'var(--ed-text)' : 'var(--ed-danger)') }">
+              {{ block.locked ? 'LV ' + block.unlockLevel : formatCostCompact(block.cost) }}
             </span>
           </button>
         </div>
-
       </div>
     </section>
   </template>
 </template>
 
 <script setup>
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef, MAX_ELEVATION } from '../../world/blocks.js';
+import BlockIsoIcon from './BlockIsoIcon.vue';
 import PlantCare from './PlantCare.vue';
 import ShrineChemistry from './ShrineChemistry.vue';
-import BlockIsoIcon from './BlockIsoIcon.vue';
 
 const store = useStore();
 const uiStore = useUiStore();
@@ -805,19 +697,32 @@ watch(dock, (element, _, cleanup) => {
 });
 
 const chapterCollapsed = ref(false);
-
 const lastPickedBlock = ref(null);
 const DIRECT_BRUSH_IDS = new Set(['raise', 'lower', 'rotate', 'clear', 'skybridge']);
 
 const brushes = [
-  ['raise','▲','Raise'], ['lower','▼','Lower'], ['clear','⛏','Break'],
-  ['skybridge','⇪','Sky Deck'], ['rotate','↻','Rotate'], ['expand','+','Expand'],
+  ['raise', '▲', 'Raise'],
+  ['lower', '▼', 'Lower'],
+  ['clear', '⛏', 'Break'],
+  ['skybridge', '⇪', 'Sky Deck'],
+  ['rotate', '↻', 'Rotate'],
+  ['expand', '+', 'Expand'],
 ];
 
 function buildShortcut(event) {
-  if (uiStore.activeScreen !== 'garden' || store.caring || store.controllingShrine || store.pendingPlantNodeId
-    || uiStore.menuOpen || uiStore.stoneMenuOpen || event.defaultPrevented || event.repeat
-    || event.altKey || event.shiftKey || event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (
+    uiStore.activeScreen !== 'garden'
+    || store.caring
+    || store.controllingShrine
+    || store.pendingPlantNodeId
+    || uiStore.menuOpen
+    || uiStore.stoneMenuOpen
+    || event.defaultPrevented
+    || event.repeat
+    || event.altKey
+    || event.shiftKey
+    || event.target?.closest?.('input, textarea, select, [contenteditable]')
+  ) return;
   if (store.layoutPreview) {
     if (event.code !== 'Escape') return;
     store.layoutPreview = null;
@@ -839,23 +744,99 @@ function buildShortcut(event) {
   else if (event.code === 'KeyP') store.toggleBuildPaintMode();
   else if (event.code === 'KeyR') {
     if (store.activeBuildTool !== 'rotate') store.selectBuildTool('rotate');
-  } else if (/^Digit[1-9]$/.test(event.code)) {
-    const id = buildCards.value[Number(event.code.slice(-1)) - 1].id;
-    if (store.activeBuildTool !== id) store.selectBuildTool(id);
+  } else if (/^Digit[1-7]$/.test(event.code)) {
+    const card = buildCards.value[Number(event.code.slice(-1)) - 1];
+    if (card && store.activeBuildTool !== card.id) store.selectBuildTool(card.id);
   } else return;
   event.preventDefault();
 }
+
 onMounted(() => window.addEventListener('keydown', buildShortcut));
 onBeforeUnmount(() => window.removeEventListener('keydown', buildShortcut));
 
 const activeChapter = computed(() => store.cjmState.activeChapter);
-watch(() => activeChapter.value?.id, () => {
+const claimableCommission = computed(() => store.cjmState.claimableCommission);
+const leadCommission = computed(() => store.cjmState.commissions?.[0] || null);
+
+const hasFreeGrove = computed(() => store.tilesView.some((t) => t.unlocked && t.blockType === 'grove' && !t.hasFlower));
+
+const chapterCtaLabel = computed(() => {
+  const ch = activeChapter.value;
+  if (!ch) return '';
+  if (ch.id === 'hanging-grandeur' && store.cjmProgress.parcelsUnlocked >= 1 && store.worldStats.season < 3) {
+    return store.simSpeed ? '+1 Season' : 'Resume';
+  }
+  if (ch.step === 1 && !store.worldStats.plantedCount) {
+    return hasFreeGrove.value ? 'Sow Seed' : 'Build Grove';
+  }
+  return ch.ctaLabel;
+});
+
+const topGuideBanner = computed(() => {
+  if (claimableCommission.value) {
+    const c = claimableCommission.value;
+    return {
+      id: c.id,
+      tag: '✦ Ready',
+      title: c.title,
+      subtitle: c.subtitle,
+      progress: c.progressLabel,
+      reward: c.reward,
+      claimable: true,
+      ctaLabel: 'Claim',
+      item: c,
+    };
+  }
+  if (activeChapter.value) {
+    const ch = activeChapter.value;
+    return {
+      id: ch.id,
+      tag: `Act I · ${ch.step}/${store.cjmState.totalChapters}`,
+      title: ch.title,
+      subtitle: ch.statusHint || ch.subtitle,
+      progress: ch.statusHint || `+${ch.reward.stone}◆`,
+      reward: ch.reward,
+      claimable: false,
+      ctaLabel: chapterCtaLabel.value,
+      item: ch,
+    };
+  }
+  if (leadCommission.value) {
+    const c = leadCommission.value;
+    return {
+      id: c.id,
+      tag: 'Commission',
+      title: c.title,
+      subtitle: c.subtitle,
+      progress: c.progressLabel,
+      reward: c.reward,
+      claimable: false,
+      ctaLabel: 'Codex',
+      isCodexLink: true,
+      item: c,
+    };
+  }
+  return null;
+});
+
+watch(() => topGuideBanner.value?.id, () => {
   chapterCollapsed.value = false;
 });
 
-watch(() => store.activeBuildTool, tool => {
+function onFollowTopGuide() {
+  const b = topGuideBanner.value;
+  if (!b) return;
+  if (b.isCodexLink) {
+    uiStore.setScreen('lineage');
+    return;
+  }
+  store.followChapter(b.item);
+}
+
+watch(() => store.activeBuildTool, (tool) => {
   if (tool && tool !== 'expand' && !DIRECT_BRUSH_IDS.has(tool)) lastPickedBlock.value = tool;
 });
+
 const isSculptBrush = computed(() => (
   store.activeBuildTool === 'raise' || store.activeBuildTool === 'lower'
 ));
@@ -876,7 +857,6 @@ function openBuildMode(mode = 'blocks') {
   }
 }
 
-
 function onPickStructure(blockId) {
   store.selectBuildTool(blockId);
 }
@@ -884,16 +864,17 @@ function onPickStructure(blockId) {
 const plan = computed(() => store.expansionPlan);
 const previewStats = computed(() => store.layoutPreview?.getStats());
 
-// Store parameters only. Regenerating a preview keeps live plants isolated.
 const previousLayouts = ref([]);
-watch(() => store.layoutPreview, preview => {
+watch(() => store.layoutPreview, (preview) => {
   if (!preview) previousLayouts.value = [];
 });
+
 function shuffleLayout(seed) {
   previousLayouts.value.push({ seed: store.layoutPreview.seed, scale: store.layoutScale });
   if (previousLayouts.value.length > 12) previousLayouts.value.shift();
   store.previewLayout(seed);
 }
+
 function previousLayout() {
   const prior = previousLayouts.value.pop();
   if (prior) store.previewLayout(prior.seed, prior.scale);
@@ -913,39 +894,27 @@ function changeScale(event) {
 }
 
 const tile = computed(() => store.selectedTile);
-const hasFreeGrove = computed(() => store.tilesView.some((t) => t.unlocked && t.blockType === 'grove' && !t.hasFlower));
 const pendingSpecimenName = computed(() => {
   if (!store.pendingPlantNodeId) return 'Specimen';
   return store.lineages.find((l) => l.nodeId === store.pendingPlantNodeId)?.name || 'Specimen';
 });
 
-const chapterCtaLabel = computed(() => {
-  const ch = activeChapter.value;
-  if (!ch) return '';
-  if (ch.id === 'hanging-grandeur' && store.cjmProgress.parcelsUnlocked >= 1 && store.worldStats.season < 3) {
-    return store.simSpeed ? '+1 Season' : 'Resume';
-  }
-  if (ch.step === 1 && !store.worldStats.plantedCount) {
-    return hasFreeGrove.value ? 'Sow Seed' : 'Build Grove';
-  }
-  return ch.ctaLabel;
-});
-
 const slots = [
-  ['grove', 'Plant 1 flower · needs nearby water'],
-  ['aqueduct', 'Carries water at or below Shrine height'],
-  ['canal', 'Irrigates adjacent groves · +2✿/s'],
-  ['sluice', 'Cascades water to lower terraces · +3✿/s'],
-  ['stair', 'Connects terrace tiers · strong stone yield'],
-  ['pillar', 'Links level pillars · steady resource yield'],
-  ['pavilion', 'Shelters nearby groves · royal colonnade'],
-  ['apiary', 'Bees harvest Pollen & cross-pollinate'],
-  ['shrine', 'Creates a new spring & chemistry hub'],
+  ['grove', 'Grove', 'Plant 1 specimen or leave irrigated as Nursery Bed'],
+  ['aqueduct', 'Aqueduct', 'Routes spring water across level/lower terraces'],
+  ['apiary', 'Apiary', 'Bees forage surface pollen (+✿) & cross-pollinate beds'],
+  ['sluice', 'Sluice', 'Waterfall mist (+22% reach) & 75% root-exudate cascade'],
+  ['shrine', 'Shrine', 'New spring source — blends where channels meet'],
+  ['pillar', 'Sun Pillar', 'Reflective microclimate (+22% adjacent sunlight)'],
+  ['pavilion', 'Pavilion', 'Shade microclimate (-18% sun · +20% moisture · +25% aura)'],
 ];
-const buildCards = computed(() => slots.map(([id, effect]) => {
+
+const buildCards = computed(() => slots.map(([id, shortName, effect]) => {
   const block = getBlockDef(id);
   return {
-    ...block, effect,
+    ...block,
+    shortName,
+    effect,
     locked: block.unlockLevel > store.sanctuaryLevel,
     affordable: store.canAfford(block.cost),
   };
@@ -954,7 +923,7 @@ const buildCards = computed(() => slots.map(([id, effect]) => {
 const selectedBuildDef = computed(() => {
   const id = store.activeBuildTool;
   if (!id || id === 'expand' || DIRECT_BRUSH_IDS.has(id)) return null;
-  return buildCards.value.find(block => block.id === id);
+  return buildCards.value.find((block) => block.id === id) || null;
 });
 
 const canAffordSelectedBlock = computed(() => (
@@ -975,7 +944,7 @@ const selectedBlockShortfall = computed(() => {
   const parts = [];
   if (needStone > 0) parts.push(`${needStone} more Stone`);
   if (needPollen > 0) parts.push(`${needPollen} more Pollen`);
-  return parts.length ? `Need ${parts.join(' & ')} to build` : '';
+  return parts.length ? `Need ${parts.join(' & ')}` : '';
 });
 
 const canAffordSculpt = computed(() => store.canAfford({ stone: 20, pollen: 0 }));
@@ -984,14 +953,27 @@ const isLastShrine = computed(() => (
   tile.value?.blockType === 'shrine' && store.unlockedShrines.length <= 1
 ));
 
+const microclimateBadge = computed(() => {
+  const t = tile.value;
+  if (!t?.unlocked) return '';
+  const parts = [];
+  const sunD = Math.round((t.microclimate?.sunDelta || 0) * 100);
+  const moistD = Math.round((t.microclimate?.moistureDelta || 0) * 100);
+  if (sunD > 0) parts.push(`+${sunD}% Sun`);
+  else if (sunD < 0) parts.push(`${sunD}% Shade`);
+  if (moistD > 0) parts.push(`+${moistD}% Moist`);
+  const activeShrines = (t.shrineSources || []).filter((s) => s.weight >= 0.15).length;
+  if (activeShrines >= 2) parts.push(`${activeShrines}-Spring Blend`);
+  return parts.join(' · ');
+});
+
 const irrigationStatus = computed(() => {
   const t = tile.value;
   if (!t || !t.unlocked) return { label: 'Locked', color: 'var(--ed-text-muted)' };
-  if (t.blockType === 'shrine') return { label: 'Water Source', color: 'var(--ed-water)' };
-  const pct = Math.round((t.irrigation || 0) * 100);
-  if (t.irrigation >= 0.45) return { label: `Irrigated`, color: 'var(--ed-emerald)' };
-  if (pct > 0) return { label: 'Low water — connect aqueducts', color: 'var(--ed-terracotta)' };
-  return { label: 'Dry — connect water from Shrine', color: 'var(--ed-terracotta)' };
+  if (t.blockType === 'shrine') return { label: 'Source', color: 'var(--ed-water)' };
+  if (t.irrigation >= 0.45) return { label: 'Irrigated', color: 'var(--ed-emerald)' };
+  if (t.irrigation >= 0.38) return { label: 'Moist', color: 'var(--ed-water)' };
+  return { label: 'Dry', color: 'var(--ed-terracotta)' };
 });
 
 const unlockCost = computed(() => {
@@ -1012,39 +994,89 @@ function formatCost(cost) {
   return parts.length ? parts.join(' ') : 'Free';
 }
 
+function formatCostCompact(cost) {
+  if (!cost) return 'Free';
+  if (cost.stone && cost.pollen) return `${cost.stone}◆ ${cost.pollen}✿`;
+  if (cost.stone) return `${cost.stone}◆`;
+  if (cost.pollen) return `${cost.pollen}✿`;
+  return 'Free';
+}
+
+function plantFromDock(nodeId) {
+  if (!tile.value) return;
+  store.plantLineageOnTile(nodeId, tile.value.index);
+}
+
 function sowQuickFounder() {
   if (!tile.value) return;
   const pick = store.founderCatalog[(store.ecosystemRef.seed + tile.value.index + store.worldStats.season) % store.founderCatalog.length] || store.founderCatalog[0];
   store.sowFounderOnTile(pick.seedKey, tile.value.index);
+  store.showCare(tile.value.index);
 }
 </script>
 
 <style scoped>
+.context-dock {
+  position: fixed;
+  bottom: calc(62px + var(--ed-safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 16px), 468px);
+  max-width: calc(100vw - 16px);
+  z-index: 30;
+}
+
 .build-tools, .block-slots {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0,1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
 }
-.block-slots { grid-template-columns: repeat(9, minmax(0,1fr)); }
+
 .build-tools button, .block-slots button {
-  position: relative; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; min-width: 0; min-height: 40px; padding: 2px 0;
-  background: var(--ed-card-muted); color: var(--ed-text); border-radius: 8px;
-  border: 1px solid var(--ed-border); font-size: 11px; font-weight: 600;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 2px 0;
+  background: var(--ed-card-muted);
+  color: var(--ed-text);
+  border-radius: 8px;
+  border: 1px solid var(--ed-border);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.block-slots button { padding-top: 9px; }
-.block-slots b { position: absolute; left: 3px; top: 0; font-size: 10px; }
+
+.block-slots button {
+  padding-top: 9px;
+}
+
+.block-slots b {
+  position: absolute;
+  left: 3px;
+  top: 0;
+  font-size: 9.5px;
+}
+
 .build-tools button[aria-pressed=true], .block-slots button[aria-pressed=true] {
-  background: var(--ed-emerald-tint); border-color: var(--ed-emerald);
+  background: var(--ed-emerald-tint);
+  border-color: var(--ed-emerald);
   box-shadow: inset 0 -3px var(--ed-emerald);
 }
-.build-tools button:disabled { opacity: .48; }
+
+.build-tools button:disabled {
+  opacity: 0.45;
+}
+
 @media (max-width: 639px) {
   .build-tools, .block-slots { gap: 2px; }
-  .build-tools button, .block-slots button { font-size: 10px; }
-  .build-tools button { letter-spacing: -0.035em; }
+  .build-tools button, .block-slots button { font-size: 9.5px; }
   .build-guide-strip .truncate { white-space: normal; overflow-wrap: anywhere; }
 }
+
 @media (min-width: 640px) {
   .build-tools button { flex-direction: row; gap: 5px; }
 }
@@ -1055,7 +1087,7 @@ function sowQuickFounder() {
   justify-content: center;
   gap: 0.35rem;
   height: 38px;
-  padding: 0 0.65rem;
+  padding: 0 0.72rem;
   border-radius: 11px;
   border: 1px solid var(--ed-border);
   background: var(--ed-card);
@@ -1065,15 +1097,6 @@ function sowQuickFounder() {
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
-}
-
-@media (min-width: 640px) {
-  .garden-dock-btn {
-    height: 40px;
-    padding: 0 0.85rem;
-    font-size: 12.5px;
-    gap: 0.4rem;
-  }
 }
 
 .garden-dock-btn:hover {
@@ -1095,11 +1118,6 @@ function sowQuickFounder() {
   color: #06180d;
 }
 
-.garden-dock-btn-build:hover {
-  background: var(--ed-lapis-soft);
-  border-color: var(--ed-lapis-soft);
-}
-
 .dock-count-pill {
   border-radius: 999px;
   padding: 0.05rem 0.38rem;
@@ -1108,7 +1126,6 @@ function sowQuickFounder() {
   background: var(--ed-card-muted);
   color: var(--ed-text-muted);
 }
-
 
 .build-paint-btn {
   display: inline-flex;
@@ -1125,15 +1142,6 @@ function sowQuickFounder() {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 100ms ease;
-}
-
-.build-paint-btn:hover {
-  border-color: var(--ed-emerald);
-}
-
-.build-paint-btn:active {
-  transform: scale(0.96);
 }
 
 .build-paint-active {
@@ -1145,7 +1153,6 @@ function sowQuickFounder() {
 :global([data-theme='dark']) .build-paint-active {
   color: #06180d;
 }
-
 
 .build-util-btn {
   display: inline-flex;
@@ -1162,19 +1169,11 @@ function sowQuickFounder() {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease;
 }
 
 .build-util-btn[aria-pressed=true] {
   border-color: var(--ed-emerald);
   color: var(--ed-emerald);
-}
-.build-tools button:focus-visible, .block-slots button:focus-visible, .build-util-btn:focus-visible {
-  outline: 2px solid var(--ed-emerald);
-  outline-offset: -2px;
-}
-.build-util-btn:hover {
-  border-color: var(--ed-border-strong);
 }
 
 .build-done-btn {
@@ -1191,14 +1190,8 @@ function sowQuickFounder() {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease, background 140ms ease;
 }
 
-.build-done-btn:hover {
-  border-color: var(--ed-gold);
-}
-
-/* Live Instruction Strip */
 .build-guide-strip {
   display: flex;
   align-items: center;
@@ -1245,5 +1238,4 @@ function sowQuickFounder() {
   cursor: pointer;
   white-space: nowrap;
 }
-
 </style>

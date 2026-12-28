@@ -172,7 +172,6 @@ export class Cell {
     this._totalAmount = 0;
     this._photoCapacity = 0;
     this._photoChromoNorm = 0;
-    this._pipeLoad = 0;
     this._cachedAppearance = null;
     this._cachedAppearanceRev = -1;
     this._cachedVitality = -1;
@@ -362,15 +361,12 @@ export class Cell {
     return this._mobile / Math.max(1e-8, this._mobile + this.structuralMass);
   }
 
-  // Live lignification combines deposited wall mass with intracellular rigid-polymer
-  // vs mobile-solute balance, hydraulic softness (1 - turgor), and cured secondary wood
-  // (so sap-conducting xylem trunks stay stiff even while _mobile sap flows through them).
+  // Live lignification emerges purely from deposited wall mass, intracellular
+  // rigid-polymer vs mobile-solute balance, and hydraulic softness (1 - turgor).
   get lignification() {
     this._refreshMechanicalChemistry();
     const chemRigidity = this._rigid / Math.max(1e-8, this._rigid + this._mobile + 0.35);
-    const cambialDrive = this._pipeLoad > 9.5 ? clamp01((this._pipeLoad - 9.5) * 0.045) : 0;
-    const woodCure = Math.max(0, this.structuralMass - 0.38) * 0.62 + cambialDrive * 0.28;
-    return clamp01(this.structuralMass * 0.58 + chemRigidity * 0.32 + (1 - this.turgor) * 0.10 + woodCure);
+    return clamp01(this.structuralMass * 0.62 + chemRigidity * 0.28 + (1 - this.turgor) * 0.10);
   }
 
   totalChemicalAmount() {
@@ -436,10 +432,10 @@ export class Cell {
   }
 
   /**
-   * Computes the 8-channel input vector consumed by cis-regulatory promoters and GeneVM,
-   * plus the 8-channel concentration-weighted molecular ligand profile.
+   * Computes the 8-channel local cell state vector consumed by cis-regulatory promoters and GeneVM:
+   * [lightExposure, turgor, energy, structuralMass, photoChromoNorm, localDepletion, valenceNorm, epigeneticMix]
    */
-  updateStateVector(apexSignal, degree) {
+  updateStateVector(localDepletion, degree) {
     this._refreshMechanicalChemistry();
     const turg = this._mobile / Math.max(1e-8, this._mobile + this.structuralMass);
     this.state8[0] = clamp01(this.lightExposure);
@@ -447,7 +443,7 @@ export class Cell {
     this.state8[2] = clamp01(this.energy);
     this.state8[3] = clamp01(this.structuralMass);
     this.state8[4] = this._photoChromoNorm;
-    this.state8[5] = clamp01(apexSignal);
+    this.state8[5] = clamp01(localDepletion);
     this.state8[6] = clamp01((degree - 3) / 6);
     this.state8[7] = clamp01((this.epigenetic[0] * 0.7 + this.epigenetic[2] * 0.3) * 0.5 + 0.5);
     return this.state8;
@@ -487,16 +483,14 @@ export class Cell {
     const upkeep = 0.032 + this.structuralMass * 0.025;
     this.energy = clamp01(this.energy + solarGain - upkeep);
 
-    // Reversible structural remodeling driven by live rigid-polymer vs mobile-solute balance,
-    // turgor, and Pipe-Model vascular cambial load (high-throughput sap conduits thicken into
-    // load-bearing wood while terminal leaves, hoods, and tendrils remain soft).
-    const cambialDrive = this._pipeLoad > 9.5 ? clamp01((this._pipeLoad - 9.5) * 0.045) : 0;
+    // Reversible structural remodeling driven strictly by intracellular rigid-polymer vs
+    // mobile-solute chemical equilibrium and turgor pressure (zero global pipe-model forcing).
     const chemRigidEq = this._rigid / (this._rigid + this._mobile * 0.25 + 0.25);
-    const rigidEquilibrium = clamp(Math.max(chemRigidEq, cambialDrive * 0.92), 0.12, 0.95);
+    const rigidEquilibrium = clamp(chemRigidEq, 0.12, 0.95);
     const wallDelta = rigidEquilibrium - this.structuralMass;
     const remodelRate = wallDelta >= 0
-      ? (0.065 + cambialDrive * 0.075) * (0.45 + 0.55 * Math.max(1 - turg, cambialDrive))
-      : 0.024 * (0.40 + 0.60 * turg) * (1 - cambialDrive * 0.88) * (intent.reactionMode === 'cleave' ? 1.5 : 1.0);
+      ? 0.068 * (0.45 + 0.55 * (1 - turg))
+      : 0.024 * (0.40 + 0.60 * turg) * (intent.reactionMode === 'cleave' ? 1.5 : 1.0);
     this.structuralMass = clamp(this.structuralMass + wallDelta * remodelRate, 0.08, 0.95);
 
     // 3. Catalyzed molecular-graph reactions via compiled enzymatic active sites
