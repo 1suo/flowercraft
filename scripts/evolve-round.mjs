@@ -65,6 +65,7 @@ if (!isMainThread) {
   let best = null;
   let earlyRejectedCount = 0;
   const localPool = [];
+  let pendingKillCmd = null;
   let externalArchiveSignatures = Array.isArray(cfg.initialArchiveSignatures)
     ? [...cfg.initialArchiveSignatures]
     : [];
@@ -104,6 +105,8 @@ if (!isMainThread) {
     if (msg?.type === 'sync_signatures' && Array.isArray(msg.signatures)) {
       externalArchiveSignatures = msg.signatures;
       rescoreLocalPoolWithCurrentArchive();
+    } else if (msg?.type === 'kill_and_replace') {
+      pendingKillCmd = msg;
     }
   });
   parentPort.unref();
@@ -238,9 +241,69 @@ if (!isMainThread) {
   };
 
   let totalEvals = 0;
+  const startGen = Math.max(0, Number(cfg.startGeneration) || 0);
 
-  // Generation 0: Seed lineage
-  if (cfg.mode === 'breed' && cfg.parent) {
+  function executeKillAndReplace(cmd, gen) {
+    localPool.length = 0;
+    best = null;
+    if (cmd.replacement === 'descendant' && cmd.sourceParent?.genotypeHex) {
+      const srcGeno = Genotype.fromHexString(cmd.sourceParent.genotypeHex);
+      const srcCtx = normalizeContext(cmd.sourceParent.context || BABYLON_AQUEDUCT_PRESETS[0]);
+      const mateGeno = cmd.mateParent?.genotypeHex ? Genotype.fromHexString(cmd.mateParent.genotypeHex) : null;
+      const attempts = Math.max(4, Math.min(8, cfg.initBatch));
+      for (let i = 0; i < attempts; i++) {
+        let child = mateGeno && rng.chance(0.45)
+          ? Genotype.crossover(srcGeno, mateGeno, rng)
+          : srcGeno;
+        child = child.mutate({ stride: i % 2 === 0 ? 'explore' : 'refine', allowStructuralDrift: true, rng });
+        const ctx = (cfg.mutateChemistry && rng.chance(0.45))
+          ? mutateContextChemistry(srcCtx, rng.int(1, 0x7fffffff), 0.18)
+          : srcCtx;
+        registerResult(child, ctx, `killed->desc(${cmd.sourceParent.id || 'existing'})`, gen);
+        totalEvals++;
+      }
+      if (!best) {
+        registerResult(srcGeno, srcCtx, `killed->clone(${cmd.sourceParent.id || 'existing'})`, gen);
+        totalEvals++;
+      }
+    } else {
+      const freshCtx = cfg.mutateChemistry
+        ? makeRandomizedSpringContext(rng, rng.int(0, 1000))
+        : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1 + gen) % BABYLON_AQUEDUCT_PRESETS.length]);
+      const maxAttempts = Math.max(cfg.initBatch, 24);
+      for (let i = 0; i < maxAttempts; i++) {
+        if (i >= 4 && best) break;
+        const ctx = i === 0 || !cfg.mutateChemistry
+          ? freshCtx
+          : mutateContextChemistry(freshCtx, rng.int(1, 0x7fffffff), 0.20);
+        const g = forageWildGenotype(rng.int(1, 0x7fffffff), ctx);
+        registerResult(g, ctx, 'killed->new-seed', gen);
+        totalEvals++;
+      }
+    }
+    parentPort.postMessage({
+      type: 'progress',
+      workerId: cfg.workerId,
+      generation: gen,
+      totalEvals,
+      earlyRejectedCount,
+      best,
+      forceCheckpoint: true,
+      killedCommandId: cmd.commandId || null,
+    });
+  }
+
+  // Generation 0: Seed lineage (or restore resumed worker champion)
+  if (cfg.resumedChampion?.genotypeHex) {
+    const resGeno = Genotype.fromHexString(cfg.resumedChampion.genotypeHex);
+    const resCtx = normalizeContext(cfg.resumedChampion.context || BABYLON_AQUEDUCT_PRESETS[0]);
+    registerResult(resGeno, resCtx, 'resumed-champion', startGen);
+    totalEvals++;
+    if (!best) {
+      best = cfg.resumedChampion;
+      localPool.push(cfg.resumedChampion);
+    }
+  } else if (cfg.mode === 'breed' && cfg.parent) {
     const parentGeno = Genotype.fromHexString(cfg.parent.genotypeHex);
     const parentCtx = normalizeContext(cfg.parent.context || BABYLON_AQUEDUCT_PRESETS[0]);
     const mateGeno = cfg.mate ? Genotype.fromHexString(cfg.mate.genotypeHex) : null;
@@ -287,18 +350,34 @@ if (!isMainThread) {
   parentPort.postMessage({
     type: 'progress',
     workerId: cfg.workerId,
-    generation: 0,
+    generation: startGen,
     totalEvals,
     earlyRejectedCount,
     best,
   });
 
   // Main per-worker evolutionary loop (0 = open-ended)
-  for (let gen = 1; cfg.generations === 0 || gen <= cfg.generations; gen++) {
+  let lastCompletedGen = startGen;
+  for (let gen = startGen + 1; cfg.generations === 0 || gen <= startGen + cfg.generations; gen++) {
     if (deadlineMs > 0 && Date.now() >= deadlineMs) break;
+    lastCompletedGen = gen;
+
+    if (pendingKillCmd) {
+      const cmd = pendingKillCmd;
+      pendingKillCmd = null;
+      executeKillAndReplace(cmd, gen);
+      await new Promise((r) => setImmediate(r));
+      continue;
+    }
 
     for (let b = 0; b < cfg.batchPerGen; b++) {
       if (deadlineMs > 0 && Date.now() >= deadlineMs) break;
+      if (pendingKillCmd) {
+        const cmd = pendingKillCmd;
+        pendingKillCmd = null;
+        executeKillAndReplace(cmd, gen);
+        break;
+      }
 
       const pA = localPool.length ? rng.pick(localPool) : best;
       let child;
@@ -347,6 +426,7 @@ if (!isMainThread) {
 
       registerResult(child, ctx, origin, gen);
       totalEvals++;
+      await new Promise((r) => setImmediate(r));
     }
 
     parentPort.postMessage({
@@ -365,6 +445,7 @@ if (!isMainThread) {
   parentPort.postMessage({
     type: 'done',
     workerId: cfg.workerId,
+    generation: lastCompletedGen,
     totalEvals,
     earlyRejectedCount,
     best,
@@ -389,6 +470,8 @@ if (!isMainThread) {
   const hasMaxVerticesFlag = args.includes('--max-vertices');
   const parentsPath = readStrArg('--parents', null);
   const parentIdsArg = readStrArg('--parent-ids', null);
+  const resumeArchivePath = readStrArg('--resume-archive', null);
+  const controlFilePath = readStrArg('--control-file', null);
   const outPath = readStrArg('--out', 'public/evolution/beauty-archive.json');
   const childrenPerParent = Math.max(1, readArg('--children-per-parent', 4));
   const openEnded = args.includes('--open-ended') || readArg('--generations', 30) === 0;
@@ -467,8 +550,17 @@ if (!isMainThread) {
     }
   }
 
-  const mode = selectedParents.length > 0 ? 'breed' : 'explore';
-  const round = prevRound + 1;
+  let resumedArchive = null;
+  if (resumeArchivePath) {
+    if (!existsSync(resumeArchivePath)) {
+      process.stderr.write(`[evolve-round] ERROR: --resume-archive not found: ${resumeArchivePath}\n`);
+      process.exit(1);
+    }
+    resumedArchive = JSON.parse(readFileSync(resumeArchivePath, 'utf8'));
+  }
+
+  const mode = selectedParents.length > 0 ? 'breed' : (resumedArchive?.roundMeta?.mode || 'explore');
+  const round = resumedArchive?.roundMeta?.round ? Number(resumedArchive.roundMeta.round) : (prevRound + 1);
   const defaultWorkers = mode === 'breed'
     ? selectedParents.length * childrenPerParent
     : Math.min(12, Math.max(2, os.cpus().length - 2));
@@ -623,8 +715,25 @@ if (!isMainThread) {
     }
   }
 
+  if (resumedArchive?.roundMeta?.workerChampions?.length) {
+    const resumedList = resumedArchive.roundMeta.workerChampions;
+    for (let i = 0; i < workerSpecs.length; i++) {
+      const prevChamp = resumedList.find((c) => Number(c.workerId) === workerSpecs[i].workerId) || resumedList[i];
+      if (!prevChamp) continue;
+      if (prevChamp.selectionConfig) {
+        const wCfg = JSON.parse(JSON.stringify(prevChamp.selectionConfig));
+        wCfg.ontogeny = { ...(wCfg.ontogeny || {}), maxVertices, physicsStepsPerGrow: physicsSteps };
+        workerSpecs[i].selectionConfig = wCfg;
+      }
+      workerSpecs[i].role = prevChamp.role || workerSpecs[i].role;
+      workerSpecs[i].selectionStrategy = prevChamp.selectionStrategy || workerSpecs[i].selectionStrategy;
+      workerSpecs[i].resumedChampion = prevChamp;
+      workerSpecs[i].startGeneration = Number(prevChamp.generation) || Number(resumedArchive.roundMeta?.generations) || 0;
+    }
+  }
+
   process.stderr.write(
-    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | criteriaMode=${randomizeCriteria ? criteriaMode : 'fixed'} | refPreset=${presetId} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} (juv=${juvenileAge}) | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}\n`,
+    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | criteriaMode=${randomizeCriteria ? criteriaMode : 'fixed'} | refPreset=${presetId} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} (juv=${juvenileAge}) | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}${resumedArchive ? ` | resumed=${resumeArchivePath}` : ''}\n`,
   );
   process.stderr.write(
     `[evolve-round] trees: ${workerSpecs.map((s) => `W${s.workerId}(${s.role}/${s.selectionStrategy || 'tree'})=${summarizeCriteriaTree(s.selectionConfig)}`).join(', ')}\n`,
@@ -634,7 +743,85 @@ if (!isMainThread) {
   let lastSavedGen = -1;
   const selfPath = fileURLToPath(import.meta.url);
   const liveWorkers = [];
+  const workerById = new Map();
   const coordinatorSignatures = [...initialArchiveSignatures];
+  const effectiveControlPath = controlFilePath || (outPath ? `${outPath}.commands.jsonl` : null);
+  const processedCommandIds = new Set();
+
+  function pickReplacementSurvivor(targetWorkerId, preferredSourceId = null) {
+    if (preferredSourceId != null) {
+      const exact = workerStates.get(Number(preferredSourceId))?.best;
+      if (exact?.genotypeHex) return exact;
+    }
+    const others = [...workerStates.values()]
+      .filter((s) => s.workerId !== targetWorkerId && s.best?.genotypeHex)
+      .map((s) => s.best)
+      .sort((a, b) => (b.localScore ?? b.score ?? 0) - (a.localScore ?? a.score ?? 0));
+    if (!others.length) return null;
+    const topK = others.slice(0, Math.min(5, others.length));
+    return topK[Math.floor(Math.random() * topK.length)];
+  }
+
+  function pollControlCommands() {
+    if (!effectiveControlPath || !existsSync(effectiveControlPath)) return;
+    let raw;
+    try {
+      raw = readFileSync(effectiveControlPath, 'utf8');
+    } catch {
+      return;
+    }
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      let cmd;
+      try {
+        cmd = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const cmdId = String(cmd.id || `${cmd.action}:${cmd.workerId}:${cmd.ts || line}`);
+      if (processedCommandIds.has(cmdId)) continue;
+      processedCommandIds.add(cmdId);
+
+      if (cmd.action === 'kill_worker') {
+        const targetId = Number(cmd.workerId);
+        const w = workerById.get(targetId);
+        if (!w) continue;
+        const replacement = cmd.replacement === 'new' ? 'new' : 'descendant';
+        let sourceParent = null;
+        let mateParent = null;
+        if (replacement === 'descendant') {
+          if (typeof cmd.sourceGenotypeHex === 'string' && cmd.sourceGenotypeHex.length > 0) {
+            sourceParent = {
+              id: cmd.sourceId || 'picked',
+              genotypeHex: cmd.sourceGenotypeHex,
+              context: cmd.sourceContext || null,
+            };
+          } else {
+            const surv = pickReplacementSurvivor(targetId, cmd.sourceWorkerId ?? null);
+            if (surv) {
+              sourceParent = { id: surv.id, genotypeHex: surv.genotypeHex, context: surv.context };
+            }
+          }
+          const mateSurv = pickReplacementSurvivor(targetId, null);
+          if (mateSurv && mateSurv.id !== sourceParent?.id) {
+            mateParent = { id: mateSurv.id, genotypeHex: mateSurv.genotypeHex };
+          }
+        }
+        process.stderr.write(
+          `[evolve-round] CONTROL kill W${targetId} -> ${replacement}${sourceParent ? ` (${sourceParent.id})` : ''}\n`,
+        );
+        try {
+          w.postMessage({
+            type: 'kill_and_replace',
+            commandId: cmdId,
+            replacement: sourceParent ? replacement : 'new',
+            sourceParent,
+            mateParent,
+          });
+        } catch {}
+      }
+    }
+  }
 
   function collectActiveSignaturePool() {
     const activeChampionSigs = [...workerStates.values()]
@@ -793,6 +980,7 @@ if (!isMainThread) {
       },
     });
     liveWorkers.push(w);
+    workerById.set(spec.workerId, w);
     w.on('message', (msg) => {
       if (msg.type === 'progress') {
         workerStates.set(msg.workerId, {
@@ -803,11 +991,12 @@ if (!isMainThread) {
           best: msg.best,
         });
         broadcastArchiveSignatures();
-        maybeCheckpoint(false);
+        pollControlCommands();
+        maybeCheckpoint(Boolean(msg.forceCheckpoint));
       } else if (msg.type === 'done') {
         workerStates.set(msg.workerId, {
           workerId: msg.workerId,
-          generation: generations,
+          generation: msg.generation ?? generations,
           totalEvals: msg.totalEvals,
           earlyRejectedCount: msg.earlyRejectedCount,
           best: msg.best,
@@ -819,7 +1008,11 @@ if (!isMainThread) {
     w.on('error', reject);
   }));
 
+  const controlPollTimer = setInterval(pollControlCommands, 2000);
+  controlPollTimer.unref();
+
   await Promise.all(promises);
+  clearInterval(controlPollTimer);
   maybeCheckpoint(true);
   const finalPayload = buildOutputPayload();
   console.log(JSON.stringify({

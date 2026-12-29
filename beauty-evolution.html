@@ -532,6 +532,8 @@
       border: none; background: transparent; color: var(--muted); cursor: pointer; font-weight: 700; padding: 0 2px;
     }
     .btn.picked { background: #b45309; border-color: #d97706; color: #fff; }
+    .btn.danger { background: rgba(185, 28, 28, 0.85); border-color: #ef4444; color: #fff; }
+    .btn.danger:hover { background: #dc2626; }
     .ast-box {
       display: flex; flex-direction: column; gap: 6px; padding: 8px 9px;
       border-radius: 10px; background: var(--card-muted); border: 1px solid var(--border);
@@ -667,6 +669,7 @@
             <select id="specimen-select" class="specimen-select"></select>
             <button id="btn-next-spec" class="btn" type="button" title="Next specimen">▶</button>
             <button id="btn-pick-parent" class="btn" type="button" title="Pick or unpick specimen for next 12-worker cloud breeding round">☆ Pick Parent</button>
+            <button id="btn-kill-specimen" class="btn danger" type="button" title="Kill current lineage and replace its genotype with a new wild seed or descendant of an existing survivor">☠ Kill</button>
           </div>
           <div style="display:flex; gap:6px;">
             <button id="btn-color" class="btn" type="button">Pigments</button>
@@ -713,6 +716,14 @@
         </div>
         <div id="cloud-sync-status" class="panel-sub" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px;">☁ Cloud archive: waiting for sync…</div>
         <div id="cloud-worker-grid" class="cloud-worker-grid"></div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <select id="kill-replace-mode" class="preset-select" style="flex:1; min-width:170px;" title="Choose what replaces a killed worker's genotype">
+            <option value="descendant:auto" selected>☠ Kill → Descendant of Surviving Worker</option>
+            <option value="descendant:picked">☠ Kill → Descendant of Picked Parent ★</option>
+            <option value="new">☠ Kill → Fresh Random Wild Genotype</option>
+          </select>
+          <button id="btn-kill-worker-panel" class="btn danger" type="button" style="padding:4px 9px; font-size:11px;" title="Kill active specimen's lineage and replace immediately">☠ Kill Active</button>
+        </div>
         <div id="pick-chips" class="pick-chips"></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btn-export-parents" class="btn primary" type="button" style="padding:4px 9px; font-size:11px;">Export Parents JSON</button>

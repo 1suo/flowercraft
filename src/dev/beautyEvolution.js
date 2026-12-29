@@ -6,7 +6,8 @@ import {
   growthProgress,
   updateTissuePositions,
 } from '../components/diorama/tissueMotion.js';
-import { buildFounderLineages } from '../data/babylonSeeds.js';
+import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
+import { DeterministicRng } from '../flower/determinism.js';
 import {
   advanceFlowerSubstepped,
   buildPresetSelectionConfig,
@@ -2099,7 +2100,163 @@ function renderRoundBreedingPanel() {
       ? selectedRoundParents.map((p) => `<span class="pick-chip" data-jump-id="${p.id}">★ ${p.shortName || p.id}<button type="button" data-remove-id="${p.id}">×</button></span>`).join('')
       : '<span class="panel-sub">No parents picked yet.</span>';
   }
+  const killModeSel = document.getElementById('kill-replace-mode');
+  if (killModeSel) {
+    const prevVal = killModeSel.value || 'descendant:auto';
+    const champs = loadedRoundMeta?.workerChampions || [];
+    const workerOpts = champs
+      .filter((w) => w.workerId !== rec?.workerId)
+      .map((w) => `<option value="descendant:W${w.workerId}">☠ Kill → Descendant of W${w.workerId} (F=${Number(w.localScore ?? w.score ?? 0).toFixed(2)})</option>`)
+      .join('');
+    killModeSel.innerHTML = `
+      <option value="descendant:auto">☠ Kill → Descendant of Surviving Worker</option>
+      <option value="descendant:picked">☠ Kill → Descendant of Picked Parent ★ (${selectedRoundParents.length})</option>
+      <option value="new">☠ Kill → Fresh Random Wild Genotype</option>
+      ${workerOpts ? `<optgroup label="Specific Worker Parent">${workerOpts}</optgroup>` : ''}
+    `;
+    if ([...killModeSel.options].some((o) => o.value === prevVal)) {
+      killModeSel.value = prevVal;
+    }
+  }
+  const killPanelBtn = document.getElementById('btn-kill-worker-panel');
+  if (killPanelBtn) {
+    killPanelBtn.textContent = rec?.workerId ? `☠ Kill W${rec.workerId}` : '☠ Kill Active';
+  }
 }
+
+let killInFlight = false;
+
+async function killAndReplaceActiveSpecimen() {
+  if (killInFlight) return;
+  const item = catalog[activeIndex];
+  const rec = item?.record;
+  if (!rec) return;
+
+  const modeVal = document.getElementById('kill-replace-mode')?.value || 'descendant:auto';
+  const stageBtn = document.getElementById('btn-kill-specimen');
+  const panelBtn = document.getElementById('btn-kill-worker-panel');
+  const syncEl = document.getElementById('cloud-sync-status');
+
+  // Cloud worker kill -> dispatch live control command to remote evolve-round.mjs via Vite dev middleware
+  if (rec.workerId != null) {
+    killInFlight = true;
+    if (stageBtn) stageBtn.textContent = `☠ Killing W${rec.workerId}…`;
+    if (panelBtn) panelBtn.textContent = `☠ Killing W${rec.workerId}…`;
+
+    const body = {
+      action: 'kill_worker',
+      workerId: rec.workerId,
+      replacement: modeVal === 'new' ? 'new' : 'descendant',
+    };
+    let descLabel = 'fresh wild genotype';
+    if (modeVal === 'descendant:picked') {
+      const picked = selectedRoundParents.find((p) => p.id !== rec.id) || selectedRoundParents[0];
+      if (picked?.genotypeHex) {
+        body.sourceId = picked.id;
+        body.sourceGenotypeHex = picked.genotypeHex;
+        body.sourceContext = picked.context || null;
+        descLabel = `descendant of ★ ${picked.shortName || picked.id}`;
+      } else {
+        descLabel = 'descendant of surviving worker';
+      }
+    } else if (modeVal.startsWith('descendant:W')) {
+      body.sourceWorkerId = Number(modeVal.slice(12));
+      descLabel = `descendant of W${body.sourceWorkerId}`;
+    } else if (modeVal === 'descendant:auto') {
+      descLabel = 'descendant of surviving worker';
+    }
+
+    try {
+      const res = await fetch('/__cloud-evo-control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `HTTP ${res.status}`);
+      }
+      if (syncEl) {
+        syncEl.textContent = `☠ Killed W${rec.workerId} → ${descLabel} (queued on cloud VM, syncing…)`;
+      }
+      // Remove killed specimen from picked parents if present
+      selectedRoundParents = selectedRoundParents.filter((p) => p.id !== rec.id);
+      saveSelectedRoundParents();
+      setTimeout(() => pollCloudArchive({ forceReloadActive: true }), 9000);
+      setTimeout(() => pollCloudArchive({ forceReloadActive: true }), 22000);
+    } catch (err) {
+      if (syncEl) syncEl.textContent = `☠ Kill failed: ${err.message}`;
+    } finally {
+      killInFlight = false;
+      if (stageBtn) stageBtn.textContent = '☠ Kill';
+      renderRoundBreedingPanel();
+    }
+    return;
+  }
+
+  // Local / non-cloud specimen kill -> replace immediately in Studio catalog
+  const rng = new DeterministicRng(`local-kill:${Date.now()}:${activeIndex}`);
+  let nextGeno;
+  let nextCtx;
+  let originTag;
+
+  if (modeVal === 'new') {
+    const baseCtx = BABYLON_AQUEDUCT_PRESETS[rng.int(0, BABYLON_AQUEDUCT_PRESETS.length - 1)];
+    nextCtx = sharedEvoSettings.mutateChemistry
+      ? mutateContextChemistry(normalizeContext(baseCtx), rng.int(1, 0x7fffffff), 0.28)
+      : normalizeContext(baseCtx);
+    nextGeno = forageWildGenotype(rng.int(1, 0x7fffffff), nextCtx);
+    originTag = 'killed->new-seed';
+  } else {
+    let sourceRec = null;
+    if (modeVal === 'descendant:picked' && selectedRoundParents.length) {
+      sourceRec = selectedRoundParents.find((p) => p.id !== rec.id) || selectedRoundParents[0];
+    } else if (modeVal.startsWith('descendant:W')) {
+      const sw = Number(modeVal.slice(12));
+      sourceRec = catalog.find((c) => c.record?.workerId === sw)?.record || null;
+    }
+    if (!sourceRec) {
+      const others = catalog.filter((c, i) => i !== activeIndex && !c.isBaseline && c.record?.genotypeHex);
+      sourceRec = others.length ? others[rng.int(0, others.length - 1)].record : rec;
+    }
+    nextGeno = Genotype.fromHexString(sourceRec.genotypeHex).mutate({
+      stride: 'explore',
+      allowStructuralDrift: true,
+      rng,
+    });
+    const baseCtx = normalizeContext(sourceRec.context || BABYLON_AQUEDUCT_PRESETS[0]);
+    nextCtx = sharedEvoSettings.mutateChemistry
+      ? mutateContextChemistry(baseCtx, rng.int(1, 0x7fffffff), 0.20)
+      : baseCtx;
+    originTag = `killed->desc(${sourceRec.id || 'existing'})`;
+  }
+
+  const replacedRec = {
+    ...rec,
+    id: `replaced_${Date.now().toString(36)}`,
+    origin: originTag,
+    genotypeHex: nextGeno.toHexString(),
+    context: toCanonicalContextObject(nextCtx),
+    contextTitle: nextCtx.title,
+    expressionEvaluation: null,
+  };
+  catalog[activeIndex] = {
+    ...item,
+    optionLabel: `↻ ${originTag} (${nextCtx.title})`,
+    title: `Replaced · ${originTag}`,
+    record: replacedRec,
+    isBaseline: false,
+  };
+  rebuildSpecimenSelect();
+  loadSpecimenAt(activeIndex, { startFromSeed: false });
+}
+
+document.getElementById('btn-kill-specimen')?.addEventListener('click', () => {
+  killAndReplaceActiveSpecimen();
+});
+document.getElementById('btn-kill-worker-panel')?.addEventListener('click', () => {
+  killAndReplaceActiveSpecimen();
+});
 
 document.getElementById('btn-pick-parent')?.addEventListener('click', () => {
   const item = catalog[activeIndex];
