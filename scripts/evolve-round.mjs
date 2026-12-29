@@ -33,11 +33,18 @@ function measureMeshTopology(hypergraph) {
       deg5to7Fraction: 0,
       outlierFraction: 1,
       meanValenceJump: 4,
+      deg6Grid: 0,
+      valenceFlow: 0,
+      lobeBranching: 0,
+      contourSculpt: 0,
+      ringSymmetry: 0,
+      lobeCount: 0,
+      maxHop: 0,
       topologyScore: 0,
     };
   }
 
-  const { edgePairs, edgeCount, degrees } = hypergraph.getUndirectedEdgeTable();
+  const { edgePairs, edgeCount, degrees, adjOffsets, adjTargets } = hypergraph.getUndirectedEdgeTable();
   let deg6 = 0;
   let deg5to7 = 0;
   let outliers = 0;
@@ -64,17 +71,111 @@ function measureMeshTopology(hypergraph) {
   const meanValenceJump = edgeCount > 0 ? totalJump / edgeCount : 0;
   const steepFraction = edgeCount > 0 ? steepCliffs / edgeCount : 0;
 
-  const smoothValence = clamp01(1 - meanValenceJump / 1.8);
+  const valenceFlow = clamp01(1 - meanValenceJump / 1.8);
   const cliffFree = clamp01(1 - steepFraction * 12);
   const outlierFree = clamp01(1 - outlierFraction * 5);
+  const deg6Grid = clamp01(degree6Fraction * 0.50 + deg5to7Fraction * 0.25 + outlierFree * 0.15 + cliffFree * 0.10);
 
-  const topologyScore = clamp01(
-    degree6Fraction * 0.34
-      + deg5to7Fraction * 0.24
-      + smoothValence * 0.20
-      + outlierFree * 0.12
-      + cliffFree * 0.10,
+  // Pure graph-morphology from root-distance shells (zero 3D size/height proxies)
+  const distArr = hypergraph.computeRootDistanceArray();
+  let maxHop = 0;
+  for (const vId of hypergraph.vertexSet) {
+    const d = distArr[vId];
+    if (d >= 0 && d < 1e8 && d > maxHop) maxHop = d;
+  }
+
+  const shellCounts = new Int32Array(maxHop + 1);
+  for (const vId of hypergraph.vertexSet) {
+    const d = distArr[vId];
+    if (d >= 0 && d <= maxHop) shellCounts[d]++;
+  }
+
+  // 1. Contour sculpting: non-monotonic shell-width modulation (waists, necks, flared crowns)
+  let waistProminence = 0;
+  let signChanges = 0;
+  let prevDir = 0;
+  const maxShell = Math.max(1, ...shellCounts);
+  for (let h = 2; h < maxHop - 1; h++) {
+    const prev = shellCounts[h - 1];
+    const cur = shellCounts[h];
+    const next = shellCounts[h + 1];
+    const dir = next - prev;
+    if (Math.abs(dir) > maxShell * 0.04) {
+      const s = dir > 0 ? 1 : -1;
+      if (prevDir !== 0 && s !== prevDir) signChanges++;
+      prevDir = s;
+    }
+    if (cur < prev && cur < next) {
+      const dip = (Math.min(prev, next) - cur) / Math.max(1, Math.max(prev, next));
+      if (dip > waistProminence) waistProminence = dip;
+    }
+  }
+  const elongation = maxHop > 0 ? clamp01((maxHop / Math.sqrt(V)) / 0.85) : 0;
+  const contourSculpt = clamp01(
+    clamp01(waistProminence * 2.4) * 0.45
+      + clamp01(signChanges / 4) * 0.30
+      + elongation * 0.25,
   );
+
+  // 2. Topological lobe/branch tips: local maxima in root-distance graph (>= 2-hop neighborhood)
+  const tipCandidates = [];
+  for (const vId of hypergraph.vertexSet) {
+    const d = distArr[vId];
+    if (d < Math.max(4, Math.floor(maxHop * 0.35))) continue;
+    let isLocalMax = true;
+    const start = adjOffsets[vId];
+    const end = adjOffsets[vId + 1];
+    for (let a = start; a < end; a++) {
+      if (distArr[adjTargets[a]] > d) {
+        isLocalMax = false;
+        break;
+      }
+    }
+    if (isLocalMax) tipCandidates.push({ vId, d });
+  }
+  tipCandidates.sort((a, b) => b.d - a.d);
+
+  // Cluster nearby tip vertices into distinct topological lobes (>= 3 hops apart)
+  const lobes = [];
+  const claimed = new Set();
+  for (const cand of tipCandidates) {
+    if (claimed.has(cand.vId)) continue;
+    lobes.push(cand);
+    // Mark 3-hop ball around this lobe tip as claimed
+    const q = [{ id: cand.vId, step: 0 }];
+    claimed.add(cand.vId);
+    while (q.length) {
+      const { id, step } = q.shift();
+      if (step >= 3) continue;
+      for (let a = adjOffsets[id]; a < adjOffsets[id + 1]; a++) {
+        const nId = adjTargets[a];
+        if (!claimed.has(nId)) {
+          claimed.add(nId);
+          q.push({ id: nId, step: step + 1 });
+        }
+      }
+    }
+  }
+  const lobeCount = lobes.length;
+  // Sweet spot: 3..9 distinct topological lobes/branches (not 1 blob, not 40 noisy spikes)
+  const lobeBranching = lobeCount < 2
+    ? 0
+    : lobeCount <= 9
+      ? clamp01((lobeCount - 1) / 5)
+      : clamp01(1 - (lobeCount - 9) / 18);
+
+  // 3. Ring / multi-lobe symmetry: consistency of lobe depths (balanced whorl/crown of similar-length branches)
+  let ringSymmetry = 0;
+  if (lobeCount >= 2 && maxHop > 0) {
+    const meanD = lobes.reduce((s, l) => s + l.d, 0) / lobeCount;
+    const variance = lobes.reduce((s, l) => s + (l.d - meanD) ** 2, 0) / lobeCount;
+    const cv = Math.sqrt(variance) / Math.max(1, meanD);
+    const depthUniformity = clamp01(1 - cv * 2.2);
+    const whorlBonus = (lobeCount === 3 || lobeCount === 4 || lobeCount === 5 || lobeCount === 6) ? 1.0 : 0.72;
+    ringSymmetry = clamp01(depthUniformity * whorlBonus);
+  }
+
+  const topologyScore = clamp01(deg6Grid * 0.65 + valenceFlow * 0.35);
 
   return {
     vertexCount: V,
@@ -82,28 +183,44 @@ function measureMeshTopology(hypergraph) {
     deg5to7Fraction: Number(deg5to7Fraction.toFixed(4)),
     outlierFraction: Number(outlierFraction.toFixed(4)),
     meanValenceJump: Number(meanValenceJump.toFixed(4)),
+    deg6Grid: Number(deg6Grid.toFixed(4)),
+    valenceFlow: Number(valenceFlow.toFixed(4)),
+    lobeBranching: Number(lobeBranching.toFixed(4)),
+    contourSculpt: Number(contourSculpt.toFixed(4)),
+    ringSymmetry: Number(ringSymmetry.toFixed(4)),
+    lobeCount,
+    maxHop,
     topologyScore: Number(topologyScore.toFixed(4)),
   };
 }
 
-const DEFAULT_CRITERIA_WEIGHTS = { topo: 0.34, diff: 0.28, vitality: 0.14, size: 0.12, height: 0.06, chemNovelty: 0.06 };
+const DEFAULT_CRITERIA_WEIGHTS = {
+  deg6Grid: 0.22,
+  valenceFlow: 0.12,
+  organCoherence: 0.18,
+  organAreas: 0.12,
+  organBalance: 0.10,
+  organContrast: 0.08,
+  lobeBranching: 0.06,
+  contourSculpt: 0.06,
+  ringSymmetry: 0.03,
+  chromaticSpan: 0.03,
+};
 
 function buildWorkerCriteriaProfile(workerIndex, seed) {
-  const prng = new DeterministicRng(`criteria-rand:${seed}:${workerIndex}`);
-  // Randomize all 12 axes per worker while keeping a clean-mesh & proto-organ floor
+  const prng = new DeterministicRng(`criteria-pure:${seed}:${workerIndex}`);
+  // Pure structural, topological, proto-organ, and chromatic criteria (zero size/height/mass/vitality)
   const raw = {
-    topo: 0.12 + prng.next() * 0.38,
-    diff: 0.12 + prng.next() * 0.38,
-    vitality: 0.05 + prng.next() * 0.15,
-    size: 0.05 + prng.next() * 0.15,
-    height: prng.chance(0.55) ? prng.next() * 0.32 : 0,
-    radius: prng.chance(0.55) ? prng.next() * 0.32 : 0,
-    chemNovelty: prng.chance(0.55) ? prng.next() * 0.32 : 0,
-    luminescence: prng.chance(0.50) ? prng.next() * 0.32 : 0,
-    wallMass: prng.chance(0.45) ? prng.next() * 0.28 : 0,
-    softTurgor: prng.chance(0.45) ? prng.next() * 0.28 : 0,
-    organCount: prng.chance(0.55) ? prng.next() * 0.30 : 0,
-    contrast: prng.chance(0.55) ? prng.next() * 0.30 : 0,
+    deg6Grid: 0.10 + prng.next() * 0.32,
+    valenceFlow: prng.chance(0.70) ? prng.next() * 0.24 : 0,
+    organCoherence: 0.10 + prng.next() * 0.32,
+    organAreas: prng.chance(0.75) ? prng.next() * 0.30 : 0,
+    organBalance: prng.chance(0.70) ? prng.next() * 0.26 : 0,
+    organContrast: prng.chance(0.70) ? prng.next() * 0.28 : 0,
+    lobeBranching: prng.chance(0.65) ? prng.next() * 0.34 : 0,
+    contourSculpt: prng.chance(0.65) ? prng.next() * 0.32 : 0,
+    ringSymmetry: prng.chance(0.60) ? prng.next() * 0.30 : 0,
+    chromaticSpan: prng.chance(0.65) ? prng.next() * 0.28 : 0,
   };
   const total = Object.values(raw).reduce((s, v) => s + v, 0);
   const weights = {};
@@ -134,7 +251,8 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
   const obs = extractEmergentObservables(flw, ctxRuntime);
   const topo = measureMeshTopology(flw.hypergraph);
   const diff = measureProtoOrganDifferentiation(flw);
-  if (!obs.metabolic.viable || topo.vertexCount < 24) {
+  // Survival gate only (not a score)
+  if (!obs.metabolic.viable || topo.vertexCount < 200) {
     return {
       viable: false,
       score: 0,
@@ -144,19 +262,28 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
     };
   }
 
+  const organAreasScore = diff.protoOrganCount < 2
+    ? 0
+    : diff.protoOrganCount <= 10
+      ? clamp01((diff.protoOrganCount - 1) / 5)
+      : clamp01(1 - (diff.protoOrganCount - 10) / 18);
+
+  const chromaticSpan = clamp01(
+    clamp01((obs.optics?.colorVariance || 0) * 6.5) * 0.60
+      + clamp01(obs.optics?.spectralPurity || 0) * 0.40,
+  );
+
   const metrics = {
-    topo: topo.topologyScore,
-    diff: diff.protoOrganScore,
-    vitality: clamp01(obs.metabolic.vitality),
-    size: clamp01(topo.vertexCount / Math.max(120, Math.min(1800, maxVertices * 0.65))),
-    height: clamp01((obs.spatial.height || 0) / 1.6),
-    radius: clamp01((obs.spatial.radius || 0) / 1.4),
-    chemNovelty: clamp01((obs.biochemistry?.novelCount || 0) / 24),
-    luminescence: clamp01(obs.optics?.maxLuminescence || 0),
-    wallMass: clamp01(obs.metabolic?.meanStructuralMass || 0),
-    softTurgor: clamp01((1 - clamp01(obs.metabolic?.meanStructuralMass || 0)) * 0.55 + clamp01(obs.metabolic?.meanTurgor || 0) * 0.45),
-    organCount: clamp01((diff.protoOrganCount || 0) / 8),
-    contrast: clamp01(diff.meanContrast || 0),
+    deg6Grid: topo.deg6Grid,
+    valenceFlow: topo.valenceFlow,
+    organCoherence: clamp01(diff.spatialCoherence * 0.60 + diff.macroDomainCoverage * 0.40),
+    organAreas: organAreasScore,
+    organBalance: diff.balanceEntropy,
+    organContrast: diff.meanContrast,
+    lobeBranching: topo.lobeBranching,
+    contourSculpt: topo.contourSculpt,
+    ringSymmetry: topo.ringSymmetry,
+    chromaticSpan,
   };
 
   const w = criteriaProfile?.weights || DEFAULT_CRITERIA_WEIGHTS;
