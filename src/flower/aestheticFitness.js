@@ -28,7 +28,10 @@ import {
   registerSelectionCriterion,
   SELECTION_PRESET_IDS,
 } from './selectionCriteriaConfig.js';
-import { evaluateExpressionProgram } from './selectionExpressions.js';
+import {
+  evaluateExpressionProgram,
+  rescoreExpressionEvaluation,
+} from './selectionExpressions.js';
 
 export {
   buildPresetSelectionConfig,
@@ -46,6 +49,7 @@ export {
   normalizeSelectionConfig,
   randomizeSelectionConfig,
   registerSelectionCriterion,
+  rescoreExpressionEvaluation,
   SELECTION_PRESET_IDS,
 };
 
@@ -1481,13 +1485,13 @@ export function evaluateMeshAestheticFitness(flower, {
   let phenotypeSignature = null;
 
   if (useExpressionProgram) {
-    const fieldCtx = extractObservableFieldContext(flower, {
+    const fieldCtx = buildFlowerObservableFieldContext(flower, {
       needsExtrinsic: Boolean(selCfg.expressionProgram.needsExtrinsic),
       initialContextKeys: contextSpecies,
-      prevSnapshot: prevFieldSnapshot,
+      prevFieldSnapshot,
       contourTree: tree,
       organDecomp: decomp,
-      protoAssignments: protoDiff.assignments || null,
+      protoDiff,
     });
     expressionEvaluation = evaluateExpressionProgram(selCfg.expressionProgram, fieldCtx, {
       archiveSignatures,
@@ -1615,6 +1619,110 @@ export function evaluateMeshAestheticFitness(flower, {
       levelCounts,
     },
   };
+}
+
+/**
+ * Canonical observable field context builder shared between mature ontogeny
+ * fitness evaluation (`evaluateMeshAestheticFitness`) and Spearman rank-disagreement
+ * probe screening (`growProbeObservableFieldContext`), guaranteeing identical
+ * Reeb contour-tree branch decomposition, 11D proto-organ assignments,
+ * developmental checkpoint temporal deltas, and 3D extrinsic curvature.
+ */
+export function buildFlowerObservableFieldContext(flower, {
+  needsExtrinsic = false,
+  initialContextKeys = null,
+  prevFieldSnapshot = null,
+  contourTree = null,
+  organDecomp = null,
+  protoDiff = null,
+} = {}) {
+  const hg = flower.hypergraph;
+  const contextSpecies = initialContextKeys
+    || new Set(flower.context.molecules.map((m) => m.chemical.getStructuralKey()));
+
+  let tree = contourTree;
+  let decomp = organDecomp;
+  if (!tree || !decomp) {
+    const hopArr = hg.computeRootDistanceArray();
+    const oklabByVertex = new Array(hg.maxVertexId + 2);
+    for (const [v, cell] of flower.cells.entries()) {
+      const app = cell.getAppearance();
+      const lift = 1 + app.luminescence * 0.25;
+      oklabByVertex[v] = linearRgbToOklab(
+        Math.min(1.2, app.r * lift),
+        Math.min(1.2, app.g * lift),
+        Math.min(1.2, app.b * lift),
+      );
+    }
+    tree = buildGeodesicContourTree(hg, hopArr, oklabByVertex);
+    decomp = decomposeContourOrgans(tree, hg.vertexCount);
+  }
+
+  const pd = (protoDiff && protoDiff.assignments)
+    ? protoDiff
+    : measureProtoOrganDifferentiation(flower, { includeAssignments: true });
+
+  return extractObservableFieldContext(flower, {
+    needsExtrinsic,
+    initialContextKeys: contextSpecies,
+    prevSnapshot: prevFieldSnapshot,
+    contourTree: tree,
+    organDecomp: decomp,
+    protoAssignments: pd.assignments || null,
+  });
+}
+
+/**
+ * Grows a probe specimen across juvenile -> mature stages using the exact same
+ * two-checkpoint snapshot + contour-tree + proto-organ + 3D extrinsic pipeline
+ * as `evaluateGenotypeOntogenyGraph`, so Spearman probe screening evaluates
+ * every topology and temporal-delta operator faithfully.
+ */
+export function growProbeObservableFieldContext({
+  genotype,
+  context,
+  juvenileAge = 60,
+  matureAge = 200,
+  maxVertices = 900,
+  terraceLight = 0.9,
+  terraceMoisture = 0.9,
+  maxRewritesPerTick = 3,
+  needsExtrinsic = true,
+} = {}) {
+  const normContext = normalizeContext(context);
+  const initialKeys = new Set(normContext.molecules.map((m) => m.chemical.getStructuralKey()));
+  const flower = createGraphOnlyFlower({
+    genotype,
+    context: normContext,
+    maxVertices,
+  });
+
+  const firstAge = Math.max(12, Math.min(juvenileAge, matureAge - 8));
+  advanceFlowerSubstepped(flower, firstAge, {
+    terraceLight,
+    terraceMoisture,
+    maxRewritesPerTick,
+    physicsStepsPerGrow: 0,
+  });
+  if (flower.hypergraph.vertexCount < 16) return null;
+
+  const earlySnapshot = snapshotCheckpointFields(flower, initialKeys);
+  const rem = Math.max(1, matureAge - flower.age);
+  advanceFlowerSubstepped(flower, rem, {
+    terraceLight,
+    terraceMoisture,
+    maxRewritesPerTick,
+    physicsStepsPerGrow: 0,
+  });
+  if (flower.hypergraph.vertexCount < 24 || !flower.hypergraph.validateManifold().valid) {
+    return null;
+  }
+
+  return buildFlowerObservableFieldContext(flower, {
+    needsExtrinsic,
+    initialContextKeys: initialKeys,
+    prevFieldSnapshot: earlySnapshot,
+  });
 }
 
 export function advanceFlowerSubstepped(flower, deltaSteps, {

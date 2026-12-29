@@ -5,15 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { forageWildGenotype } from '../src/data/babylonSeeds.js';
 import {
-  advanceFlowerSubstepped,
   buildPresetSelectionConfig,
-  createGraphOnlyFlower,
   evaluateGenotypeOntogenyGraph,
   evaluateMeshAestheticFitness,
-  extractObservableFieldContext,
+  growProbeObservableFieldContext,
   randomizeSelectionConfig,
+  rescoreExpressionEvaluation,
 } from '../src/flower/aestheticFitness.js';
-import { measureProtoOrganDifferentiation } from '../src/flower/cellDifferentiation.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   mutateContextChemistry,
@@ -25,6 +23,7 @@ import { Genotype } from '../src/flower/genotype.js';
 import {
   buildCoEvolvingWorkerPortfolio,
   extractPhenotypeSignatureVector,
+  signatureDistance,
   summarizeExpressionProgram,
 } from '../src/flower/selectionExpressions.js';
 
@@ -65,19 +64,52 @@ if (!isMainThread) {
   let best = null;
   let earlyRejectedCount = 0;
   const localPool = [];
-  let liveArchiveSignatures = Array.isArray(cfg.initialArchiveSignatures)
+  let externalArchiveSignatures = Array.isArray(cfg.initialArchiveSignatures)
     ? [...cfg.initialArchiveSignatures]
     : [];
+  const localDiscoveredSignatures = [];
+
+  function getActiveArchiveSignatures() {
+    const merged = [...externalArchiveSignatures];
+    for (const sig of localDiscoveredSignatures) {
+      if (!merged.some((x) => signatureDistance(x, sig) < 0.012)) {
+        merged.push(sig);
+      }
+      if (merged.length >= 112) break;
+    }
+    return merged;
+  }
+
+  function rescoreLocalPoolWithCurrentArchive() {
+    const prog = cfg.selectionConfig?.expressionProgram;
+    if (!prog || localPool.length === 0) return;
+    const activeSigs = getActiveArchiveSignatures();
+    for (const item of localPool) {
+      if (item.expressionEvaluation) {
+        item.expressionEvaluation = rescoreExpressionEvaluation(
+          prog,
+          item.expressionEvaluation,
+          activeSigs,
+        );
+        item.localScore = item.expressionEvaluation.score;
+      }
+    }
+    localPool.sort((a, b) => b.localScore - a.localScore || b.referenceScore - a.referenceScore);
+    if (localPool.length > 8) localPool.length = 8;
+    best = localPool[0] || best;
+  }
 
   parentPort.on('message', (msg) => {
     if (msg?.type === 'sync_signatures' && Array.isArray(msg.signatures)) {
-      liveArchiveSignatures = msg.signatures;
+      externalArchiveSignatures = msg.signatures;
+      rescoreLocalPoolWithCurrentArchive();
     }
   });
   parentPort.unref();
 
   const registerResult = (genotype, context, origin, gen) => {
     const normCtx = normalizeContext(context);
+    const activeSigs = getActiveArchiveSignatures();
     const res = evaluateGenotypeOntogenyGraph({
       genotype,
       context: normCtx,
@@ -87,7 +119,7 @@ if (!isMainThread) {
       maxVertices: cfg.maxVertices,
       physicsStepsPerGrow: cfg.physicsSteps,
       earlyReject: true,
-      archiveSignatures: liveArchiveSignatures,
+      archiveSignatures: activeSigs,
     });
     if (res.earlyRejected) earlyRejectedCount++;
 
@@ -117,6 +149,7 @@ if (!isMainThread) {
       id: `R${cfg.round}_W${String(cfg.workerId).padStart(2, '0')}_g${gen}`,
       workerId: cfg.workerId,
       role: cfg.role,
+      selectionStrategy: cfg.selectionStrategy || cfg.selectionConfig?.expressionProgram?.strategy || null,
       criteriaProfile: profileSummary,
       selectionConfig: cfg.selectionConfig,
       evalParams: {
@@ -182,14 +215,22 @@ if (!isMainThread) {
 
     // Strict mature-only eligibility: early-rejected juveniles can NEVER enter localPool or become best
     if (viableMature) {
-      if (Array.isArray(entry.phenotypeSignature) && liveArchiveSignatures.length < 96) {
-        liveArchiveSignatures.push(entry.phenotypeSignature);
+      let archiveChanged = false;
+      if (Array.isArray(entry.phenotypeSignature)) {
+        if (!localDiscoveredSignatures.some((x) => signatureDistance(x, entry.phenotypeSignature) < 0.015)) {
+          localDiscoveredSignatures.push(entry.phenotypeSignature);
+          if (localDiscoveredSignatures.length > 48) localDiscoveredSignatures.shift();
+          archiveChanged = true;
+        }
       }
       localPool.push(entry);
-      localPool.sort((a, b) => b.localScore - a.localScore);
-      if (localPool.length > 8) localPool.length = 8;
-      if (!best || entry.localScore > best.localScore) {
-        best = entry;
+      if (archiveChanged && cfg.selectionConfig?.expressionProgram) {
+        // Re-evaluate all candidates in localPool against the identical updated archive
+        rescoreLocalPoolWithCurrentArchive();
+      } else {
+        localPool.sort((a, b) => b.localScore - a.localScore || b.referenceScore - a.referenceScore);
+        if (localPool.length > 8) localPool.length = 8;
+        best = localPool[0] || best;
       }
     }
     return entry;
@@ -341,9 +382,10 @@ if (!isMainThread) {
 
   const hasParentsFlag = args.includes('--parents');
   const hasParentIdsFlag = args.includes('--parent-ids');
+  const hasPresetFlag = args.includes('--preset');
+  const hasMaxVerticesFlag = args.includes('--max-vertices');
   const parentsPath = readStrArg('--parents', null);
   const parentIdsArg = readStrArg('--parent-ids', null);
-  const presetId = readStrArg('--preset', 'clean-regular-topology');
   const outPath = readStrArg('--out', 'public/evolution/beauty-archive.json');
   const childrenPerParent = Math.max(1, readArg('--children-per-parent', 4));
   const openEnded = args.includes('--open-ended') || readArg('--generations', 30) === 0;
@@ -352,11 +394,15 @@ if (!isMainThread) {
   const initBatch = Math.max(2, readArg('--init', 4));
   const evalAge = Math.max(24, readArg('--age', 1000));
   const juvenileAge = Math.max(16, readArg('--juvenile-age', Math.min(220, Math.round(evalAge * 0.22))));
-  const maxVertices = Math.max(120, readArg('--max-vertices', 2800));
+  const defaultMaxVertices = Math.max(2800, 4 + evalAge * 3 + 250);
+  const maxVertices = Math.max(120, hasMaxVerticesFlag ? readArg('--max-vertices', defaultMaxVertices) : defaultMaxVertices);
   const physicsSteps = Math.max(0, readArg('--physics-steps', 0));
   const mutateChemistry = readArg('--mutate-chemistry', 1) !== 0;
   const randomizeCriteria = readArg('--randomize-criteria', 1) !== 0;
   const criteriaMode = readStrArg('--criteria-mode', 'compositional');
+  const presetId = hasPresetFlag
+    ? readStrArg('--preset', 'ungated-diagnostic-reference')
+    : (randomizeCriteria && criteriaMode !== 'legacy' ? 'ungated-diagnostic-reference' : 'clean-regular-topology');
   const minutesCap = Math.max(0, readArg('--minutes', 0));
   const checkpointEvery = Math.max(1, readArg('--checkpoint-every', 1));
   const seed = readArg('--seed', Date.now() % 10000000);
@@ -471,13 +517,15 @@ if (!isMainThread) {
     .filter((sig) => Array.isArray(sig) && sig.length > 0);
 
   if (randomizeCriteria && criteriaMode !== 'legacy') {
-    // Build a fast diverse probe specimen panel to screen candidate compositional ASTs
-    // for non-degenerate variance and pairwise Spearman rank disagreement.
+    // Build a fast diverse probe specimen panel using the exact same two-checkpoint
+    // contour-tree + proto-organ + temporal-delta + 3D extrinsic field pipeline
+    // as mature ontogeny evaluation.
     const probeRng = new DeterministicRng(`probe-panel:${round}:${seed}`);
     const probeFieldContexts = [];
     const probeSignatures = [...initialArchiveSignatures];
-    const probeAge = Math.min(190, Math.max(48, Math.round(evalAge * 0.25)));
-    const probeMaxV = Math.min(720, maxVertices);
+    const probeMatureAge = Math.min(210, Math.max(52, Math.round(evalAge * 0.26)));
+    const probeJuvAge = Math.max(16, Math.round(probeMatureAge * 0.34));
+    const probeMaxV = Math.min(820, maxVertices);
     const probeCount = 8;
 
     for (let p = 0; p < probeCount; p++) {
@@ -490,21 +538,15 @@ if (!isMainThread) {
         ctx = makeRandomizedSpringContext(probeRng, p);
         g = forageWildGenotype(probeRng.int(1, 0x7fffffff), ctx);
       }
-      const flw = createGraphOnlyFlower({ genotype: g, context: ctx, maxVertices: probeMaxV });
-      advanceFlowerSubstepped(flw, probeAge, {
-        terraceLight: 0.9,
-        terraceMoisture: 0.9,
-        maxRewritesPerTick: 3,
-        physicsStepsPerGrow: 0,
+      const fCtx = growProbeObservableFieldContext({
+        genotype: g,
+        context: ctx,
+        juvenileAge: probeJuvAge,
+        matureAge: probeMatureAge,
+        maxVertices: probeMaxV,
+        needsExtrinsic: true,
       });
-      if (flw.hypergraph.vertexCount >= 24) {
-        const initKeys = new Set(ctx.molecules.map((m) => m.chemical.getStructuralKey()));
-        const pd = measureProtoOrganDifferentiation(flw, { includeAssignments: true });
-        const fCtx = extractObservableFieldContext(flw, {
-          needsExtrinsic: true,
-          initialContextKeys: initKeys,
-          protoAssignments: pd.assignments || null,
-        });
+      if (fCtx) {
         probeFieldContexts.push(fCtx);
         probeSignatures.push(extractPhenotypeSignatureVector(fCtx));
       }
@@ -539,7 +581,7 @@ if (!isMainThread) {
       };
       wCfg.expressionProgram = prog;
       workerSpecs[i].selectionConfig = wCfg;
-      workerSpecs[i].role = `${workerSpecs[i].role}:${prog.strategy}`;
+      workerSpecs[i].selectionStrategy = prog.strategy;
     }
   } else {
     for (let i = 0; i < workerSpecs.length; i++) {
@@ -550,6 +592,7 @@ if (!isMainThread) {
       wCfg.ontogeny.maxVertices = maxVertices;
       wCfg.ontogeny.physicsStepsPerGrow = physicsSteps;
       workerSpecs[i].selectionConfig = wCfg;
+      workerSpecs[i].selectionStrategy = randomizeCriteria ? 'randomized-tree' : 'fixed-preset';
     }
   }
 
@@ -557,20 +600,51 @@ if (!isMainThread) {
     `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | criteriaMode=${randomizeCriteria ? criteriaMode : 'fixed'} | refPreset=${presetId} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} (juv=${juvenileAge}) | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}\n`,
   );
   process.stderr.write(
-    `[evolve-round] trees: ${workerSpecs.map((s) => `W${s.workerId}=${summarizeCriteriaTree(s.selectionConfig)}`).join(', ')}\n`,
+    `[evolve-round] trees: ${workerSpecs.map((s) => `W${s.workerId}(${s.role}/${s.selectionStrategy || 'tree'})=${summarizeCriteriaTree(s.selectionConfig)}`).join(', ')}\n`,
   );
 
   const workerStates = new Map();
   let lastSavedGen = -1;
+  const selfPath = fileURLToPath(import.meta.url);
+  const liveWorkers = [];
+  const coordinatorSignatures = [...initialArchiveSignatures];
+
+  function collectActiveSignaturePool() {
+    const activeChampionSigs = [...workerStates.values()]
+      .map((s) => s.best?.phenotypeSignature)
+      .filter((sig) => Array.isArray(sig) && sig.length > 0);
+    const pool = [...activeChampionSigs];
+    for (const hist of coordinatorSignatures) {
+      if (!pool.some((x) => signatureDistance(x, hist) < 0.012)) {
+        pool.push(hist);
+      }
+      if (pool.length >= 96) break;
+    }
+    return pool;
+  }
 
   function buildOutputPayload() {
+    const sigPool = collectActiveSignaturePool();
     const workerChampions = [...workerStates.values()]
       .filter((s) => s.best)
       .sort((a, b) => a.workerId - b.workerId)
-      .map((s) => s.best);
-    // Rank globally by comparable shared-reference score (not incomparable per-worker local scores)
+      .map((s) => {
+        const champ = { ...s.best };
+        const prog = champ.selectionConfig?.expressionProgram;
+        if (prog && champ.expressionEvaluation) {
+          champ.expressionEvaluation = rescoreExpressionEvaluation(
+            prog,
+            champ.expressionEvaluation,
+            sigPool,
+          );
+          champ.localScore = champ.expressionEvaluation.score;
+        }
+        return champ;
+      });
+    // Rank globally by comparable ungated diagnostic reference score (tie-break by localScore)
     const ranked = [...workerChampions].sort(
-      (a, b) => (b.referenceScore ?? b.score) - (a.referenceScore ?? a.score),
+      (a, b) => ((b.referenceScore ?? b.score) - (a.referenceScore ?? a.score))
+        || ((b.localScore ?? 0) - (a.localScore ?? 0)),
     );
     const totalEvals = [...workerStates.values()].reduce((sum, s) => sum + (s.totalEvals || 0), 0);
     const earlyRejected = [...workerStates.values()].reduce((sum, s) => sum + (s.earlyRejectedCount || 0), 0);
@@ -654,23 +728,20 @@ if (!isMainThread) {
     );
   }
 
-  const selfPath = fileURLToPath(import.meta.url);
-  const liveWorkers = [];
-  const coordinatorSignatures = [...initialArchiveSignatures];
-
   function broadcastArchiveSignatures() {
     for (const s of workerStates.values()) {
       const sig = s.best?.phenotypeSignature;
-      if (Array.isArray(sig) && !coordinatorSignatures.some((x) => x.every((v, k) => Math.abs(v - sig[k]) < 1e-4))) {
+      if (Array.isArray(sig) && !coordinatorSignatures.some((x) => signatureDistance(x, sig) < 0.012)) {
         coordinatorSignatures.push(sig);
       }
     }
     if (coordinatorSignatures.length > 96) {
       coordinatorSignatures.splice(0, coordinatorSignatures.length - 96);
     }
+    const sigPool = collectActiveSignaturePool();
     for (const w of liveWorkers) {
       try {
-        w.postMessage({ type: 'sync_signatures', signatures: coordinatorSignatures });
+        w.postMessage({ type: 'sync_signatures', signatures: sigPool });
       } catch {}
     }
   }
@@ -732,6 +803,7 @@ if (!isMainThread) {
         workerId: c.workerId,
         criteriaProfile: c.criteriaProfile,
         role: c.role,
+        selectionStrategy: c.selectionStrategy,
         parentId: c.parentId,
         referenceScore: c.referenceScore,
         localScore: c.localScore,

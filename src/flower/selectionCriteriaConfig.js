@@ -1021,6 +1021,32 @@ export function buildPresetSelectionConfig(presetId = 'balanced-climax-masterpie
       strategy: 'random-ast',
       allowExtrinsic: true,
     });
+  } else if (presetId === 'ungated-diagnostic-reference') {
+    base.title = 'Ungated Multi-Domain Diagnostic Reference';
+    base.description = 'Continuous ungated weighted-mean diagnostic profile across topology, proto-organ differentiation, branching, optics, and ontogeny (never zeroes exploratory morphologies).';
+    base.ontogeny.earlyReject = {
+      ...base.ontogeny.earlyReject,
+      mode: 'survival-only',
+      minVertices: 28,
+    };
+    base.criteriaTree.mode = 'weighted-mean';
+    function stripGates(node) {
+      if (!node) return;
+      if (node.role === 'gate') node.role = 'objective';
+      if (node.mode === 'gated-product') node.mode = 'weighted-mean';
+      delete node.gatePower;
+      if (Array.isArray(node.children)) {
+        for (const ch of node.children) stripGates(ch);
+      }
+    }
+    stripGates(base.criteriaTree);
+    mutateNodeWeights(base.criteriaTree, {
+      group_foundation_gate: { weight: 0.18 },
+      group_territories_and_blades: { weight: 0.26 },
+      group_chamber_organ_tree: { weight: 0.22 },
+      group_folding_venation_gems: { weight: 0.20 },
+      group_ontogeny_and_sculpting: { weight: 0.14 },
+    });
   }
 
   return base;
@@ -1035,6 +1061,7 @@ export const SELECTION_PRESET_IDS = Object.freeze([
   'orchid-venation-ribbon',
   'fenestrated-apoptotic-crown',
   'compositional-open-discovery',
+  'ungated-diagnostic-reference',
 ]);
 
 export function randomizeSelectionConfig(baseConfig = null, seed = Date.now()) {

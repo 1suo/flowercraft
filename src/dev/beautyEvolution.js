@@ -47,7 +47,7 @@ let isDark = true;
 let activeChemTab = 'spring';
 
 let activeSelectionConfig = buildPresetSelectionConfig('compositional-open-discovery');
-let loadedArchiveReferenceConfig = buildPresetSelectionConfig('clean-regular-topology');
+let loadedArchiveReferenceConfig = buildPresetSelectionConfig('ungated-diagnostic-reference');
 let followSpecimenObjective = true;
 let specimenObjectiveDirty = false;
 let configRevision = 1;
@@ -1999,15 +1999,16 @@ function renderRoundBreedingPanel() {
         const isCurrent = rec?.id === w.id || (rec?.workerId != null && rec.workerId === w.workerId);
         const pickedMark = selectedRoundParents.some((p) => p.id === w.id) ? '★ ' : '';
         const fScore = Number(w.localScore ?? w.score ?? 0).toFixed(2);
-        const strat = w.selectionConfig?.expressionProgram?.strategy || w.role || 'worker';
+        const strat = w.selectionStrategy || w.selectionConfig?.expressionProgram?.strategy || w.role || 'worker';
+        const roleTag = (w.role && w.role !== 'random-lineage' && w.role !== strat) ? ` (${w.role})` : '';
         const summary = (w.criteriaProfile || strat).replace(/^[^[]+\[/, '[');
         return `
-          <button type="button" class="cloud-w-item ${isCurrent ? 'active' : ''}" data-cloud-wid="${w.workerId}" title="${escapeHtml(w.criteriaProfile || strat)}">
+          <button type="button" class="cloud-w-item ${isCurrent ? 'active' : ''}" data-cloud-wid="${w.workerId}" title="${escapeHtml(`${w.role || ''} · ${w.criteriaProfile || strat}`)}">
             <div class="cloud-w-top">
               <span>${pickedMark}W${w.workerId} · g${w.generation ?? 0}</span>
               <span>F=${fScore}</span>
             </div>
-            <div class="cloud-w-ast">${escapeHtml(strat)} ${escapeHtml(summary)}</div>
+            <div class="cloud-w-ast">${escapeHtml(`${strat}${roleTag}`)} ${escapeHtml(summary)}</div>
           </button>
         `;
       }).join('');

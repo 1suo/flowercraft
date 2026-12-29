@@ -274,6 +274,45 @@ export function summarizeExpressionProgram(program) {
 }
 
 /**
+ * Recomputes `noveltyScore`, `diversityScore`, and total blended `score` for a
+ * previously evaluated expression result against an updated archive of 16D
+ * phenotype signatures without re-running mesh field operators.
+ */
+export function rescoreExpressionEvaluation(program, exprEval, archiveSignatures = []) {
+  if (!exprEval || !Array.isArray(exprEval.signatureVector)) return exprEval;
+  const signatureVector = exprEval.signatureVector;
+  const objectiveScore = Number(exprEval.objectiveScore) || 0;
+  const survivalFactor = Number(exprEval.survivalFactor ?? 1);
+
+  const noveltyWeight = clamp(Number(program?.noveltyWeight) || 0, 0, 0.85);
+  const diversityWeight = clamp(Number(program?.diversityWeight) || 0, 0, 0.85);
+  const noveltyScore = (noveltyWeight > 0 || archiveSignatures.length > 0)
+    ? computeArchiveNovelty(signatureVector, archiveSignatures)
+    : 0;
+  const diversityScore = (diversityWeight > 0 || archiveSignatures.length > 0)
+    ? computeUnderrepresentedBonus(signatureVector, archiveSignatures)
+    : 0;
+
+  const objWeight = Math.max(0.12, 1 - noveltyWeight - diversityWeight);
+  const totalWeight = objWeight + noveltyWeight + diversityWeight;
+  const blended = (
+    objWeight * objectiveScore
+    + noveltyWeight * noveltyScore
+    + diversityWeight * diversityScore
+  ) / totalWeight;
+
+  const score = Number((clamp01(blended) * survivalFactor).toFixed(4));
+  return {
+    ...exprEval,
+    score,
+    objectiveScore: Number(objectiveScore.toFixed(4)),
+    noveltyScore: Number(noveltyScore.toFixed(4)),
+    diversityScore: Number(diversityScore.toFixed(4)),
+    survivalFactor: Number(survivalFactor.toFixed(4)),
+  };
+}
+
+/**
  * Evaluates a Compositional Selection Expression Program on an extracted field context.
  */
 export function evaluateExpressionProgram(program, fieldCtx, {
@@ -317,34 +356,15 @@ export function evaluateExpressionProgram(program, fieldCtx, {
     objectiveScore = clamp01(0.76 * arith + 0.24 * geom);
   }
 
-  const noveltyWeight = clamp(Number(program?.noveltyWeight) || 0, 0, 0.85);
-  const diversityWeight = clamp(Number(program?.diversityWeight) || 0, 0, 0.85);
-  const noveltyScore = noveltyWeight > 0 || archiveSignatures.length > 0
-    ? computeArchiveNovelty(signatureVector, archiveSignatures)
-    : 0;
-  const diversityScore = diversityWeight > 0 || archiveSignatures.length > 0
-    ? computeUnderrepresentedBonus(signatureVector, archiveSignatures)
-    : 0;
-
-  const objWeight = Math.max(0.12, 1 - noveltyWeight - diversityWeight);
-  const totalWeight = objWeight + noveltyWeight + diversityWeight;
-  const blended = (
-    objWeight * objectiveScore
-    + noveltyWeight * noveltyScore
-    + diversityWeight * diversityScore
-  ) / totalWeight;
-
-  const score = Number((clamp01(blended) * survivalFactor).toFixed(4));
-
-  return {
-    score,
-    objectiveScore: Number(objectiveScore.toFixed(4)),
-    noveltyScore: Number(noveltyScore.toFixed(4)),
-    diversityScore: Number(diversityScore.toFixed(4)),
-    survivalFactor: Number(survivalFactor.toFixed(4)),
+  return rescoreExpressionEvaluation(program, {
+    score: 0,
+    objectiveScore,
+    noveltyScore: 0,
+    diversityScore: 0,
+    survivalFactor,
     clauseResults,
     signatureVector,
-  };
+  }, archiveSignatures);
 }
 
 // ---------------------------------------------------------------------------
