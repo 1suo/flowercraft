@@ -2167,6 +2167,7 @@ function renderRoundBreedingPanel() {
     if (champs.length) {
       gridEl.innerHTML = champs.map((w) => {
         const isCurrent = rec?.id === w.id || (rec?.workerId != null && rec.workerId === w.workerId);
+        const pendingKill = pendingCloudKills.get(w.workerId);
         const pickedMark = selectedRoundParents.some((p) => p.id === w.id) ? '★ ' : '';
         const fScore = Number(w.localScore ?? w.score ?? 0).toFixed(2);
         const strat = w.selectionStrategy || w.selectionConfig?.expressionProgram?.strategy || w.role || 'worker';
@@ -2176,9 +2177,9 @@ function renderRoundBreedingPanel() {
           <button type="button" class="cloud-w-item ${isCurrent ? 'active' : ''}" data-cloud-wid="${w.workerId}" title="${escapeHtml(`${w.role || ''} · ${w.criteriaProfile || strat}`)}">
             <div class="cloud-w-top">
               <span>${pickedMark}W${w.workerId} · g${w.generation ?? 0}</span>
-              <span>F=${fScore}</span>
+              <span>${pendingKill ? '⏳ Replacing…' : `F=${fScore}`}</span>
             </div>
-            <div class="cloud-w-ast">${escapeHtml(`${strat}${roleTag}`)} ${escapeHtml(summary)}</div>
+            <div class="cloud-w-ast">${pendingKill ? escapeHtml(`☠ → ${pendingKill.descLabel}`) : `${escapeHtml(`${strat}${roleTag}`)} ${escapeHtml(summary)}`}</div>
           </button>
         `;
       }).join('');
@@ -2220,16 +2221,42 @@ function renderRoundBreedingPanel() {
     }
   }
   const killPanelBtn = document.getElementById('btn-kill-worker-panel');
+  const activePendingKill = rec?.workerId != null ? pendingCloudKills.get(rec.workerId) : null;
   if (killPanelBtn) {
-    killPanelBtn.textContent = rec?.workerId ? `☠ Kill W${rec.workerId}` : '☠ Kill Active';
+    killPanelBtn.textContent = activePendingKill
+      ? `⏳ Replacing W${rec.workerId}…`
+      : (rec?.workerId ? `☠ Kill W${rec.workerId}` : '☠ Kill Active');
+  }
+  const killStageBtn = document.getElementById('btn-kill-specimen');
+  if (killStageBtn && !killInFlight) {
+    killStageBtn.textContent = activePendingKill ? `⏳ W${rec.workerId}…` : '☠ Kill';
   }
 }
 
 let killInFlight = false;
+const pendingCloudKills = new Map(); // workerId -> { prevHex, prevId, descLabel, startedAt }
+let pendingKillPollTimer = null;
+
+function ensurePendingKillPolling() {
+  if (pendingKillPollTimer || pendingCloudKills.size === 0) return;
+  pendingKillPollTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [wid, info] of pendingCloudKills.entries()) {
+      if (now - info.startedAt > 180000) pendingCloudKills.delete(wid);
+    }
+    if (pendingCloudKills.size === 0) {
+      clearInterval(pendingKillPollTimer);
+      pendingKillPollTimer = null;
+      renderRoundBreedingPanel();
+      return;
+    }
+    pollCloudArchive({ forceReloadActive: false });
+  }, 5000);
+}
 
 async function killAndReplaceActiveSpecimen() {
   if (killInFlight) return;
-  const item = catalog[activeIndex];
+  const item = activeStageItem || catalog[activeIndex];
   const rec = item?.record;
   if (!rec) return;
 
@@ -2277,19 +2304,23 @@ async function killAndReplaceActiveSpecimen() {
       if (!res.ok || !json.ok) {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
+      pendingCloudKills.set(rec.workerId, {
+        prevHex: rec.genotypeHex,
+        prevId: rec.id,
+        descLabel,
+        startedAt: Date.now(),
+      });
       if (syncEl) {
-        syncEl.textContent = `☠ Killed W${rec.workerId} → ${descLabel} (queued on cloud VM, syncing…)`;
+        syncEl.textContent = `☠ Queued kill W${rec.workerId} → ${descLabel} (~20–40s for cloud eval & sync…)`;
       }
       // Remove killed specimen from picked parents if present
       selectedRoundParents = selectedRoundParents.filter((p) => p.id !== rec.id);
       saveSelectedRoundParents();
-      setTimeout(() => pollCloudArchive({ forceReloadActive: true }), 9000);
-      setTimeout(() => pollCloudArchive({ forceReloadActive: true }), 22000);
+      ensurePendingKillPolling();
     } catch (err) {
       if (syncEl) syncEl.textContent = `☠ Kill failed: ${err.message}`;
     } finally {
       killInFlight = false;
-      if (stageBtn) stageBtn.textContent = '☠ Kill';
       renderRoundBreedingPanel();
     }
     return;
@@ -2596,12 +2627,33 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
     if (keepIdx < 0 && prevWorkerId != null) {
       keepIdx = catalog.findIndex((c) => c.record?.workerId === prevWorkerId);
     }
+    // Detect completed cloud worker kill replacements and auto-reload if user is viewing that worker
+    let activeKilledReplaced = false;
+    if (pendingCloudKills.size > 0) {
+      const syncEl = document.getElementById('cloud-sync-status');
+      for (const [wid, info] of pendingCloudKills.entries()) {
+        const nextItem = catalog.find((c) => c.record?.workerId === wid);
+        const nextRec = nextItem?.record;
+        if (nextRec && (nextRec.genotypeHex !== info.prevHex || nextRec.id !== info.prevId)) {
+          pendingCloudKills.delete(wid);
+          if (syncEl) {
+            syncEl.textContent = `✓ Replaced W${wid} → ${nextRec.id} (${nextRec.origin || info.descLabel})`;
+          }
+          if (prevWorkerId === wid) activeKilledReplaced = true;
+        }
+      }
+      if (pendingCloudKills.size === 0 && pendingKillPollTimer) {
+        clearInterval(pendingKillPollTimer);
+        pendingKillPollTimer = null;
+      }
+    }
+
     if (keepIdx >= 0) activeIndex = keepIdx;
     else activeIndex = Math.min(activeIndex, Math.max(0, catalog.length - 1));
     rebuildSpecimenSelect();
     document.getElementById('specimen-select').value = String(activeIndex);
     renderRoundBreedingPanel();
-    if (forceReloadActive || (workerUpgraded && !autoGrow)) {
+    if (forceReloadActive || activeKilledReplaced || (workerUpgraded && !autoGrow)) {
       loadSpecimenAt(autoFocusBest ? 0 : activeIndex, { startFromSeed: false });
     }
   } else {

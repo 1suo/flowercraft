@@ -252,6 +252,7 @@ if (!isMainThread) {
       const mateGeno = cmd.mateParent?.genotypeHex ? Genotype.fromHexString(cmd.mateParent.genotypeHex) : null;
       const attempts = Math.max(4, Math.min(8, cfg.initBatch));
       for (let i = 0; i < attempts; i++) {
+        if (best) break;
         let child = mateGeno && rng.chance(0.45)
           ? Genotype.crossover(srcGeno, mateGeno, rng)
           : srcGeno;
@@ -272,7 +273,7 @@ if (!isMainThread) {
         : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1 + gen) % BABYLON_AQUEDUCT_PRESETS.length]);
       const maxAttempts = Math.max(cfg.initBatch, 24);
       for (let i = 0; i < maxAttempts; i++) {
-        if (i >= 4 && best) break;
+        if (best) break;
         const ctx = i === 0 || !cfg.mutateChemistry
           ? freshCtx
           : mutateContextChemistry(freshCtx, rng.int(1, 0x7fffffff), 0.20);
