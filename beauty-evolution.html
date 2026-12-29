@@ -553,6 +553,25 @@
       display: grid; grid-template-columns: 1fr 56px 92px; align-items: center; gap: 7px;
       font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    .cloud-worker-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+      max-height: 196px; overflow-y: auto; padding-right: 2px;
+    }
+    .cloud-w-item {
+      display: flex; flex-direction: column; gap: 2px; padding: 5px 7px;
+      border-radius: 8px; background: var(--card-muted); border: 1px solid var(--border);
+      cursor: pointer; text-align: left; color: var(--text); font: inherit;
+    }
+    .cloud-w-item:hover { border-color: var(--lapis); }
+    .cloud-w-item.active { border-color: var(--green); background: color-mix(in srgb, var(--green) 11%, var(--card-muted)); }
+    .cloud-w-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 4px;
+      font-size: 10.5px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .cloud-w-ast {
+      font-size: 9.8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
   </style>
 </head>
 <body class="dark">
@@ -601,18 +620,19 @@
       <section class="card panel">
         <div class="panel-head">
           <div>
-            <h2 class="panel-title">Cloud Round Breeding (12-Core)</h2>
-            <div id="round-sub" class="panel-sub">Pick top winners (e.g. 3) to breed ×4 children each across 12 workers.</div>
+            <h2 id="cloud-panel-title" class="panel-title">Cloud 12-Core Co-Evolution</h2>
+            <div id="round-sub" class="panel-sub">Click any worker below to inspect its evolved organism &amp; Compositional AST.</div>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <label class="evo-chk" title="Automatically hot-reload new cloud checkpoints every 12s without resetting your active 3D view">
               <input id="chk-cloud-autosync" type="checkbox" checked /> ☁ Auto-sync
             </label>
             <button id="btn-cloud-refresh" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Reload latest cloud archive checkpoint now">↻</button>
-            <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Inspect the compositional AST or criteria tree that evolved this worker">Worker AST</button>
+            <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Reset inspector back to this specimen's own evolved selection AST">Specimen AST</button>
           </div>
         </div>
         <div id="cloud-sync-status" class="panel-sub" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px;">☁ Cloud archive: waiting for sync…</div>
+        <div id="cloud-worker-grid" class="cloud-worker-grid"></div>
         <div id="pick-chips" class="pick-chips"></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btn-export-parents" class="btn primary" type="button" style="padding:4px 9px; font-size:11px;">Export Parents JSON</button>
@@ -631,17 +651,18 @@
         </div>
 
         <div class="preset-bar">
-          <select id="preset-select" class="preset-select" title="Selection configuration preset">
-            <option value="compositional-open-discovery">Preset: Compositional Field-Operator AST</option>
-            <option value="balanced-climax-masterpiece">Preset: Balanced 2000-Cell Climax</option>
-            <option value="clean-regular-topology">Preset: Clean &amp; Regular Mesh Topology</option>
-            <option value="coiled-bonsai-gem">Preset: Coiled Bonsai &amp; Gem Nodes</option>
-            <option value="orchid-venation-ribbon">Preset: Veined Dual-Blade Orchid</option>
-            <option value="fenestrated-apoptotic-crown">Preset: Apoptotic Sculpted Crown</option>
-            <option value="randomized">Preset: Randomized Criteria Mix</option>
+          <select id="preset-select" class="preset-select" title="Active selection objective used to score &amp; inspect the specimen">
+            <option value="specimen-own" selected>Objective: Specimen's Own Evolved AST (Auto)</option>
+            <option value="compositional-open-discovery">Override: Fresh Compositional AST</option>
+            <option value="clean-regular-topology">Legacy Ref: Clean &amp; Regular Mesh Topology</option>
+            <option value="balanced-climax-masterpiece">Legacy Ref: Balanced 2000-Cell Climax</option>
+            <option value="coiled-bonsai-gem">Legacy Ref: Coiled Bonsai &amp; Gem Nodes</option>
+            <option value="orchid-venation-ribbon">Legacy Ref: Veined Dual-Blade Orchid</option>
+            <option value="fenestrated-apoptotic-crown">Legacy Ref: Apoptotic Sculpted Crown</option>
+            <option value="randomized">Legacy Ref: Randomized Criteria Mix</option>
           </select>
-          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize active nested criteria weights and modes">🎲</button>
-          <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 9px; font-size:11px;">Config JSON</button>
+          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Mutate or randomize the active Compositional AST / criteria">🎲</button>
+          <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 9px; font-size:11px;">AST JSON</button>
         </div>
 
         <div id="json-drawer" class="json-drawer">
@@ -666,18 +687,18 @@
         </div>
       </section>
 
-      <section class="card panel">
-        <div class="panel-head">
+      <details id="local-workers-drawer" class="card panel">
+        <summary class="panel-head" style="cursor:pointer; list-style:none;">
           <div>
-            <h2 class="panel-title">Evolution Workers</h2>
-            <div id="evo-status" class="panel-sub">Idle · 4 workers with independent criteria</div>
+            <h2 class="panel-title"><span class="caret">▶</span>Local Browser Sandbox Workers</h2>
+            <div id="evo-status" class="panel-sub">Idle in browser · Cloud 12-core evolution runs in top panel</div>
           </div>
-          <div style="display:flex; gap:5px;">
-            <button id="btn-evolve-toggle" class="btn primary" type="button" style="padding:4px 10px; font-size:11.5px;">Start Evolve</button>
-            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize each worker's nested selection criteria">Randomize Criteria</button>
+          <div style="display:flex; gap:5px;" onclick="event.stopPropagation()">
+            <button id="btn-evolve-toggle" class="btn primary" type="button" style="padding:4px 10px; font-size:11.5px;">Start Local</button>
+            <button id="btn-rand-workers" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Randomize each local worker's Compositional AST">Randomize ASTs</button>
           </div>
-        </div>
-        <div class="evo-toolbar">
+        </summary>
+        <div class="evo-toolbar" style="margin-top:8px;">
           <button id="btn-worker-del" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Remove worker">−W</button>
           <button id="btn-worker-add" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Add worker">+W</button>
           <label class="evo-chk" title="Allow Evolution Workers and Breed 8 to mutate the spring chemistry mixture">
@@ -708,10 +729,11 @@
             <option value="lock-shape">Color Polish</option>
             <option value="lock-color">Morph Polish</option>
           </select>
-          <select id="evo-shared-age" class="worker-sel" title="Evaluation age (common to all workers)">
+          <select id="evo-shared-age" class="worker-sel" title="Evaluation age (common to all local workers)">
             <option value="185">Age 185 (Fast)</option>
-            <option value="330" selected>Age 330 (Macro)</option>
-            <option value="560">Age 560 (Climax)</option>
+            <option value="330">Age 330 (Macro)</option>
+            <option value="560" selected>Age 560 (Climax)</option>
+            <option value="1000">Age 1000 (Deep)</option>
           </select>
           <select id="evo-shared-chem" class="worker-sel" title="Spring chemistry mutation rate (common to all workers)">
             <option value="0">Chem 0%</option>
@@ -721,7 +743,7 @@
           </select>
         </div>
         <div id="worker-list" class="worker-list"></div>
-      </section>
+      </details>
 
       <section class="card panel" style="flex:1;">
         <div class="panel-head">

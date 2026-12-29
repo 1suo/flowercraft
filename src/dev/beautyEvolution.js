@@ -46,9 +46,12 @@ let showWire = false;
 let isDark = true;
 let activeChemTab = 'spring';
 
-let activeSelectionConfig = buildPresetSelectionConfig('balanced-climax-masterpiece');
+let activeSelectionConfig = buildPresetSelectionConfig('compositional-open-discovery');
+let loadedArchiveReferenceConfig = buildPresetSelectionConfig('clean-regular-topology');
+let followSpecimenObjective = true;
+let specimenObjectiveDirty = false;
 let configRevision = 1;
-const expandedGroupIds = new Set(['group_territories_and_blades', 'group_folding_venation_gems']);
+const expandedGroupIds = new Set();
 let breedWorkers = null;
 let breedingInFlight = false;
 let breedRound = 0;
@@ -69,7 +72,7 @@ const sharedEvoSettings = {
   parentSource: 'elites', // 'elites' | 'current' | 'crossover' | 'immigrant'
   stride: 'explore', // 'refine' | 'explore' | 'wild' | 'immigrant'
   traitLock: 'free', // 'free' | 'lock-shape' | 'lock-color'
-  climaxAge: 330, // 185 | 330 | 560
+  climaxAge: 560, // 185 | 330 | 560 | 1000
   mutateChemistry: true,
   chemMutRate: 0.25, // 0 | 0.25 | 0.5 | 1
 };
@@ -110,11 +113,17 @@ function makeWorkerSpec(overrides = {}) {
 
 const workerConfigs = [
   makeWorkerSpec({ preset: 'active-ui' }),
-  makeWorkerSpec({ preset: 'coiled-bonsai-gem' }),
-  makeWorkerSpec({ preset: 'orchid-venation-ribbon' }),
   makeWorkerSpec({
-    preset: 'randomized',
-    customConfig: randomizeSelectionConfig(activeSelectionConfig, 20261222),
+    preset: 'compositional-open-discovery',
+    customConfig: randomizeSelectionConfig(buildPresetSelectionConfig('compositional-open-discovery'), 202612291),
+  }),
+  makeWorkerSpec({
+    preset: 'compositional-open-discovery',
+    customConfig: randomizeSelectionConfig(buildPresetSelectionConfig('compositional-open-discovery'), 202612292),
+  }),
+  makeWorkerSpec({
+    preset: 'compositional-open-discovery',
+    customConfig: randomizeSelectionConfig(buildPresetSelectionConfig('compositional-open-discovery'), 202612293),
   }),
 ];
 
@@ -777,11 +786,20 @@ function renderExpressionProgramHtml(prog, exprEval) {
 function refreshSidebarTelemetry(force = false) {
   const item = catalog[activeIndex];
   if (!item || !flower) return;
-  const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}:${configRevision}`;
+  const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}:${configRevision}:${followSpecimenObjective}`;
   if (!force && rev === lastTelemetryRev) return;
   lastTelemetryRev = rev;
 
   const rec = item.record;
+  const evalParams = resolveSpecimenEvalParams(rec);
+  const atExactArchivedState = Boolean(
+    followSpecimenObjective
+    && !specimenObjectiveDirty
+    && CELL_CAPS[capIdx] === 0
+    && !item.isBaseline
+    && flower.age === evalParams.evalAge,
+  );
+
   const archiveSignatures = catalog
     .map((c) => c.record?.phenotypeSignature)
     .filter((sig) => Array.isArray(sig) && sig.length > 0);
@@ -793,31 +811,55 @@ function refreshSidebarTelemetry(force = false) {
     selectionConfig: activeSelectionConfig,
     ontogenyTrace: rec.ontogenyTrace || null,
     archiveSignatures,
+    skipExpressionEval: Boolean(atExactArchivedState && rec.expressionEvaluation),
   });
   const diag = liveEval.diagnostics;
 
+  const activeExprEval = (atExactArchivedState && rec.expressionEvaluation)
+    ? rec.expressionEvaluation
+    : liveEval.expressionEvaluation;
+
   document.getElementById('info-title').textContent = item.title;
-  document.getElementById('info-niche').textContent = liveEval.niche?.label || item.subtitle;
+  const stratProg = activeSelectionConfig.expressionProgram;
+  if (stratProg) {
+    const modeSource = followSpecimenObjective && !specimenObjectiveDirty
+      ? `Evolved under ${stratProg.strategy || 'compositional-ast'}`
+      : `Evaluated under custom ${stratProg.strategy || 'compositional-ast'}`;
+    document.getElementById('info-niche').textContent = `${modeSource} · ${rec.contextTitle || flower.context?.title || ''} · ${liveEval.niche?.label || ''}`;
+  } else {
+    document.getElementById('info-niche').textContent = liveEval.niche?.label || item.subtitle;
+  }
 
   const badge = document.getElementById('info-score');
-  const shownScore = flower.age >= 120 ? liveEval.aestheticScore : rec.score;
+  let shownScore;
+  if (atExactArchivedState && rec.localScore != null) {
+    shownScore = rec.localScore;
+  } else if (activeExprEval) {
+    shownScore = activeExprEval.score;
+  } else {
+    shownScore = flower.age >= 120 ? liveEval.aestheticScore : (rec.localScore ?? rec.score ?? 0);
+  }
+  const refVal = rec.referenceScore != null ? rec.referenceScore : (liveEval.criteriaTree?.score ?? null);
   badge.textContent = `F = ${Number(shownScore).toFixed(3)}`;
-  badge.classList.toggle('warn', item.isBaseline || shownScore < 0.25);
+  badge.title = refVal != null
+    ? `Active Objective Fitness F = ${Number(shownScore).toFixed(4)} | Legacy Clean-Topology Reference = ${Number(refVal).toFixed(4)}`
+    : `Active Objective Fitness F = ${Number(shownScore).toFixed(4)}`;
+  badge.classList.toggle('warn', item.isBaseline || shownScore < 0.18);
 
   const treeContainer = document.getElementById('criteria-list');
   const topChildren = liveEval.criteriaTree?.children || [];
   const legacyHtml = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
-  if (activeSelectionConfig.expressionProgram && liveEval.expressionEvaluation) {
-    const astHtml = renderExpressionProgramHtml(activeSelectionConfig.expressionProgram, liveEval.expressionEvaluation);
-    const refTreeScore = Number(liveEval.criteriaTree?.score || 0).toFixed(2);
+  if (activeSelectionConfig.expressionProgram && activeExprEval) {
+    const astHtml = renderExpressionProgramHtml(activeSelectionConfig.expressionProgram, activeExprEval);
+    const refTreeScore = Number(refVal ?? liveEval.criteriaTree?.score ?? 0).toFixed(2);
     const refOpen = expandedGroupIds.has('legacy_ref_diag') ? 'open' : '';
     treeContainer.innerHTML = `
       ${astHtml}
       <details class="crit-group" data-group-id="legacy_ref_diag" ${refOpen}>
-        <summary title="Shared 24-criterion botanical reference diagnostics">
+        <summary title="Legacy 24-criterion botanical reference (not used by this worker's selection)">
           <span></span>
-          <span class="crit-name"><span class="caret">▶</span>Reference Botanical Diagnostics</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((liveEval.criteriaTree?.score || 0) * 100)}%"></div></div>
+          <span class="crit-name"><span class="caret">▶</span>Legacy Botanical Reference (read-only benchmark)</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round(Number(refTreeScore) * 100)}%"></div></div>
           <span class="gate-tag">REF</span>
           <span class="metric-num">${refTreeScore}</span>
         </summary>
@@ -834,6 +876,7 @@ function refreshSidebarTelemetry(force = false) {
       const clause = activeSelectionConfig.expressionProgram?.clauses?.[idx];
       if (clause) {
         clause.weight = Number(e.currentTarget.value);
+        specimenObjectiveDirty = true;
         configRevision++;
         syncJsonEditorText();
         refreshSidebarTelemetry(true);
@@ -842,10 +885,10 @@ function refreshSidebarTelemetry(force = false) {
   });
   syncJsonEditorText();
 
-  const gemTag = diag.gemClusterCount ? ` · ${diag.gemClusterCount} gems` : '';
-  const chambTag = diag.chamberCount ? `${diag.chamberCount} chamb · ` : '';
+  const protoCnt = diag.protoOrganCount ?? rec.differentiation?.protoOrganCount ?? 0;
+  const deg6Pct = Math.round((diag.deg6Ratio ?? rec.topology?.degree6Fraction ?? 0) * 100);
   document.getElementById('hop-summary').textContent =
-    `H=${diag.maxHop} · ${chambTag}${diag.lobeCount} org · ${diag.effectiveTerritories ?? 1} terr${gemTag} · κ=${diag.ballPackingDensity}`;
+    `H=${diag.maxHop} · ${protoCnt} proto-org · deg6=${deg6Pct}% · ${diag.chamberCount || 1} chamb · ${diag.synthesizedMolecules || 0} synth mol · κ=${diag.ballPackingDensity}`;
 
   const levels = diag.levelCounts || [1];
   const maxL = Math.max(1, ...levels);
@@ -947,6 +990,14 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
 
   const item = catalog[activeIndex];
   const rec = item.record;
+  if (followSpecimenObjective) {
+    const targetCfg = rec.selectionConfig || loadedArchiveReferenceConfig;
+    activeSelectionConfig = normalizeSelectionConfig(cloneSelectionConfig(targetCfg));
+    specimenObjectiveDirty = false;
+    configRevision++;
+    const presetSel = document.getElementById('preset-select');
+    if (presetSel) presetSel.value = 'specimen-own';
+  }
   const normCtx = resolveLabSpringContext(rec.context);
   springKeys = new Set(normCtx.molecules.map((m) => m.chemical.getStructuralKey()));
 
@@ -1448,21 +1499,20 @@ function updateEvolutionHeaderUi() {
   const stageBtn = document.getElementById('btn-evolve-stage');
   const panelBtn = document.getElementById('btn-evolve-toggle');
   const statusEl = document.getElementById('evo-status');
-  const label = evolutionRunning ? 'Stop Evolve' : 'Start Evolve';
-
+  const stageLabel = evolutionRunning ? 'Stop Local' : 'Start Local';
   if (stageBtn) {
-    stageBtn.textContent = label;
+    stageBtn.textContent = stageLabel;
     stageBtn.classList.toggle('running', evolutionRunning);
   }
   if (panelBtn) {
-    panelBtn.textContent = label;
+    panelBtn.textContent = stageLabel;
     panelBtn.classList.toggle('running', evolutionRunning);
     panelBtn.classList.toggle('primary', !evolutionRunning);
   }
   if (statusEl) {
     statusEl.textContent = evolutionRunning
-      ? `Running · ${activeCnt}W · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades · best F=${evoBestScore.toFixed(3)}`
-      : `Idle · ${activeCnt}/${workerConfigs.length} workers · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades`;
+      ? `Running locally · ${activeCnt}W · ${evoTotalEvals} evals · ${evoTotalUpgrades} upgrades · best F=${evoBestScore.toFixed(3)}`
+      : `Idle in browser (${activeCnt} local workers) · Cloud 12-core run active above`;
   }
 }
 
@@ -1771,7 +1821,12 @@ document.getElementById('btn-mutate-spring').addEventListener('click', () => {
 });
 
 document.getElementById('btn-rand-active-criteria').addEventListener('click', () => {
-  activeSelectionConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
+  followSpecimenObjective = false;
+  specimenObjectiveDirty = true;
+  const base = activeSelectionConfig.expressionProgram
+    ? activeSelectionConfig
+    : buildPresetSelectionConfig('compositional-open-discovery');
+  activeSelectionConfig = randomizeSelectionConfig(base, Math.floor(Math.random() * 0x7fffffff));
   const presetSel = document.getElementById('preset-select');
   if (presetSel) {
     presetSel.value = activeSelectionConfig.expressionProgram ? 'compositional-open-discovery' : 'randomized';
@@ -1821,17 +1876,29 @@ document.getElementById('btn-export-live').addEventListener('click', () => {
 
 document.getElementById('preset-select').addEventListener('change', (e) => {
   const val = e.target.value;
-  activeSelectionConfig = val === 'randomized'
-    ? randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff))
-    : buildPresetSelectionConfig(val);
+  if (val === 'specimen-own') {
+    followSpecimenObjective = true;
+    specimenObjectiveDirty = false;
+    const rec = catalog[activeIndex]?.record;
+    activeSelectionConfig = normalizeSelectionConfig(
+      cloneSelectionConfig(rec?.selectionConfig || loadedArchiveReferenceConfig),
+    );
+  } else {
+    followSpecimenObjective = false;
+    specimenObjectiveDirty = true;
+    activeSelectionConfig = val === 'randomized'
+      ? randomizeSelectionConfig(buildPresetSelectionConfig('balanced-climax-masterpiece'), Math.floor(Math.random() * 0x7fffffff))
+      : buildPresetSelectionConfig(val);
+  }
   const cps = activeSelectionConfig.ontogeny?.checkpoints;
-  if (Array.isArray(cps) && cps.length) {
+  if (Array.isArray(cps) && cps.length && CELL_CAPS[capIdx] !== 0) {
     matureAgeTarget = cps[cps.length - 1];
     document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
   }
   configRevision++;
   syncJsonEditorText();
   refreshSidebarTelemetry(true);
+  renderRoundBreedingPanel();
   renderWorkerListUi();
 });
 
@@ -1922,14 +1989,41 @@ function renderRoundBreedingPanel() {
     pickBtn.classList.toggle('picked', isPicked);
   }
   if (treeBtn) {
-    treeBtn.style.display = rec?.selectionConfig ? '' : 'none';
+    treeBtn.style.display = (rec?.selectionConfig && (!followSpecimenObjective || specimenObjectiveDirty)) ? '' : 'none';
+  }
+  const gridEl = document.getElementById('cloud-worker-grid');
+  if (gridEl) {
+    const champs = loadedRoundMeta?.workerChampions || [];
+    if (champs.length) {
+      gridEl.innerHTML = champs.map((w) => {
+        const isCurrent = rec?.id === w.id || (rec?.workerId != null && rec.workerId === w.workerId);
+        const pickedMark = selectedRoundParents.some((p) => p.id === w.id) ? '★ ' : '';
+        const fScore = Number(w.localScore ?? w.score ?? 0).toFixed(2);
+        const strat = w.selectionConfig?.expressionProgram?.strategy || w.role || 'worker';
+        const summary = (w.criteriaProfile || strat).replace(/^[^[]+\[/, '[');
+        return `
+          <button type="button" class="cloud-w-item ${isCurrent ? 'active' : ''}" data-cloud-wid="${w.workerId}" title="${escapeHtml(w.criteriaProfile || strat)}">
+            <div class="cloud-w-top">
+              <span>${pickedMark}W${w.workerId} · g${w.generation ?? 0}</span>
+              <span>F=${fScore}</span>
+            </div>
+            <div class="cloud-w-ast">${escapeHtml(strat)} ${escapeHtml(summary)}</div>
+          </button>
+        `;
+      }).join('');
+    } else {
+      gridEl.innerHTML = '';
+    }
   }
   const n = selectedRoundParents.length;
   const perParent = n > 0 ? Math.max(1, Math.floor(12 / n)) : 4;
   if (roundSub) {
+    const modeLabel = loadedRoundMeta?.criteriaMode === 'compositional'
+      ? 'co-evolving organisms + compositional ASTs'
+      : 'nested criteria';
     roundSub.textContent = n > 0
-      ? `${n} parent${n > 1 ? 's' : ''} picked → ${n * perParent} child workers (×${perParent} each, random nested trees).`
-      : 'Pick top winners (e.g. 3) to breed ×4 children each across 12 workers.';
+      ? `${n} parent${n > 1 ? 's' : ''} picked → ${n * perParent} child workers (×${perParent} each, ${modeLabel}).`
+      : `Click W1–W12 to inspect its AST & phenotype; pick winners (e.g. 3) to co-evolve next round.`;
   }
   if (chipsEl) {
     chipsEl.innerHTML = n > 0
@@ -1968,16 +2062,23 @@ document.getElementById('btn-pick-parent')?.addEventListener('click', () => {
 document.getElementById('btn-load-worker-tree')?.addEventListener('click', () => {
   const cfg = catalog[activeIndex]?.record?.selectionConfig;
   if (!cfg) return;
+  followSpecimenObjective = true;
+  specimenObjectiveDirty = false;
   activeSelectionConfig = normalizeSelectionConfig(cloneSelectionConfig(cfg));
   const presetSel = document.getElementById('preset-select');
-  if (presetSel) {
-    presetSel.value = activeSelectionConfig.expressionProgram
-      ? 'compositional-open-discovery'
-      : (activeSelectionConfig.id || 'randomized');
-  }
+  if (presetSel) presetSel.value = 'specimen-own';
   configRevision++;
   syncJsonEditorText();
+  renderRoundBreedingPanel();
   refreshSidebarTelemetry(true);
+});
+
+document.getElementById('cloud-worker-grid')?.addEventListener('click', (e) => {
+  const btn = e.target?.closest?.('[data-cloud-wid]');
+  if (!btn) return;
+  const wid = Number(btn.getAttribute('data-cloud-wid'));
+  const idx = catalog.findIndex((c) => c.record?.workerId === wid);
+  if (idx >= 0) loadSpecimenAt(idx, { startFromSeed: false });
 });
 
 document.getElementById('pick-chips')?.addEventListener('click', (e) => {
@@ -2032,8 +2133,8 @@ function computeArchiveSignature(data) {
   if (!data) return '';
   const rm = data.roundMeta || {};
   const bm = data.benchmark || {};
-  const wcIds = (rm.workerChampions || []).map((w) => `${w.id}:${w.referenceScore ?? w.score}`).join('|');
-  const dcIds = (data.diverseChampions || []).slice(0, 12).map((c) => `${c.id}:${c.referenceScore ?? c.score}`).join('|');
+  const wcIds = (rm.workerChampions || []).map((w) => `${w.id}:${w.localScore ?? ''}:${w.referenceScore ?? w.score}`).join('|');
+  const dcIds = (data.diverseChampions || []).slice(0, 12).map((c) => `${c.id}:${c.localScore ?? ''}:${c.referenceScore ?? c.score}`).join('|');
   return `${rm.round || 0}:${rm.generations || bm.generations || 0}:${bm.totalEvaluations || 0}:${wcIds}:${dcIds}`;
 }
 
@@ -2050,29 +2151,31 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
   const nextArchiveCatalog = [];
   if (data) {
     loadedArchiveBenchmark = data.benchmark || null;
-    if (isInitialBoot && data.selectionConfig) {
-      activeSelectionConfig = normalizeSelectionConfig(data.selectionConfig);
-      const presetSel = document.getElementById('preset-select');
-      if (presetSel && data.selectionConfig.id) presetSel.value = data.selectionConfig.id;
+    if (data.selectionConfig) {
+      loadedArchiveReferenceConfig = normalizeSelectionConfig(data.selectionConfig);
     }
     matureAgeTarget = data.roundMeta?.evalAge || data.benchmark?.matureAge || activeSelectionConfig.ontogeny?.checkpoints?.slice(-1)[0] || 560;
     const matBtn = document.getElementById('btn-mature');
     if (matBtn && CELL_CAPS[capIdx] !== 0) matBtn.textContent = `Mature (${matureAgeTarget})`;
 
+    const cModeTag = data.roundMeta?.criteriaMode ? ` · ${data.roundMeta.criteriaMode}` : '';
+    const rateTag = data.benchmark?.evaluationsPerSecond ? ` (${data.benchmark.evaluationsPerSecond}/s)` : '';
+    const ageCapTag = data.roundMeta ? ` · age=${data.roundMeta.evalAge} · cap=${data.roundMeta.maxVertices}` : '';
     const summaryText = data.roundMeta
-      ? `Round ${data.roundMeta.round} (${data.roundMeta.mode}) · ${data.roundMeta.workers} workers · Gen ${data.roundMeta.generations || 0} · ${data.benchmark?.totalEvaluations || 0} evals`
+      ? `Round ${data.roundMeta.round} (${data.roundMeta.mode}${cModeTag}) · ${data.roundMeta.workers}W · Gen ${data.roundMeta.generations || 0} · ${data.benchmark?.totalEvaluations || 0} evals${rateTag}${ageCapTag}`
       : `${data.benchmark?.occupiedNiches || 0}/64 niches · Gen ${data.benchmark?.generations || 0}`;
     document.getElementById('archive-summary').textContent = summaryText;
     const syncEl = document.getElementById('cloud-sync-status');
     if (syncEl) {
       const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      syncEl.textContent = `☁ Live · ${summaryText} (synced ${nowStr})`;
+      syncEl.textContent = `☁ Live · ${summaryText} · synced ${nowStr}`;
     }
 
+    const isCompositionalRound = data.roundMeta?.criteriaMode === 'compositional';
     const seenIds = new Set(localLiveItems.map((it) => it.record?.id).filter(Boolean));
     if (data.roundMeta?.workerChampions?.length) {
       loadedRoundMeta = data.roundMeta;
-      const roundGroup = `🧬 Round ${data.roundMeta.round} Workers (${data.roundMeta.workerChampions.length})`;
+      const roundGroup = `🧬 Round ${data.roundMeta.round} Cloud Workers (${data.roundMeta.workerChampions.length})`;
       data.roundMeta.workerChampions.forEach((w) => {
         if (!w?.genotypeHex) return;
         seenIds.add(w.id);
@@ -2082,13 +2185,16 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
           : Math.round((w.topology?.degree6Fraction || 0) * 100);
         const orgs = d.protoOrganCount ?? w.differentiation?.protoOrganCount ?? d.lobeCount ?? 0;
         const prof = w.criteriaProfile || w.role || 'worker';
+        const locVal = Number(w.localScore ?? w.score ?? 0).toFixed(2);
         const refVal = Number(w.referenceScore ?? w.score ?? 0).toFixed(2);
-        const locTag = w.localScore != null ? ` · loc=${Number(w.localScore).toFixed(2)}` : '';
+        const scoreTag = isCompositionalRound
+          ? `[F=${locVal}]`
+          : `[F=${locVal} · Ref=${refVal}]`;
         nextArchiveCatalog.push({
           group: roundGroup,
-          optionLabel: `W${w.workerId} g${w.generation ?? 0} [Ref=${refVal}${locTag}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
-          title: `Round ${data.roundMeta.round} · Worker ${w.workerId} [${prof}] · Gen ${w.generation}`,
-          subtitle: w.nicheLabel || `${prof} · ${w.contextTitle || ''}`,
+          optionLabel: `W${w.workerId} · g${w.generation ?? 0} ${scoreTag} ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · ${orgs} org · deg6=${deg6}%)`,
+          title: `Round ${data.roundMeta.round} · Worker ${w.workerId} · Gen ${w.generation}`,
+          subtitle: `${prof} · ${w.contextTitle || ''}`,
           record: w,
           isBaseline: false,
         });
@@ -2099,9 +2205,10 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
     champs.forEach((c, i) => {
       seenIds.add(c.id);
       const d = c.diagnostics || {};
+      const fVal = Number(isCompositionalRound ? (c.localScore ?? c.score ?? 0) : (c.referenceScore ?? c.score ?? 0)).toFixed(2);
       nextArchiveCatalog.push({
         group: 'Evolved Champions',
-        optionLabel: `#${i + 1} [F=${Number(c.referenceScore ?? c.score ?? 0).toFixed(2)}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
+        optionLabel: `#${i + 1} [F=${fVal}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
         title: `Champion #${i + 1} · Gen ${c.generation} (${c.origin})`,
         subtitle: c.nicheLabel,
         record: c,
@@ -2167,7 +2274,7 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
     rebuildSpecimenSelect();
     document.getElementById('specimen-select').value = String(activeIndex);
     renderRoundBreedingPanel();
-    if (forceReloadActive || (autoFocusBest && workerUpgraded)) {
+    if (forceReloadActive || (workerUpgraded && !autoGrow)) {
       loadSpecimenAt(autoFocusBest ? 0 : activeIndex, { startFromSeed: false });
     }
   } else {
