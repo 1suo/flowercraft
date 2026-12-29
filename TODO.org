@@ -2,6 +2,11 @@
 
 ** WAITING Interactive 12-core Round Breeding workflow (random explore -> human pick -> Kx4 child workers)
 *** Agent Notes
+    [2026-12-29] Fix 4 compositional review findings: decoupled breeding role vs selectionStrategy, live pool novelty/diversity rescoring, ungated diagnostic reference + uncapped 3*evalAge headroom, and unified probe-vs-mature field extraction
+    Files changed: src/flower/selectionExpressions.js, src/flower/selectionCriteriaConfig.js, src/flower/aestheticFitness.js, scripts/evolve-round.mjs, beauty-evolution.html, src/dev/beautyEvolution.js
+    Docs updated: src/flower/README.md, scripts/README.md (COMPONENT level), TODO.org
+    Notes: (1) Decoupled `workerSpecs[i].role` (`refine`, `explore`, `chem-polish`, `hybrid`, `random-lineage`) from `workerSpecs[i].selectionStrategy` so compositional breeding workers execute their full specialized crossover and mutation logic. (2) Added `rescoreExpressionEvaluation` (`selectionExpressions.js`) and wired `rescoreLocalPoolWithCurrentArchive()` in `evolve-round.mjs` (plus checkpoint-time champion rescoring) so every candidate in `localPool` and `workerChampions` is always compared against the identical current 16D archive signature population. (3) Added the `ungated-diagnostic-reference` preset (`weighted-mean` across all 5 pillars with zero multiplicative gates) as default compositional `referenceConfig` so global diagnostic reference scores never collapse to `0`, and raised default `maxVertices` to `Math.max(2800, 4 + evalAge * 3 + 250)` (`3254` at `age = 1000`, above the `3004` theoretical `3`-rewrite/tick maximum) to eliminate artificial vertex-cap saturation. (4) Extracted `buildFlowerObservableFieldContext` and two-checkpoint `growProbeObservableFieldContext` in `aestheticFitness.js` so Spearman probe screening and mature evaluation share identical Reeb contour-tree branching, 11D proto-organ partitions, developmental `temporalDeltas`, and 3D extrinsic curvature.
+
     [2026-12-29] Align `/beauty-evolution.html` UI directly with active Compositional ASTs and live 12-worker cloud state
     Files changed: beauty-evolution.html, src/dev/beautyEvolution.js
     Docs updated: src/dev/README.md (COMPONENT level), TODO.org
