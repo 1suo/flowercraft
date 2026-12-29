@@ -86,7 +86,48 @@ function measureMeshTopology(hypergraph) {
   };
 }
 
-function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSteps }) {
+const WORKER_CRITERIA_PROFILES = [
+  { id: 'crystalline-grid', weights: { topo: 0.54, diff: 0.18, vitality: 0.12, size: 0.10, height: 0.03, radius: 0.03 } },
+  { id: 'proto-organ-architect', weights: { topo: 0.22, diff: 0.52, vitality: 0.10, size: 0.10, contrast: 0.06 } },
+  { id: 'high-contrast-organs', weights: { topo: 0.24, diff: 0.34, contrast: 0.22, vitality: 0.10, size: 0.10 } },
+  { id: 'balanced-masterpiece', weights: { topo: 0.34, diff: 0.28, vitality: 0.14, size: 0.12, height: 0.06, chemNovelty: 0.06 } },
+  { id: 'biochem-alchemist', weights: { topo: 0.22, diff: 0.24, chemNovelty: 0.34, vitality: 0.10, size: 0.10 } },
+  { id: 'tall-spire', weights: { topo: 0.28, diff: 0.22, height: 0.32, vitality: 0.10, size: 0.08 } },
+  { id: 'broad-canopy', weights: { topo: 0.26, diff: 0.24, radius: 0.32, vitality: 0.10, size: 0.08 } },
+  { id: 'luminous-radiant', weights: { topo: 0.24, diff: 0.24, luminescence: 0.32, vitality: 0.10, size: 0.10 } },
+  { id: 'woody-sculpture', weights: { topo: 0.28, diff: 0.24, wallMass: 0.28, vitality: 0.10, size: 0.10 } },
+  { id: 'soft-membrane', weights: { topo: 0.26, diff: 0.26, softTurgor: 0.28, vitality: 0.10, size: 0.10 } },
+  { id: 'multi-domain-mosaic', weights: { topo: 0.26, diff: 0.30, organCount: 0.26, vitality: 0.10, size: 0.08 } },
+  { id: 'random-mix', weights: null },
+];
+
+function buildWorkerCriteriaProfile(workerIndex, seed) {
+  const base = WORKER_CRITERIA_PROFILES[workerIndex % WORKER_CRITERIA_PROFILES.length];
+  if (base.weights) return base;
+  const prng = new DeterministicRng(`criteria-mix:${seed}:${workerIndex}`);
+  const raw = {
+    topo: 0.18 + prng.next() * 0.30,
+    diff: 0.16 + prng.next() * 0.34,
+    vitality: 0.06 + prng.next() * 0.14,
+    size: 0.06 + prng.next() * 0.12,
+    height: prng.next() * 0.22,
+    radius: prng.next() * 0.22,
+    chemNovelty: prng.next() * 0.22,
+    luminescence: prng.next() * 0.22,
+    wallMass: prng.next() * 0.18,
+    softTurgor: prng.next() * 0.18,
+    organCount: prng.next() * 0.20,
+    contrast: prng.next() * 0.20,
+  };
+  const total = Object.values(raw).reduce((s, v) => s + v, 0);
+  const weights = {};
+  for (const [k, v] of Object.entries(raw)) {
+    weights[k] = Number((v / total).toFixed(4));
+  }
+  return { id: `random-mix-${workerIndex + 1}`, weights };
+}
+
+function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSteps, criteriaProfile }) {
   const ctxRuntime = normalizeContext(context);
   const flw = new Flower({
     genotype,
@@ -112,20 +153,29 @@ function evaluateCandidate({ genotype, context, evalAge, maxVertices, physicsSte
     };
   }
 
-  const sizeScore = clamp01(topo.vertexCount / Math.max(120, Math.min(1800, maxVertices * 0.65)));
-  const statureScore = clamp01((obs.spatial.height * 0.65 + obs.spatial.radius * 0.35) / 1.4);
-  const chemNovelty = clamp01(obs.biochemistry.novelCount / 5);
-  const vitality = clamp01(obs.metabolic.vitality);
+  const metrics = {
+    topo: topo.topologyScore,
+    diff: diff.protoOrganScore,
+    vitality: clamp01(obs.metabolic.vitality),
+    size: clamp01(topo.vertexCount / Math.max(120, Math.min(1800, maxVertices * 0.65))),
+    height: clamp01((obs.spatial.height || 0) / 1.6),
+    radius: clamp01((obs.spatial.radius || 0) / 1.4),
+    chemNovelty: clamp01((obs.biochemistry?.novelCount || 0) / 24),
+    luminescence: clamp01(obs.optics?.maxLuminescence || 0),
+    wallMass: clamp01(obs.metabolic?.meanStructuralMass || 0),
+    softTurgor: clamp01((1 - clamp01(obs.metabolic?.meanStructuralMass || 0)) * 0.55 + clamp01(obs.metabolic?.meanTurgor || 0) * 0.45),
+    organCount: clamp01((diff.protoOrganCount || 0) / 8),
+    contrast: clamp01(diff.meanContrast || 0),
+  };
 
-  // Clean-topology + spatial proto-organ differentiation + emergent form & vitality
-  const score = Number((
-    topo.topologyScore * 0.34
-      + diff.protoOrganScore * 0.28
-      + vitality * 0.14
-      + sizeScore * 0.12
-      + statureScore * 0.06
-      + chemNovelty * 0.06
-  ).toFixed(4));
+  const w = criteriaProfile?.weights || WORKER_CRITERIA_PROFILES[3].weights;
+  let scoreSum = 0;
+  let wSum = 0;
+  for (const [k, weight] of Object.entries(w)) {
+    scoreSum += (metrics[k] ?? 0) * weight;
+    wSum += weight;
+  }
+  const score = Number((wSum > 0 ? scoreSum / wSum : 0).toFixed(4));
 
   return {
     viable: true,
@@ -168,11 +218,14 @@ if (!isMainThread) {
       evalAge: cfg.evalAge,
       maxVertices: cfg.maxVertices,
       physicsSteps: cfg.physicsSteps,
+      criteriaProfile: cfg.criteriaProfile,
     });
     const entry = {
       id: `R${cfg.round}_W${String(cfg.workerId).padStart(2, '0')}_g${gen}`,
       workerId: cfg.workerId,
       role: cfg.role,
+      criteriaProfile: cfg.criteriaProfile?.id || 'balanced-masterpiece',
+      criteriaWeights: cfg.criteriaProfile?.weights || null,
       parentId: cfg.parent?.id || null,
       mateId: cfg.mate?.id || null,
       origin,
@@ -185,7 +238,7 @@ if (!isMainThread) {
       topology: res.topology,
       differentiation: res.differentiation,
       observables: res.observables,
-      nicheLabel: `W${cfg.workerId} (${cfg.role}) · ${res.observables.optics.spectralLabel} · deg6=${Math.round(res.topology.degree6Fraction * 100)}% · ${res.differentiation.protoOrganCount}org`,
+      nicheLabel: `W${cfg.workerId} [${cfg.criteriaProfile?.id || cfg.role}] · ${res.observables.optics.spectralLabel} · deg6=${Math.round(res.topology.degree6Fraction * 100)}% · ${res.differentiation.protoOrganCount}org`,
     };
     if (res.viable) {
       localPool.push(entry);
@@ -441,8 +494,12 @@ if (!isMainThread) {
     }
   }
 
+  for (let i = 0; i < workerSpecs.length; i++) {
+    workerSpecs[i].criteriaProfile = buildWorkerCriteriaProfile(i, seed);
+  }
+
   process.stderr.write(
-    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}${minutesCap > 0 ? ` | maxMin=${minutesCap}` : ''}\n`,
+    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | diverseCriteria=on | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}${minutesCap > 0 ? ` | maxMin=${minutesCap}` : ''}\n`,
   );
 
   const workerStates = new Map();

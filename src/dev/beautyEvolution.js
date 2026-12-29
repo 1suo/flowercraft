@@ -402,13 +402,15 @@ async function loadEvolutionArchive() {
         if (!w?.genotypeHex || seen.has(w.id)) continue;
         seen.add(w.id);
         const deg6 = w.topology?.degree6Fraction != null ? ` · deg6=${Math.round(w.topology.degree6Fraction * 100)}%` : '';
+        const orgs = w.differentiation?.protoOrganCount != null ? ` · ${w.differentiation.protoOrganCount}org` : '';
+        const profile = w.criteriaProfile || w.role;
         const parentTag = w.parentId ? ` ← ${w.parentId}` : '';
         added.push({
           id: w.id,
-          shortName: `W${w.workerId} (${w.role})`,
+          shortName: `W${w.workerId} (${profile})`,
           group: groupName,
           score: w.score,
-          name: `[F=${Number(w.score || 0).toFixed(2)}] W${w.workerId} ${w.role}${parentTag}${deg6}`,
+          name: `[F=${Number(w.score || 0).toFixed(2)}] W${w.workerId} [${profile}]${parentTag}${deg6}${orgs}`,
           genotypeHex: w.genotypeHex,
           context: w.context || BABYLON_AQUEDUCT_PRESETS[0],
           defaultAge: Math.min(180, data.roundMeta.evalAge || 120),
