@@ -1259,22 +1259,11 @@ function mountThreeStage() {
     }
 
     if (autoGrow && flower && flower.cells.size < flower.hypergraph.maxVertices) {
-      if (stageEvalState?.exactEvalMode && flower.age >= stageEvalState.targetAge) {
-        autoGrow = false;
-        syncAutoBtn();
-        growAccum = 0;
-      } else {
-        const interval = 2.2 / LAB_SPEEDS[speedIdx];
-        growAccum += dt;
-        if (growAccum >= interval) {
-          growAccum = Math.min(growAccum - interval, interval);
-          stepStageFlowerOnce(flower);
-          if (stageEvalState?.exactEvalMode && flower.age >= stageEvalState.targetAge) {
-            flower.physics.step(12);
-            autoGrow = false;
-            syncAutoBtn();
-          }
-        }
+      const interval = 2.2 / LAB_SPEEDS[speedIdx];
+      growAccum += dt;
+      if (growAccum >= interval) {
+        growAccum = Math.min(growAccum - interval, interval);
+        stepStageFlowerOnce(flower);
       }
     } else {
       growAccum = 0;
