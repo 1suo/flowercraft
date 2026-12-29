@@ -2,6 +2,11 @@
 
 ** WAITING Interactive 12-core Round Breeding workflow (random explore -> human pick -> Kx4 child workers)
 *** Agent Notes
+    [2026-12-29] Add live `☠ Kill` & replace worker genotype control (new wild seed or descendant of existing survivor/picked parent) plus `--resume-archive`
+    Files changed: scripts/evolve-round.mjs, vite.config.js (unstaged dev middleware), beauty-evolution.html, src/dev/beautyEvolution.js
+    Docs updated: scripts/README.md (COMPONENT level), TODO.org
+    Notes: Added live `.commands.jsonl` control watcher and `--resume-archive` to `scripts/evolve-round.mjs` so any single worker `W1..W12` can be culled mid-run (`localPool` cleared, `best` reset, immediately re-seeded with a mutated descendant of a surviving/chosen worker or a fresh wild founder, and checkpointed immediately without disturbing the other 11 workers). Added origin/schema-validated `POST /__cloud-evo-control` in `vite.config.js` (piping JSON over SSH stdin without shell interpolation), plus `☠ Kill` buttons and a replacement-source selector (`Surviving Worker`, `Picked Parent ★`, specific `W#`, or `New Wild Genotype`) in `/beauty-evolution.html` and `src/dev/beautyEvolution.js` (also handling immediate local catalog replacement for non-cloud specimens).
+
     [2026-12-29] Compare crowding under graph and physics growth and add mixed structural selection
     Files changed: scripts/evolve-round.mjs, src/flower/{aestheticFitness,observableFields,selectionExpressions}.js, src/dev/{astComposerUi,beautyEvolution}.js, tests/mvp/structuralSelection.spec.ts
     Docs updated: scripts/README.md, src/flower/README.md, src/dev/README.md, tests/mvp/README.md (COMPONENT level)
