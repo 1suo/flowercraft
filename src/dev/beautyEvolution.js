@@ -1933,31 +1933,52 @@ document.getElementById('btn-copy-round-cmd')?.addEventListener('click', async (
   setTimeout(() => { btn.textContent = prev; }, 1100);
 });
 
-async function boot() {
-  mountThreeStage();
-  let data = null;
-  try {
-    const res = await fetch(`/evolution/beauty-archive.json?t=${Date.now()}`);
-    if (res.ok) data = await res.json();
-  } catch {}
+let lastArchiveSig = '';
+let cloudAutoSync = true;
+const cachedRawFounders = buildFounderLineages(2026);
 
-  const rawFounders = buildFounderLineages(2026);
-  catalog = [];
+function computeArchiveSignature(data) {
+  if (!data) return '';
+  const rm = data.roundMeta || {};
+  const bm = data.benchmark || {};
+  const wcIds = (rm.workerChampions || []).map((w) => `${w.id}:${w.referenceScore ?? w.score}`).join('|');
+  const dcIds = (data.diverseChampions || []).slice(0, 12).map((c) => `${c.id}:${c.referenceScore ?? c.score}`).join('|');
+  return `${rm.round || 0}:${rm.generations || bm.generations || 0}:${bm.totalEvaluations || 0}:${wcIds}:${dcIds}`;
+}
 
+function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = false } = {}) {
+  const prevItem = catalog[activeIndex] || null;
+  const prevId = prevItem?.record?.id || null;
+  const prevWorkerId = prevItem?.record?.workerId || null;
+
+  // Preserve locally bred / locally evolved items across cloud sync refreshes
+  const localLiveItems = isInitialBoot
+    ? []
+    : catalog.filter((item) => item.group === '★ Live Bred Offspring' || item.group === '⚡ Live Evolved Elites');
+
+  const nextArchiveCatalog = [];
   if (data) {
     loadedArchiveBenchmark = data.benchmark || null;
-    if (data.selectionConfig) {
+    if (isInitialBoot && data.selectionConfig) {
       activeSelectionConfig = normalizeSelectionConfig(data.selectionConfig);
       const presetSel = document.getElementById('preset-select');
       if (presetSel && data.selectionConfig.id) presetSel.value = data.selectionConfig.id;
     }
     matureAgeTarget = data.roundMeta?.evalAge || data.benchmark?.matureAge || activeSelectionConfig.ontogeny?.checkpoints?.slice(-1)[0] || 560;
-    document.getElementById('btn-mature').textContent = `Mature (${matureAgeTarget})`;
-    document.getElementById('archive-summary').textContent = data.roundMeta
-      ? `Round ${data.roundMeta.round} (${data.roundMeta.mode}) · ${data.roundMeta.workers} workers · Gen ${data.roundMeta.generations || 0}`
-      : `${data.benchmark?.occupiedNiches || 0}/64 niches · Gen ${data.benchmark?.generations || 0}`;
+    const matBtn = document.getElementById('btn-mature');
+    if (matBtn && CELL_CAPS[capIdx] !== 0) matBtn.textContent = `Mature (${matureAgeTarget})`;
 
-    const seenIds = new Set();
+    const summaryText = data.roundMeta
+      ? `Round ${data.roundMeta.round} (${data.roundMeta.mode}) · ${data.roundMeta.workers} workers · Gen ${data.roundMeta.generations || 0} · ${data.benchmark?.totalEvaluations || 0} evals`
+      : `${data.benchmark?.occupiedNiches || 0}/64 niches · Gen ${data.benchmark?.generations || 0}`;
+    document.getElementById('archive-summary').textContent = summaryText;
+    const syncEl = document.getElementById('cloud-sync-status');
+    if (syncEl) {
+      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      syncEl.textContent = `☁ Live · ${summaryText} (synced ${nowStr})`;
+    }
+
+    const seenIds = new Set(localLiveItems.map((it) => it.record?.id).filter(Boolean));
     if (data.roundMeta?.workerChampions?.length) {
       loadedRoundMeta = data.roundMeta;
       const roundGroup = `🧬 Round ${data.roundMeta.round} Workers (${data.roundMeta.workerChampions.length})`;
@@ -1972,7 +1993,7 @@ async function boot() {
         const prof = w.criteriaProfile || w.role || 'worker';
         const refVal = Number(w.referenceScore ?? w.score ?? 0).toFixed(2);
         const locTag = w.localScore != null ? ` · loc=${Number(w.localScore).toFixed(2)}` : '';
-        catalog.push({
+        nextArchiveCatalog.push({
           group: roundGroup,
           optionLabel: `W${w.workerId} [Ref=${refVal}${locTag}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
           title: `Round ${data.roundMeta.round} · Worker ${w.workerId} [${prof}] · Gen ${w.generation}`,
@@ -1987,7 +2008,7 @@ async function boot() {
     champs.forEach((c, i) => {
       seenIds.add(c.id);
       const d = c.diagnostics || {};
-      catalog.push({
+      nextArchiveCatalog.push({
         group: 'Evolved Champions',
         optionLabel: `#${i + 1} [F=${Number(c.referenceScore ?? c.score ?? 0).toFixed(2)}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
         title: `Champion #${i + 1} · Gen ${c.generation} (${c.origin})`,
@@ -2001,7 +2022,7 @@ async function boot() {
       if (!e?.id || seenIds.has(e.id)) continue;
       seenIds.add(e.id);
       const d = e.diagnostics || {};
-      catalog.push({
+      nextArchiveCatalog.push({
         group: 'All MAP-Elites Niches',
         optionLabel: `[F=${Number(e.referenceScore ?? e.score ?? 0).toFixed(2)}] ${e.nicheLabel} (H=${d.maxHop} · ${d.lobeCount} org)`,
         title: `Niche ${e.nicheKey} · Gen ${e.generation}`,
@@ -2012,10 +2033,10 @@ async function boot() {
     }
 
     (data.founderBaseline || []).forEach((f, idx) => {
-      if (!f.genotypeHex && rawFounders[idx]) f.genotypeHex = rawFounders[idx].genotypeHex;
+      if (!f.genotypeHex && cachedRawFounders[idx]) f.genotypeHex = cachedRawFounders[idx].genotypeHex;
       if (!f.context) f.context = toCanonicalContextObject(BABYLON_AQUEDUCT_PRESETS[idx % 4]);
       const d = f.diagnostics || {};
-      catalog.push({
+      nextArchiveCatalog.push({
         group: 'Random ATCG Founders (Baseline)',
         optionLabel: `ATCG ${f.name} [F=${f.score.toFixed(2)}] (${d.vertexCount}v · H=${d.maxHop} · κ=${d.ballPackingDensity ?? '?'})`,
         title: `${f.name} · Random ATCG Baseline`,
@@ -2025,8 +2046,8 @@ async function boot() {
       });
     });
   } else {
-    rawFounders.forEach((f, idx) => {
-      catalog.push({
+    cachedRawFounders.forEach((f, idx) => {
+      nextArchiveCatalog.push({
         group: 'Random ATCG Founders',
         optionLabel: f.name,
         title: f.name,
@@ -2041,12 +2062,70 @@ async function boot() {
     });
   }
 
-  rebuildSpecimenSelect();
+  catalog = [...localLiveItems, ...nextArchiveCatalog];
+
+  if (!isInitialBoot) {
+    // Keep selection anchored on the exact same specimen (or same worker slot W1..W12 if upgraded!)
+    let keepIdx = prevId ? catalog.findIndex((c) => c.record?.id === prevId) : -1;
+    const workerUpgraded = keepIdx < 0 && prevWorkerId != null;
+    if (keepIdx < 0 && prevWorkerId != null) {
+      keepIdx = catalog.findIndex((c) => c.record?.workerId === prevWorkerId);
+    }
+    if (keepIdx >= 0) activeIndex = keepIdx;
+    else activeIndex = Math.min(activeIndex, Math.max(0, catalog.length - 1));
+    rebuildSpecimenSelect();
+    document.getElementById('specimen-select').value = String(activeIndex);
+    renderRoundBreedingPanel();
+    if (forceReloadActive || (autoFocusBest && workerUpgraded)) {
+      loadSpecimenAt(autoFocusBest ? 0 : activeIndex, { startFromSeed: false });
+    }
+  } else {
+    rebuildSpecimenSelect();
+  }
+}
+
+async function pollCloudArchive({ forceReloadActive = false } = {}) {
+  try {
+    const res = await fetch(`/evolution/beauty-archive.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const sig = computeArchiveSignature(data);
+    if (!forceReloadActive && sig === lastArchiveSig) return;
+    lastArchiveSig = sig;
+    ingestArchiveData(data, { isInitialBoot: false, forceReloadActive });
+  } catch {}
+}
+
+document.getElementById('chk-cloud-autosync')?.addEventListener('change', (e) => {
+  cloudAutoSync = Boolean(e.target.checked);
+  if (cloudAutoSync) pollCloudArchive({ forceReloadActive: false });
+});
+
+document.getElementById('btn-cloud-refresh')?.addEventListener('click', () => {
+  pollCloudArchive({ forceReloadActive: true });
+});
+
+async function boot() {
+  mountThreeStage();
+  let data = null;
+  try {
+    const res = await fetch(`/evolution/beauty-archive.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) data = await res.json();
+  } catch {}
+
+  lastArchiveSig = computeArchiveSignature(data);
+  ingestArchiveData(data, { isInitialBoot: true });
   populateSpringChoiceSelect();
   syncJsonEditorText();
   renderWorkerListUi();
   updateEvolutionHeaderUi();
   loadSpecimenAt(0, { startFromSeed: false });
+
+  setInterval(() => {
+    if (cloudAutoSync && document.visibilityState !== 'hidden') {
+      pollCloudArchive({ forceReloadActive: false });
+    }
+  }, 12000);
 }
 
 boot();

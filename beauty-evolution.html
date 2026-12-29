@@ -583,8 +583,15 @@
             <h2 class="panel-title">Cloud Round Breeding (12-Core)</h2>
             <div id="round-sub" class="panel-sub">Pick top winners (e.g. 3) to breed ×4 children each across 12 workers.</div>
           </div>
-          <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Inspect the randomized nested criteria tree that evolved this worker">Worker Tree</button>
+          <div style="display:flex; gap:5px; align-items:center;">
+            <label class="evo-chk" title="Automatically hot-reload new cloud checkpoints every 12s without resetting your active 3D view">
+              <input id="chk-cloud-autosync" type="checkbox" checked /> ☁ Auto-sync
+            </label>
+            <button id="btn-cloud-refresh" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Reload latest cloud archive checkpoint now">↻</button>
+            <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Inspect the randomized nested criteria tree that evolved this worker">Worker Tree</button>
+          </div>
         </div>
+        <div id="cloud-sync-status" class="panel-sub" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px;">☁ Cloud archive: waiting for sync…</div>
         <div id="pick-chips" class="pick-chips"></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btn-export-parents" class="btn primary" type="button" style="padding:4px 9px; font-size:11px;">Export Parents JSON</button>
