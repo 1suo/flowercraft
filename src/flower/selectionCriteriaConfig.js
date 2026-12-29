@@ -1,4 +1,9 @@
 import { clamp, clamp01, DeterministicRng } from './determinism.js';
+import {
+  finalizeExpressionProgram,
+  generateRandomExpressionProgram,
+  mutateExpressionProgram,
+} from './selectionExpressions.js';
 
 /**
  * Expandable Registry of Atomic Coordinate-Free Botanical Selection Criteria.
@@ -1004,6 +1009,18 @@ export function buildPresetSelectionConfig(presetId = 'balanced-climax-masterpie
         },
       ],
     });
+  } else if (presetId === 'compositional-open-discovery') {
+    base.title = 'Compositional Field-Operator AST (Open Discovery)';
+    base.description = 'Open-ended compositional field-operator expression tree across 8 observable families with survival-only juvenile gate.';
+    base.ontogeny.earlyReject = {
+      ...base.ontogeny.earlyReject,
+      mode: 'survival-only',
+      minVertices: 28,
+    };
+    base.expressionProgram = generateRandomExpressionProgram(20261229, {
+      strategy: 'random-ast',
+      allowExtrinsic: true,
+    });
   }
 
   return base;
@@ -1017,14 +1034,34 @@ export const SELECTION_PRESET_IDS = Object.freeze([
   'coiled-bonsai-gem',
   'orchid-venation-ribbon',
   'fenestrated-apoptotic-crown',
+  'compositional-open-discovery',
 ]);
 
 export function randomizeSelectionConfig(baseConfig = null, seed = Date.now()) {
   const rng = new DeterministicRng(`rand-select-cfg:${seed}`);
   const cfg = cloneSelectionConfig(normalizeSelectionConfig(baseConfig || DEFAULT_SELECTION_CONFIG));
+
+  if (baseConfig?.id === 'compositional-open-discovery' || baseConfig?.expressionProgram) {
+    const intSeed = rng.int(1, 0x7fffffff);
+    const prog = baseConfig?.expressionProgram && rng.chance(0.42)
+      ? mutateExpressionProgram(baseConfig.expressionProgram, intSeed, { strategy: 'mutated-ast', allowExtrinsic: true })
+      : generateRandomExpressionProgram(intSeed, { strategy: 'random-ast', allowExtrinsic: true });
+    cfg.id = 'compositional-open-discovery';
+    cfg.title = `Compositional AST #${String(Math.abs(seed) % 10000).padStart(4, '0')}`;
+    cfg.description = prog.summary;
+    cfg.ontogeny.earlyReject = {
+      ...cfg.ontogeny.earlyReject,
+      mode: 'survival-only',
+      minVertices: 28,
+    };
+    cfg.expressionProgram = prog;
+    return cfg;
+  }
+
   cfg.id = 'randomized';
   cfg.title = `Randomized Mix #${String(Math.abs(seed) % 10000).padStart(4, '0')}`;
   cfg.description = 'Randomized nested criteria weights, sub-group modes, and enabled leaves with foundation gate preserved.';
+  delete cfg.expressionProgram;
 
   const objectiveModes = ['weighted-mean', 'weighted-mean', 'weighted-mean', 'geometric-mean', 'harmonic-mean'];
 
@@ -1070,6 +1107,7 @@ export function normalizeSelectionConfig(input) {
       ...(input.ontogeny || {}),
       earlyReject: {
         ...base.ontogeny.earlyReject,
+        ...(input.expressionProgram ? { mode: 'survival-only', minVertices: 28 } : {}),
         ...(input.ontogeny?.earlyReject || {}),
       },
     },
@@ -1082,5 +1120,6 @@ export function normalizeSelectionConfig(input) {
       },
     },
     criteriaTree: input.criteriaTree || base.criteriaTree,
+    ...(input.expressionProgram ? { expressionProgram: finalizeExpressionProgram(input.expressionProgram) } : {}),
   };
 }

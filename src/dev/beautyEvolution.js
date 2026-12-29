@@ -10,6 +10,7 @@ import { buildFounderLineages } from '../data/babylonSeeds.js';
 import {
   advanceFlowerSubstepped,
   buildPresetSelectionConfig,
+  buildSettledExtrinsicPhysics,
   cloneSelectionConfig,
   evaluateMeshAestheticFitness,
   linearRgbToOklab,
@@ -17,6 +18,7 @@ import {
   randomizeSelectionConfig,
   reproduceEvaluatedFlower,
 } from '../flower/aestheticFitness.js';
+import { summarizeExpressionProgram } from '../flower/selectionExpressions.js';
 import { measureProtoOrganDifferentiation } from '../flower/cellDifferentiation.js';
 import { elementInfo } from '../flower/chemical.js';
 import {
@@ -727,6 +729,51 @@ function bindCriteriaTreeEvents(container) {
   });
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderExpressionProgramHtml(prog, exprEval) {
+  if (!prog || !exprEval) return '';
+  const geomTag = prog.needsExtrinsic ? '3D Extrinsic + Graph' : 'Graph Intrinsic';
+  const novParts = [`obj=${Number(exprEval.objectiveScore || 0).toFixed(2)}`];
+  if ((prog.noveltyWeight || 0) > 0) {
+    novParts.push(`nov=${Number(exprEval.noveltyScore || 0).toFixed(2)} (w=${prog.noveltyWeight})`);
+  }
+  if ((prog.diversityWeight || 0) > 0) {
+    novParts.push(`div=${Number(exprEval.diversityScore || 0).toFixed(2)} (w=${prog.diversityWeight})`);
+  }
+  const clausesHtml = (exprEval.clauseResults || []).map((cr, idx) => {
+    const pct = Math.round(Math.max(0, Math.min(1, cr.score || 0)) * 100);
+    const wVal = Number(prog.clauses?.[idx]?.weight ?? cr.weight ?? 1).toFixed(2);
+    const rawStr = cr.valid ? Number(cr.rawValue).toFixed(3) : 'n/a';
+    return `
+      <div class="ast-clause">
+        <div class="ast-formula">${escapeHtml(cr.formula)}</div>
+        <div class="ast-bar-row">
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <input class="crit-weight" type="range" min="0.1" max="2.5" step="0.05" value="${wVal}" data-clause-idx="${idx}" title="Clause weight: ${wVal}" />
+          <span class="metric-num" style="text-align:right;">raw ${rawStr} → ${Number(cr.score).toFixed(2)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="ast-box">
+      <div class="ast-meta">
+        <span><strong>${escapeHtml(prog.strategy || 'compositional-ast')}</strong> · ${geomTag} · genDepth=${prog.lineageDepth || 0}</span>
+        <span>${novParts.join(' · ')}</span>
+      </div>
+      ${clausesHtml}
+    </div>
+  `;
+}
+
 function refreshSidebarTelemetry(force = false) {
   const item = catalog[activeIndex];
   if (!item || !flower) return;
@@ -735,6 +782,9 @@ function refreshSidebarTelemetry(force = false) {
   lastTelemetryRev = rev;
 
   const rec = item.record;
+  const archiveSignatures = catalog
+    .map((c) => c.record?.phenotypeSignature)
+    .filter((sig) => Array.isArray(sig) && sig.length > 0);
   const liveEval = evaluateMeshAestheticFitness(flower, {
     targetMinVertices: flower.age >= 450 ? 950 : 480,
     idealVertices: flower.age >= 450 ? 1550 : 980,
@@ -742,6 +792,7 @@ function refreshSidebarTelemetry(force = false) {
     initialContextKeys: springKeys,
     selectionConfig: activeSelectionConfig,
     ontogenyTrace: rec.ontogenyTrace || null,
+    archiveSignatures,
   });
   const diag = liveEval.diagnostics;
 
@@ -755,8 +806,40 @@ function refreshSidebarTelemetry(force = false) {
 
   const treeContainer = document.getElementById('criteria-list');
   const topChildren = liveEval.criteriaTree?.children || [];
-  treeContainer.innerHTML = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
+  const legacyHtml = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
+  if (activeSelectionConfig.expressionProgram && liveEval.expressionEvaluation) {
+    const astHtml = renderExpressionProgramHtml(activeSelectionConfig.expressionProgram, liveEval.expressionEvaluation);
+    const refTreeScore = Number(liveEval.criteriaTree?.score || 0).toFixed(2);
+    const refOpen = expandedGroupIds.has('legacy_ref_diag') ? 'open' : '';
+    treeContainer.innerHTML = `
+      ${astHtml}
+      <details class="crit-group" data-group-id="legacy_ref_diag" ${refOpen}>
+        <summary title="Shared 24-criterion botanical reference diagnostics">
+          <span></span>
+          <span class="crit-name"><span class="caret">▶</span>Reference Botanical Diagnostics</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((liveEval.criteriaTree?.score || 0) * 100)}%"></div></div>
+          <span class="gate-tag">REF</span>
+          <span class="metric-num">${refTreeScore}</span>
+        </summary>
+        <div class="crit-children">${legacyHtml}</div>
+      </details>
+    `;
+  } else {
+    treeContainer.innerHTML = legacyHtml;
+  }
   bindCriteriaTreeEvents(treeContainer);
+  treeContainer.querySelectorAll('input[data-clause-idx]').forEach((rngEl) => {
+    rngEl.addEventListener('change', (e) => {
+      const idx = Number(e.currentTarget.getAttribute('data-clause-idx'));
+      const clause = activeSelectionConfig.expressionProgram?.clauses?.[idx];
+      if (clause) {
+        clause.weight = Number(e.currentTarget.value);
+        configRevision++;
+        syncJsonEditorText();
+        refreshSidebarTelemetry(true);
+      }
+    });
+  });
   syncJsonEditorText();
 
   const gemTag = diag.gemClusterCount ? ` · ${diag.gemClusterCount} gems` : '';
@@ -884,7 +967,7 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
 
   if (!startFromSeed && exactEvalMode) {
     // Bit-for-bit reproduction of cloud evaluation ontogeny (including exact checkpoint boundaries),
-    // followed by 3D PhysicsXPBD geometric unfolding without altering topology or cell states.
+    // followed by identical deterministic 3D PhysicsXPBD settling used by extrinsic field operators.
     const evalFlw = reproduceEvaluatedFlower({
       genotype: geno,
       context: normCtx,
@@ -893,32 +976,14 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
       maxVertices: effMaxVertices,
     });
     if (evalParams.physicsStepsPerGrow <= 0) {
-      const proxy = evalFlw.physics;
-      const stageShell = new Flower({
-        genotype: geno,
-        context: normCtx,
-        maxVertices: effMaxVertices,
+      evalFlw.physics = buildSettledExtrinsicPhysics(evalFlw, {
+        settleSteps: 18,
         maxCascadeDrop: 0.28,
       });
-      const realPhys = stageShell.physics;
-      realPhys.syncFromFlower(evalFlw.hypergraph, evalFlw.cells);
-      for (let i = 0; i < realPhys.count; i++) {
-        const vId = realPhys.indexToId[i];
-        const pIdx = proxy.hasVertex(vId) ? proxy._idToIdx[vId] : -1;
-        if (pIdx >= 0 && vId > 0) {
-          realPhys.px[i] = proxy.px[pIdx];
-          realPhys.py[i] = proxy.py[pIdx];
-          realPhys.pz[i] = proxy.pz[pIdx];
-          realPhys.prevPx[i] = proxy.px[pIdx];
-          realPhys.prevPy[i] = proxy.py[pIdx];
-          realPhys.prevPz[i] = proxy.pz[pIdx];
-        }
-      }
-      realPhys.reference = null;
-      evalFlw.physics = realPhys;
+    } else {
+      evalFlw.physics.step(18);
     }
     flower = evalFlw;
-    flower.physics.step(18);
     flower.lastGrowAt = 0;
     flower.physics.wake();
     autoGrow = false;
@@ -1258,6 +1323,7 @@ document.getElementById('btn-breed').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 const WORKER_PRESETS = [
   ['active-ui', 'Active UI Config'],
+  ['compositional-open-discovery', 'Compositional AST 🧬'],
   ['balanced-climax-masterpiece', 'Balanced Climax'],
   ['clean-regular-topology', 'Clean Mesh Topology'],
   ['coiled-bonsai-gem', 'Coiled Bonsai & Gem'],
@@ -1287,6 +1353,9 @@ const SHORT_CRITERION_NAMES = {
 };
 
 function summarizeWorkerCriteria(cfg) {
+  if (cfg?.expressionProgram) {
+    return cfg.expressionProgram.summary || summarizeExpressionProgram(cfg.expressionProgram);
+  }
   const leaves = [];
   function walk(node, pathW) {
     if (!node || node.enabled === false || node.role === 'gate' || node.id === 'group_foundation_gate') return;
@@ -1310,12 +1379,23 @@ function summarizeWorkerCriteria(cfg) {
 }
 
 function randomizeWorkerCriteria(w) {
-  w.preset = 'randomized';
-  w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
+  const useAst = Boolean(activeSelectionConfig.expressionProgram || w.preset === 'compositional-open-discovery');
+  w.preset = useAst ? 'compositional-open-discovery' : 'randomized';
+  const base = useAst ? buildPresetSelectionConfig('compositional-open-discovery') : activeSelectionConfig;
+  w.customConfig = randomizeSelectionConfig(base, Math.floor(Math.random() * 0x7fffffff));
 }
 
 function resolveWorkerSelectionConfig(w) {
   if (w.preset === 'active-ui') return cloneSelectionConfig(activeSelectionConfig);
+  if (w.preset === 'compositional-open-discovery') {
+    if (!w.customConfig?.expressionProgram) {
+      w.customConfig = randomizeSelectionConfig(
+        buildPresetSelectionConfig('compositional-open-discovery'),
+        Math.floor(Math.random() * 0x7fffffff),
+      );
+    }
+    return cloneSelectionConfig(w.customConfig);
+  }
   if (w.preset === 'randomized') {
     if (!w.customConfig) {
       w.customConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
@@ -1693,7 +1773,9 @@ document.getElementById('btn-mutate-spring').addEventListener('click', () => {
 document.getElementById('btn-rand-active-criteria').addEventListener('click', () => {
   activeSelectionConfig = randomizeSelectionConfig(activeSelectionConfig, Math.floor(Math.random() * 0x7fffffff));
   const presetSel = document.getElementById('preset-select');
-  if (presetSel) presetSel.value = 'randomized';
+  if (presetSel) {
+    presetSel.value = activeSelectionConfig.expressionProgram ? 'compositional-open-discovery' : 'randomized';
+  }
   configRevision++;
   syncJsonEditorText();
   refreshSidebarTelemetry(true);
@@ -1869,9 +1951,14 @@ document.getElementById('btn-pick-parent')?.addEventListener('click', () => {
       id,
       shortName: rec.workerId ? `W${rec.workerId}` : id,
       score: rec.score ?? null,
+      localScore: rec.localScore ?? null,
       genotypeHex: rec.genotypeHex,
       context: toCanonicalContextObject(flower ? flower.context : rec.context),
       contextTitle: flower ? flower.context.title : (rec.contextTitle || ''),
+      selectionConfig: rec.selectionConfig
+        ? cloneSelectionConfig(rec.selectionConfig)
+        : cloneSelectionConfig(activeSelectionConfig),
+      phenotypeSignature: rec.phenotypeSignature || null,
     });
   }
   saveSelectedRoundParents();
@@ -1883,7 +1970,11 @@ document.getElementById('btn-load-worker-tree')?.addEventListener('click', () =>
   if (!cfg) return;
   activeSelectionConfig = normalizeSelectionConfig(cloneSelectionConfig(cfg));
   const presetSel = document.getElementById('preset-select');
-  if (presetSel) presetSel.value = activeSelectionConfig.id || 'randomized';
+  if (presetSel) {
+    presetSel.value = activeSelectionConfig.expressionProgram
+      ? 'compositional-open-discovery'
+      : (activeSelectionConfig.id || 'randomized');
+  }
   configRevision++;
   syncJsonEditorText();
   refreshSidebarTelemetry(true);
@@ -1995,7 +2086,7 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
         const locTag = w.localScore != null ? ` · loc=${Number(w.localScore).toFixed(2)}` : '';
         nextArchiveCatalog.push({
           group: roundGroup,
-          optionLabel: `W${w.workerId} [Ref=${refVal}${locTag}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
+          optionLabel: `W${w.workerId} g${w.generation ?? 0} [Ref=${refVal}${locTag}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
           title: `Round ${data.roundMeta.round} · Worker ${w.workerId} [${prof}] · Gen ${w.generation}`,
           subtitle: w.nicheLabel || `${prof} · ${w.contextTitle || ''}`,
           record: w,

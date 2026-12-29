@@ -5,11 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { forageWildGenotype } from '../src/data/babylonSeeds.js';
 import {
+  advanceFlowerSubstepped,
   buildPresetSelectionConfig,
+  createGraphOnlyFlower,
   evaluateGenotypeOntogenyGraph,
   evaluateMeshAestheticFitness,
+  extractObservableFieldContext,
   randomizeSelectionConfig,
 } from '../src/flower/aestheticFitness.js';
+import { measureProtoOrganDifferentiation } from '../src/flower/cellDifferentiation.js';
 import {
   BABYLON_AQUEDUCT_PRESETS,
   mutateContextChemistry,
@@ -18,8 +22,17 @@ import {
 } from '../src/flower/contextChemistry.js';
 import { DeterministicRng } from '../src/flower/determinism.js';
 import { Genotype } from '../src/flower/genotype.js';
+import {
+  buildCoEvolvingWorkerPortfolio,
+  extractPhenotypeSignatureVector,
+  summarizeExpressionProgram,
+} from '../src/flower/selectionExpressions.js';
 
 function summarizeCriteriaTree(selectionConfig) {
+  if (selectionConfig?.expressionProgram) {
+    return selectionConfig.expressionProgram.summary
+      || summarizeExpressionProgram(selectionConfig.expressionProgram);
+  }
   const kids = selectionConfig?.criteriaTree?.children || [];
   const active = kids
     .filter((c) => c.enabled !== false && c.role !== 'gate')
@@ -52,6 +65,16 @@ if (!isMainThread) {
   let best = null;
   let earlyRejectedCount = 0;
   const localPool = [];
+  let liveArchiveSignatures = Array.isArray(cfg.initialArchiveSignatures)
+    ? [...cfg.initialArchiveSignatures]
+    : [];
+
+  parentPort.on('message', (msg) => {
+    if (msg?.type === 'sync_signatures' && Array.isArray(msg.signatures)) {
+      liveArchiveSignatures = msg.signatures;
+    }
+  });
+  parentPort.unref();
 
   const registerResult = (genotype, context, origin, gen) => {
     const normCtx = normalizeContext(context);
@@ -64,6 +87,7 @@ if (!isMainThread) {
       maxVertices: cfg.maxVertices,
       physicsStepsPerGrow: cfg.physicsSteps,
       earlyReject: true,
+      archiveSignatures: liveArchiveSignatures,
     });
     if (res.earlyRejected) earlyRejectedCount++;
 
@@ -132,6 +156,8 @@ if (!isMainThread) {
       pollinatorScore: mat.pollinatorScore,
       ontogenyVitalityScore: mat.ontogenyVitalityScore,
       bestSymmetryOrder: mat.bestSymmetryOrder,
+      expressionEvaluation: mat.expressionEvaluation || null,
+      phenotypeSignature: mat.phenotypeSignature || null,
       ontogenyTrace: res.ontogenyTrace,
       diagnostics: diag,
       topology: {
@@ -156,6 +182,9 @@ if (!isMainThread) {
 
     // Strict mature-only eligibility: early-rejected juveniles can NEVER enter localPool or become best
     if (viableMature) {
+      if (Array.isArray(entry.phenotypeSignature) && liveArchiveSignatures.length < 96) {
+        liveArchiveSignatures.push(entry.phenotypeSignature);
+      }
       localPool.push(entry);
       localPool.sort((a, b) => b.localScore - a.localScore);
       if (localPool.length > 8) localPool.length = 8;
@@ -284,8 +313,11 @@ if (!isMainThread) {
       earlyRejectedCount,
       best,
     });
+    // Yield briefly between generations so coordinator archive signature updates arrive
+    await new Promise((r) => setImmediate(r));
   }
 
+  parentPort.removeAllListeners('message');
   parentPort.postMessage({
     type: 'done',
     workerId: cfg.workerId,
@@ -324,6 +356,7 @@ if (!isMainThread) {
   const physicsSteps = Math.max(0, readArg('--physics-steps', 0));
   const mutateChemistry = readArg('--mutate-chemistry', 1) !== 0;
   const randomizeCriteria = readArg('--randomize-criteria', 1) !== 0;
+  const criteriaMode = readStrArg('--criteria-mode', 'compositional');
   const minutesCap = Math.max(0, readArg('--minutes', 0));
   const checkpointEvery = Math.max(1, readArg('--checkpoint-every', 1));
   const seed = readArg('--seed', Date.now() % 10000000);
@@ -433,18 +466,95 @@ if (!isMainThread) {
     }
   }
 
-  for (let i = 0; i < workerSpecs.length; i++) {
-    const wSeed = seed * 131 + (i + 1) * 7919;
-    const wCfg = randomizeCriteria
-      ? randomizeSelectionConfig(baseConfig, wSeed)
-      : JSON.parse(JSON.stringify(baseConfig));
-    wCfg.ontogeny.maxVertices = maxVertices;
-    wCfg.ontogeny.physicsStepsPerGrow = physicsSteps;
-    workerSpecs[i].selectionConfig = wCfg;
+  let initialArchiveSignatures = selectedParents
+    .map((p) => p.phenotypeSignature)
+    .filter((sig) => Array.isArray(sig) && sig.length > 0);
+
+  if (randomizeCriteria && criteriaMode !== 'legacy') {
+    // Build a fast diverse probe specimen panel to screen candidate compositional ASTs
+    // for non-degenerate variance and pairwise Spearman rank disagreement.
+    const probeRng = new DeterministicRng(`probe-panel:${round}:${seed}`);
+    const probeFieldContexts = [];
+    const probeSignatures = [...initialArchiveSignatures];
+    const probeAge = Math.min(190, Math.max(48, Math.round(evalAge * 0.25)));
+    const probeMaxV = Math.min(720, maxVertices);
+    const probeCount = 8;
+
+    for (let p = 0; p < probeCount; p++) {
+      let g;
+      let ctx;
+      if (p < selectedParents.length && p < 3) {
+        g = Genotype.fromHexString(selectedParents[p].genotypeHex);
+        ctx = normalizeContext(selectedParents[p].context || BABYLON_AQUEDUCT_PRESETS[0]);
+      } else {
+        ctx = makeRandomizedSpringContext(probeRng, p);
+        g = forageWildGenotype(probeRng.int(1, 0x7fffffff), ctx);
+      }
+      const flw = createGraphOnlyFlower({ genotype: g, context: ctx, maxVertices: probeMaxV });
+      advanceFlowerSubstepped(flw, probeAge, {
+        terraceLight: 0.9,
+        terraceMoisture: 0.9,
+        maxRewritesPerTick: 3,
+        physicsStepsPerGrow: 0,
+      });
+      if (flw.hypergraph.vertexCount >= 24) {
+        const initKeys = new Set(ctx.molecules.map((m) => m.chemical.getStructuralKey()));
+        const pd = measureProtoOrganDifferentiation(flw, { includeAssignments: true });
+        const fCtx = extractObservableFieldContext(flw, {
+          needsExtrinsic: true,
+          initialContextKeys: initKeys,
+          protoAssignments: pd.assignments || null,
+        });
+        probeFieldContexts.push(fCtx);
+        probeSignatures.push(extractPhenotypeSignatureVector(fCtx));
+      }
+    }
+
+    initialArchiveSignatures = probeSignatures.slice(0, 32);
+    const parentPrograms = selectedParents
+      .map((p) => p.selectionConfig?.expressionProgram)
+      .filter((prog) => prog && Array.isArray(prog.clauses) && prog.clauses.length > 0);
+
+    const programs = buildCoEvolvingWorkerPortfolio({
+      workerCount: workerSpecs.length,
+      seed,
+      parentPrograms,
+      probeFieldContexts,
+      probeSignatures: initialArchiveSignatures,
+      allowExtrinsic: true,
+    });
+
+    for (let i = 0; i < workerSpecs.length; i++) {
+      const prog = programs[i];
+      const wCfg = JSON.parse(JSON.stringify(baseConfig));
+      wCfg.id = 'compositional-open-discovery';
+      wCfg.title = `W${i + 1} ${prog.summary}`;
+      wCfg.description = `Co-evolving compositional field-operator AST (${prog.strategy})`;
+      wCfg.ontogeny.maxVertices = maxVertices;
+      wCfg.ontogeny.physicsStepsPerGrow = physicsSteps;
+      wCfg.ontogeny.earlyReject = {
+        ...wCfg.ontogeny.earlyReject,
+        mode: 'survival-only',
+        minVertices: 28,
+      };
+      wCfg.expressionProgram = prog;
+      workerSpecs[i].selectionConfig = wCfg;
+      workerSpecs[i].role = `${workerSpecs[i].role}:${prog.strategy}`;
+    }
+  } else {
+    for (let i = 0; i < workerSpecs.length; i++) {
+      const wSeed = seed * 131 + (i + 1) * 7919;
+      const wCfg = randomizeCriteria
+        ? randomizeSelectionConfig(baseConfig, wSeed)
+        : JSON.parse(JSON.stringify(baseConfig));
+      wCfg.ontogeny.maxVertices = maxVertices;
+      wCfg.ontogeny.physicsStepsPerGrow = physicsSteps;
+      workerSpecs[i].selectionConfig = wCfg;
+    }
   }
 
   process.stderr.write(
-    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | basePreset=${presetId} | randomCriteriaTree=${randomizeCriteria ? 'all' : 'off'} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} (juv=${juvenileAge}) | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}\n`,
+    `[evolve-round] Round ${round} (${mode}) | workers=${workerSpecs.length} | criteriaMode=${randomizeCriteria ? criteriaMode : 'fixed'} | refPreset=${presetId} | gens=${openEnded ? '∞' : generations} | batch=${batchPerGen} | age=${evalAge} (juv=${juvenileAge}) | maxV=${maxVertices} | chemMut=${mutateChemistry ? 'on' : 'off'}\n`,
   );
   process.stderr.write(
     `[evolve-round] trees: ${workerSpecs.map((s) => `W${s.workerId}=${summarizeCriteriaTree(s.selectionConfig)}`).join(', ')}\n`,
@@ -477,6 +587,7 @@ if (!isMainThread) {
         seed,
         basePreset: presetId,
         referencePreset: presetId,
+        criteriaMode: randomizeCriteria ? criteriaMode : 'fixed',
         randomizeCriteria,
         workers: workerSpecs.length,
         generations: minGen,
@@ -544,11 +655,32 @@ if (!isMainThread) {
   }
 
   const selfPath = fileURLToPath(import.meta.url);
+  const liveWorkers = [];
+  const coordinatorSignatures = [...initialArchiveSignatures];
+
+  function broadcastArchiveSignatures() {
+    for (const s of workerStates.values()) {
+      const sig = s.best?.phenotypeSignature;
+      if (Array.isArray(sig) && !coordinatorSignatures.some((x) => x.every((v, k) => Math.abs(v - sig[k]) < 1e-4))) {
+        coordinatorSignatures.push(sig);
+      }
+    }
+    if (coordinatorSignatures.length > 96) {
+      coordinatorSignatures.splice(0, coordinatorSignatures.length - 96);
+    }
+    for (const w of liveWorkers) {
+      try {
+        w.postMessage({ type: 'sync_signatures', signatures: coordinatorSignatures });
+      } catch {}
+    }
+  }
+
   const promises = workerSpecs.map((spec) => new Promise((resolve, reject) => {
     const w = new Worker(selfPath, {
       workerData: {
         ...spec,
         referenceConfig: baseConfig,
+        initialArchiveSignatures,
         round,
         seed,
         generations,
@@ -562,6 +694,7 @@ if (!isMainThread) {
         deadlineMs,
       },
     });
+    liveWorkers.push(w);
     w.on('message', (msg) => {
       if (msg.type === 'progress') {
         workerStates.set(msg.workerId, {
@@ -571,6 +704,7 @@ if (!isMainThread) {
           earlyRejectedCount: msg.earlyRejectedCount,
           best: msg.best,
         });
+        broadcastArchiveSignatures();
         maybeCheckpoint(false);
       } else if (msg.type === 'done') {
         workerStates.set(msg.workerId, {
@@ -580,6 +714,7 @@ if (!isMainThread) {
           earlyRejectedCount: msg.earlyRejectedCount,
           best: msg.best,
         });
+        w.unref();
         resolve();
       }
     });

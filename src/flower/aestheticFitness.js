@@ -9,6 +9,11 @@ import {
 import { clamp, clamp01, DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
+import {
+  buildSettledExtrinsicPhysics,
+  extractObservableFieldContext,
+  snapshotCheckpointFields,
+} from './observableFields.js';
 import { createGraphOnlyFlower, GraphTopologyPoseProxy } from './observables.js';
 import {
   buildPresetSelectionConfig,
@@ -23,14 +28,18 @@ import {
   registerSelectionCriterion,
   SELECTION_PRESET_IDS,
 } from './selectionCriteriaConfig.js';
+import { evaluateExpressionProgram } from './selectionExpressions.js';
 
 export {
   buildPresetSelectionConfig,
+  buildSettledExtrinsicPhysics,
   cloneSelectionConfig,
   createGraphOnlyFlower,
   CRITERION_REGISTRY,
   DEFAULT_SELECTION_CONFIG,
   evaluateCriteriaTree,
+  evaluateExpressionProgram,
+  extractObservableFieldContext,
   GraphTopologyPoseProxy,
   indexEvaluatedTreeById,
   listRegisteredCriteria,
@@ -574,6 +583,9 @@ export function evaluateMeshAestheticFitness(flower, {
   initialContextKeys = null,
   selectionConfig = null,
   ontogenyTrace = null,
+  prevFieldSnapshot = null,
+  archiveSignatures = [],
+  skipExpressionEval = false,
 } = {}) {
   const selCfg = normalizeSelectionConfig(selectionConfig);
   const hg = flower.hypergraph;
@@ -1356,7 +1368,10 @@ export function evaluateMeshAestheticFitness(flower, {
   const deg8PlusRatio = deg8PlusCount / nonRoot;
   const steepValenceEdgeRatio = steepValenceEdges / Math.max(1, edgeCount);
   const adjacentOutlierEdgeRatio = adjacentOutlierEdges / Math.max(1, edgeCount);
-  const protoDiff = measureProtoOrganDifferentiation(flower);
+  const useExpressionProgram = Boolean(selCfg.expressionProgram && !skipExpressionEval);
+  const protoDiff = measureProtoOrganDifferentiation(flower, {
+    includeAssignments: useExpressionProgram,
+  });
 
   // Assemble complete coordinate-free feature bag for the declarative Nested Criteria Tree!
   const featureBag = {
@@ -1461,7 +1476,25 @@ export function evaluateMeshAestheticFitness(flower, {
   const chromaticScore = scoreOf('patterning.multi_zone_chromatics', multiZoneContrast);
   const pollinatorScore = scoreOf('patterning.pollinator_salience', pollinatorScoreRaw);
   const ontogenyVitalityScore = scoreOf('ontogeny.vitality_and_metabolism', ontogenyVitalityRaw);
-  const aestheticScore = evaluatedTree.score;
+  let aestheticScore = evaluatedTree.score;
+  let expressionEvaluation = null;
+  let phenotypeSignature = null;
+
+  if (useExpressionProgram) {
+    const fieldCtx = extractObservableFieldContext(flower, {
+      needsExtrinsic: Boolean(selCfg.expressionProgram.needsExtrinsic),
+      initialContextKeys: contextSpecies,
+      prevSnapshot: prevFieldSnapshot,
+      contourTree: tree,
+      organDecomp: decomp,
+      protoAssignments: protoDiff.assignments || null,
+    });
+    expressionEvaluation = evaluateExpressionProgram(selCfg.expressionProgram, fieldCtx, {
+      archiveSignatures,
+    });
+    aestheticScore = expressionEvaluation.score;
+    phenotypeSignature = expressionEvaluation.signatureVector;
+  }
 
   // Configurable MAP-Elites Behavioral Descriptor
   const ht = selCfg.mapElites?.habitThresholds || {};
@@ -1516,6 +1549,8 @@ export function evaluateMeshAestheticFitness(flower, {
     pollinatorScore: Number(pollinatorScore.toFixed(4)),
     bestSymmetryOrder,
     criteriaTree: evaluatedTree,
+    expressionEvaluation,
+    phenotypeSignature,
     niche: {
       habitBin,
       symmetryBin,
@@ -1657,6 +1692,7 @@ export function evaluateGenotypeOntogenyGraph({
   maxRewritesPerTick = null,
   physicsStepsPerGrow = null,
   earlyReject = false,
+  archiveSignatures = [],
 } = {}) {
   const selCfg = normalizeSelectionConfig(selectionConfig);
   const ont = selCfg.ontogeny;
@@ -1710,19 +1746,23 @@ export function evaluateGenotypeOntogenyGraph({
     maxCleanVertices: Math.max(12000, effMaxVertices),
     initialContextKeys: initialKeys,
     selectionConfig: selCfg,
+    skipExpressionEval: true,
   });
 
   const er = ont.earlyReject || {};
-  if (
-    earlyReject
-    && (
-      juvVertices < (er.minVertices ?? Math.max(60, Math.round(firstAge * 0.72)))
-      || juvEval.diagnostics.ballPackingDensity > (er.maxPacking ?? 2.25)
-      || juvEval.diagnostics.meanSqCurvDefect > (er.maxCurvDefect ?? 1.88)
-      || juvEval.diagnostics.regularRatio < (er.minRegularRatio ?? 0.71)
-      || juvEval.euclideanGate < (er.minEuclideanGate ?? 0.12)
-    )
-  ) {
+  const rejectMode = er.mode || (selCfg.expressionProgram ? 'survival-only' : 'legacy-aesthetic');
+  const rejectedJuvenile = earlyReject && (
+    rejectMode === 'survival-only'
+      ? (!juvEval.validManifold || juvVertices < (er.minVertices ?? 28))
+      : (
+        juvVertices < (er.minVertices ?? Math.max(60, Math.round(firstAge * 0.72)))
+        || juvEval.diagnostics.ballPackingDensity > (er.maxPacking ?? 2.25)
+        || juvEval.diagnostics.meanSqCurvDefect > (er.maxCurvDefect ?? 1.88)
+        || juvEval.diagnostics.regularRatio < (er.minRegularRatio ?? 0.71)
+        || juvEval.euclideanGate < (er.minEuclideanGate ?? 0.12)
+      )
+  );
+  if (rejectedJuvenile) {
     return {
       earlyRejected: true,
       flower,
@@ -1733,6 +1773,10 @@ export function evaluateGenotypeOntogenyGraph({
       ontogenyTrace: null,
     };
   }
+
+  const earlyFieldSnapshot = selCfg.expressionProgram
+    ? snapshotCheckpointFields(flower, initialKeys)
+    : null;
 
   const stageSnapshots = [{
     age: flower.age,
@@ -1799,6 +1843,7 @@ export function evaluateGenotypeOntogenyGraph({
     maxCleanVertices: Math.max(12000, effMaxVertices),
     initialContextKeys: initialKeys,
     selectionConfig: selCfg,
+    skipExpressionEval: true,
   });
 
   const ontogenyTrace = {
@@ -1822,6 +1867,8 @@ export function evaluateGenotypeOntogenyGraph({
     initialContextKeys: initialKeys,
     selectionConfig: selCfg,
     ontogenyTrace,
+    prevFieldSnapshot: earlyFieldSnapshot,
+    archiveSignatures,
   });
 
   return {

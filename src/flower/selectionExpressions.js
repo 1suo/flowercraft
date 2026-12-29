@@ -1,0 +1,1001 @@
+import { clamp, clamp01, DeterministicRng } from './determinism.js';
+
+function createRng(seed) {
+  const drng = new DeterministicRng(`comp-expr:${seed >>> 0}`);
+  return () => drng.next();
+}
+import { OBSERVABLE_FIELD_SPECS, OBSERVABLE_FIELD_NAMES } from './observableFields.js';
+import {
+  evalScalarOperator,
+  formatScalarOperator,
+  astNeedsExtrinsicGeometry,
+  collectReferencedFields,
+} from './fieldOperators.js';
+
+const FIELD_FAMILIES = Object.freeze(
+  Array.from(new Set(Object.values(OBSERVABLE_FIELD_SPECS).map((s) => s.family))),
+);
+
+const FIELDS_BY_FAMILY = Object.freeze(
+  FIELD_FAMILIES.reduce((acc, fam) => {
+    acc[fam] = OBSERVABLE_FIELD_NAMES.filter((n) => OBSERVABLE_FIELD_SPECS[n].family === fam);
+    return acc;
+  }, {}),
+);
+
+const DYNAMIC_TEMPORAL_FIELDS = Object.freeze([
+  'structuralMass',
+  'lignification',
+  'turgor',
+  'oklabL',
+  'oklabChroma',
+  'luminescence',
+  'epigenetic0',
+  'epigenetic1',
+  'polarPump',
+  'energy',
+  'novelChemLoad',
+  'valenceDefect',
+]);
+
+const CONDITION_FIELDS = Object.freeze([
+  'geodesicHeight',
+  'distToTip',
+  'branchOrder',
+  'cellAgeNorm',
+  'structuralMass',
+  'turgor',
+  'oklabChroma',
+  'epigenetic0',
+  'valenceDefect',
+  'meanCurvature',
+]);
+
+function fieldStats(arr) {
+  const n = arr?.length || 0;
+  if (n === 0) return { mean: 0, std: 0, max: 0 };
+  let sum = 0;
+  let max = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const v = arr[i];
+    sum += v;
+    if (v > max) max = v;
+  }
+  const mean = sum / n;
+  let sq = 0;
+  for (let i = 0; i < n; i++) {
+    const d = arr[i] - mean;
+    sq += d * d;
+  }
+  return { mean, std: Math.sqrt(sq / n), max: Number.isFinite(max) ? max : 0 };
+}
+
+function countDistinctNonZeroGroups(groupArr, minSize = 4) {
+  const counts = new Map();
+  for (let i = 0; i < groupArr.length; i++) {
+    const g = groupArr[i];
+    if (g < 0) continue;
+    counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  let valid = 0;
+  for (const c of counts.values()) {
+    if (c >= minSize) valid++;
+  }
+  return valid;
+}
+
+/**
+ * Extracts a 16-dimensional normalized phenotypic signature vector in [0, 1]^16
+ * spanning intrinsic/extrinsic geometry, topology, tissue differentiation,
+ * material biomechanics, OKLab optics, luminescence, regulation, and metabolism.
+ */
+export function extractPhenotypeSignatureVector(ctx) {
+  const f = ctx.fields;
+  const V = Math.max(1, ctx.V);
+  const absDef = fieldStats(f.absValenceDefect);
+  const signedDef = fieldStats(f.valenceDefect);
+  const fold = fieldStats(f.absDihedralFold);
+  const brOrd = fieldStats(f.branchOrder);
+  const neck = fieldStats(f.neckPinch);
+  const mass = fieldStats(f.structuralMass);
+  const chroma = fieldStats(f.oklabChroma);
+  const light = fieldStats(f.oklabL);
+  const lum = fieldStats(f.luminescence);
+  const epi0 = fieldStats(f.epigenetic0);
+  const chem = fieldStats(f.novelChemLoad);
+
+  const branchGroups = countDistinctNonZeroGroups(ctx.partitions.branch, Math.max(4, Math.floor(V * 0.015)));
+  const tissueGroups = countDistinctNonZeroGroups(ctx.partitions.tissue, Math.max(4, Math.floor(V * 0.02)));
+  const foldProxy = fold.mean > 1e-5 ? fold.mean * 1.4 : absDef.mean * 0.55;
+
+  return [
+    Number(clamp01(Math.log2(Math.max(4, V)) / 12).toFixed(4)),
+    Number(clamp01(ctx.maxHop / Math.max(8, 2.4 * Math.sqrt(V))).toFixed(4)),
+    Number(clamp01(absDef.mean / 1.1).toFixed(4)),
+    Number(clamp01(signedDef.std / 1.25).toFixed(4)),
+    Number(clamp01(foldProxy).toFixed(4)),
+    Number(clamp01(brOrd.max / 5).toFixed(4)),
+    Number(clamp01(neck.mean / 1.6).toFixed(4)),
+    Number(clamp01((branchGroups - 1) / 7).toFixed(4)),
+    Number(clamp01((tissueGroups - 1) / 5).toFixed(4)),
+    Number(clamp01(mass.mean * 1.25).toFixed(4)),
+    Number(clamp01(mass.std * 3.2).toFixed(4)),
+    Number(clamp01(chroma.mean * 2.8).toFixed(4)),
+    Number(clamp01(light.std * 3.6).toFixed(4)),
+    Number(clamp01(lum.mean * 2.2).toFixed(4)),
+    Number(clamp01(epi0.std * 2.2).toFixed(4)),
+    Number(clamp01(chem.mean * 1.35).toFixed(4)),
+  ];
+}
+
+export function signatureDistance(vecA, vecB) {
+  if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0) return 0;
+  const len = Math.min(vecA.length, vecB.length);
+  let sq = 0;
+  for (let i = 0; i < len; i++) {
+    const d = (Number(vecA[i]) || 0) - (Number(vecB[i]) || 0);
+    sq += d * d;
+  }
+  return Math.sqrt(sq / len);
+}
+
+/**
+ * Layer D k-NN Novelty score in [0, 1] relative to an archive of 16D phenotype signatures.
+ */
+export function computeArchiveNovelty(sigVec, archiveSignatures = [], k = 5) {
+  if (!Array.isArray(archiveSignatures) || archiveSignatures.length === 0) return 0.5;
+  const dists = [];
+  let skippedExactSelf = false;
+  for (let i = 0; i < archiveSignatures.length; i++) {
+    const other = archiveSignatures[i];
+    if (!Array.isArray(other)) continue;
+    const d = signatureDistance(sigVec, other);
+    if (!skippedExactSelf && d < 1e-5 && archiveSignatures.length > 1) {
+      skippedExactSelf = true;
+      continue;
+    }
+    dists.push(d);
+  }
+  if (dists.length === 0) return 0.5;
+  dists.sort((a, b) => a - b);
+  const count = Math.min(k, dists.length);
+  let sum = 0;
+  for (let i = 0; i < count; i++) sum += dists[i];
+  const meanDist = sum / count;
+  return clamp01(1 - Math.exp(-meanDist / 0.13));
+}
+
+/**
+ * Layer D Kernel-Density Underrepresented-Region bonus in [0, 1].
+ * Rewards phenotypes in sparse regions of the archive morphospace.
+ */
+export function computeUnderrepresentedBonus(sigVec, archiveSignatures = [], bandwidth = 0.11) {
+  if (!Array.isArray(archiveSignatures) || archiveSignatures.length === 0) return 0.5;
+  const denom = 2 * bandwidth * bandwidth;
+  let kSum = 0;
+  let count = 0;
+  let skippedExactSelf = false;
+  for (let i = 0; i < archiveSignatures.length; i++) {
+    const other = archiveSignatures[i];
+    if (!Array.isArray(other)) continue;
+    const d = signatureDistance(sigVec, other);
+    if (!skippedExactSelf && d < 1e-5 && archiveSignatures.length > 1) {
+      skippedExactSelf = true;
+      continue;
+    }
+    kSum += Math.exp(-(d * d) / denom);
+    count++;
+  }
+  if (count === 0) return 0.5;
+  const density = kSum / count;
+  return clamp01(1 - density);
+}
+
+function evalIntervalScore(val, low, high, margin = 0.12) {
+  const lo = Math.min(low, high);
+  const hi = Math.max(low, high);
+  if (val >= lo && val <= hi) return 1;
+  const dist = val < lo ? lo - val : val - hi;
+  const w = Math.max(0.04, margin);
+  return Math.exp(-(dist * dist) / (w * w));
+}
+
+/**
+ * Layer D — Maps a scalar measurement onto [0, 1] via a configurable preference function.
+ */
+export function applyPreferenceResponse(rawVal, pref = { mode: 'maximize' }) {
+  if (!Number.isFinite(rawVal)) return 0;
+  const mode = pref?.mode || 'maximize';
+  switch (mode) {
+    case 'maximize': {
+      const floor = pref.floor ?? 0.0;
+      const ceiling = pref.ceiling ?? 0.72;
+      return clamp01((rawVal - floor) / Math.max(0.06, ceiling - floor));
+    }
+    case 'minimize': {
+      const floor = pref.floor ?? 0.04;
+      const ceiling = pref.ceiling ?? 0.75;
+      return clamp01(1 - (rawVal - floor) / Math.max(0.06, ceiling - floor));
+    }
+    case 'target': {
+      const target = pref.target ?? 0.35;
+      const sigma = Math.max(0.04, pref.sigma ?? 0.16);
+      return clamp01(Math.exp(-Math.pow((rawVal - target) / sigma, 2)));
+    }
+    case 'interval':
+      return clamp01(evalIntervalScore(rawVal, pref.low ?? 0.2, pref.high ?? 0.65, pref.margin ?? 0.12));
+    case 'avoid':
+      return clamp01(1 - evalIntervalScore(rawVal, pref.low ?? -0.1, pref.high ?? 0.1, pref.margin ?? 0.10));
+    case 'identity01':
+    default:
+      return clamp01(rawVal);
+  }
+}
+
+export function formatPreferenceSpec(pref) {
+  if (!pref) return 'max';
+  const fmt = (n) => Number(n ?? 0).toFixed(2);
+  switch (pref.mode) {
+    case 'maximize':
+      return `max[${fmt(pref.floor ?? 0)}..${fmt(pref.ceiling ?? 0.72)}]`;
+    case 'minimize':
+      return `min[${fmt(pref.floor ?? 0.04)}..${fmt(pref.ceiling ?? 0.75)}]`;
+    case 'target':
+      return `target(${fmt(pref.target)}±${fmt(pref.sigma ?? 0.16)})`;
+    case 'interval':
+      return `in[${fmt(pref.low)}..${fmt(pref.high)}]`;
+    case 'avoid':
+      return `avoid[${fmt(pref.low)}..${fmt(pref.high)}]`;
+    default:
+      return pref.mode || 'id';
+  }
+}
+
+export function formatExpressionClause(clause) {
+  if (!clause) return '?';
+  return `${formatPreferenceSpec(clause.preference)}: ${formatScalarOperator(clause.operator)}`;
+}
+
+export function summarizeExpressionProgram(program) {
+  if (!program || !Array.isArray(program.clauses)) return 'ast(empty)';
+  const tag = program.strategy || 'ast';
+  const shortClauses = program.clauses.slice(0, 2).map((c) => {
+    const op = c.operator || {};
+    if (op.kind === 'correlation') {
+      const fA = [...collectReferencedFields(op.exprA)][0] || 'A';
+      const fB = [...collectReferencedFields(op.exprB)][0] || 'B';
+      return `${fA}×${fB}`;
+    }
+    const f = [...collectReferencedFields(op)][0] || op.kind;
+    if (op.kind === 'reduce' && op.per && op.per !== 'global') return `${op.per}(${f})`;
+    return `${op.kind}(${f})`;
+  });
+  return `${tag}[${shortClauses.join(' + ')}${program.clauses.length > 2 ? ` +${program.clauses.length - 2}` : ''}]`;
+}
+
+/**
+ * Evaluates a Compositional Selection Expression Program on an extracted field context.
+ */
+export function evaluateExpressionProgram(program, fieldCtx, {
+  archiveSignatures = [],
+} = {}) {
+  const signatureVector = extractPhenotypeSignatureVector(fieldCtx);
+  const minV = program?.minSurvivalVertices ?? 28;
+  const survivalFactor = fieldCtx.V >= minV ? 1 : clamp01(fieldCtx.V / Math.max(1, minV));
+
+  const clauses = Array.isArray(program?.clauses) ? program.clauses : [];
+  const memo = new Map();
+  const clauseResults = [];
+  let weightSum = 0;
+  let arithSum = 0;
+  let logSum = 0;
+
+  for (let i = 0; i < clauses.length; i++) {
+    const clause = clauses[i];
+    const weight = Math.max(0.05, Number(clause.weight) || 1);
+    const rawRes = evalScalarOperator(clause.operator, fieldCtx, memo);
+    const clauseScore = rawRes.valid ? applyPreferenceResponse(rawRes.value, clause.preference) : 0;
+
+    weightSum += weight;
+    arithSum += weight * clauseScore;
+    logSum += weight * Math.log(Math.max(0.035, clauseScore));
+
+    clauseResults.push({
+      id: clause.id || `c${i + 1}`,
+      weight: Number(weight.toFixed(3)),
+      valid: rawRes.valid,
+      rawValue: Number((rawRes.value || 0).toFixed(4)),
+      score: Number(clauseScore.toFixed(4)),
+      formula: clause.formula || formatExpressionClause(clause),
+    });
+  }
+
+  let objectiveScore = 0;
+  if (weightSum > 0) {
+    const arith = arithSum / weightSum;
+    const geom = Math.exp(logSum / weightSum);
+    objectiveScore = clamp01(0.76 * arith + 0.24 * geom);
+  }
+
+  const noveltyWeight = clamp(Number(program?.noveltyWeight) || 0, 0, 0.85);
+  const diversityWeight = clamp(Number(program?.diversityWeight) || 0, 0, 0.85);
+  const noveltyScore = noveltyWeight > 0 || archiveSignatures.length > 0
+    ? computeArchiveNovelty(signatureVector, archiveSignatures)
+    : 0;
+  const diversityScore = diversityWeight > 0 || archiveSignatures.length > 0
+    ? computeUnderrepresentedBonus(signatureVector, archiveSignatures)
+    : 0;
+
+  const objWeight = Math.max(0.12, 1 - noveltyWeight - diversityWeight);
+  const totalWeight = objWeight + noveltyWeight + diversityWeight;
+  const blended = (
+    objWeight * objectiveScore
+    + noveltyWeight * noveltyScore
+    + diversityWeight * diversityScore
+  ) / totalWeight;
+
+  const score = Number((clamp01(blended) * survivalFactor).toFixed(4));
+
+  return {
+    score,
+    objectiveScore: Number(objectiveScore.toFixed(4)),
+    noveltyScore: Number(noveltyScore.toFixed(4)),
+    diversityScore: Number(diversityScore.toFixed(4)),
+    survivalFactor: Number(survivalFactor.toFixed(4)),
+    clauseResults,
+    signatureVector,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Typed Non-Degenerate Compositional AST Generator, Mutator & Recombinator
+// ---------------------------------------------------------------------------
+
+function pick(rng, list) {
+  return list[Math.floor(rng() * list.length)];
+}
+
+function randRange(rng, lo, hi, decimals = 2) {
+  return Number((lo + rng() * (hi - lo)).toFixed(decimals));
+}
+
+function randomScaleSpec(rng, { minHops = 1, maxHops = 7, minDiam = 0.05, maxDiam = 0.32 } = {}) {
+  if (rng() < 0.52) {
+    return {
+      unit: 'diameter',
+      value: randRange(rng, minDiam, maxDiam, 2),
+    };
+  }
+  return {
+    unit: 'hops',
+    value: Math.round(minHops + rng() * (maxHops - minHops)),
+  };
+}
+
+function pickFieldFromFamily(rng, family, allowExtrinsic = true) {
+  const fam = (!allowExtrinsic && family === 'extrinsic') ? 'intrinsic' : family;
+  const pool = FIELDS_BY_FAMILY[fam] || OBSERVABLE_FIELD_NAMES;
+  return pick(rng, pool);
+}
+
+function generateRandomFieldExpr(rng, {
+  depth = 0,
+  maxDepth = 2,
+  family = null,
+  allowExtrinsic = true,
+  allowTemporal = true,
+} = {}) {
+  const chosenFamily = family || pick(
+    rng,
+    allowExtrinsic ? FIELD_FAMILIES : FIELD_FAMILIES.filter((f) => f !== 'extrinsic'),
+  );
+  const fieldName = pickFieldFromFamily(rng, chosenFamily, allowExtrinsic);
+
+  let baseNode;
+  if (allowTemporal && depth === 0 && DYNAMIC_TEMPORAL_FIELDS.includes(fieldName) && rng() < 0.14) {
+    baseNode = { op: 'temporal_delta', name: fieldName };
+  } else {
+    baseNode = { op: 'field', name: fieldName };
+  }
+
+  if (depth >= maxDepth || rng() < 0.36) {
+    return baseNode;
+  }
+
+  const roll = rng();
+  if (roll < 0.22) {
+    return { op: 'diffuse', expr: baseNode, scale: randomScaleSpec(rng, { minHops: 1, maxHops: 6 }) };
+  }
+  if (roll < 0.44) {
+    return { op: 'highpass', expr: baseNode, scale: randomScaleSpec(rng, { minHops: 1, maxHops: 5, minDiam: 0.04, maxDiam: 0.22 }) };
+  }
+  if (roll < 0.58) {
+    const small = rng() < 0.5 ? { unit: 'hops', value: 1 + Math.floor(rng() * 2) } : { unit: 'diameter', value: randRange(rng, 0.04, 0.10) };
+    const large = small.unit === 'hops'
+      ? { unit: 'hops', value: small.value + 2 + Math.floor(rng() * 5) }
+      : { unit: 'diameter', value: randRange(rng, 0.18, 0.38) };
+    return { op: 'bandpass', expr: baseNode, smallScale: small, largeScale: large };
+  }
+  if (roll < 0.73) {
+    return { op: 'gradient', expr: baseNode };
+  }
+  if (roll < 0.85) {
+    return { op: 'anisotropy', expr: baseNode };
+  }
+  if (
+    ['valenceDefect', 'meanCurvature', 'shellExpansion', 'oklabA', 'oklabB', 'epigenetic0', 'epigenetic1', 'epigenetic2', 'polarPump', 'anisotropy'].includes(fieldName)
+    || baseNode.op === 'temporal_delta'
+  ) {
+    return { op: pick(rng, ['positive', 'negative', 'abs']), expr: baseNode };
+  }
+  return { op: 'gradient', expr: baseNode };
+}
+
+function generateRandomWhereSpec(rng, allowExtrinsic = true) {
+  const pool = allowExtrinsic
+    ? CONDITION_FIELDS
+    : CONDITION_FIELDS.filter((f) => !OBSERVABLE_FIELD_SPECS[f]?.extrinsic);
+  const fieldName = pick(rng, pool);
+  const cmpRoll = rng();
+  if (cmpRoll < 0.44) {
+    return {
+      expr: { op: 'field', name: fieldName },
+      cmp: 'gt_q',
+      q: randRange(rng, 0.55, 0.80),
+    };
+  }
+  if (cmpRoll < 0.84) {
+    return {
+      expr: { op: 'field', name: fieldName },
+      cmp: 'lt_q',
+      q: randRange(rng, 0.20, 0.45),
+    };
+  }
+  return {
+    expr: { op: 'field', name: fieldName },
+    cmp: 'between_q',
+    qLow: 0.25,
+    qHigh: 0.75,
+  };
+}
+
+function generatePreferenceForOperator(rng, operator) {
+  const kind = operator.kind;
+  if (kind === 'correlation') {
+    const roll = rng();
+    if (roll < 0.52) {
+      return { mode: 'maximize', floor: randRange(rng, -0.05, 0.10), ceiling: randRange(rng, 0.45, 0.78) };
+    }
+    if (roll < 0.78) {
+      return { mode: 'minimize', floor: randRange(rng, -0.72, -0.40), ceiling: randRange(rng, -0.05, 0.12) };
+    }
+    if (roll < 0.90) {
+      return { mode: 'avoid', low: -0.15, high: 0.15, margin: 0.12 };
+    }
+    return { mode: 'target', target: randRange(rng, 0.30, 0.65), sigma: randRange(rng, 0.14, 0.24) };
+  }
+
+  if (kind === 'spectral' || kind === 'domains' || kind === 'persistence' || kind === 'distribution_match') {
+    const roll = rng();
+    if (roll < 0.46) {
+      return { mode: 'maximize', floor: randRange(rng, 0.04, 0.16), ceiling: randRange(rng, 0.48, 0.82) };
+    }
+    if (roll < 0.78) {
+      return { mode: 'target', target: randRange(rng, 0.24, 0.68), sigma: randRange(rng, 0.12, 0.22) };
+    }
+    return {
+      mode: 'interval',
+      low: randRange(rng, 0.18, 0.36),
+      high: randRange(rng, 0.52, 0.80),
+      margin: 0.12,
+    };
+  }
+
+  // `reduce` operator: inspect stat and inner expression to pick well-scaled range
+  const stat = operator.stat || 'mean';
+  if (operator.per && operator.per !== 'global') {
+    return rng() < 0.62
+      ? { mode: 'maximize', floor: 0.02, ceiling: randRange(rng, 0.22, 0.52) }
+      : { mode: 'target', target: randRange(rng, 0.14, 0.38), sigma: 0.12 };
+  }
+  if (stat === 'skew') {
+    return rng() < 0.5
+      ? { mode: 'maximize', floor: 0.0, ceiling: randRange(rng, 0.8, 1.8) }
+      : { mode: 'target', target: randRange(rng, -0.6, 0.9), sigma: 0.45 };
+  }
+  if (stat === 'std' || stat === 'iqr') {
+    const roll = rng();
+    if (roll < 0.45) return { mode: 'maximize', floor: 0.02, ceiling: randRange(rng, 0.24, 0.58) };
+    if (roll < 0.75) return { mode: 'target', target: randRange(rng, 0.12, 0.42), sigma: 0.13 };
+    return { mode: 'minimize', floor: 0.03, ceiling: randRange(rng, 0.35, 0.68) };
+  }
+
+  // `mean` / `top_decile`
+  const roll = rng();
+  if (roll < 0.44) return { mode: 'maximize', floor: 0.03, ceiling: randRange(rng, 0.35, 0.78) };
+  if (roll < 0.76) return { mode: 'target', target: randRange(rng, 0.18, 0.65), sigma: randRange(rng, 0.12, 0.22) };
+  return { mode: 'interval', low: randRange(rng, 0.15, 0.32), high: randRange(rng, 0.48, 0.78), margin: 0.12 };
+}
+
+export function generateRandomClause(rng, {
+  index = 0,
+  allowExtrinsic = true,
+  forcedKind = null,
+} = {}) {
+  const kinds = ['correlation', 'correlation', 'reduce', 'reduce', 'spectral', 'domains', 'persistence', 'distribution_match'];
+  const kind = forcedKind || pick(rng, kinds);
+  let operator;
+
+  if (kind === 'correlation') {
+    const availFams = allowExtrinsic ? FIELD_FAMILIES : FIELD_FAMILIES.filter((f) => f !== 'extrinsic');
+    const famA = pick(rng, availFams);
+    const otherFams = availFams.filter((f) => f !== famA);
+    const famB = pick(rng, otherFams);
+    const alignGradients = rng() < 0.24;
+    let exprA = generateRandomFieldExpr(rng, { maxDepth: 1, family: famA, allowExtrinsic });
+    let exprB = generateRandomFieldExpr(rng, { maxDepth: 1, family: famB, allowExtrinsic });
+    if (alignGradients) {
+      exprA = { op: 'gradient', expr: { op: 'field', name: pickFieldFromFamily(rng, famA, allowExtrinsic) } };
+      exprB = { op: 'gradient', expr: { op: 'field', name: pickFieldFromFamily(rng, famB, allowExtrinsic) } };
+    }
+    operator = {
+      kind: 'correlation',
+      exprA,
+      exprB,
+      ...(rng() < 0.28 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
+    };
+  } else if (kind === 'reduce') {
+    const useRegional = rng() < 0.46;
+    const expr = generateRandomFieldExpr(rng, { maxDepth: 2, allowExtrinsic });
+    if (useRegional) {
+      operator = {
+        kind: 'reduce',
+        stat: pick(rng, ['mean', 'std', 'top_decile']),
+        per: pick(rng, ['branch', 'band', 'tissue']),
+        groupAgg: pick(rng, ['std', 'range']),
+        expr,
+      };
+    } else {
+      operator = {
+        kind: 'reduce',
+        stat: pick(rng, ['mean', 'std', 'iqr', 'skew', 'top_decile']),
+        per: 'global',
+        expr,
+        ...(rng() < 0.55 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
+      };
+    }
+  } else if (kind === 'spectral') {
+    const mode = pick(rng, ['band_concentration', 'mid_band_energy', 'high_freq_ratio', 'spectral_entropy']);
+    operator = {
+      kind: 'spectral',
+      mode,
+      ...(mode === 'band_concentration' ? { targetBand: 2 + Math.floor(rng() * 6) } : {}),
+      expr: generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic }),
+    };
+  } else if (kind === 'domains') {
+    const domFam = pick(rng, ['optical', 'regulatory', 'material', 'metabolic', allowExtrinsic ? 'extrinsic' : 'intrinsic']);
+    operator = {
+      kind: 'domains',
+      metric: pick(rng, ['area_balance', 'compactness', 'count_norm']),
+      q: randRange(rng, 0.20, 0.42),
+      expr: generateRandomFieldExpr(rng, { maxDepth: 1, family: domFam, allowExtrinsic }),
+    };
+  } else if (kind === 'persistence') {
+    operator = {
+      kind: 'persistence',
+      metric: pick(rng, ['prominent_peaks', 'persistence_entropy']),
+      expr: generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic }),
+    };
+  } else {
+    operator = {
+      kind: 'distribution_match',
+      shape: pick(rng, ['bimodal', 'heavy_tail', 'uniform']),
+      expr: generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic }),
+    };
+  }
+
+  const preference = generatePreferenceForOperator(rng, operator);
+  const clause = {
+    id: `c${index + 1}`,
+    weight: randRange(rng, 0.65, 1.45),
+    operator,
+    preference,
+  };
+  clause.formula = formatExpressionClause(clause);
+  return clause;
+}
+
+export function finalizeExpressionProgram(program) {
+  const clauses = (program.clauses || []).map((c, idx) => {
+    const next = {
+      ...c,
+      id: c.id || `c${idx + 1}`,
+      weight: Number(clamp(Number(c.weight) || 1, 0.1, 3.0).toFixed(2)),
+    };
+    next.formula = formatExpressionClause(next);
+    return next;
+  });
+  const needsExtrinsic = astNeedsExtrinsicGeometry(clauses);
+  const out = {
+    version: 1,
+    id: program.id || `ast_${Date.now().toString(36)}`,
+    strategy: program.strategy || 'random-ast',
+    lineageDepth: program.lineageDepth || 0,
+    parentProgramIds: program.parentProgramIds || [],
+    noveltyWeight: Number(clamp(Number(program.noveltyWeight) || 0, 0, 0.85).toFixed(2)),
+    diversityWeight: Number(clamp(Number(program.diversityWeight) || 0, 0, 0.85).toFixed(2)),
+    minSurvivalVertices: program.minSurvivalVertices ?? 28,
+    needsExtrinsic,
+    clauses,
+  };
+  out.summary = summarizeExpressionProgram(out);
+  return out;
+}
+
+export function generateRandomExpressionProgram(seed = 1, {
+  strategy = 'random-ast',
+  clauseCount = null,
+  allowExtrinsic = true,
+  noveltyWeight = 0.06,
+  diversityWeight = 0.0,
+} = {}) {
+  const rng = createRng(seed >>> 0);
+  const count = clauseCount || (3 + Math.floor(rng() * 3)); // 3..5 clauses
+  const forcedSequence = ['correlation', 'reduce', null, null, null];
+  const clauses = [];
+  for (let i = 0; i < count; i++) {
+    clauses.push(generateRandomClause(rng, {
+      index: i,
+      allowExtrinsic,
+      forcedKind: forcedSequence[i] || null,
+    }));
+  }
+  return finalizeExpressionProgram({
+    id: `ast_s${seed >>> 0}`,
+    strategy,
+    lineageDepth: 0,
+    noveltyWeight,
+    diversityWeight,
+    clauses,
+  });
+}
+
+export function cloneExpressionProgram(program) {
+  if (!program) return null;
+  return JSON.parse(JSON.stringify(program));
+}
+
+function mutateFieldNamesInPlace(node, rng, allowExtrinsic = true) {
+  if (!node || typeof node !== 'object') return;
+  if ((node.op === 'field' || node.op === 'temporal_delta') && OBSERVABLE_FIELD_SPECS[node.name]) {
+    if (rng() < 0.45) {
+      const curFam = OBSERVABLE_FIELD_SPECS[node.name].family;
+      const keepFam = rng() < 0.55;
+      const fam = keepFam
+        ? curFam
+        : pick(rng, allowExtrinsic ? FIELD_FAMILIES : FIELD_FAMILIES.filter((f) => f !== 'extrinsic'));
+      node.name = pickFieldFromFamily(rng, fam, allowExtrinsic);
+    }
+  }
+  if (node.scale && typeof node.scale === 'object' && rng() < 0.45) {
+    node.scale = randomScaleSpec(rng);
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') mutateFieldNamesInPlace(val, rng, allowExtrinsic);
+  }
+}
+
+/**
+ * Mutates an existing Compositional Selection Expression Program (Section 6 co-evolution).
+ */
+export function mutateExpressionProgram(parentProgram, seed = 1, {
+  strategy = 'mutated-parent',
+  allowExtrinsic = true,
+} = {}) {
+  const rng = createRng(seed >>> 0);
+  const base = cloneExpressionProgram(parentProgram)
+    || generateRandomExpressionProgram(seed, { allowExtrinsic });
+
+  const clauses = base.clauses || [];
+  const mutRoll = rng();
+
+  if (clauses.length === 0) {
+    clauses.push(generateRandomClause(rng, { index: 0, allowExtrinsic }));
+  } else if (mutRoll < 0.38) {
+    // Structural clause replacement
+    const idx = Math.floor(rng() * clauses.length);
+    clauses[idx] = generateRandomClause(rng, { index: idx, allowExtrinsic });
+  } else if (mutRoll < 0.72) {
+    // Subtree field/scale + preference perturbation
+    const idx = Math.floor(rng() * clauses.length);
+    const target = clauses[idx];
+    mutateFieldNamesInPlace(target.operator, rng, allowExtrinsic);
+    // Ensure correlation never collapses onto identical field expression
+    if (target.operator.kind === 'correlation') {
+      const fA = [...collectReferencedFields(target.operator.exprA)][0];
+      const fB = [...collectReferencedFields(target.operator.exprB)][0];
+      if (fA && fB && OBSERVABLE_FIELD_SPECS[fA]?.family === OBSERVABLE_FIELD_SPECS[fB]?.family) {
+        const famA = OBSERVABLE_FIELD_SPECS[fA].family;
+        const altFam = pick(rng, FIELD_FAMILIES.filter((f) => f !== famA && (allowExtrinsic || f !== 'extrinsic')));
+        target.operator.exprB = generateRandomFieldExpr(rng, { maxDepth: 1, family: altFam, allowExtrinsic });
+      }
+    }
+    if (rng() < 0.5) {
+      target.preference = generatePreferenceForOperator(rng, target.operator);
+    }
+    target.weight = clamp((target.weight || 1) * randRange(rng, 0.75, 1.30), 0.25, 2.5);
+  } else if (clauses.length < 5 && rng() < 0.55) {
+    // Add a synergistic clause
+    clauses.push(generateRandomClause(rng, { index: clauses.length, allowExtrinsic }));
+  } else if (clauses.length > 3) {
+    // Prune weakest/random clause and jitter weights
+    clauses.splice(Math.floor(rng() * clauses.length), 1);
+    for (const c of clauses) {
+      c.weight = clamp((c.weight || 1) * randRange(rng, 0.85, 1.2), 0.25, 2.5);
+    }
+  } else {
+    const idx = Math.floor(rng() * clauses.length);
+    clauses[idx].preference = generatePreferenceForOperator(rng, clauses[idx].operator);
+  }
+
+  return finalizeExpressionProgram({
+    ...base,
+    id: `ast_mut_${seed >>> 0}`,
+    strategy,
+    lineageDepth: (base.lineageDepth || 0) + 1,
+    parentProgramIds: [base.id].filter(Boolean),
+    noveltyWeight: clamp((base.noveltyWeight ?? 0.06) + randRange(rng, -0.04, 0.06), 0, 0.45),
+    diversityWeight: clamp((base.diversityWeight ?? 0) + randRange(rng, -0.03, 0.05), 0, 0.45),
+    clauses,
+  });
+}
+
+/**
+ * Recombines two Compositional Selection Expression Programs via clause + sub-tree crossover.
+ */
+export function crossoverExpressionPrograms(progA, progB, seed = 1, {
+  strategy = 'recombined-parents',
+  allowExtrinsic = true,
+} = {}) {
+  const rng = createRng(seed >>> 0);
+  if (!progA && !progB) return generateRandomExpressionProgram(seed, { strategy, allowExtrinsic });
+  if (!progA || !progB) return mutateExpressionProgram(progA || progB, seed, { strategy, allowExtrinsic });
+
+  const pool = [
+    ...(cloneExpressionProgram(progA).clauses || []),
+    ...(cloneExpressionProgram(progB).clauses || []),
+  ];
+  // Shuffle combined clauses and deduplicate identical formulas
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const seen = new Set();
+  const picked = [];
+  const targetLen = clamp(Math.round(((progA.clauses?.length || 3) + (progB.clauses?.length || 3)) / 2), 3, 5);
+  for (const c of pool) {
+    const key = formatExpressionClause(c);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push(c);
+    if (picked.length >= targetLen) break;
+  }
+  while (picked.length < 3) {
+    picked.push(generateRandomClause(rng, { index: picked.length, allowExtrinsic }));
+  }
+
+  // Lightly perturb one recombined clause so siblings diverge
+  if (rng() < 0.55) {
+    const idx = Math.floor(rng() * picked.length);
+    mutateFieldNamesInPlace(picked[idx].operator, rng, allowExtrinsic);
+  }
+
+  return finalizeExpressionProgram({
+    id: `ast_xover_${seed >>> 0}`,
+    strategy,
+    lineageDepth: Math.max(progA.lineageDepth || 0, progB.lineageDepth || 0) + 1,
+    parentProgramIds: [progA.id, progB.id].filter(Boolean),
+    noveltyWeight: 0.5 * ((progA.noveltyWeight || 0) + (progB.noveltyWeight || 0)),
+    diversityWeight: 0.5 * ((progA.diversityWeight || 0) + (progB.diversityWeight || 0)),
+    clauses: picked,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Spearman Rank-Disagreement Screening & 12-Worker Co-Evolving Portfolio
+// ---------------------------------------------------------------------------
+
+function computeRanks(values) {
+  const n = values.length;
+  const indexed = values.map((v, idx) => ({ v, idx })).sort((a, b) => a.v - b.v);
+  const ranks = new Float64Array(n);
+  let i = 0;
+  while (i < n) {
+    let j = i;
+    while (j + 1 < n && Math.abs(indexed[j + 1].v - indexed[i].v) <= 1e-9) j++;
+    const avgRank = 0.5 * (i + j) + 1;
+    for (let k = i; k <= j; k++) ranks[indexed[k].idx] = avgRank;
+    i = j + 1;
+  }
+  return ranks;
+}
+
+export function spearmanRankCorrelation(scoresA, scoresB) {
+  const n = Math.min(scoresA?.length || 0, scoresB?.length || 0);
+  if (n < 3) return 0;
+  const rA = computeRanks(scoresA.slice(0, n));
+  const rB = computeRanks(scoresB.slice(0, n));
+  let meanA = 0;
+  let meanB = 0;
+  for (let i = 0; i < n; i++) {
+    meanA += rA[i];
+    meanB += rB[i];
+  }
+  meanA /= n;
+  meanB /= n;
+  let cov = 0;
+  let varA = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i++) {
+    const da = rA[i] - meanA;
+    const db = rB[i] - meanB;
+    cov += da * db;
+    varA += da * da;
+    varB += db * db;
+  }
+  if (varA < 1e-9 || varB < 1e-9) return 1; // Constant ranking = degenerate duplicate
+  return clamp(cov / Math.sqrt(varA * varB), -1, 1);
+}
+
+function vectorStd(arr) {
+  if (!arr || arr.length < 2) return 0;
+  const mean = arr.reduce((s, x) => s + x, 0) / arr.length;
+  const sq = arr.reduce((s, x) => s + (x - mean) * (x - mean), 0) / arr.length;
+  return Math.sqrt(sq);
+}
+
+/**
+ * Builds the 12-worker co-evolving selection portfolio (Section 6) and screens
+ * candidate programs on a probe specimen panel so workers exert genuinely
+ * distinct selection pressures (low pairwise Spearman rank correlation).
+ *
+ * When `parentPrograms` exist (Round 2+ human breeding):
+ *   W1–W3:  Fresh random compositional expressions (`random-ast`)
+ *   W4–W6:  Mutated human-preferred selection expressions (`mutated-parent`)
+ *   W7–W8:  Recombined parent selection expressions (`recombined-parents`)
+ *   W9–W10: Phenotypic k-NN novelty-driven search (`novelty-search`)
+ *   W11–W12: Underrepresented phenotype region exploration (`underrepresented`)
+ *
+ * When `parentPrograms` is empty (Round 1 exploration):
+ *   W1–W8:  Rank-diverse random compositional expressions (`random-ast`)
+ *   W9–W10: Novelty-driven search (`novelty-search`)
+ *   W11–W12: Underrepresented phenotype region exploration (`underrepresented`)
+ */
+export function buildCoEvolvingWorkerPortfolio({
+  workerCount = 12,
+  seed = 20261229,
+  parentPrograms = [],
+  probeFieldContexts = [],
+  probeSignatures = [],
+  maxSpearmanRho = 0.80,
+  minProbeScoreStd = 0.022,
+  allowExtrinsic = true,
+} = {}) {
+  const validParents = (parentPrograms || []).filter((p) => p && Array.isArray(p.clauses) && p.clauses.length > 0);
+  const hasParents = validParents.length > 0;
+
+  const slotStrategies = [];
+  for (let i = 0; i < workerCount; i++) {
+    const frac = workerCount === 12 ? i : Math.floor((i / Math.max(1, workerCount)) * 12);
+    if (hasParents) {
+      if (frac <= 2) slotStrategies.push('random-ast');
+      else if (frac <= 5) slotStrategies.push('mutated-parent');
+      else if (frac <= 7) slotStrategies.push('recombined-parents');
+      else if (frac <= 9) slotStrategies.push('novelty-search');
+      else slotStrategies.push('underrepresented');
+    } else {
+      if (frac <= 7) slotStrategies.push('random-ast');
+      else if (frac <= 9) slotStrategies.push('novelty-search');
+      else slotStrategies.push('underrepresented');
+    }
+  }
+
+  const acceptedPrograms = [];
+  const acceptedScoreVectors = [];
+
+  for (let w = 0; w < workerCount; w++) {
+    const strategy = slotStrategies[w];
+    let chosenProg = null;
+    let chosenScores = null;
+    let bestFallbackProg = null;
+    let bestFallbackMaxRho = Infinity;
+    let bestFallbackScores = null;
+
+    const maxAttempts = probeFieldContexts.length >= 4 ? 28 : 1;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const attemptSeed = (seed + (w + 1) * 104729 + attempt * 7919) >>> 0;
+      let candidate;
+
+      if (strategy === 'mutated-parent') {
+        const p = validParents[(w + attempt) % validParents.length];
+        candidate = mutateExpressionProgram(p, attemptSeed, { strategy, allowExtrinsic });
+      } else if (strategy === 'recombined-parents') {
+        const pA = validParents[(w + attempt) % validParents.length];
+        const pB = validParents.length > 1
+          ? validParents[(w + attempt + 1) % validParents.length]
+          : generateRandomExpressionProgram(attemptSeed ^ 0x9e3779b9, { allowExtrinsic });
+        candidate = crossoverExpressionPrograms(pA, pB, attemptSeed, { strategy, allowExtrinsic });
+      } else if (strategy === 'novelty-search') {
+        candidate = generateRandomExpressionProgram(attemptSeed, {
+          strategy,
+          clauseCount: 2,
+          allowExtrinsic,
+          noveltyWeight: 0.62,
+          diversityWeight: 0.10,
+        });
+      } else if (strategy === 'underrepresented') {
+        candidate = generateRandomExpressionProgram(attemptSeed, {
+          strategy,
+          clauseCount: 2,
+          allowExtrinsic,
+          noveltyWeight: 0.14,
+          diversityWeight: 0.62,
+        });
+      } else {
+        candidate = generateRandomExpressionProgram(attemptSeed, {
+          strategy: 'random-ast',
+          allowExtrinsic,
+          noveltyWeight: 0.06,
+          diversityWeight: 0.0,
+        });
+      }
+
+      if (probeFieldContexts.length < 4) {
+        chosenProg = candidate;
+        break;
+      }
+
+      const scores = probeFieldContexts.map((ctx) => (
+        evaluateExpressionProgram(candidate, ctx, { archiveSignatures: probeSignatures }).score
+      ));
+      const std = vectorStd(scores);
+      if (std < minProbeScoreStd) continue;
+
+      let maxRho = -1;
+      for (const prevScores of acceptedScoreVectors) {
+        const rho = spearmanRankCorrelation(scores, prevScores);
+        if (rho > maxRho) maxRho = rho;
+      }
+
+      if (maxRho < bestFallbackMaxRho) {
+        bestFallbackMaxRho = maxRho;
+        bestFallbackProg = candidate;
+        bestFallbackScores = scores;
+      }
+
+      const effectiveCap = attempt < 18 ? maxSpearmanRho : Math.min(0.92, maxSpearmanRho + 0.08);
+      if (acceptedScoreVectors.length === 0 || maxRho <= effectiveCap) {
+        chosenProg = candidate;
+        chosenScores = scores;
+        break;
+      }
+    }
+
+    if (!chosenProg) {
+      chosenProg = bestFallbackProg || generateRandomExpressionProgram((seed + (w + 1) * 99991) >>> 0, {
+        strategy,
+        allowExtrinsic,
+        noveltyWeight: strategy === 'novelty-search' ? 0.62 : 0.06,
+        diversityWeight: strategy === 'underrepresented' ? 0.62 : 0.0,
+      });
+      chosenScores = bestFallbackScores;
+    }
+
+    chosenProg.workerSlot = w + 1;
+    acceptedPrograms.push(chosenProg);
+    if (chosenScores) acceptedScoreVectors.push(chosenScores);
+  }
+
+  return acceptedPrograms;
+}

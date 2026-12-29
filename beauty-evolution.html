@@ -532,6 +532,27 @@
       border: none; background: transparent; color: var(--muted); cursor: pointer; font-weight: 700; padding: 0 2px;
     }
     .btn.picked { background: #b45309; border-color: #d97706; color: #fff; }
+    .ast-box {
+      display: flex; flex-direction: column; gap: 6px; padding: 8px 9px;
+      border-radius: 10px; background: var(--card-muted); border: 1px solid var(--border);
+      margin-bottom: 6px;
+    }
+    .ast-meta {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
+      font-size: 10.5px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .ast-clause {
+      display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
+      border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+    }
+    .ast-formula {
+      font-size: 10.8px; font-weight: 600; color: var(--text); word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .ast-bar-row {
+      display: grid; grid-template-columns: 1fr 56px 92px; align-items: center; gap: 7px;
+      font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
   </style>
 </head>
 <body class="dark">
@@ -588,7 +609,7 @@
               <input id="chk-cloud-autosync" type="checkbox" checked /> ☁ Auto-sync
             </label>
             <button id="btn-cloud-refresh" class="btn" type="button" style="padding:3px 7px; font-size:11px;" title="Reload latest cloud archive checkpoint now">↻</button>
-            <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Inspect the randomized nested criteria tree that evolved this worker">Worker Tree</button>
+            <button id="btn-load-worker-tree" class="btn" type="button" style="padding:3px 8px; font-size:11px; display:none;" title="Inspect the compositional AST or criteria tree that evolved this worker">Worker AST</button>
           </div>
         </div>
         <div id="cloud-sync-status" class="panel-sub" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px;">☁ Cloud archive: waiting for sync…</div>
@@ -611,6 +632,7 @@
 
         <div class="preset-bar">
           <select id="preset-select" class="preset-select" title="Selection configuration preset">
+            <option value="compositional-open-discovery">Preset: Compositional Field-Operator AST</option>
             <option value="balanced-climax-masterpiece">Preset: Balanced 2000-Cell Climax</option>
             <option value="clean-regular-topology">Preset: Clean &amp; Regular Mesh Topology</option>
             <option value="coiled-bonsai-gem">Preset: Coiled Bonsai &amp; Gem Nodes</option>
