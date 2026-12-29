@@ -270,6 +270,65 @@ export function snapshotCheckpointFields(flower, initialContextKeys = null) {
   return { age: flower.age, vertexCount: ctx.V, byVertexId };
 }
 
+// Occupancy at several radii prevents a single long tendril from hiding a
+// congested core. Weight each shell by its population without preferring any valence.
+export function measureShellOpenness(shellCounts) {
+  let total = 0;
+  let weighted = 0;
+  for (let h = 0; h < shellCounts.length; h++) {
+    total += shellCounts[h];
+    const density = total / (2.4 * h * h + 6);
+    weighted += shellCounts[h] * Math.min(1, 1.8 / density);
+  }
+  return total ? weighted / total : 0;
+}
+
+// Spatial hash in units of the median edge length. Count each vertex at most
+// once, even when several sheets pile up. This is a proximity proxy only.
+export function measureSurfaceSeparation(phys, vIds, offsets, neighbors) {
+  const { px, py, pz, _idToIdx } = phys;
+  const ids = vIds.map(v => _idToIdx[v]);
+  const dist2 = (i, j) => {
+    const a = ids[i], b = ids[j];
+    return (px[a] - px[b]) ** 2 + (py[a] - py[b]) ** 2 + (pz[a] - pz[b]) ** 2;
+  };
+  const lengths = [];
+  for (let i = 0; i < ids.length; i++) {
+    for (let k = offsets[i]; k < offsets[i + 1]; k++) {
+      if (neighbors[k] > i) lengths.push(dist2(i, neighbors[k]));
+    }
+  }
+  lengths.sort((a, b) => a - b);
+  const radius = 0.25 * Math.sqrt(lengths[Math.floor(lengths.length / 2)]);
+  if (!Number.isFinite(radius) || radius <= 0) return 0;
+  const bins = new Map();
+  const close = new Uint8Array(ids.length);
+  const adjacent = new Int32Array(ids.length);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    const x = Math.floor(px[id] / radius);
+    const y = Math.floor(py[id] / radius);
+    const z = Math.floor(pz[id] / radius);
+    if (!Number.isFinite(x + y + z)) return 0;
+    for (let k = offsets[i]; k < offsets[i + 1]; k++) adjacent[neighbors[k]] = i + 1;
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        for (let c = -1; c <= 1; c++) {
+          const bucket = bins.get(`${x+a},${y+b},${z+c}`);
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (adjacent[j] !== i + 1 && dist2(i, j) < radius * radius) close[i] = close[j] = 1;
+          }
+        }
+      }
+    }
+    const key = `${x},${y},${z}`;
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(i);
+  }
+  return 1 - close.reduce((sum, hit) => sum + hit, 0) / ids.length;
+}
+
 /**
  * Extracts the complete compact CSR graph + 27 per-vertex `Float32Array` fields +
  * regional grouping partitions (`global`, `branch`, `band`, `tissue`) for Layer B/C operators.
@@ -519,9 +578,11 @@ export function extractObservableFieldContext(flower, {
     mitoticReadiness[i] = clamp01(1 - (cell.divisionCooldown || 0) / 8) * clamp01(cell.energy * 1.2);
   }
 
+  let surfaceSeparation = null;
   let extrinsicFields;
   if (needsExtrinsic) {
     const settledPhys = buildSettledExtrinsicPhysics(flower, { settleSteps: 18 });
+    surfaceSeparation = measureSurfaceSeparation(settledPhys, vIds, denseOffsets, denseNeighbors);
     extrinsicFields = computeExtrinsicCurvatureFields(hg, settledPhys, V, vIds, idToDense);
   } else {
     const z = new Float32Array(V);
@@ -575,6 +636,8 @@ export function extractObservableFieldContext(flower, {
 
   return {
     V,
+    shellOpenness: measureShellOpenness(shellCounts),
+    surfaceSeparation,
     maxHop,
     vIds,
     idToDense,

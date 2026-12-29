@@ -1864,7 +1864,8 @@ export function evaluateGenotypeOntogenyGraph({
       ? (
         !juvEval.validManifold
         || juvVertices < (er.minVertices ?? 28)
-        || juvEval.diagnostics.ballPackingDensity > (er.maxPhysicalCollapsePacking ?? 3.6)
+        || (er.maxPhysicalCollapsePacking !== null
+          && juvEval.diagnostics.ballPackingDensity > (er.maxPhysicalCollapsePacking ?? 3.6))
       )
       : (
         juvVertices < (er.minVertices ?? Math.max(60, Math.round(firstAge * 0.72)))

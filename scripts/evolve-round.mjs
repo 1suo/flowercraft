@@ -32,6 +32,7 @@ function summarizeCriteriaTree(selectionConfig) {
     return selectionConfig.expressionProgram.summary
       || summarizeExpressionProgram(selectionConfig.expressionProgram);
   }
+  if (selectionConfig?.id === 'balanced-climax-masterpiece') return selectionConfig.id;
   const kids = selectionConfig?.criteriaTree?.children || [];
   const active = kids
     .filter((c) => c.enabled !== false && c.role !== 'gate')
@@ -401,7 +402,14 @@ if (!isMainThread) {
   const physicsSteps = Math.max(0, readArg('--physics-steps', 0));
   const mutateChemistry = readArg('--mutate-chemistry', 1) !== 0;
   const randomizeCriteria = readArg('--randomize-criteria', 1) !== 0;
-  const criteriaMode = readStrArg('--criteria-mode', 'compositional');
+  const criteriaMode = readStrArg('--criteria-mode', 'mixed');
+  if (!['mixed', 'compositional', 'legacy'].includes(criteriaMode)) {
+    throw new Error('Expected --criteria-mode mixed, compositional or legacy');
+  }
+  const organizationWeight = readArg('--organization-weight', 0.8);
+  if (!(organizationWeight >= 0 && organizationWeight <= 1)) {
+    throw new Error('Expected --organization-weight between 0 and 1');
+  }
   const presetId = hasPresetFlag
     ? readStrArg('--preset', 'ungated-diagnostic-reference')
     : (randomizeCriteria && criteriaMode !== 'legacy' ? 'ungated-diagnostic-reference' : 'clean-regular-topology');
@@ -559,7 +567,13 @@ if (!isMainThread) {
       .map((p) => p.selectionConfig?.expressionProgram)
       .filter((prog) => prog && Array.isArray(prog.clauses) && prog.clauses.length > 0);
 
+    const mixed = criteriaMode === 'mixed';
+    const controlCount = mixed ? Math.floor(workerSpecs.length / 4) : 0;
+    const freeCount = mixed ? Math.floor(workerSpecs.length / 6) : 0;
     const programs = buildCoEvolvingWorkerPortfolio({
+      controlCount,
+      organizationWeights: mixed ? workerSpecs.map((_, i) =>
+        i < workerSpecs.length - freeCount ? organizationWeight : 0) : [],
       workerCount: workerSpecs.length,
       seed,
       parentPrograms,
@@ -569,6 +583,16 @@ if (!isMainThread) {
     });
 
     for (let i = 0; i < workerSpecs.length; i++) {
+      if (i < controlCount) {
+        const control = buildPresetSelectionConfig('balanced-climax-masterpiece');
+        control.ontogeny.maxVertices = maxVertices;
+        control.ontogeny.physicsStepsPerGrow = physicsSteps;
+        // Score the mature legacy tree even when its juvenile gate would reject every seed.
+        control.ontogeny.earlyReject = { mode: 'survival-only', minVertices: 28, maxPhysicalCollapsePacking: null };
+        workerSpecs[i].selectionConfig = control;
+        workerSpecs[i].selectionStrategy = 'balanced-control';
+        continue;
+      }
       const prog = programs[i];
       const wCfg = JSON.parse(JSON.stringify(baseConfig));
       wCfg.id = 'compositional-open-discovery';
@@ -580,6 +604,7 @@ if (!isMainThread) {
         ...wCfg.ontogeny.earlyReject,
         mode: 'survival-only',
         minVertices: 28,
+        ...(mixed ? { maxPhysicalCollapsePacking: null } : {}),
       };
       wCfg.expressionProgram = prog;
       workerSpecs[i].selectionConfig = wCfg;

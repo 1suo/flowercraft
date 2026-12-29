@@ -2087,7 +2087,7 @@ function renderRoundBreedingPanel() {
   const n = selectedRoundParents.length;
   const perParent = n > 0 ? Math.max(1, Math.floor(12 / n)) : 4;
   if (roundSub) {
-    const modeLabel = loadedRoundMeta?.criteriaMode === 'compositional'
+    const modeLabel = ['mixed', 'compositional'].includes(loadedRoundMeta?.criteriaMode)
       ? 'co-evolving organisms + compositional ASTs'
       : 'nested criteria';
     roundSub.textContent = n > 0
@@ -2240,7 +2240,7 @@ function ingestArchiveData(data, { isInitialBoot = false, forceReloadActive = fa
       syncEl.textContent = `☁ Live · ${summaryText} · synced ${nowStr}`;
     }
 
-    const isCompositionalRound = data.roundMeta?.criteriaMode === 'compositional';
+    const isCompositionalRound = ['mixed', 'compositional'].includes(data.roundMeta?.criteriaMode);
     const seenIds = new Set(localLiveItems.map((it) => it.record?.id).filter(Boolean));
     if (data.roundMeta?.workerChampions?.length) {
       loadedRoundMeta = data.roundMeta;

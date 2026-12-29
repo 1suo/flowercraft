@@ -729,6 +729,13 @@ export function renderVisualAstComposerHtml(prog, exprEval, expandedClauseSet = 
         </label>
       </div>
 
+      <div class="ast-blend-bar">
+        <label class="ast-blend-ctrl" title="Soft multiplier after blending. Zero disables structural pressure.">
+          <span>Organization ${Number(prog.organizationWeight || 0).toFixed(2)}</span>
+          <input type="range" class="crit-weight" min="0" max="1" step="0.05" value="${Number(prog.organizationWeight || 0)}" data-ast-prog="organizationWeight" />
+        </label>
+        ${exprEval.organizationScore == null ? '' : `<span>Open ${exprEval.shellOpenness.toFixed(2)} · Separated ${exprEval.surfaceSeparation.toFixed(2)} · ×${exprEval.organizationFactor.toFixed(2)}</span>`}
+      </div>
       ${clausesHtml}
     </div>
   `;

@@ -303,9 +303,14 @@ export function rescoreExpressionEvaluation(program, exprEval, archiveSignatures
     + novEligibility * (noveltyWeight * noveltyScore + diversityWeight * diversityScore)
   ) / totalWeight;
 
-  const score = Number((clamp01(blended) * survivalFactor).toFixed(4));
+  // Apply once after the complete blend, including when novelty is refreshed.
+  const weight = clamp01(Number(program?.organizationWeight) || 0);
+  const organization = exprEval.organizationScore ?? 1;
+  const organizationFactor = 1 - weight * (1 - organization);
+  const score = Number((clamp01(blended) * survivalFactor * organizationFactor).toFixed(4));
   return {
     ...exprEval,
+    organizationFactor,
     score,
     objectiveScore: Number(objectiveScore.toFixed(4)),
     noveltyScore: Number(noveltyScore.toFixed(4)),
@@ -358,7 +363,11 @@ export function evaluateExpressionProgram(program, fieldCtx, {
     objectiveScore = clamp01(0.76 * arith + 0.24 * geom);
   }
 
+  const { shellOpenness, surfaceSeparation } = fieldCtx;
+  const organizationScore = shellOpenness == null || surfaceSeparation == null
+    ? null : 0.65 * shellOpenness + 0.35 * surfaceSeparation;
   return rescoreExpressionEvaluation(program, {
+    shellOpenness, surfaceSeparation, organizationScore,
     score: 0,
     objectiveScore,
     noveltyScore: 0,
@@ -641,7 +650,8 @@ export function finalizeExpressionProgram(program) {
     next.formula = formatExpressionClause(next);
     return next;
   });
-  const needsExtrinsic = astNeedsExtrinsicGeometry(clauses);
+  const organizationWeight = clamp01(Number(program.organizationWeight) || 0);
+  const needsExtrinsic = organizationWeight > 0 || astNeedsExtrinsicGeometry(clauses);
   const out = {
     version: 1,
     id: program.id || `ast_${Date.now().toString(36)}`,
@@ -651,6 +661,7 @@ export function finalizeExpressionProgram(program) {
     noveltyWeight: Number(clamp(Number(program.noveltyWeight) || 0, 0, 0.85).toFixed(2)),
     diversityWeight: Number(clamp(Number(program.diversityWeight) || 0, 0, 0.85).toFixed(2)),
     minSurvivalVertices: program.minSurvivalVertices ?? 28,
+    organizationWeight,
     needsExtrinsic,
     clauses,
   };
@@ -1104,6 +1115,7 @@ export function crossoverExpressionPrograms(progA, progB, seed = 1, {
     strategy,
     lineageDepth: Math.max(progA.lineageDepth || 0, progB.lineageDepth || 0) + 1,
     parentProgramIds: [progA.id, progB.id].filter(Boolean),
+    organizationWeight: 0.5 * ((progA.organizationWeight || 0) + (progB.organizationWeight || 0)),
     noveltyWeight: 0.5 * ((progA.noveltyWeight || 0) + (progB.noveltyWeight || 0)),
     diversityWeight: 0.5 * ((progA.diversityWeight || 0) + (progB.diversityWeight || 0)),
     clauses: picked,
@@ -1186,6 +1198,8 @@ export function buildCoEvolvingWorkerPortfolio({
   parentPrograms = [],
   probeFieldContexts = [],
   probeSignatures = [],
+  controlCount = 0,
+  organizationWeights = [],
   maxSpearmanRho = 0.80,
   minProbeScoreStd = 0.022,
   allowExtrinsic = true,
@@ -1213,6 +1227,10 @@ export function buildCoEvolvingWorkerPortfolio({
   const acceptedScoreVectors = [];
 
   for (let w = 0; w < workerCount; w++) {
+    if (w < controlCount) {
+      acceptedPrograms.push(null);
+      continue;
+    }
     const strategy = slotStrategies[w];
     let chosenProg = null;
     let chosenScores = null;
@@ -1260,6 +1278,9 @@ export function buildCoEvolvingWorkerPortfolio({
         });
       }
 
+      if (organizationWeights[w] != null) {
+        candidate = finalizeExpressionProgram({ ...candidate, organizationWeight: organizationWeights[w] });
+      }
       if (probeFieldContexts.length < 4) {
         chosenProg = candidate;
         break;
@@ -1301,6 +1322,9 @@ export function buildCoEvolvingWorkerPortfolio({
       chosenScores = bestFallbackScores;
     }
 
+    if (organizationWeights[w] != null && chosenProg.organizationWeight !== organizationWeights[w]) {
+      chosenProg = finalizeExpressionProgram({ ...chosenProg, organizationWeight: organizationWeights[w] });
+    }
     chosenProg.workerSlot = w + 1;
     acceptedPrograms.push(chosenProg);
     if (chosenScores) acceptedScoreVectors.push(chosenScores);
