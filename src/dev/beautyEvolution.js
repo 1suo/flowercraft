@@ -2281,6 +2281,7 @@ async function killAndReplaceActiveSpecimen() {
       const picked = selectedRoundParents.find((p) => p.id !== rec.id) || selectedRoundParents[0];
       if (picked?.genotypeHex) {
         body.sourceId = picked.id;
+        body.sourceGeneration = picked.generation ?? 0;
         body.sourceGenotypeHex = picked.genotypeHex;
         body.sourceContext = picked.context || null;
         descLabel = `descendant of ★ ${picked.shortName || picked.id}`;

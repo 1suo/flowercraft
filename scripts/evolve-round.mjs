@@ -149,8 +149,9 @@ if (!isMainThread) {
     }
 
     const ont = cfg.selectionConfig?.ontogeny || {};
+    const epochTag = lineageEpoch > 0 ? `_L${lineageEpoch}` : '';
     const entry = {
-      id: `R${cfg.round}_W${String(cfg.workerId).padStart(2, '0')}_g${gen}`,
+      id: `R${cfg.round}_W${String(cfg.workerId).padStart(2, '0')}${epochTag}_g${gen}`,
       workerId: cfg.workerId,
       role: cfg.role,
       selectionStrategy: cfg.selectionStrategy || cfg.selectionConfig?.expressionProgram?.strategy || null,
@@ -242,11 +243,15 @@ if (!isMainThread) {
 
   let totalEvals = 0;
   const startGen = Math.max(0, Number(cfg.startGeneration) || 0);
+  let lineageGen = startGen;
+  let lineageEpoch = 0;
 
-  function executeKillAndReplace(cmd, gen) {
+  function executeKillAndReplace(cmd, workerGen) {
     localPool.length = 0;
     best = null;
+    lineageEpoch++;
     if (cmd.replacement === 'descendant' && cmd.sourceParent?.genotypeHex) {
+      lineageGen = Math.max(0, Number(cmd.sourceParent.generation) || 0) + 1;
       const srcGeno = Genotype.fromHexString(cmd.sourceParent.genotypeHex);
       const srcCtx = normalizeContext(cmd.sourceParent.context || BABYLON_AQUEDUCT_PRESETS[0]);
       const mateGeno = cmd.mateParent?.genotypeHex ? Genotype.fromHexString(cmd.mateParent.genotypeHex) : null;
@@ -260,17 +265,18 @@ if (!isMainThread) {
         const ctx = (cfg.mutateChemistry && rng.chance(0.45))
           ? mutateContextChemistry(srcCtx, rng.int(1, 0x7fffffff), 0.18)
           : srcCtx;
-        registerResult(child, ctx, `killed->desc(${cmd.sourceParent.id || 'existing'})`, gen);
+        registerResult(child, ctx, `killed->desc(${cmd.sourceParent.id || 'existing'})`, lineageGen);
         totalEvals++;
       }
       if (!best) {
-        registerResult(srcGeno, srcCtx, `killed->clone(${cmd.sourceParent.id || 'existing'})`, gen);
+        registerResult(srcGeno, srcCtx, `killed->clone(${cmd.sourceParent.id || 'existing'})`, lineageGen);
         totalEvals++;
       }
     } else {
+      lineageGen = 0;
       const freshCtx = cfg.mutateChemistry
         ? makeRandomizedSpringContext(rng, rng.int(0, 1000))
-        : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1 + gen) % BABYLON_AQUEDUCT_PRESETS.length]);
+        : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1 + workerGen) % BABYLON_AQUEDUCT_PRESETS.length]);
       const maxAttempts = Math.max(cfg.initBatch, 24);
       for (let i = 0; i < maxAttempts; i++) {
         if (best) break;
@@ -278,14 +284,14 @@ if (!isMainThread) {
           ? freshCtx
           : mutateContextChemistry(freshCtx, rng.int(1, 0x7fffffff), 0.20);
         const g = forageWildGenotype(rng.int(1, 0x7fffffff), ctx);
-        registerResult(g, ctx, 'killed->new-seed', gen);
+        registerResult(g, ctx, 'killed->new-seed', lineageGen);
         totalEvals++;
       }
     }
     parentPort.postMessage({
       type: 'progress',
       workerId: cfg.workerId,
-      generation: gen,
+      generation: workerGen,
       totalEvals,
       earlyRejectedCount,
       best,
@@ -371,6 +377,8 @@ if (!isMainThread) {
       continue;
     }
 
+    lineageGen++;
+
     for (let b = 0; b < cfg.batchPerGen; b++) {
       if (deadlineMs > 0 && Date.now() >= deadlineMs) break;
       if (pendingKillCmd) {
@@ -425,7 +433,7 @@ if (!isMainThread) {
         }
       }
 
-      registerResult(child, ctx, origin, gen);
+      registerResult(child, ctx, origin, lineageGen);
       totalEvals++;
       await new Promise((r) => setImmediate(r));
     }
@@ -794,13 +802,19 @@ if (!isMainThread) {
           if (typeof cmd.sourceGenotypeHex === 'string' && cmd.sourceGenotypeHex.length > 0) {
             sourceParent = {
               id: cmd.sourceId || 'picked',
+              generation: Number(cmd.sourceGeneration) || 0,
               genotypeHex: cmd.sourceGenotypeHex,
               context: cmd.sourceContext || null,
             };
           } else {
             const surv = pickReplacementSurvivor(targetId, cmd.sourceWorkerId ?? null);
             if (surv) {
-              sourceParent = { id: surv.id, genotypeHex: surv.genotypeHex, context: surv.context };
+              sourceParent = {
+                id: surv.id,
+                generation: Number(surv.generation) || 0,
+                genotypeHex: surv.genotypeHex,
+                context: surv.context,
+              };
             }
           }
           const mateSurv = pickReplacementSurvivor(targetId, null);
