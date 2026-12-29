@@ -7,6 +7,14 @@
 #   bash scripts/sync-cloud-archive.sh [user@host] [interval_seconds] [remote_path]
 set -euo pipefail
 
+# Ensure Node (including nvm installs under systemd --user) is on PATH
+for nvm_bin in "${HOME}"/.nvm/versions/node/*/bin; do
+  if [[ -x "${nvm_bin}/node" ]]; then
+    export PATH="${nvm_bin}:${PATH}"
+  fi
+done
+export PATH="/usr/local/bin:/usr/bin:/bin:${PATH}"
+
 REMOTE="${1:-isuo1540@34.44.130.134}"
 INTERVAL="${2:-20}"
 REMOTE_PATH="${3:-~/flowercraft/public/evolution/beauty-archive.json}"
