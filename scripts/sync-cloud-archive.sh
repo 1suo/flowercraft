@@ -14,6 +14,9 @@ for nvm_bin in "${HOME}"/.nvm/versions/node/*/bin; do
   fi
 done
 export PATH="/usr/local/bin:/usr/bin:/bin:${PATH}"
+if [[ -z "${SSH_AUTH_SOCK:-}" && -S "/run/user/$(id -u)/gcr/ssh" ]]; then
+  export SSH_AUTH_SOCK="/run/user/$(id -u)/gcr/ssh"
+fi
 
 REMOTE="${1:-isuo1540@34.44.130.134}"
 INTERVAL="${2:-20}"
