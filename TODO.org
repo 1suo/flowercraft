@@ -2,6 +2,11 @@
 
 ** WAITING Interactive 12-core Round Breeding workflow (random explore -> human pick -> Kx4 child workers)
 *** Agent Notes
+    [2026-12-29] Unify first-principles simulation with restored Reeb/Curvature Nested Criteria Engine, 11D spatial proto-organs, full Evolution Studio, and 12-worker randomized-tree cloud breeder
+    Files changed: src/flower/selectionCriteriaConfig.js (restored + extended), src/flower/aestheticFitness.js (restored + purified), scripts/evolve-round.mjs, beauty-evolution.html, src/dev/beautyEvolution.js, src/dev/beautyBreedWorker.js
+    Docs updated: src/flower/README.md, src/dev/README.md, scripts/README.md (COMPONENT level), TODO.org
+    Notes: Kept `4e0a7b7` core simulation & gameplay `observables.js` untouched while restoring `src/flower/selectionCriteriaConfig.js` and `src/flower/aestheticFitness.js` from `0943f72`. Purified `buildRegulatorySeedGenotype` to delegate to unbiased `forageWildGenotype` (zero hardcoded opcode guild pools) and removed dead `lockShape`/`lockColor` mutation flags in favor of `allowStructuralDrift`. Registered `differentiation.proto_organ_coherence` and `differentiation.inter_organ_contrast` (powered by `cellDifferentiation.js`) inside the nested `criteriaTree`. Wired `scripts/evolve-round.mjs` directly to `evaluateGenotypeOntogenyGraph` (`age = 1000`, `maxVertices = 2800`) with per-worker `randomizeSelectionConfig` nested criteria trees across all 12 workers. Restored the full `/beauty-evolution.html` expandable Criteria Tree studio (`0943f72`) plus 3D `Proto-Organs` diagnostic overlay, fast-substepped `age = 1000` preview loading, `Worker Tree` inspector, and `☆/★ Pick Parent` / `Export Parents JSON` for `3×4=12` round breeding. Verified `node --check`, `npm run test:core`, `npm run typecheck` (0 errors), and unified `evolve-round.mjs` smoke test. No build or dev server run.
+
     [2026-12-28] Add spatial cell differentiation by area (proto-organs) as first-principles selection criterion and live Lab telemetry
     Files changed: src/flower/cellDifferentiation.js (new), scripts/evolve-round.mjs, src/dev/beautyEvolution.js
     Docs updated: src/flower/README.md, scripts/README.md, src/dev/README.md (COMPONENT level), TODO.org
