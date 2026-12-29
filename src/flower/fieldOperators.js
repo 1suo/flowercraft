@@ -157,39 +157,39 @@ export function evalFieldExpr(expr, ctx, memo = new Map()) {
       break;
     }
     case 'positive': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = new Float32Array(ctx.V);
       for (let i = 0; i < ctx.V; i++) res[i] = a[i] > 0 ? a[i] : 0;
       break;
     }
     case 'negative': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = new Float32Array(ctx.V);
       for (let i = 0; i < ctx.V; i++) res[i] = a[i] < 0 ? -a[i] : 0;
       break;
     }
     case 'abs': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = new Float32Array(ctx.V);
       for (let i = 0; i < ctx.V; i++) res[i] = Math.abs(a[i]);
       break;
     }
     case 'diffuse': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = diffuseField(a, resolveScaleSteps(expr.scale, ctx), ctx);
       break;
     }
     case 'highpass': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       const low = diffuseField(a, resolveScaleSteps(expr.scale, ctx), ctx);
       res = new Float32Array(ctx.V);
       for (let i = 0; i < ctx.V; i++) res[i] = a[i] - low[i];
       break;
     }
     case 'bandpass': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
-      const s1 = resolveScaleSteps(expr.scaleLo, ctx);
-      const s2 = Math.max(s1 + 1, resolveScaleSteps(expr.scaleHi, ctx));
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
+      const s1 = resolveScaleSteps(expr.scaleLo ?? expr.smallScale, ctx);
+      const s2 = Math.max(s1 + 1, resolveScaleSteps(expr.scaleHi ?? expr.largeScale, ctx));
       const hi = diffuseField(a, s1, ctx);
       const lo = diffuseField(a, s2, ctx);
       res = new Float32Array(ctx.V);
@@ -197,18 +197,18 @@ export function evalFieldExpr(expr, ctx, memo = new Map()) {
       break;
     }
     case 'gradient': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = gradientMagnitudeField(a, ctx);
       break;
     }
     case 'anisotropy': {
-      const a = evalFieldExpr(expr.arg, ctx, memo);
+      const a = evalFieldExpr(expr.arg ?? expr.expr, ctx, memo);
       res = directionalAnisotropyField(a, ctx);
       break;
     }
     case 'product': {
-      const a = standardizeField(evalFieldExpr(expr.argA, ctx, memo)).norm;
-      const b = standardizeField(evalFieldExpr(expr.argB, ctx, memo)).norm;
+      const a = standardizeField(evalFieldExpr(expr.argA ?? expr.exprA, ctx, memo)).norm;
+      const b = standardizeField(evalFieldExpr(expr.argB ?? expr.exprB, ctx, memo)).norm;
       res = new Float32Array(ctx.V);
       for (let i = 0; i < ctx.V; i++) res[i] = clamp(a[i] * b[i], -4, 4);
       break;
@@ -224,18 +224,19 @@ export function evalFieldExpr(expr, ctx, memo = new Map()) {
 export function formatFieldExpr(expr) {
   if (!expr) return '0';
   if (typeof expr === 'string') return expr;
+  const inner = expr.arg ?? expr.expr;
   switch (expr.op) {
     case 'field': return expr.name;
     case 'temporal_delta': return `Δt(${expr.name})`;
-    case 'positive': return `pos(${formatFieldExpr(expr.arg)})`;
-    case 'negative': return `neg(${formatFieldExpr(expr.arg)})`;
-    case 'abs': return `abs(${formatFieldExpr(expr.arg)})`;
-    case 'diffuse': return `smooth(${formatFieldExpr(expr.arg)}, ${formatScaleSpec(expr.scale)})`;
-    case 'highpass': return `rough(${formatFieldExpr(expr.arg)}, ${formatScaleSpec(expr.scale)})`;
-    case 'bandpass': return `band(${formatFieldExpr(expr.arg)}, ${formatScaleSpec(expr.scaleLo)}..${formatScaleSpec(expr.scaleHi)})`;
-    case 'gradient': return `grad(${formatFieldExpr(expr.arg)})`;
-    case 'anisotropy': return `aniso(${formatFieldExpr(expr.arg)})`;
-    case 'product': return `(${formatFieldExpr(expr.argA)} × ${formatFieldExpr(expr.argB)})`;
+    case 'positive': return `pos(${formatFieldExpr(inner)})`;
+    case 'negative': return `neg(${formatFieldExpr(inner)})`;
+    case 'abs': return `abs(${formatFieldExpr(inner)})`;
+    case 'diffuse': return `smooth(${formatFieldExpr(inner)}, ${formatScaleSpec(expr.scale)})`;
+    case 'highpass': return `rough(${formatFieldExpr(inner)}, ${formatScaleSpec(expr.scale)})`;
+    case 'bandpass': return `band(${formatFieldExpr(inner)}, ${formatScaleSpec(expr.scaleLo ?? expr.smallScale)}..${formatScaleSpec(expr.scaleHi ?? expr.largeScale)})`;
+    case 'gradient': return `grad(${formatFieldExpr(inner)})`;
+    case 'anisotropy': return `aniso(${formatFieldExpr(inner)})`;
+    case 'product': return `(${formatFieldExpr(expr.argA ?? expr.exprA)} × ${formatFieldExpr(expr.argB ?? expr.exprB)})`;
     default: return expr.op || '?';
   }
 }
@@ -262,7 +263,28 @@ export function evalWhereMask(whereSpec, ctx, memo) {
   const mask = new Uint8Array(V);
   let count = 0;
 
-  if (whereSpec.cmp === 'top_q' || whereSpec.cmp === 'bot_q') {
+  if (whereSpec.cmp === 'gt_q' || whereSpec.cmp === 'lt_q') {
+    const q = clamp(Number(whereSpec.q) || 0.5, 0.05, 0.95);
+    const sorted = Float32Array.from(f).sort();
+    const thresh = quantileSorted(sorted, q);
+    for (let i = 0; i < V; i++) {
+      const keep = whereSpec.cmp === 'gt_q' ? f[i] >= thresh : f[i] <= thresh;
+      if (keep) {
+        mask[i] = 1;
+        count++;
+      }
+    }
+  } else if (whereSpec.cmp === 'between_q') {
+    const sorted = Float32Array.from(f).sort();
+    const lo = quantileSorted(sorted, clamp(Number(whereSpec.qLow) || 0.25, 0.02, 0.90));
+    const hi = quantileSorted(sorted, clamp(Number(whereSpec.qHigh) || 0.75, 0.10, 0.98));
+    for (let i = 0; i < V; i++) {
+      if (f[i] >= lo && f[i] <= hi) {
+        mask[i] = 1;
+        count++;
+      }
+    }
+  } else if (whereSpec.cmp === 'top_q' || whereSpec.cmp === 'bot_q') {
     const q = clamp(Number(whereSpec.q) || 0.25, 0.05, 0.90);
     const sorted = Float32Array.from(f).sort();
     const thresh = whereSpec.cmp === 'top_q'
@@ -305,6 +327,9 @@ export function evalWhereMask(whereSpec, ctx, memo) {
 export function formatWhereSpec(whereSpec) {
   if (!whereSpec) return '';
   const e = formatFieldExpr(whereSpec.expr);
+  if (whereSpec.cmp === 'gt_q') return `${e}≥Q${Math.round((whereSpec.q || 0.5) * 100)}`;
+  if (whereSpec.cmp === 'lt_q') return `${e}≤Q${Math.round((whereSpec.q || 0.5) * 100)}`;
+  if (whereSpec.cmp === 'between_q') return `${e}∈[Q${Math.round((whereSpec.qLow || 0.25) * 100)},Q${Math.round((whereSpec.qHigh || 0.75) * 100)}]`;
   if (whereSpec.cmp === 'top_q') return `top${Math.round((whereSpec.q || 0.25) * 100)}%(${e})`;
   if (whereSpec.cmp === 'bot_q') return `bot${Math.round((whereSpec.q || 0.25) * 100)}%(${e})`;
   if (whereSpec.cmp === 'between') return `${e}∈[${whereSpec.lo},${whereSpec.hi}]`;
@@ -337,7 +362,7 @@ function summarizeSample(values, stat) {
   if (stat === 'skew') return std > 1e-5 ? clamp((m3 / n) / (std * std * std), -4, 4) : 0;
 
   const sorted = Float32Array.from(values).sort();
-  if (stat === 'q90') return quantileSorted(sorted, 0.90);
+  if (stat === 'q90' || stat === 'top_decile') return quantileSorted(sorted, 0.90);
   if (stat === 'iqr') return quantileSorted(sorted, 0.75) - quantileSorted(sorted, 0.25);
   return mean;
 }
@@ -530,8 +555,8 @@ export function evalScalarOperator(opNode, ctx, memo = new Map()) {
       }
       if (groupStats.length < 2) return { valid: false, value: 0 };
 
-      const groupAgg = opNode.groupAgg || 'var';
-      if (groupAgg === 'span') {
+      const groupAgg = opNode.groupAgg || 'std';
+      if (groupAgg === 'span' || groupAgg === 'range') {
         return { valid: true, value: Math.max(...groupStats) - Math.min(...groupStats) };
       }
       if (groupAgg === 'mean') {
