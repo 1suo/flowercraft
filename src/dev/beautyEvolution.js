@@ -2134,7 +2134,7 @@ function buildNextRoundCliCommand() {
 }
 
 function renderRoundBreedingPanel() {
-  const item = catalog[activeIndex];
+  const item = activeStageItem || catalog[activeIndex];
   const rec = item?.record;
   const pickBtn = document.getElementById('btn-pick-parent');
   const treeBtn = document.getElementById('btn-load-worker-tree');
@@ -2392,8 +2392,11 @@ document.getElementById('btn-pick-parent')?.addEventListener('click', () => {
     selectedRoundParents.push({
       id,
       shortName: rec.workerId ? `W${rec.workerId}` : id,
+      workerId: rec.workerId ?? null,
+      generation: rec.generation ?? null,
       score: rec.score ?? null,
       localScore: rec.localScore ?? null,
+      evalParams: rec.evalParams ? { ...rec.evalParams } : null,
       genotypeHex: rec.genotypeHex,
       context: toCanonicalContextObject(flower ? flower.context : rec.context),
       contextTitle: flower ? flower.context.title : (rec.contextTitle || ''),
@@ -2439,8 +2442,28 @@ document.getElementById('pick-chips')?.addEventListener('click', (e) => {
   }
   const jump = e.target?.closest?.('[data-jump-id]');
   if (jump) {
-    const idx = catalog.findIndex((c) => c.record?.id === jump.dataset.jumpId);
-    if (idx >= 0) loadSpecimenAt(idx, { startFromSeed: false });
+    const jumpId = jump.dataset.jumpId;
+    const idx = catalog.findIndex((c) => c.record?.id === jumpId);
+    if (idx >= 0) {
+      loadSpecimenAt(idx, { startFromSeed: false });
+      return;
+    }
+    // Saved parent from an earlier generation no longer in live catalog: mount directly from saved snapshot
+    const p = selectedRoundParents.find((x) => x.id === jumpId);
+    if (p?.genotypeHex) {
+      const refEvalParams = catalog.find((c) => !c.isBaseline && c.record?.evalParams)?.record?.evalParams || null;
+      loadSpecimenItem({
+        group: 'Picked Parents',
+        optionLabel: `★ ${p.shortName || p.id}`,
+        title: `★ Picked Parent · ${p.id}`,
+        subtitle: p.contextTitle || 'Saved parent snapshot',
+        record: {
+          ...p,
+          evalParams: p.evalParams || refEvalParams,
+        },
+        isBaseline: false,
+      }, { startFromSeed: false });
+    }
   }
 });
 
