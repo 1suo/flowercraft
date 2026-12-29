@@ -138,6 +138,7 @@ const workerConfigs = [
 
 let catalog = []; // [{ group, label, record, isBaseline }]
 let activeIndex = 0;
+let activeStageItem = null; // Exact specimen snapshot currently mounted on the 3D pedestal
 let flower = null;
 let matureAgeTarget = 560;
 let springKeys = new Set();
@@ -793,7 +794,7 @@ function renderExpressionProgramHtml(prog, exprEval) {
 }
 
 function refreshSidebarTelemetry(force = false) {
-  const item = catalog[activeIndex];
+  const item = activeStageItem || catalog[activeIndex];
   if (!item || !flower) return;
   const rev = `${activeIndex}:${flower.age}:${activeChemTab}:${isDark}:${configRevision}:${followSpecimenObjective}`;
   if (!force && rev === lastTelemetryRev) return;
@@ -1010,12 +1011,9 @@ function renderChemistryPanel() {
   }
 }
 
-function loadSpecimenAt(index, { startFromSeed = false } = {}) {
-  if (!catalog.length) return;
-  activeIndex = ((index % catalog.length) + catalog.length) % catalog.length;
-  document.getElementById('specimen-select').value = String(activeIndex);
-
-  const item = catalog[activeIndex];
+function loadSpecimenItem(item, { startFromSeed = false } = {}) {
+  if (!item?.record?.genotypeHex) return;
+  activeStageItem = item;
   const rec = item.record;
   if (followSpecimenObjective) {
     const targetCfg = rec.selectionConfig || loadedArchiveReferenceConfig;
@@ -1094,6 +1092,13 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
   lastSignature = '';
   lastTelemetryRev = '';
   syncSpecimen(performance.now(), 0);
+}
+
+function loadSpecimenAt(index, { startFromSeed = false } = {}) {
+  if (!catalog.length) return;
+  activeIndex = ((index % catalog.length) + catalog.length) % catalog.length;
+  document.getElementById('specimen-select').value = String(activeIndex);
+  loadSpecimenItem(catalog[activeIndex], { startFromSeed });
 }
 
 function syncAutoBtn() {
@@ -1219,11 +1224,13 @@ document.getElementById('btn-speed').addEventListener('click', (e) => {
 });
 
 document.getElementById('btn-restart').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex, { startFromSeed: true });
+  if (activeStageItem) loadSpecimenItem(activeStageItem, { startFromSeed: true });
+  else loadSpecimenAt(activeIndex, { startFromSeed: true });
 });
 
 document.getElementById('btn-mature').addEventListener('click', () => {
-  loadSpecimenAt(activeIndex, { startFromSeed: false });
+  if (activeStageItem) loadSpecimenItem(activeStageItem, { startFromSeed: false });
+  else loadSpecimenAt(activeIndex, { startFromSeed: false });
 });
 
 document.getElementById('btn-cap').addEventListener('click', (e) => {
