@@ -537,18 +537,98 @@
       border-radius: 10px; background: var(--card-muted); border: 1px solid var(--border);
       margin-bottom: 6px;
     }
-    .ast-meta {
-      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
-      font-size: 10.5px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    .ast-toolbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
     }
+    .ast-meta-left { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .ast-strat-badge {
+      padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 700;
+      background: color-mix(in srgb, var(--lapis) 18%, var(--card)); color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .ast-geom-tag {
+      font-size: 10px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .ast-add-bar { display: inline-flex; align-items: center; gap: 4px; }
+    .ast-blend-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 8px; border-radius: 7px; background: var(--card); border: 1px solid var(--border);
+      font-size: 10.5px; color: var(--muted);
+    }
+    .ast-blend-ctrl {
+      display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    }
+    .ast-blend-ctrl input[type="range"] { width: 52px; }
     .ast-clause {
-      display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
       border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+      overflow: hidden;
     }
-    .ast-formula {
-      font-size: 10.8px; font-weight: 600; color: var(--text); word-break: break-word;
+    .ast-clause[open] { border-color: var(--lapis); }
+    .ast-clause-summary {
+      list-style: none; cursor: pointer; padding: 6px 8px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .ast-clause-summary::-webkit-details-marker { display: none; }
+    .ast-clause[open] > .ast-clause-summary .caret { transform: rotate(90deg); }
+    .ast-clause-head {
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
+    }
+    .ast-pill {
+      padding: 1px 6px; border-radius: 5px; font-size: 9.8px; font-weight: 700;
+      white-space: nowrap; border: 1px solid var(--border);
+    }
+    .ast-pill.goal {
+      background: color-mix(in srgb, var(--green) 16%, var(--card-muted)); color: var(--text);
+    }
+    .ast-pill.kind {
+      background: var(--card-muted); color: var(--muted);
+    }
+    .ast-human-title {
+      flex: 1; min-width: 120px; font-size: 11.2px; font-weight: 600; color: var(--text);
+      line-height: 1.3;
+    }
+    .ast-clause-actions { display: inline-flex; gap: 3px; margin-left: auto; }
+    .ast-icon-btn {
+      border: 1px solid var(--border); background: var(--card-muted); color: var(--muted);
+      border-radius: 5px; padding: 0 5px; font-size: 11px; line-height: 18px; cursor: pointer;
+    }
+    .ast-icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--lapis); }
+    .ast-icon-btn:disabled { opacity: 0.35; cursor: default; }
+    .ast-editor-body {
+      display: flex; flex-direction: column; gap: 6px; padding: 8px;
+      border-top: 1px solid var(--border); background: var(--card-muted);
+    }
+    .ast-field-row {
+      display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 6px;
+    }
+    .ast-row-lbl {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    .ast-field-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0;
+    }
+    .ast-sel, .ast-sel-sm {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 3px 6px; font-size: 11px; max-width: 100%;
+    }
+    .ast-sel-sm { font-size: 10.5px; padding: 2px 5px; }
+    .ast-sel-grow { flex: 1; min-width: 118px; }
+    .ast-num, .ast-num-wide {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 3px 5px; font-size: 11px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    .ast-num { width: 46px; }
+    .ast-num-wide { width: 58px; }
+    .ast-inline-scale { display: inline-flex; align-items: center; gap: 3px; }
+    .ast-dt-chk {
+      display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 700;
+      color: var(--muted); padding: 2px 5px; border-radius: 5px; background: var(--card);
+      border: 1px solid var(--border); cursor: pointer;
+    }
+    .ast-unit, .ast-x-sep { font-size: 10.5px; color: var(--muted); }
+    .ast-fit-btn { padding: 2px 7px !important; font-size: 10.5px !important; margin-left: auto; }
     .ast-bar-row {
       display: grid; grid-template-columns: 1fr 56px 92px; align-items: center; gap: 7px;
       font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -653,17 +733,27 @@
         <div class="preset-bar">
           <select id="preset-select" class="preset-select" title="Active selection objective used to score &amp; inspect the specimen">
             <option value="specimen-own" selected>Objective: Specimen's Own Evolved AST (Auto)</option>
-            <option value="compositional-open-discovery">Override: Fresh Compositional AST</option>
-            <option value="ungated-diagnostic-reference">Diagnostic Ref: Ungated Multi-Domain Profile</option>
-            <option value="clean-regular-topology">Legacy Ref: Clean &amp; Regular Mesh Topology</option>
-            <option value="balanced-climax-masterpiece">Legacy Ref: Balanced 2000-Cell Climax</option>
-            <option value="coiled-bonsai-gem">Legacy Ref: Coiled Bonsai &amp; Gem Nodes</option>
-            <option value="orchid-venation-ribbon">Legacy Ref: Veined Dual-Blade Orchid</option>
-            <option value="fenestrated-apoptotic-crown">Legacy Ref: Apoptotic Sculpted Crown</option>
-            <option value="randomized">Legacy Ref: Randomized Criteria Mix</option>
+            <option value="custom-composed">Objective: User-Composed AST ✎</option>
+            <optgroup label="Compositional AST Templates (Editable)">
+              <option value="tpl:luminous-convex-ridges">AST: Luminous Convex Ridges &amp; Smooth Folds</option>
+              <option value="tpl:distal-spines-smooth-stem">AST: Smooth Woody Stem &amp; Spiny Crown</option>
+              <option value="tpl:periodic-scales-domains">AST: Periodic Micro-Scales &amp; Sharp Borders</option>
+              <option value="tpl:branching-coral-glow">AST: Arborized Coral Branches &amp; Glowing Tips</option>
+              <option value="compositional-open-discovery">AST: Random Structured Compositional AST</option>
+            </optgroup>
+            <optgroup label="Reference &amp; Legacy Botanical Trees">
+              <option value="ungated-diagnostic-reference">Diagnostic Ref: Ungated Multi-Domain Profile</option>
+              <option value="clean-regular-topology">Legacy Ref: Clean &amp; Regular Mesh Topology</option>
+              <option value="balanced-climax-masterpiece">Legacy Ref: Balanced 2000-Cell Climax</option>
+              <option value="coiled-bonsai-gem">Legacy Ref: Coiled Bonsai &amp; Gem Nodes</option>
+              <option value="orchid-venation-ribbon">Legacy Ref: Veined Dual-Blade Orchid</option>
+              <option value="fenestrated-apoptotic-crown">Legacy Ref: Apoptotic Sculpted Crown</option>
+              <option value="randomized">Legacy Ref: Randomized Criteria Mix</option>
+            </optgroup>
           </select>
-          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Mutate or randomize the active Compositional AST / criteria">🎲</button>
-          <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 9px; font-size:11px;">AST JSON</button>
+          <button id="btn-compose-ast" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Open visual clause builder to compose or edit selection clauses">✎ Compose</button>
+          <button id="btn-rand-active-criteria" class="btn" type="button" style="padding:4px 8px; font-size:11px;" title="Generate a fresh structured Compositional AST">🎲</button>
+          <button id="btn-toggle-json" class="btn" type="button" style="padding:4px 7px; font-size:10.5px;" title="Advanced: import or export raw configuration JSON">{ }</button>
         </div>
 
         <div id="json-drawer" class="json-drawer">

@@ -1861,7 +1861,11 @@ export function evaluateGenotypeOntogenyGraph({
   const rejectMode = er.mode || (selCfg.expressionProgram ? 'survival-only' : 'legacy-aesthetic');
   const rejectedJuvenile = earlyReject && (
     rejectMode === 'survival-only'
-      ? (!juvEval.validManifold || juvVertices < (er.minVertices ?? 28))
+      ? (
+        !juvEval.validManifold
+        || juvVertices < (er.minVertices ?? 28)
+        || juvEval.diagnostics.ballPackingDensity > (er.maxPhysicalCollapsePacking ?? 3.6)
+      )
       : (
         juvVertices < (er.minVertices ?? Math.max(60, Math.round(firstAge * 0.72)))
         || juvEval.diagnostics.ballPackingDensity > (er.maxPacking ?? 2.25)

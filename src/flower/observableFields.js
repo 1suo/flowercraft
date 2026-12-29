@@ -18,7 +18,7 @@ function rgbToOklab(rRaw, gRaw, bRaw) {
 }
 
 /**
- * Layer A Catalog of 30 per-vertex observable fields across 8 families.
+ * Layer A Catalog of 31 per-vertex observable fields across 8 families.
  * `extrinsic: true` triggers a short deterministic 3D XPBD geometric settle
  * only when referenced by a selection expression.
  */
@@ -28,6 +28,7 @@ export const OBSERVABLE_FIELD_SPECS = Object.freeze({
   absValenceDefect: { family: 'intrinsic', extrinsic: false, label: '|6 − deg(v)|' },
   geodesicHeight: { family: 'intrinsic', extrinsic: false, label: 'Geodesic Height h/H' },
   shellExpansion: { family: 'intrinsic', extrinsic: false, label: 'Local Shell Flare' },
+  ringCrowding: { family: 'intrinsic', extrinsic: false, label: 'Geodesic Shell Crowding κ_h' },
 
   // 2. Extrinsic 3D geometry
   angleDefect: { family: 'extrinsic', extrinsic: true, label: '3D Gaussian Angle Defect K(v)' },
@@ -427,6 +428,7 @@ export function extractObservableFieldContext(flower, {
   const absValenceDefect = new Float32Array(V);
   const geodesicHeight = new Float32Array(V);
   const shellExpansion = new Float32Array(V);
+  const ringCrowding = new Float32Array(V);
   const distToTip = new Float32Array(V);
 
   const structuralMass = new Float32Array(V);
@@ -470,6 +472,7 @@ export function extractObservableFieldContext(flower, {
     const prevS = shellCounts[Math.max(0, h - 1)] || 1;
     const nextS = shellCounts[Math.min(maxHop, h + 1)] || shellCounts[h] || 1;
     shellExpansion[i] = clamp(Math.log2((nextS + 1) / (prevS + 1)), -2.5, 2.5);
+    ringCrowding[i] = (shellCounts[h] || 1) / (4.8 * h + 8);
     distToTip[i] = tipDist[i] >= 0 ? tipDist[i] / Math.max(1, maxTipDist) : 1;
 
     bandGroup[i] = Math.min(4, Math.floor(geodesicHeight[i] * 5));
@@ -530,6 +533,7 @@ export function extractObservableFieldContext(flower, {
     absValenceDefect,
     geodesicHeight,
     shellExpansion,
+    ringCrowding,
     ...extrinsicFields,
     branchOrder,
     branchPersistence,

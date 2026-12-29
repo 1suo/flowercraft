@@ -18,7 +18,14 @@ import {
   randomizeSelectionConfig,
   reproduceEvaluatedFlower,
 } from '../flower/aestheticFitness.js';
-import { summarizeExpressionProgram } from '../flower/selectionExpressions.js';
+import {
+  CURATED_COMPOSITIONAL_TEMPLATES,
+  summarizeExpressionProgram,
+} from '../flower/selectionExpressions.js';
+import {
+  bindVisualAstComposerEvents,
+  renderVisualAstComposerHtml,
+} from './astComposerUi.js';
 import { measureProtoOrganDifferentiation } from '../flower/cellDifferentiation.js';
 import { elementInfo } from '../flower/chemical.js';
 import {
@@ -52,6 +59,7 @@ let followSpecimenObjective = true;
 let specimenObjectiveDirty = false;
 let configRevision = 1;
 const expandedGroupIds = new Set();
+const expandedAstClauses = new Set();
 let breedWorkers = null;
 let breedingInFlight = false;
 let breedRound = 0;
@@ -850,15 +858,19 @@ function refreshSidebarTelemetry(force = false) {
   const topChildren = liveEval.criteriaTree?.children || [];
   const legacyHtml = topChildren.map((ch) => renderCriteriaNodeHtml(ch)).join('');
   if (activeSelectionConfig.expressionProgram && activeExprEval) {
-    const astHtml = renderExpressionProgramHtml(activeSelectionConfig.expressionProgram, activeExprEval);
+    const astHtml = renderVisualAstComposerHtml(
+      activeSelectionConfig.expressionProgram,
+      activeExprEval,
+      expandedAstClauses,
+    );
     const refTreeScore = Number(refVal ?? liveEval.criteriaTree?.score ?? 0).toFixed(2);
     const refOpen = expandedGroupIds.has('legacy_ref_diag') ? 'open' : '';
     treeContainer.innerHTML = `
       ${astHtml}
       <details class="crit-group" data-group-id="legacy_ref_diag" ${refOpen}>
-        <summary title="Legacy 24-criterion botanical reference (not used by this worker's selection)">
+        <summary title="Read-only 24-criterion botanical reference benchmark">
           <span></span>
-          <span class="crit-name"><span class="caret">▶</span>Legacy Botanical Reference (read-only benchmark)</span>
+          <span class="crit-name"><span class="caret">▶</span>Diagnostic Reference Profile (read-only)</span>
           <div class="bar-track"><div class="bar-fill" style="width:${Math.round(Number(refTreeScore) * 100)}%"></div></div>
           <span class="gate-tag">REF</span>
           <span class="metric-num">${refTreeScore}</span>
@@ -866,23 +878,37 @@ function refreshSidebarTelemetry(force = false) {
         <div class="crit-children">${legacyHtml}</div>
       </details>
     `;
+    bindVisualAstComposerEvents(
+      treeContainer,
+      activeSelectionConfig.expressionProgram,
+      expandedAstClauses,
+      (nextProg) => {
+        activeSelectionConfig.id = 'compositional-open-discovery';
+        activeSelectionConfig.title = `User-Composed AST (${nextProg.summary})`;
+        activeSelectionConfig.expressionProgram = nextProg;
+        activeSelectionConfig.ontogeny = {
+          ...(activeSelectionConfig.ontogeny || {}),
+          earlyReject: {
+            ...(activeSelectionConfig.ontogeny?.earlyReject || {}),
+            mode: 'survival-only',
+            minVertices: 28,
+          },
+        };
+        followSpecimenObjective = false;
+        specimenObjectiveDirty = true;
+        const presetSel = document.getElementById('preset-select');
+        if (presetSel) presetSel.value = 'custom-composed';
+        configRevision++;
+        syncJsonEditorText();
+        renderRoundBreedingPanel();
+        renderWorkerListUi();
+        refreshSidebarTelemetry(true);
+      },
+    );
   } else {
     treeContainer.innerHTML = legacyHtml;
   }
   bindCriteriaTreeEvents(treeContainer);
-  treeContainer.querySelectorAll('input[data-clause-idx]').forEach((rngEl) => {
-    rngEl.addEventListener('change', (e) => {
-      const idx = Number(e.currentTarget.getAttribute('data-clause-idx'));
-      const clause = activeSelectionConfig.expressionProgram?.clauses?.[idx];
-      if (clause) {
-        clause.weight = Number(e.currentTarget.value);
-        specimenObjectiveDirty = true;
-        configRevision++;
-        syncJsonEditorText();
-        refreshSidebarTelemetry(true);
-      }
-    });
-  });
   syncJsonEditorText();
 
   const protoCnt = diag.protoOrganCount ?? rec.differentiation?.protoOrganCount ?? 0;
@@ -1874,6 +1900,28 @@ document.getElementById('btn-export-live').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
+document.getElementById('btn-compose-ast')?.addEventListener('click', () => {
+  if (!activeSelectionConfig.expressionProgram) {
+    const tpl = CURATED_COMPOSITIONAL_TEMPLATES['luminous-convex-ridges'];
+    const nextCfg = buildPresetSelectionConfig('compositional-open-discovery');
+    nextCfg.title = tpl.title;
+    nextCfg.expressionProgram = tpl.build();
+    activeSelectionConfig = nextCfg;
+  } else {
+    activeSelectionConfig = cloneSelectionConfig(activeSelectionConfig);
+  }
+  followSpecimenObjective = false;
+  specimenObjectiveDirty = true;
+  if (expandedAstClauses.size === 0) expandedAstClauses.add(0);
+  else expandedAstClauses.clear();
+  const presetSel = document.getElementById('preset-select');
+  if (presetSel) presetSel.value = 'custom-composed';
+  configRevision++;
+  syncJsonEditorText();
+  renderRoundBreedingPanel();
+  refreshSidebarTelemetry(true);
+});
+
 document.getElementById('preset-select').addEventListener('change', (e) => {
   const val = e.target.value;
   if (val === 'specimen-own') {
@@ -1883,6 +1931,26 @@ document.getElementById('preset-select').addEventListener('change', (e) => {
     activeSelectionConfig = normalizeSelectionConfig(
       cloneSelectionConfig(rec?.selectionConfig || loadedArchiveReferenceConfig),
     );
+  } else if (val === 'custom-composed') {
+    followSpecimenObjective = false;
+    specimenObjectiveDirty = true;
+    if (!activeSelectionConfig.expressionProgram) {
+      const tpl = CURATED_COMPOSITIONAL_TEMPLATES['luminous-convex-ridges'];
+      activeSelectionConfig = buildPresetSelectionConfig('compositional-open-discovery');
+      activeSelectionConfig.title = tpl.title;
+      activeSelectionConfig.expressionProgram = tpl.build();
+    }
+    expandedAstClauses.add(0);
+  } else if (val.startsWith('tpl:')) {
+    followSpecimenObjective = false;
+    specimenObjectiveDirty = true;
+    const tplKey = val.slice(4);
+    const tpl = CURATED_COMPOSITIONAL_TEMPLATES[tplKey] || CURATED_COMPOSITIONAL_TEMPLATES['luminous-convex-ridges'];
+    activeSelectionConfig = buildPresetSelectionConfig('compositional-open-discovery');
+    activeSelectionConfig.title = tpl.title;
+    activeSelectionConfig.expressionProgram = tpl.build();
+    expandedAstClauses.clear();
+    expandedAstClauses.add(0);
   } else {
     followSpecimenObjective = false;
     specimenObjectiveDirty = true;
@@ -2050,9 +2118,9 @@ document.getElementById('btn-pick-parent')?.addEventListener('click', () => {
       genotypeHex: rec.genotypeHex,
       context: toCanonicalContextObject(flower ? flower.context : rec.context),
       contextTitle: flower ? flower.context.title : (rec.contextTitle || ''),
-      selectionConfig: rec.selectionConfig
-        ? cloneSelectionConfig(rec.selectionConfig)
-        : cloneSelectionConfig(activeSelectionConfig),
+      selectionConfig: (!followSpecimenObjective || specimenObjectiveDirty || !rec.selectionConfig)
+        ? cloneSelectionConfig(activeSelectionConfig)
+        : cloneSelectionConfig(rec.selectionConfig),
       phenotypeSignature: rec.phenotypeSignature || null,
     });
   }

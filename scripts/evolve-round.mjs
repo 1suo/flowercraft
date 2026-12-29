@@ -271,7 +271,9 @@ if (!isMainThread) {
     const workerBaseCtx = cfg.mutateChemistry
       ? makeRandomizedSpringContext(rng, cfg.workerId - 1)
       : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1) % BABYLON_AQUEDUCT_PRESETS.length]);
-    for (let i = 0; i < cfg.initBatch; i++) {
+    const maxFounderAttempts = Math.max(cfg.initBatch, 24);
+    for (let i = 0; i < maxFounderAttempts; i++) {
+      if (i >= cfg.initBatch && best) break;
       const ctx = i === 0 || !cfg.mutateChemistry
         ? workerBaseCtx
         : mutateContextChemistry(workerBaseCtx, rng.int(1, 0x7fffffff), 0.18);

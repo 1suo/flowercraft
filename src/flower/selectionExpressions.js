@@ -293,12 +293,14 @@ export function rescoreExpressionEvaluation(program, exprEval, archiveSignatures
     ? computeUnderrepresentedBonus(signatureVector, archiveSignatures)
     : 0;
 
+  // Gate novelty/diversity softly by minimum objective satisfaction so zero-objective
+  // gravel failures cannot win purely on extreme 16D outlier distance.
+  const novEligibility = clamp01(objectiveScore / 0.18);
   const objWeight = Math.max(0.12, 1 - noveltyWeight - diversityWeight);
   const totalWeight = objWeight + noveltyWeight + diversityWeight;
   const blended = (
     objWeight * objectiveScore
-    + noveltyWeight * noveltyScore
-    + diversityWeight * diversityScore
+    + novEligibility * (noveltyWeight * noveltyScore + diversityWeight * diversityScore)
   ) / totalWeight;
 
   const score = Number((clamp01(blended) * survivalFactor).toFixed(4));
@@ -576,9 +578,13 @@ export function generateRandomClause(rng, {
         expr,
       };
     } else {
+      const isZeroMeanHighpass = expr.op === 'highpass' || expr.op === 'bandpass';
+      const statPool = isZeroMeanHighpass
+        ? ['abs_mean', 'std', 'iqr']
+        : ['mean', 'std', 'iqr', 'skew', 'top_decile'];
       operator = {
         kind: 'reduce',
-        stat: pick(rng, ['mean', 'std', 'iqr', 'skew', 'top_decile']),
+        stat: pick(rng, statPool),
         per: 'global',
         expr,
         ...(rng() < 0.55 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
@@ -652,6 +658,112 @@ export function finalizeExpressionProgram(program) {
   return out;
 }
 
+/**
+ * Generates 1 variable spatial-structure clause drawn across 7 opposing morphological
+ * regimes (slender branching, broad smooth lamina, lush dense rosette, smooth-base/ornate-tip,
+ * periodic Chebyshev wavelength, multi-peak persistence, or compact contiguous domains)
+ * so workers exert genuinely diverse spatial pressures while organizing tissue above 1-cell noise.
+ */
+function generateVariableSpatialRegimeClauses(rng, allowExtrinsic = true) {
+  const regime = Math.floor(rng() * 7);
+  const curvField = (allowExtrinsic && rng() < 0.7) ? 'meanCurvature' : 'valenceDefect';
+  const foldField = (allowExtrinsic && rng() < 0.7) ? 'absDihedralFold' : 'absValenceDefect';
+
+  if (regime === 0) {
+    // Open slender branching / arborized form
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.95, 1.30),
+      operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'ringCrowding' } },
+      preference: { mode: 'interval', low: 0.25, high: randRange(rng, 1.15, 1.65), margin: 0.35 },
+    }];
+  }
+  if (regime === 1) {
+    // Smooth low-noise lamina sheet (abs_mean of highpass roughness)
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.95, 1.30),
+      operator: {
+        kind: 'reduce',
+        stat: 'abs_mean',
+        per: 'global',
+        expr: { op: 'highpass', expr: { op: 'field', name: 'valenceDefect' }, scale: { unit: 'hops', value: 2 } },
+      },
+      preference: { mode: 'minimize', floor: 0.18, ceiling: randRange(rng, 0.95, 1.45) },
+    }];
+  }
+  if (regime === 2) {
+    // Smooth basal stem + textured/ornate distal crown
+    const qSplit = randRange(rng, 0.58, 0.78);
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.95, 1.30),
+      operator: {
+        kind: 'reduce',
+        stat: 'abs_mean',
+        per: 'global',
+        expr: { op: 'highpass', expr: { op: 'field', name: foldField }, scale: { unit: 'hops', value: 2 } },
+        where: { expr: { op: 'field', name: 'geodesicHeight' }, cmp: 'gt_q', q: qSplit },
+      },
+      preference: { mode: 'maximize', floor: 0.04, ceiling: randRange(rng, 0.42, 0.78) },
+    }];
+  }
+  if (regime === 3) {
+    // Periodic surface scales / ribs at a specific Chebyshev wavelength band
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.95, 1.25),
+      operator: {
+        kind: 'spectral',
+        mode: 'band_concentration',
+        targetBand: 2 + Math.floor(rng() * 6),
+        expr: { op: 'field', name: curvField },
+      },
+      preference: { mode: 'maximize', floor: 0.10, ceiling: randRange(rng, 0.45, 0.72) },
+    }];
+  }
+  if (regime === 4) {
+    // Prominent macro topological peaks / tips
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.90, 1.25),
+      operator: {
+        kind: 'persistence',
+        metric: pick(rng, ['prominent_peaks', 'persistence_entropy']),
+        expr: { op: 'field', name: pick(rng, ['geodesicHeight', curvField, 'structuralMass']) },
+      },
+      preference: { mode: 'maximize', floor: 0.12, ceiling: randRange(rng, 0.58, 0.88) },
+    }];
+  }
+  if (regime === 5) {
+    // Compact, sharply bounded contiguous spatial domains (low boundary noise)
+    return [{
+      id: 'c1',
+      weight: randRange(rng, 0.95, 1.30),
+      operator: {
+        kind: 'domains',
+        metric: 'compactness',
+        q: randRange(rng, 0.22, 0.42),
+        expr: { op: 'field', name: pick(rng, ['epigenetic0', 'oklabChroma', 'structuralMass', curvField]) },
+      },
+      preference: { mode: 'maximize', floor: 0.35, ceiling: randRange(rng, 0.78, 0.95) },
+    }];
+  }
+  // Regime 6: Lush ruffled / chambered canopy with axial flare contrast across bands
+  return [{
+    id: 'c1',
+    weight: randRange(rng, 0.95, 1.25),
+    operator: {
+      kind: 'reduce',
+      stat: 'mean',
+      per: 'band',
+      groupAgg: 'std',
+      expr: { op: 'field', name: 'shellExpansion' },
+    },
+    preference: { mode: 'maximize', floor: 0.06, ceiling: randRange(rng, 0.42, 0.75) },
+  }];
+}
+
 export function generateRandomExpressionProgram(seed = 1, {
   strategy = 'random-ast',
   clauseCount = null,
@@ -660,14 +772,17 @@ export function generateRandomExpressionProgram(seed = 1, {
   diversityWeight = 0.0,
 } = {}) {
   const rng = createRng(seed >>> 0);
-  const count = clauseCount || (3 + Math.floor(rng() * 3)); // 3..5 clauses
-  const forcedSequence = ['correlation', 'reduce', null, null, null];
-  const clauses = [];
-  for (let i = 0; i < count; i++) {
+  const spatialClauses = generateVariableSpatialRegimeClauses(rng, allowExtrinsic);
+  const extraCount = clauseCount != null
+    ? Math.max(1, clauseCount - spatialClauses.length)
+    : (2 + Math.floor(rng() * 2)); // 4..5 total structured clauses
+  const extraKinds = ['correlation', pick(rng, ['domains', 'reduce', 'spectral', 'distribution_match']), 'correlation'];
+  const clauses = [...spatialClauses];
+  for (let i = 0; i < extraCount; i++) {
     clauses.push(generateRandomClause(rng, {
-      index: i,
+      index: clauses.length,
       allowExtrinsic,
-      forcedKind: forcedSequence[i] || null,
+      forcedKind: extraKinds[i] || null,
     }));
   }
   return finalizeExpressionProgram({
@@ -679,6 +794,180 @@ export function generateRandomExpressionProgram(seed = 1, {
     clauses,
   });
 }
+
+export const CURATED_COMPOSITIONAL_TEMPLATES = Object.freeze({
+  'luminous-convex-ridges': {
+    title: 'Luminous Convex Ridges & Smooth Folds',
+    build: () => finalizeExpressionProgram({
+      id: 'tpl_luminous_ridges',
+      strategy: 'curated-ast',
+      noveltyWeight: 0.08,
+      diversityWeight: 0.0,
+      clauses: [
+        {
+          id: 'c1',
+          weight: 1.25,
+          operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'ringCrowding' } },
+          preference: { mode: 'interval', low: 0.35, high: 1.35, margin: 0.30 },
+        },
+        {
+          id: 'c2',
+          weight: 1.20,
+          operator: {
+            kind: 'correlation',
+            exprA: { op: 'field', name: 'luminescence' },
+            exprB: { op: 'positive', expr: { op: 'field', name: 'meanCurvature' } },
+          },
+          preference: { mode: 'maximize', floor: 0.05, ceiling: 0.65 },
+        },
+        {
+          id: 'c3',
+          weight: 1.0,
+          operator: {
+            kind: 'correlation',
+            exprA: { op: 'field', name: 'oklabL' },
+            exprB: { op: 'negative', expr: { op: 'field', name: 'meanCurvature' } },
+          },
+          preference: { mode: 'minimize', floor: -0.60, ceiling: 0.05 },
+        },
+        {
+          id: 'c4',
+          weight: 0.95,
+          operator: { kind: 'domains', metric: 'area_balance', q: 0.30, expr: { op: 'field', name: 'oklabChroma' } },
+          preference: { mode: 'maximize', floor: 0.10, ceiling: 0.72 },
+        },
+      ],
+    }),
+  },
+  'distal-spines-smooth-stem': {
+    title: 'Smooth Woody Stem & Ornate Spiny Crown',
+    build: () => finalizeExpressionProgram({
+      id: 'tpl_distal_spines',
+      strategy: 'curated-ast',
+      noveltyWeight: 0.08,
+      diversityWeight: 0.0,
+      clauses: [
+        {
+          id: 'c1',
+          weight: 1.30,
+          operator: {
+            kind: 'reduce',
+            stat: 'mean',
+            per: 'global',
+            expr: { op: 'field', name: 'absValenceDefect' },
+            where: { expr: { op: 'field', name: 'geodesicHeight' }, cmp: 'lt_q', q: 0.68 },
+          },
+          preference: { mode: 'minimize', floor: 0.05, ceiling: 0.95 },
+        },
+        {
+          id: 'c2',
+          weight: 1.20,
+          operator: {
+            kind: 'reduce',
+            stat: 'mean',
+            per: 'global',
+            expr: { op: 'highpass', expr: { op: 'field', name: 'meanCurvature' }, scale: { unit: 'hops', value: 2 } },
+            where: { expr: { op: 'field', name: 'geodesicHeight' }, cmp: 'gt_q', q: 0.72 },
+          },
+          preference: { mode: 'maximize', floor: 0.05, ceiling: 0.55 },
+        },
+        {
+          id: 'c3',
+          weight: 1.05,
+          operator: {
+            kind: 'correlation',
+            exprA: { op: 'field', name: 'lignification' },
+            exprB: { op: 'field', name: 'geodesicHeight' },
+          },
+          preference: { mode: 'minimize', floor: -0.68, ceiling: -0.05 },
+        },
+        {
+          id: 'c4',
+          weight: 0.95,
+          operator: { kind: 'reduce', stat: 'mean', per: 'tissue', groupAgg: 'std', expr: { op: 'field', name: 'oklabChroma' } },
+          preference: { mode: 'maximize', floor: 0.03, ceiling: 0.28 },
+        },
+      ],
+    }),
+  },
+  'periodic-scales-domains': {
+    title: 'Periodic Micro-Scales & Sharp Organ Borders',
+    build: () => finalizeExpressionProgram({
+      id: 'tpl_periodic_scales',
+      strategy: 'curated-ast',
+      noveltyWeight: 0.08,
+      diversityWeight: 0.0,
+      clauses: [
+        {
+          id: 'c1',
+          weight: 1.20,
+          operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'ringCrowding' } },
+          preference: { mode: 'interval', low: 0.35, high: 1.50, margin: 0.30 },
+        },
+        {
+          id: 'c2',
+          weight: 1.25,
+          operator: {
+            kind: 'spectral',
+            mode: 'band_concentration',
+            targetBand: 5,
+            expr: { op: 'highpass', expr: { op: 'field', name: 'meanCurvature' }, scale: { unit: 'hops', value: 3 } },
+          },
+          preference: { mode: 'maximize', floor: 0.12, ceiling: 0.58 },
+        },
+        {
+          id: 'c3',
+          weight: 1.10,
+          operator: {
+            kind: 'correlation',
+            exprA: { op: 'gradient', expr: { op: 'field', name: 'oklabChroma' } },
+            exprB: { op: 'gradient', expr: { op: 'field', name: 'structuralMass' } },
+          },
+          preference: { mode: 'maximize', floor: 0.05, ceiling: 0.62 },
+        },
+      ],
+    }),
+  },
+  'branching-coral-glow': {
+    title: 'Arborized Coral Branches & Glowing Tips',
+    build: () => finalizeExpressionProgram({
+      id: 'tpl_coral_glow',
+      strategy: 'curated-ast',
+      noveltyWeight: 0.10,
+      diversityWeight: 0.0,
+      clauses: [
+        {
+          id: 'c1',
+          weight: 1.30,
+          operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'ringCrowding' } },
+          preference: { mode: 'interval', low: 0.18, high: 0.92, margin: 0.25 },
+        },
+        {
+          id: 'c2',
+          weight: 1.20,
+          operator: { kind: 'persistence', metric: 'prominent_peaks', expr: { op: 'field', name: 'geodesicHeight' } },
+          preference: { mode: 'maximize', floor: 0.15, ceiling: 0.78 },
+        },
+        {
+          id: 'c3',
+          weight: 1.05,
+          operator: { kind: 'reduce', stat: 'mean', per: 'branch', groupAgg: 'std', expr: { op: 'field', name: 'oklabB' } },
+          preference: { mode: 'maximize', floor: 0.02, ceiling: 0.26 },
+        },
+        {
+          id: 'c4',
+          weight: 1.0,
+          operator: {
+            kind: 'correlation',
+            exprA: { op: 'field', name: 'luminescence' },
+            exprB: { op: 'field', name: 'distToTip' },
+          },
+          preference: { mode: 'minimize', floor: -0.65, ceiling: -0.05 },
+        },
+      ],
+    }),
+  },
+});
 
 export function cloneExpressionProgram(program) {
   if (!program) return null;
@@ -949,18 +1238,18 @@ export function buildCoEvolvingWorkerPortfolio({
       } else if (strategy === 'novelty-search') {
         candidate = generateRandomExpressionProgram(attemptSeed, {
           strategy,
-          clauseCount: 2,
+          clauseCount: 3,
           allowExtrinsic,
-          noveltyWeight: 0.62,
-          diversityWeight: 0.10,
+          noveltyWeight: 0.34,
+          diversityWeight: 0.08,
         });
       } else if (strategy === 'underrepresented') {
         candidate = generateRandomExpressionProgram(attemptSeed, {
           strategy,
-          clauseCount: 2,
+          clauseCount: 3,
           allowExtrinsic,
-          noveltyWeight: 0.14,
-          diversityWeight: 0.62,
+          noveltyWeight: 0.10,
+          diversityWeight: 0.34,
         });
       } else {
         candidate = generateRandomExpressionProgram(attemptSeed, {
