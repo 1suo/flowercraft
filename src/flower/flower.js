@@ -139,9 +139,10 @@ export class Flower {
     upstreamCascade = null,
     physicsStepsPerGrow = 8,
     maxRewritesPerTick = 3,
+    preserveExudate = false,
   } = {}) {
     const compiled = this.genotype.getCompiledContracts();
-    this.exudateBuffer.clear();
+    if (!preserveExudate) this.exudateBuffer.clear();
     this.physics.snapshotPreviousPositions();
 
     for (let s = 0; s < steps; s++) {

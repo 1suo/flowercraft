@@ -13,6 +13,7 @@ import {
   buildPresetSelectionConfig,
   buildSettledExtrinsicPhysics,
   cloneSelectionConfig,
+  createGraphOnlyFlower,
   evaluateMeshAestheticFitness,
   linearRgbToOklab,
   normalizeSelectionConfig,
@@ -39,6 +40,7 @@ import {
 import { Flower } from '../flower/flower.js';
 import { Genotype } from '../flower/genotype.js';
 import { createIdleCompute } from '../flower/idleCompute.js';
+import { PhysicsXPBD } from '../flower/physicsXPBD.js';
 
 const compute = createIdleCompute();
 const LAB_SPEEDS = [1, 4, 24];
@@ -139,6 +141,8 @@ const workerConfigs = [
 let catalog = []; // [{ group, label, record, isBaseline }]
 let activeIndex = 0;
 let activeStageItem = null; // Exact specimen snapshot currently mounted on the 3D pedestal
+let stageGrowProxy = null; // GraphTopologyPoseProxy when replaying graph-evaluated ontogeny tick-by-tick
+let stageEvalState = null; // { exactEvalMode, evalParams, checkpointSet, targetAge }
 let flower = null;
 let matureAgeTarget = 560;
 let springKeys = new Set();
@@ -1011,6 +1015,61 @@ function renderChemistryPanel() {
   }
 }
 
+function resolveEvalCheckpointSet(evalParams, targetAge) {
+  if (Array.isArray(evalParams.checkpoints) && evalParams.checkpoints.length >= 1) {
+    return new Set([0, ...evalParams.checkpoints.map(Number).filter((x) => x > 0)]);
+  }
+  const j = evalParams.juvenileAge ?? Math.max(20, Math.round(targetAge * 0.32));
+  if (targetAge >= 460) {
+    const m1 = Math.round(j + (targetAge - j) * 0.36);
+    const m2 = Math.round(j + (targetAge - j) * 0.70);
+    return new Set([0, j, m1, m2, targetAge]);
+  }
+  return targetAge > j
+    ? new Set([0, Math.min(j, targetAge - 10), targetAge])
+    : new Set([0, targetAge]);
+}
+
+function stepStageFlowerOnce(flw) {
+  if (!flw) return;
+  const ep = stageEvalState?.evalParams;
+  const terraceLight = ep?.terraceLight ?? 0.9;
+  const terraceMoisture = ep?.terraceMoisture ?? 0.9;
+  const maxRewritesPerTick = ep?.maxRewritesPerTick ?? 3;
+
+  if (stageGrowProxy && stageEvalState?.exactEvalMode) {
+    const displayPhys = flw.physics;
+    const preserveExudate = !stageEvalState.checkpointSet.has(flw.age);
+    flw.physics = stageGrowProxy;
+    try {
+      flw.grow(1, {
+        terraceLight,
+        terraceMoisture,
+        maxRewritesPerTick,
+        physicsStepsPerGrow: 0,
+        preserveExudate,
+      });
+    } finally {
+      flw.physics = displayPhys;
+    }
+    displayPhys.snapshotPreviousPositions();
+    const settledCount = displayPhys.count;
+    displayPhys.syncFromFlower(flw.hypergraph, flw.cells);
+    displayPhys.step(flw.cells.size > 1400 ? 4 : 5, {
+      lightDirectionY: terraceLight,
+      anchorCount: settledCount,
+    });
+    return;
+  }
+
+  flw.grow(1, {
+    terraceLight,
+    terraceMoisture,
+    maxRewritesPerTick,
+    physicsStepsPerGrow: flw.cells.size > 1400 ? 4 : 5,
+  });
+}
+
 function loadSpecimenItem(item, { startFromSeed = false } = {}) {
   if (!item?.record?.genotypeHex) return;
   activeStageItem = item;
@@ -1030,6 +1089,13 @@ function loadSpecimenItem(item, { startFromSeed = false } = {}) {
   const evalParams = resolveSpecimenEvalParams(rec);
   const effMaxVertices = CELL_CAPS[capIdx] === 0 ? evalParams.maxVertices : CELL_CAPS[capIdx];
   const effTargetAge = exactEvalMode ? evalParams.evalAge : matureAgeTarget;
+  stageGrowProxy = null;
+  stageEvalState = {
+    exactEvalMode,
+    evalParams,
+    checkpointSet: resolveEvalCheckpointSet(evalParams, effTargetAge),
+    targetAge: effTargetAge,
+  };
 
   const capBtn = document.getElementById('btn-cap');
   if (capBtn) capBtn.textContent = formatCapLabel(CELL_CAPS[capIdx], rec);
@@ -1063,6 +1129,26 @@ function loadSpecimenItem(item, { startFromSeed = false } = {}) {
     flower.lastGrowAt = 0;
     flower.physics.wake();
     autoGrow = false;
+  } else if (startFromSeed && exactEvalMode && evalParams.physicsStepsPerGrow <= 0) {
+    // Exact bit-for-bit animated replay of cloud graph-only ontogeny:
+    // keep GraphTopologyPoseProxy for biological growth (so light/soil/depletion & GeneVM match cloud),
+    // while driving a companion 3D PhysicsXPBD mesh purely for live WebGL rendering.
+    const graphFlw = createGraphOnlyFlower({
+      genotype: geno,
+      context: normCtx,
+      maxVertices: effMaxVertices,
+    });
+    stageGrowProxy = graphFlw.physics;
+    const displayPhys = new PhysicsXPBD({
+      ledgeRadius: stageGrowProxy.ledgeRadius,
+      maxCascadeDrop: 0.28,
+    });
+    displayPhys.syncFromFlower(graphFlw.hypergraph, graphFlw.cells);
+    displayPhys.step(10);
+    displayPhys.snapshotPreviousPositions();
+    graphFlw.physics = displayPhys;
+    flower = graphFlw;
+    autoGrow = true;
   } else {
     flower = new Flower({
       genotype: geno,
@@ -1173,15 +1259,22 @@ function mountThreeStage() {
     }
 
     if (autoGrow && flower && flower.cells.size < flower.hypergraph.maxVertices) {
-      const interval = 2.2 / LAB_SPEEDS[speedIdx];
-      growAccum += dt;
-      if (growAccum >= interval) {
-        growAccum = Math.min(growAccum - interval, interval);
-        flower.grow(1, {
-          terraceLight: 0.9,
-          terraceMoisture: 0.9,
-          physicsStepsPerGrow: flower.cells.size > 1400 ? 4 : 5,
-        });
+      if (stageEvalState?.exactEvalMode && flower.age >= stageEvalState.targetAge) {
+        autoGrow = false;
+        syncAutoBtn();
+        growAccum = 0;
+      } else {
+        const interval = 2.2 / LAB_SPEEDS[speedIdx];
+        growAccum += dt;
+        if (growAccum >= interval) {
+          growAccum = Math.min(growAccum - interval, interval);
+          stepStageFlowerOnce(flower);
+          if (stageEvalState?.exactEvalMode && flower.age >= stageEvalState.targetAge) {
+            flower.physics.step(12);
+            autoGrow = false;
+            syncAutoBtn();
+          }
+        }
       }
     } else {
       growAccum = 0;
@@ -1209,7 +1302,7 @@ document.getElementById('btn-grow-once').addEventListener('click', () => {
   if (!flower) return;
   autoGrow = false;
   syncAutoBtn();
-  flower.grow(1, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 4 });
+  stepStageFlowerOnce(flower);
   syncSpecimen(performance.now(), 0);
 });
 
@@ -1236,11 +1329,12 @@ document.getElementById('btn-mature').addEventListener('click', () => {
 document.getElementById('btn-cap').addEventListener('click', (e) => {
   capIdx = (capIdx + 1) % CELL_CAPS.length;
   const nextCap = CELL_CAPS[capIdx];
-  const rec = catalog[activeIndex]?.record;
+  const rec = (activeStageItem || catalog[activeIndex])?.record;
   e.currentTarget.textContent = formatCapLabel(nextCap, rec);
   if (nextCap === 0) {
     // Reload exact archived evaluation trajectory
-    loadSpecimenAt(activeIndex, { startFromSeed: false });
+    if (activeStageItem) loadSpecimenItem(activeStageItem, { startFromSeed: false });
+    else loadSpecimenAt(activeIndex, { startFromSeed: false });
     return;
   }
   if (flower) {
