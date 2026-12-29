@@ -7,6 +7,7 @@ import { forageWildGenotype } from '../src/data/babylonSeeds.js';
 import {
   buildPresetSelectionConfig,
   evaluateGenotypeOntogenyGraph,
+  evaluateMeshAestheticFitness,
   randomizeSelectionConfig,
 } from '../src/flower/aestheticFitness.js';
 import {
@@ -52,35 +53,68 @@ if (!isMainThread) {
   let earlyRejectedCount = 0;
   const localPool = [];
 
-  const registerResult = (genotype, context, origin, gen, earlyReject) => {
+  const registerResult = (genotype, context, origin, gen) => {
+    const normCtx = normalizeContext(context);
     const res = evaluateGenotypeOntogenyGraph({
       genotype,
-      context,
+      context: normCtx,
       selectionConfig: cfg.selectionConfig,
       juvenileAge: cfg.juvenileAge,
       matureAge: cfg.evalAge,
       maxVertices: cfg.maxVertices,
       physicsStepsPerGrow: cfg.physicsSteps,
-      earlyReject,
+      earlyReject: true,
     });
     if (res.earlyRejected) earlyRejectedCount++;
 
     const mat = res.mature;
     const diag = mat.diagnostics || {};
+    const viableMature = Boolean(!res.earlyRejected && mat.validManifold && (diag.vertexCount || 0) >= 60);
+
+    const localScore = res.score;
+    let referenceScore = localScore;
+    if (viableMature && cfg.referenceConfig && res.flower) {
+      const climaxMinV = cfg.evalAge >= 460 ? 950 : cfg.evalAge >= 250 ? 620 : 340;
+      const climaxIdealV = cfg.evalAge >= 460 ? 1550 : cfg.evalAge >= 250 ? 960 : 540;
+      const initialKeys = new Set(normCtx.molecules.map((m) => m.chemical.getStructuralKey()));
+      const refEval = evaluateMeshAestheticFitness(res.flower, {
+        targetMinVertices: climaxMinV,
+        idealVertices: climaxIdealV,
+        maxCleanVertices: Math.max(12000, cfg.maxVertices),
+        initialContextKeys: initialKeys,
+        selectionConfig: cfg.referenceConfig,
+        ontogenyTrace: res.ontogenyTrace,
+      });
+      referenceScore = refEval.aestheticScore;
+    }
+
+    const ont = cfg.selectionConfig?.ontogeny || {};
     const entry = {
       id: `R${cfg.round}_W${String(cfg.workerId).padStart(2, '0')}_g${gen}`,
       workerId: cfg.workerId,
       role: cfg.role,
       criteriaProfile: profileSummary,
       selectionConfig: cfg.selectionConfig,
+      evalParams: {
+        evalAge: cfg.evalAge,
+        juvenileAge: cfg.juvenileAge,
+        checkpoints: res.checkpoints || null,
+        maxVertices: cfg.maxVertices,
+        physicsStepsPerGrow: cfg.physicsSteps,
+        terraceLight: ont.terraceLight ?? 0.9,
+        terraceMoisture: ont.terraceMoisture ?? 0.9,
+        maxRewritesPerTick: ont.maxRewritesPerTick ?? 3,
+      },
       parentId: cfg.parent?.id || null,
       mateId: cfg.mate?.id || null,
       origin,
       generation: gen,
-      score: res.score,
+      localScore,
+      referenceScore,
+      score: referenceScore,
       unfoldingBonus: res.unfoldingBonus,
       earlyRejected: res.earlyRejected,
-      viable: Boolean(mat.validManifold && (diag.vertexCount || 0) >= 60),
+      viable: viableMature,
       nicheKey: mat.niche?.key || '0-0-0',
       nicheLabel: `W${cfg.workerId} [${profileSummary}] · ${mat.niche?.label || ''}`,
       cleanlinessGate: mat.cleanlinessGate,
@@ -116,19 +150,18 @@ if (!isMainThread) {
       },
       geneCount: genotype.genes.length,
       genotypeHex: genotype.toHexString(),
-      contextTitle: normalizeContext(context).title,
-      context: toCanonicalContextObject(context),
+      contextTitle: normCtx.title,
+      context: toCanonicalContextObject(normCtx),
     };
 
-    if (!res.earlyRejected && entry.viable) {
+    // Strict mature-only eligibility: early-rejected juveniles can NEVER enter localPool or become best
+    if (viableMature) {
       localPool.push(entry);
-      localPool.sort((a, b) => b.score - a.score);
+      localPool.sort((a, b) => b.localScore - a.localScore);
       if (localPool.length > 8) localPool.length = 8;
-      if (!best || entry.score > best.score) {
+      if (!best || entry.localScore > best.localScore) {
         best = entry;
       }
-    } else if (!best && entry.viable) {
-      best = entry;
     }
     return entry;
   };
@@ -141,7 +174,7 @@ if (!isMainThread) {
     const parentCtx = normalizeContext(cfg.parent.context || BABYLON_AQUEDUCT_PRESETS[0]);
     const mateGeno = cfg.mate ? Genotype.fromHexString(cfg.mate.genotypeHex) : null;
 
-    registerResult(parentGeno, parentCtx, 'parent-baseline', 0, false);
+    registerResult(parentGeno, parentCtx, 'parent-baseline', 0);
     totalEvals++;
 
     for (let i = 0; i < cfg.initBatch; i++) {
@@ -153,7 +186,7 @@ if (!isMainThread) {
         if (cfg.mutateChemistry) ctx = mutateContextChemistry(parentCtx, rng.int(1, 0x7fffffff), 0.22);
       } else if (cfg.role === 'chem-polish') {
         child = parentGeno.mutate({ stride: 'refine', allowStructuralDrift: false, rng });
-        ctx = mutateContextChemistry(parentCtx, rng.int(1, 0x7fffffff), 0.30);
+        if (cfg.mutateChemistry) ctx = mutateContextChemistry(parentCtx, rng.int(1, 0x7fffffff), 0.30);
       } else if (cfg.role === 'explore') {
         child = parentGeno.mutate({ stride: 'explore', allowStructuralDrift: true, rng });
         if (cfg.mutateChemistry && rng.chance(0.5)) ctx = mutateContextChemistry(parentCtx, rng.int(1, 0x7fffffff), 0.24);
@@ -161,17 +194,19 @@ if (!isMainThread) {
         child = parentGeno.mutate({ stride: 'refine', allowStructuralDrift: false, rng });
         if (cfg.mutateChemistry && rng.chance(0.35)) ctx = mutateContextChemistry(parentCtx, rng.int(1, 0x7fffffff), 0.12);
       }
-      registerResult(child, ctx, `init-${cfg.role}`, 0, true);
+      registerResult(child, ctx, `init-${cfg.role}`, 0);
       totalEvals++;
     }
   } else {
-    const workerBaseCtx = makeRandomizedSpringContext(rng, cfg.workerId - 1);
+    const workerBaseCtx = cfg.mutateChemistry
+      ? makeRandomizedSpringContext(rng, cfg.workerId - 1)
+      : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1) % BABYLON_AQUEDUCT_PRESETS.length]);
     for (let i = 0; i < cfg.initBatch; i++) {
       const ctx = i === 0 || !cfg.mutateChemistry
         ? workerBaseCtx
         : mutateContextChemistry(workerBaseCtx, rng.int(1, 0x7fffffff), 0.18);
       const g = forageWildGenotype(rng.int(1, 0x7fffffff), ctx);
-      registerResult(g, ctx, 'random-seed', 0, i > 0);
+      registerResult(g, ctx, 'random-seed', 0);
       totalEvals++;
     }
   }
@@ -198,7 +233,9 @@ if (!isMainThread) {
       let origin = cfg.role;
 
       if (!pA || (cfg.mode === 'explore' && rng.chance(0.12))) {
-        ctx = makeRandomizedSpringContext(rng, cfg.workerId - 1 + b);
+        ctx = cfg.mutateChemistry
+          ? makeRandomizedSpringContext(rng, cfg.workerId - 1 + b)
+          : normalizeContext(BABYLON_AQUEDUCT_PRESETS[(cfg.workerId - 1 + b) % BABYLON_AQUEDUCT_PRESETS.length]);
         child = forageWildGenotype(rng.int(1, 0x7fffffff), ctx);
         origin = 'wild-immigrant';
       } else {
@@ -235,7 +272,7 @@ if (!isMainThread) {
         }
       }
 
-      registerResult(child, ctx, origin, gen, true);
+      registerResult(child, ctx, origin, gen);
       totalEvals++;
     }
 
@@ -270,6 +307,8 @@ if (!isMainThread) {
     return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : fallback;
   };
 
+  const hasParentsFlag = args.includes('--parents');
+  const hasParentIdsFlag = args.includes('--parent-ids');
   const parentsPath = readStrArg('--parents', null);
   const parentIdsArg = readStrArg('--parent-ids', null);
   const presetId = readStrArg('--preset', 'clean-regular-topology');
@@ -291,14 +330,35 @@ if (!isMainThread) {
 
   let selectedParents = [];
   let prevRound = 0;
-  if (parentsPath && existsSync(parentsPath)) {
-    const parsed = JSON.parse(readFileSync(parentsPath, 'utf8'));
-    selectedParents = Array.isArray(parsed)
-      ? parsed
-      : (parsed.parents || parsed.selectedParents || []);
+  if (hasParentsFlag) {
+    if (!parentsPath || !existsSync(parentsPath)) {
+      process.stderr.write(`[evolve-round] ERROR: --parents file not found: ${parentsPath || '(empty)'}\n`);
+      process.exit(1);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(parentsPath, 'utf8'));
+    } catch (err) {
+      process.stderr.write(`[evolve-round] ERROR: failed to parse --parents JSON (${parentsPath}): ${err.message}\n`);
+      process.exit(1);
+    }
+    const list = Array.isArray(parsed) ? parsed : (parsed.parents || parsed.selectedParents || []);
+    selectedParents = list.filter((p) => p && typeof p.genotypeHex === 'string' && p.genotypeHex.length > 0);
+    if (selectedParents.length === 0) {
+      process.stderr.write(`[evolve-round] ERROR: --parents file "${parentsPath}" contained 0 valid parent genotypes.\n`);
+      process.exit(1);
+    }
     prevRound = Number(parsed.fromRound || parsed.round || 0);
-  } else if (parentIdsArg && existsSync(outPath)) {
-    const wantedIds = new Set(parentIdsArg.split(',').map((s) => s.trim()).filter(Boolean));
+  } else if (hasParentIdsFlag) {
+    const wantedList = (parentIdsArg || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (wantedList.length === 0) {
+      process.stderr.write('[evolve-round] ERROR: --parent-ids was specified with no parent IDs.\n');
+      process.exit(1);
+    }
+    if (!existsSync(outPath)) {
+      process.stderr.write(`[evolve-round] ERROR: archive "${outPath}" not found for --parent-ids lookup.\n`);
+      process.exit(1);
+    }
     const prevArchive = JSON.parse(readFileSync(outPath, 'utf8'));
     prevRound = Number(prevArchive.roundMeta?.round || 0);
     const pool = [
@@ -306,10 +366,15 @@ if (!isMainThread) {
       ...(prevArchive.diverseChampions || []),
       ...(prevArchive.archiveElites || []),
     ];
-    for (const item of pool) {
-      if (item?.id && wantedIds.has(item.id) && !selectedParents.some((p) => p.id === item.id)) {
-        selectedParents.push(item);
-      }
+    const missing = [];
+    for (const id of wantedList) {
+      const found = pool.find((item) => item?.id === id && typeof item.genotypeHex === 'string');
+      if (!found) missing.push(id);
+      else if (!selectedParents.some((p) => p.id === id)) selectedParents.push(found);
+    }
+    if (missing.length > 0 || selectedParents.length === 0) {
+      process.stderr.write(`[evolve-round] ERROR: unresolved --parent-ids in "${outPath}": ${missing.join(', ')}\n`);
+      process.exit(1);
     }
   }
 
@@ -323,6 +388,8 @@ if (!isMainThread) {
   const CHILD_ROLES = ['refine', 'explore', 'chem-polish', 'hybrid'];
   const deadlineMs = minutesCap > 0 ? Date.now() + minutesCap * 60 * 1000 : 0;
   const baseConfig = buildPresetSelectionConfig(presetId);
+  baseConfig.ontogeny.maxVertices = maxVertices;
+  baseConfig.ontogeny.physicsStepsPerGrow = physicsSteps;
   const t0 = performance.now();
 
   const workerSpecs = [];
@@ -391,7 +458,10 @@ if (!isMainThread) {
       .filter((s) => s.best)
       .sort((a, b) => a.workerId - b.workerId)
       .map((s) => s.best);
-    const ranked = [...workerChampions].sort((a, b) => b.score - a.score);
+    // Rank globally by comparable shared-reference score (not incomparable per-worker local scores)
+    const ranked = [...workerChampions].sort(
+      (a, b) => (b.referenceScore ?? b.score) - (a.referenceScore ?? a.score),
+    );
     const totalEvals = [...workerStates.values()].reduce((sum, s) => sum + (s.totalEvals || 0), 0);
     const earlyRejected = [...workerStates.values()].reduce((sum, s) => sum + (s.earlyRejectedCount || 0), 0);
     const minGen = workerStates.size
@@ -406,6 +476,7 @@ if (!isMainThread) {
         mode,
         seed,
         basePreset: presetId,
+        referencePreset: presetId,
         randomizeCriteria,
         workers: workerSpecs.length,
         generations: minGen,
@@ -413,6 +484,10 @@ if (!isMainThread) {
         evalAge,
         juvenileAge,
         maxVertices,
+        physicsStepsPerGrow: physicsSteps,
+        terraceLight: baseConfig.ontogeny?.terraceLight ?? 0.9,
+        terraceMoisture: baseConfig.ontogeny?.terraceMoisture ?? 0.9,
+        maxRewritesPerTick: baseConfig.ontogeny?.maxRewritesPerTick ?? 3,
         mutateChemistry,
         childrenPerParent: mode === 'breed' ? childrenPerParent : null,
         parents: selectedParents.map((p) => ({
@@ -464,7 +539,7 @@ if (!isMainThread) {
       ? ` | ETA=${Math.round((elapsedSec / minGen) * Math.max(0, generations - minGen))}s`
       : '';
     process.stderr.write(
-      `[evolve-round] R${round} gen ${minGen}/${openEnded ? '∞' : generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s, rej=${payload.benchmark.earlyRejectedCount}) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | best=${best ? `${best.id} (${best.score.toFixed(4)}, deg6=${Math.round((best.diagnostics?.deg6Ratio || 0) * 100)}%, org=${best.diagnostics?.protoOrganCount ?? 0}, ch=${best.diagnostics?.chamberCount ?? 0})` : '—'} | elapsed=${elapsedSec}s${etaStr} [saved]\n`,
+      `[evolve-round] R${round} gen ${minGen}/${openEnded ? '∞' : generations} | evals=${payload.benchmark.totalEvaluations} (${payload.benchmark.evaluationsPerSecond}/s, rej=${payload.benchmark.earlyRejectedCount}) | ready=${payload.roundMeta.workerChampions.length}/${workerSpecs.length} | bestRef=${best ? `${best.id} (ref=${(best.referenceScore ?? best.score).toFixed(4)}, loc=${(best.localScore ?? best.score).toFixed(4)}, deg6=${Math.round((best.diagnostics?.deg6Ratio || 0) * 100)}%, org=${best.diagnostics?.protoOrganCount ?? 0}, ch=${best.diagnostics?.chamberCount ?? 0})` : '—'} | elapsed=${elapsedSec}s${etaStr} [saved]\n`,
     );
   }
 
@@ -473,6 +548,7 @@ if (!isMainThread) {
     const w = new Worker(selfPath, {
       workerData: {
         ...spec,
+        referenceConfig: baseConfig,
         round,
         seed,
         generations,
@@ -522,7 +598,8 @@ if (!isMainThread) {
         criteriaProfile: c.criteriaProfile,
         role: c.role,
         parentId: c.parentId,
-        score: c.score,
+        referenceScore: c.referenceScore,
+        localScore: c.localScore,
         V: c.diagnostics?.vertexCount,
         deg6: c.diagnostics?.deg6Ratio,
         reg57: c.diagnostics?.regularRatio,

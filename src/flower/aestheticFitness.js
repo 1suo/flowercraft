@@ -9,6 +9,7 @@ import {
 import { clamp, clamp01, DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
+import { createGraphOnlyFlower, GraphTopologyPoseProxy } from './observables.js';
 import {
   buildPresetSelectionConfig,
   cloneSelectionConfig,
@@ -26,9 +27,11 @@ import {
 export {
   buildPresetSelectionConfig,
   cloneSelectionConfig,
+  createGraphOnlyFlower,
   CRITERION_REGISTRY,
   DEFAULT_SELECTION_CONFIG,
   evaluateCriteriaTree,
+  GraphTopologyPoseProxy,
   indexEvaluatedTreeById,
   listRegisteredCriteria,
   normalizeSelectionConfig,
@@ -36,8 +39,6 @@ export {
   registerSelectionCriterion,
   SELECTION_PRESET_IDS,
 };
-
-const TAU = Math.PI * 2;
 
 export const HABIT_NICHE_LABELS = Object.freeze([
   'Voluminous Hood / Pitcher',
@@ -59,213 +60,6 @@ export const PALETTE_NICHE_LABELS = Object.freeze([
   'Lapis & Violet',
   'Polychrome / Luminous',
 ]);
-
-/**
- * Lightweight pose proxy for fast coordinate-free graph-only ontogenesis tests.
- */
-export class GraphTopologyPoseProxy {
-  constructor({ baseEdgeLength = config.hypergraph.baseEdgeLength, initialCapacity = 128 } = {}) {
-    this.baseEdgeLength = baseEdgeLength;
-    this.count = 0;
-    this._poseRevision = 1;
-    this._syncedRevision = -1;
-    this.px = new Float32Array(initialCapacity);
-    this.py = new Float32Array(initialCapacity);
-    this.pz = new Float32Array(initialCapacity);
-    this.prevPx = this.px;
-    this.prevPy = this.py;
-    this.prevPz = this.pz;
-    this.indexToId = new Int32Array(initialCapacity).fill(-1);
-    this._idToIdx = new Int32Array(initialCapacity).fill(-1);
-    this._cellsByIndex = [];
-    this.faceCount = 0;
-    this.faceIndices = new Uint16Array(0);
-  }
-
-  _ensureSlotCapacity(vertexId) {
-    if (vertexId >= this._idToIdx.length) {
-      let cap = Math.max(64, this._idToIdx.length);
-      while (cap <= vertexId) cap *= 2;
-      const grown = new Int32Array(cap).fill(-1);
-      grown.set(this._idToIdx);
-      this._idToIdx = grown;
-    }
-    if (this.count + 2 >= this.px.length) {
-      const cap = this.px.length * 2;
-      const nx = new Float32Array(cap);
-      const ny = new Float32Array(cap);
-      const nz = new Float32Array(cap);
-      const ni = new Int32Array(cap).fill(-1);
-      nx.set(this.px);
-      ny.set(this.py);
-      nz.set(this.pz);
-      ni.set(this.indexToId);
-      this.px = nx;
-      this.py = ny;
-      this.pz = nz;
-      this.prevPx = nx;
-      this.prevPy = ny;
-      this.prevPz = nz;
-      this.indexToId = ni;
-    }
-  }
-
-  _putVertex(vertexId, x, y, z) {
-    this._ensureSlotCapacity(vertexId);
-    let idx = this._idToIdx[vertexId];
-    if (idx < 0) {
-      idx = this.count++;
-      this._idToIdx[vertexId] = idx;
-      this.indexToId[idx] = vertexId;
-    }
-    this.px[idx] = x;
-    this.py[idx] = y;
-    this.pz[idx] = z;
-    this._poseRevision++;
-    return idx;
-  }
-
-  seedRootTetrahedron() {
-    this.count = 0;
-    this._idToIdx.fill(-1);
-    const L = this.baseEdgeLength;
-    this._putVertex(0, 0, 0, 0);
-    for (let k = 0; k < 3; k++) {
-      const id = k === 0 ? 1 : k === 1 ? 3 : 2;
-      const ang = (TAU * k) / 3;
-      this._putVertex(id, Math.cos(ang) * L * 0.72, L * 0.82, Math.sin(ang) * L * 0.72);
-    }
-  }
-
-  snapshotPreviousPositions() {}
-
-  removeVertex(vertexId) {
-    if (vertexId < 0 || vertexId >= this._idToIdx.length) return -1;
-    const idx = this._idToIdx[vertexId];
-    if (idx < 0) return -1;
-    const last = this.count - 1;
-    if (idx !== last) {
-      const movedId = this.indexToId[last];
-      this.px[idx] = this.px[last];
-      this.py[idx] = this.py[last];
-      this.pz[idx] = this.pz[last];
-      this.indexToId[idx] = movedId;
-      this._cellsByIndex[idx] = this._cellsByIndex[last];
-      if (movedId >= 0) this._idToIdx[movedId] = idx;
-    }
-    this.indexToId[last] = -1;
-    this._idToIdx[vertexId] = -1;
-    this._cellsByIndex[last] = undefined;
-    this.count = last;
-    this._poseRevision++;
-    return idx;
-  }
-
-  _meanCoords(ids) {
-    let sx = 0, sy = 0, sz = 0, n = 0;
-    for (let i = 0; i < ids.length; i++) {
-      const v = ids[i];
-      const idx = v >= 0 && v < this._idToIdx.length ? this._idToIdx[v] : -1;
-      if (idx >= 0) {
-        sx += this.px[idx];
-        sy += this.py[idx];
-        sz += this.pz[idx];
-        n++;
-      }
-    }
-    if (n === 0) return [0, this.baseEdgeLength, 0];
-    return [sx / n, sy / n, sz / n];
-  }
-
-  seedSplitVertex(newId, pId, ri, rj, neighbors, tropism = 0.25, extrude = 0.2) {
-    const [mx, my, mz] = this._meanCoords(neighbors?.length ? neighbors : [pId, ri, rj]);
-    const pIdx = pId >= 0 && pId < this._idToIdx.length ? this._idToIdx[pId] : -1;
-    const px0 = pIdx >= 0 ? this.px[pIdx] : mx;
-    const pz0 = pIdx >= 0 ? this.pz[pIdx] : mz;
-    let dx = mx - px0 * 0.5;
-    let dz = mz - pz0 * 0.5;
-    const r = Math.hypot(dx, dz) || 1e-4;
-    dx /= r;
-    dz /= r;
-    const L = this.baseEdgeLength;
-    this._putVertex(
-      newId,
-      mx + dx * L * (0.35 + extrude * 0.65),
-      Math.max(0, my + L * (0.35 + clamp(tropism, -0.5, 1) * 0.45)),
-      mz + dz * L * (0.35 + extrude * 0.65),
-    );
-  }
-
-  seedEdgeVertex(newId, a, b, c, d, tropism = 0.25) {
-    const [mx, my, mz] = this._meanCoords([a, b]);
-    const [ox, , oz] = this._meanCoords([c, d]);
-    let dx = mx - ox;
-    let dz = mz - oz;
-    const r = Math.hypot(dx, dz) || 1e-4;
-    dx /= r;
-    dz /= r;
-    const L = this.baseEdgeLength;
-    this._putVertex(
-      newId,
-      mx + dx * L * 0.28,
-      Math.max(0, my + L * 0.24 * clamp(tropism, -0.5, 1)),
-      mz + dz * L * 0.28,
-    );
-  }
-
-  seedNewVertex(newId, anchor, extrude = 0.42, tropism = 0.25) {
-    const list = Array.isArray(anchor) ? anchor : [0];
-    const [mx, my, mz] = this._meanCoords(list);
-    const r = Math.hypot(mx, mz);
-    let dx, dz;
-    if (r > 1e-5) {
-      dx = mx / r;
-      dz = mz / r;
-    } else {
-      const ang = (newId * 2.399963229728653) % TAU;
-      dx = Math.cos(ang);
-      dz = Math.sin(ang);
-    }
-    const L = this.baseEdgeLength;
-    this._putVertex(
-      newId,
-      mx + dx * L * (0.38 + extrude * 0.68),
-      Math.max(0, my + L * (0.32 + clamp(tropism, -0.6, 1) * 0.56)),
-      mz + dz * L * (0.38 + extrude * 0.68),
-    );
-  }
-
-  syncFromFlower(hypergraph) {
-    if (this.count === 0) this.seedRootTetrahedron();
-    for (const v of hypergraph.vertexSet) {
-      if (v >= this._idToIdx.length || this._idToIdx[v] < 0) {
-        const nbrs = hypergraph.getNeighbors(v);
-        const [mx, my, mz] = this._meanCoords(nbrs);
-        this._putVertex(v, mx, my + this.baseEdgeLength * 0.25, mz);
-      }
-    }
-    this._syncedRevision = hypergraph.topologyRevision;
-    this._poseRevision++;
-  }
-
-  step() {}
-
-  relax() {
-    return false;
-  }
-}
-
-export function createGraphOnlyFlower(options = {}) {
-  const flower = new Flower(options);
-  const proxy = new GraphTopologyPoseProxy({
-    baseEdgeLength: flower.physics?.baseEdgeLength || config.hypergraph.baseEdgeLength,
-    initialCapacity: Math.min(1024, Math.max(64, (options.maxVertices || 640) + 16)),
-  });
-  proxy.seedRootTetrahedron();
-  proxy.syncFromFlower(flower.hypergraph);
-  flower.physics = proxy;
-  return flower;
-}
 
 export function linearRgbToOklab(rRaw, gRaw, bRaw) {
   const r = clamp(rRaw, 0, 1.5);
@@ -1788,7 +1582,7 @@ export function evaluateMeshAestheticFitness(flower, {
   };
 }
 
-function advanceFlowerSubstepped(flower, deltaSteps, {
+export function advanceFlowerSubstepped(flower, deltaSteps, {
   terraceLight = 0.9,
   terraceMoisture = 0.9,
   maxRewritesPerTick = 3,
@@ -2033,12 +1827,69 @@ export function evaluateGenotypeOntogenyGraph({
   return {
     earlyRejected: false,
     flower,
+    checkpoints: ages,
     score: matEval.aestheticScore,
     unfoldingBonus: Number(clamp01(ontogenyTrace.archDelta + ontogenyTrace.tierGain * 0.25).toFixed(4)),
     mature: matEval,
     juvenile: juvEval,
     ontogenyTrace,
   };
+}
+
+/**
+ * Reproduces the exact ontogenetic growth trajectory used by `evaluateGenotypeOntogenyGraph`
+ * (matching checkpoint boundaries, maxVertices, physicsStepsPerGrow, and GraphTopologyPoseProxy)
+ * so Studio inspection matches cloud evaluation bit-for-bit.
+ */
+export function reproduceEvaluatedFlower({
+  genotype,
+  context,
+  evalAge = 560,
+  juvenileAge = null,
+  checkpoints = null,
+  maxVertices = 2800,
+  terraceLight = 0.9,
+  terraceMoisture = 0.9,
+  maxRewritesPerTick = 3,
+  physicsStepsPerGrow = 0,
+  substepAbove = 520,
+  substepInterval = 4,
+} = {}) {
+  let ages;
+  if (Array.isArray(checkpoints) && checkpoints.length >= 1) {
+    ages = [...new Set(checkpoints.map(Number).filter((x) => x > 0))].sort((a, b) => a - b);
+  } else {
+    const j = juvenileAge ?? Math.max(20, Math.round(evalAge * 0.32));
+    if (evalAge >= 460) {
+      const m1 = Math.round(j + (evalAge - j) * 0.36);
+      const m2 = Math.round(j + (evalAge - j) * 0.70);
+      ages = [j, m1, m2, evalAge];
+    } else if (evalAge > j) {
+      ages = [Math.min(j, evalAge - 10), evalAge];
+    } else {
+      ages = [evalAge];
+    }
+  }
+
+  const normContext = normalizeContext(context);
+  const flower = physicsStepsPerGrow > 0
+    ? new Flower({ genotype, context: normContext, maxVertices })
+    : createGraphOnlyFlower({ genotype, context: normContext, maxVertices });
+
+  for (const targetAge of ages) {
+    const delta = targetAge - flower.age;
+    if (delta > 0) {
+      advanceFlowerSubstepped(flower, delta, {
+        terraceLight,
+        terraceMoisture,
+        maxRewritesPerTick,
+        physicsStepsPerGrow,
+        substepAbove,
+        substepInterval,
+      });
+    }
+  }
+  return flower;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { clamp01 } from './determinism.js';
+import { clamp, clamp01 } from './determinism.js';
 import { Flower } from './flower.js';
 
 /**
@@ -43,64 +43,98 @@ export const SPECTRAL_BAND_LABELS = Object.freeze({
   alabaster: 'Alabaster Neutral',
 });
 
+const PROXY_TAU = Math.PI * 2;
+
 /**
- * Coordinate-free physics proxy for fast headless ontogenetic screening
- * (evaluates full hg01 GeneVM, molecular reactions, edge transport, and genus-0
- * topology rewrites without running 3D XPBD relaxation iterations).
+ * Shared coordinate-free physics proxy for fast headless ontogenetic screening
+ * (evaluates full hg01 GeneVM, molecular reactions, basal-contact uptake, edge
+ * transport, and genus-0 topology rewrites without running 3D XPBD relaxation).
  */
 export class GraphTopologyPoseProxy {
-  constructor({ baseEdgeLength = config.hypergraph.baseEdgeLength, ledgeRadius = 0.52, maxCascadeDrop = 1.45 } = {}) {
+  constructor({
+    baseEdgeLength = config.hypergraph.baseEdgeLength,
+    ledgeRadius = 0.52,
+    maxCascadeDrop = 1.45,
+    initialCapacity = 128,
+  } = {}) {
     this.baseEdgeLength = baseEdgeLength;
     this.ledgeRadius = ledgeRadius;
     this.maxCascadeDrop = maxCascadeDrop;
     this.groundFloorY = -maxCascadeDrop;
-    this.count = 4;
-    this.faceCount = 4;
-    this.px = new Float32Array(64);
-    this.py = new Float32Array(64);
-    this.pz = new Float32Array(64);
-    this.prevPx = new Float32Array(64);
-    this.prevPy = new Float32Array(64);
-    this.prevPz = new Float32Array(64);
-    this._idToIdx = new Int32Array(64).fill(-1);
-    this.indexToId = [0, 1, 2, 3];
+    const cap = Math.max(64, initialCapacity);
+    this.count = 0;
+    this.faceCount = 0;
+    this._poseRevision = 1;
+    this._syncedRevision = -1;
+    this.sleeping = true;
+    this.px = new Float32Array(cap);
+    this.py = new Float32Array(cap);
+    this.pz = new Float32Array(cap);
+    this.prevPx = new Float32Array(cap);
+    this.prevPy = new Float32Array(cap);
+    this.prevPz = new Float32Array(cap);
+    this.indexToId = new Int32Array(cap).fill(-1);
+    this._idToIdx = new Int32Array(cap).fill(-1);
     this.faceIndices = new Uint16Array(64);
     this._cellsByIndex = [];
-    this._syncedRevision = -1;
-    this._poseRevision = 0;
-    this.sleeping = true;
-    for (let i = 0; i < 4; i++) {
-      this._idToIdx[i] = i;
-      this.py[i] = i === 0 ? 0.02 : baseEdgeLength * 0.72;
+    this.seedRootTetrahedron();
+  }
+
+  _ensureSlotCapacity(vertexId) {
+    if (vertexId >= this._idToIdx.length) {
+      let cap = Math.max(64, this._idToIdx.length);
+      while (cap <= vertexId) cap *= 2;
+      const grown = new Int32Array(cap).fill(-1);
+      grown.set(this._idToIdx);
+      this._idToIdx = grown;
+    }
+    if (this.count + 2 >= this.px.length) {
+      const cap = this.px.length * 2;
+      const growF32 = (arr) => {
+        const next = new Float32Array(cap);
+        next.set(arr);
+        return next;
+      };
+      this.px = growF32(this.px);
+      this.py = growF32(this.py);
+      this.pz = growF32(this.pz);
+      this.prevPx = growF32(this.prevPx);
+      this.prevPy = growF32(this.prevPy);
+      this.prevPz = growF32(this.prevPz);
+      const ni = new Int32Array(cap).fill(-1);
+      ni.set(this.indexToId);
+      this.indexToId = ni;
     }
   }
 
-  _ensure(needed) {
-    if (needed <= this.px.length) return;
-    let cap = this.px.length * 2;
-    while (cap < needed) cap *= 2;
-    const grow = (arr) => {
-      const next = new Float32Array(cap);
-      next.set(arr);
-      return next;
-    };
-    this.px = grow(this.px);
-    this.py = grow(this.py);
-    this.pz = grow(this.pz);
-    this.prevPx = grow(this.prevPx);
-    this.prevPy = grow(this.prevPy);
-    this.prevPz = grow(this.prevPz);
+  _putVertex(vertexId, x, y, z) {
+    this._ensureSlotCapacity(vertexId);
+    let idx = this._idToIdx[vertexId];
+    if (idx < 0) {
+      idx = this.count++;
+      this._idToIdx[vertexId] = idx;
+      this.indexToId[idx] = vertexId;
+    }
+    this.px[idx] = x;
+    this.py[idx] = y;
+    this.pz[idx] = z;
+    this.prevPx[idx] = x;
+    this.prevPy[idx] = y;
+    this.prevPz[idx] = z;
+    this._poseRevision++;
+    return idx;
   }
 
-  _setIdx(id, idx) {
-    if (id >= this._idToIdx.length) {
-      let cap = this._idToIdx.length * 2;
-      while (cap <= id) cap *= 2;
-      const next = new Int32Array(cap).fill(-1);
-      next.set(this._idToIdx);
-      this._idToIdx = next;
+  seedRootTetrahedron() {
+    this.count = 0;
+    this._idToIdx.fill(-1);
+    const L = this.baseEdgeLength;
+    this._putVertex(0, 0, 0, 0);
+    for (let k = 0; k < 3; k++) {
+      const id = k === 0 ? 1 : k === 1 ? 3 : 2;
+      const ang = (PROXY_TAU * k) / 3;
+      this._putVertex(id, Math.cos(ang) * L * 0.72, L * 0.82, Math.sin(ang) * L * 0.72);
     }
-    this._idToIdx[id] = idx;
   }
 
   hasVertex(id) {
@@ -118,64 +152,119 @@ export class GraphTopologyPoseProxy {
     this.prevPz.set(this.pz.subarray(0, this.count));
   }
 
-  _seedAt(newId, parents, tropism = 0.2) {
-    if (this.hasVertex(newId)) return;
-    const idx = this.count++;
-    this._ensure(this.count);
-    this._setIdx(newId, idx);
-    this.indexToId[idx] = newId;
-    let sumY = 0;
-    let cnt = 0;
-    for (let k = 0; k < parents.length; k++) {
-      const pIdx = this.hasVertex(parents[k]) ? this._idToIdx[parents[k]] : -1;
-      if (pIdx >= 0) {
-        sumY += this.py[pIdx];
-        cnt++;
-      }
-    }
-    const baseY = cnt > 0 ? sumY / cnt : this.baseEdgeLength;
-    this.py[idx] = Math.max(-this.maxCascadeDrop, baseY + this.baseEdgeLength * (0.25 + tropism * 0.45));
-    this.prevPy[idx] = this.py[idx];
-  }
-
-  seedNewVertex(newId, parents = [], _extrude = 0.4, tropism = 0.2) {
-    this._seedAt(newId, parents, tropism);
-  }
-
-  seedEdgeVertex(newId, a, b, _c, _d, tropism = 0.2) {
-    this._seedAt(newId, [a, b], tropism);
-  }
-
-  seedSplitVertex(newId, pId, ri, rj, _nbrs, tropism = 0.2) {
-    this._seedAt(newId, [pId, ri, rj], tropism);
-  }
-
-  removeVertex(id) {
-    if (!this.hasVertex(id) || id <= 3) return -1;
-    const idx = this._idToIdx[id];
+  removeVertex(vertexId) {
+    if (!this.hasVertex(vertexId) || vertexId <= 3) return -1;
+    const idx = this._idToIdx[vertexId];
     const last = this.count - 1;
     if (idx !== last) {
       const movedId = this.indexToId[last];
       this.px[idx] = this.px[last];
       this.py[idx] = this.py[last];
       this.pz[idx] = this.pz[last];
+      this.prevPx[idx] = this.prevPx[last];
+      this.prevPy[idx] = this.prevPy[last];
+      this.prevPz[idx] = this.prevPz[last];
       this.indexToId[idx] = movedId;
-      this._setIdx(movedId, idx);
+      this._cellsByIndex[idx] = this._cellsByIndex[last];
+      if (movedId >= 0) this._idToIdx[movedId] = idx;
     }
-    this.indexToId.length = last;
-    this._idToIdx[id] = -1;
+    this.indexToId[last] = -1;
+    this._idToIdx[vertexId] = -1;
+    this._cellsByIndex[last] = undefined;
     this.count = last;
+    this._poseRevision++;
     return idx;
   }
 
-  syncFromFlower(hypergraph, cellsById, cellArray = null) {
-    for (const v of hypergraph.vertexSet) {
-      if (!this.hasVertex(v)) this._seedAt(v, hypergraph.getNeighbors(v), 0.2);
+  _meanCoords(ids) {
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const v = ids[i];
+      const idx = v >= 0 && v < this._idToIdx.length ? this._idToIdx[v] : -1;
+      if (idx >= 0) {
+        sx += this.px[idx];
+        sy += this.py[idx];
+        sz += this.pz[idx];
+        n++;
+      }
     }
-    this._cellsByIndex.length = this.count;
-    for (let i = 0; i < this.count; i++) {
-      const id = this.indexToId[i];
-      this._cellsByIndex[i] = cellArray ? (cellArray[id] || cellsById.get(id)) : cellsById.get(id);
+    if (n === 0) return [0, this.baseEdgeLength, 0];
+    return [sx / n, sy / n, sz / n];
+  }
+
+  seedSplitVertex(newId, pId, ri, rj, neighbors, tropism = 0.25, extrude = 0.2) {
+    const [mx, my, mz] = this._meanCoords(neighbors?.length ? neighbors : [pId, ri, rj]);
+    const pIdx = pId >= 0 && pId < this._idToIdx.length ? this._idToIdx[pId] : -1;
+    const px0 = pIdx >= 0 ? this.px[pIdx] : mx;
+    const pz0 = pIdx >= 0 ? this.pz[pIdx] : mz;
+    let dx = mx - px0 * 0.5;
+    let dz = mz - pz0 * 0.5;
+    const r = Math.hypot(dx, dz) || 1e-4;
+    dx /= r;
+    dz /= r;
+    const L = this.baseEdgeLength;
+    this._putVertex(
+      newId,
+      mx + dx * L * (0.35 + extrude * 0.65),
+      Math.max(-this.maxCascadeDrop, my + L * (0.35 + clamp(tropism, -0.5, 1) * 0.45)),
+      mz + dz * L * (0.35 + extrude * 0.65),
+    );
+  }
+
+  seedEdgeVertex(newId, a, b, c, d, tropism = 0.25) {
+    const [mx, my, mz] = this._meanCoords([a, b]);
+    const [ox, , oz] = this._meanCoords([c, d]);
+    let dx = mx - ox;
+    let dz = mz - oz;
+    const r = Math.hypot(dx, dz) || 1e-4;
+    dx /= r;
+    dz /= r;
+    const L = this.baseEdgeLength;
+    this._putVertex(
+      newId,
+      mx + dx * L * 0.28,
+      Math.max(-this.maxCascadeDrop, my + L * 0.24 * clamp(tropism, -0.5, 1)),
+      mz + dz * L * 0.28,
+    );
+  }
+
+  seedNewVertex(newId, anchor, extrude = 0.42, tropism = 0.25) {
+    const list = Array.isArray(anchor) ? anchor : [0];
+    const [mx, my, mz] = this._meanCoords(list);
+    const r = Math.hypot(mx, mz);
+    let dx, dz;
+    if (r > 1e-5) {
+      dx = mx / r;
+      dz = mz / r;
+    } else {
+      const ang = (newId * 2.399963229728653) % PROXY_TAU;
+      dx = Math.cos(ang);
+      dz = Math.sin(ang);
+    }
+    const L = this.baseEdgeLength;
+    this._putVertex(
+      newId,
+      mx + dx * L * (0.38 + extrude * 0.68),
+      Math.max(-this.maxCascadeDrop, my + L * (0.32 + clamp(tropism, -0.6, 1) * 0.56)),
+      mz + dz * L * (0.38 + extrude * 0.68),
+    );
+  }
+
+  syncFromFlower(hypergraph, cellsById = null, cellArray = null) {
+    if (this.count === 0) this.seedRootTetrahedron();
+    for (const v of hypergraph.vertexSet) {
+      if (!this.hasVertex(v)) {
+        const nbrs = hypergraph.getNeighbors(v);
+        const [mx, my, mz] = this._meanCoords(nbrs);
+        this._putVertex(v, mx, my + this.baseEdgeLength * 0.25, mz);
+      }
+    }
+    if (cellsById) {
+      this._cellsByIndex.length = this.count;
+      for (let i = 0; i < this.count; i++) {
+        const id = this.indexToId[i];
+        this._cellsByIndex[i] = cellArray ? (cellArray[id] || cellsById.get(id)) : cellsById.get(id);
+      }
     }
     const fCount = hypergraph.faceCount;
     this.faceCount = fCount;
@@ -187,6 +276,7 @@ export class GraphTopologyPoseProxy {
       this.faceIndices[k] = this.hasVertex(v) ? this._idToIdx[v] : 0;
     }
     this._syncedRevision = hypergraph.topologyRevision;
+    this._poseRevision++;
   }
 
   step() {
@@ -206,10 +296,12 @@ export class GraphTopologyPoseProxy {
 export function createGraphOnlyFlower(options = {}) {
   const flw = new Flower(options);
   const proxy = new GraphTopologyPoseProxy({
-    baseEdgeLength: flw.physics.baseEdgeLength,
-    ledgeRadius: flw.physics.ledgeRadius,
-    maxCascadeDrop: flw.physics.maxCascadeDrop,
+    baseEdgeLength: flw.physics?.baseEdgeLength || config.hypergraph.baseEdgeLength,
+    ledgeRadius: flw.physics?.ledgeRadius ?? 0.52,
+    maxCascadeDrop: flw.physics?.maxCascadeDrop ?? 1.45,
+    initialCapacity: Math.min(1024, Math.max(64, (options.maxVertices || 640) + 16)),
   });
+  proxy.seedRootTetrahedron();
   proxy.syncFromFlower(flw.hypergraph, flw.cells);
   flw.physics = proxy;
   return flw;

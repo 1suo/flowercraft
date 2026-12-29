@@ -8,12 +8,14 @@ import {
 } from '../components/diorama/tissueMotion.js';
 import { buildFounderLineages } from '../data/babylonSeeds.js';
 import {
+  advanceFlowerSubstepped,
   buildPresetSelectionConfig,
   cloneSelectionConfig,
   evaluateMeshAestheticFitness,
   linearRgbToOklab,
   normalizeSelectionConfig,
   randomizeSelectionConfig,
+  reproduceEvaluatedFlower,
 } from '../flower/aestheticFitness.js';
 import { measureProtoOrganDifferentiation } from '../flower/cellDifferentiation.js';
 import { elementInfo } from '../flower/chemical.js';
@@ -30,11 +32,12 @@ import { createIdleCompute } from '../flower/idleCompute.js';
 
 const compute = createIdleCompute();
 const LAB_SPEEDS = [1, 4, 24];
-const CELL_CAPS = [3000, 8000, 24000];
+const CELL_CAPS = [0, 3000, 8000, 24000]; // 0 = exact archived evaluation parameters
 const COLOR_MODES = ['Pigments', 'Proto-Organs', 'Territories', 'Folding K', 'Gems & Veins', 'Hop Rings', 'Degree'];
 
 let speedIdx = 1; // 4x default when pressing Auto
-let capIdx = 1; // 8,000 cells default (lifted from 900; click to cycle up to 24k)
+let capIdx = 0; // Exact archived evaluation reproduction by default; click Cap to unlock 3k / 8k / 24k
+let loadedArchiveBenchmark = null;
 let autoGrow = false;
 let colorMode = 0;
 let showWire = false;
@@ -345,8 +348,39 @@ function foldingRgb(kSmooth) {
   ];
 }
 
-function formatCapLabel(cap) {
-  return cap >= 1000 ? `Cap ${+(cap / 1000).toFixed(cap % 1000 === 0 ? 0 : 1)}k` : `Cap ${cap}`;
+function resolveSpecimenEvalParams(rec) {
+  const ont = rec?.selectionConfig?.ontogeny || activeSelectionConfig?.ontogeny || {};
+  const ep = rec?.evalParams || {};
+  const evalAge = ep.evalAge ?? loadedRoundMeta?.evalAge ?? loadedArchiveBenchmark?.matureAge ?? matureAgeTarget;
+  const juvenileAge = ep.juvenileAge ?? loadedRoundMeta?.juvenileAge ?? loadedArchiveBenchmark?.juvenileAge ?? null;
+  const checkpoints = ep.checkpoints
+    || (Array.isArray(rec?.ontogenyTrace?.checkpoints) ? rec.ontogenyTrace.checkpoints : null)
+    || loadedArchiveBenchmark?.checkpoints
+    || null;
+  return {
+    evalAge,
+    juvenileAge,
+    checkpoints,
+    maxVertices: ep.maxVertices ?? loadedRoundMeta?.maxVertices ?? loadedArchiveBenchmark?.maxVertices ?? ont.maxVertices ?? 2800,
+    physicsStepsPerGrow: ep.physicsStepsPerGrow ?? loadedRoundMeta?.physicsStepsPerGrow ?? ont.physicsStepsPerGrow ?? 0,
+    terraceLight: ep.terraceLight ?? loadedRoundMeta?.terraceLight ?? ont.terraceLight ?? 0.9,
+    terraceMoisture: ep.terraceMoisture ?? loadedRoundMeta?.terraceMoisture ?? ont.terraceMoisture ?? 0.9,
+    maxRewritesPerTick: ep.maxRewritesPerTick ?? loadedRoundMeta?.maxRewritesPerTick ?? ont.maxRewritesPerTick ?? 3,
+    substepAbove: ont.physicsSubstepAboveVertices ?? 520,
+    substepInterval: ont.physicsSubstepInterval ?? 4,
+  };
+}
+
+function formatShortCap(v) {
+  return v >= 1000 ? `${+(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `${v}`;
+}
+
+function formatCapLabel(cap, rec = catalog[activeIndex]?.record) {
+  if (cap === 0) {
+    const ep = resolveSpecimenEvalParams(rec);
+    return `Eval ${formatShortCap(ep.maxVertices)}`;
+  }
+  return `Cap ${formatShortCap(cap)}`;
 }
 
 function writeDiagnosticColors(flw, targetCol) {
@@ -833,37 +867,84 @@ function loadSpecimenAt(index, { startFromSeed = false } = {}) {
   const normCtx = resolveLabSpringContext(rec.context);
   springKeys = new Set(normCtx.molecules.map((m) => m.chemical.getStructuralKey()));
 
-  flower = new Flower({
-    genotype: Genotype.fromHexString(rec.genotypeHex),
-    context: normCtx,
-    maxVertices: CELL_CAPS[capIdx],
-    maxCascadeDrop: 0.28,
-  });
+  const exactEvalMode = CELL_CAPS[capIdx] === 0 && !item.isBaseline;
+  const evalParams = resolveSpecimenEvalParams(rec);
+  const effMaxVertices = CELL_CAPS[capIdx] === 0 ? evalParams.maxVertices : CELL_CAPS[capIdx];
+  const effTargetAge = exactEvalMode ? evalParams.evalAge : matureAgeTarget;
+
+  const capBtn = document.getElementById('btn-cap');
+  if (capBtn) capBtn.textContent = formatCapLabel(CELL_CAPS[capIdx], rec);
+  const matBtn = document.getElementById('btn-mature');
+  if (matBtn) matBtn.textContent = `Mature (${effTargetAge})`;
+
+  const geno = Genotype.fromHexString(rec.genotypeHex);
   if (flowerMesh) {
     flowerMesh.userData.tissueDisplay = null;
   }
 
-  if (!startFromSeed) {
-    const fastWarm = Math.min(matureAgeTarget, 220);
-    if (fastWarm > 0) {
-      flower.grow(fastWarm, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 2 });
-    }
-    let rem = matureAgeTarget - fastWarm;
-    while (rem > 0) {
-      const skip = Math.min(rem - 1, 7);
-      if (skip > 0) {
-        flower.grow(skip, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 0 });
-        rem -= skip;
+  if (!startFromSeed && exactEvalMode) {
+    // Bit-for-bit reproduction of cloud evaluation ontogeny (including exact checkpoint boundaries),
+    // followed by 3D PhysicsXPBD geometric unfolding without altering topology or cell states.
+    const evalFlw = reproduceEvaluatedFlower({
+      genotype: geno,
+      context: normCtx,
+      ...evalParams,
+      evalAge: effTargetAge,
+      maxVertices: effMaxVertices,
+    });
+    if (evalParams.physicsStepsPerGrow <= 0) {
+      const proxy = evalFlw.physics;
+      const stageShell = new Flower({
+        genotype: geno,
+        context: normCtx,
+        maxVertices: effMaxVertices,
+        maxCascadeDrop: 0.28,
+      });
+      const realPhys = stageShell.physics;
+      realPhys.syncFromFlower(evalFlw.hypergraph, evalFlw.cells);
+      for (let i = 0; i < realPhys.count; i++) {
+        const vId = realPhys.indexToId[i];
+        const pIdx = proxy.hasVertex(vId) ? proxy._idToIdx[vId] : -1;
+        if (pIdx >= 0 && vId > 0) {
+          realPhys.px[i] = proxy.px[pIdx];
+          realPhys.py[i] = proxy.py[pIdx];
+          realPhys.pz[i] = proxy.pz[pIdx];
+          realPhys.prevPx[i] = proxy.px[pIdx];
+          realPhys.prevPy[i] = proxy.py[pIdx];
+          realPhys.prevPz[i] = proxy.pz[pIdx];
+        }
       }
-      flower.grow(1, { terraceLight: 0.9, terraceMoisture: 0.9, physicsStepsPerGrow: 1 });
-      rem -= 1;
+      realPhys.reference = null;
+      evalFlw.physics = realPhys;
     }
-    flower.physics.step(16);
+    flower = evalFlw;
+    flower.physics.step(18);
     flower.lastGrowAt = 0;
     flower.physics.wake();
     autoGrow = false;
   } else {
-    autoGrow = true;
+    flower = new Flower({
+      genotype: geno,
+      context: normCtx,
+      maxVertices: effMaxVertices,
+      maxCascadeDrop: 0.28,
+    });
+    if (!startFromSeed) {
+      advanceFlowerSubstepped(flower, effTargetAge, {
+        terraceLight: evalParams.terraceLight,
+        terraceMoisture: evalParams.terraceMoisture,
+        maxRewritesPerTick: evalParams.maxRewritesPerTick,
+        physicsStepsPerGrow: exactEvalMode ? evalParams.physicsStepsPerGrow : 2,
+        substepAbove: evalParams.substepAbove,
+        substepInterval: exactEvalMode ? evalParams.substepInterval : 6,
+      });
+      flower.physics.step(16);
+      flower.lastGrowAt = 0;
+      flower.physics.wake();
+      autoGrow = false;
+    } else {
+      autoGrow = true;
+    }
   }
   syncAutoBtn();
   renderRoundBreedingPanel();
@@ -1005,7 +1086,13 @@ document.getElementById('btn-mature').addEventListener('click', () => {
 document.getElementById('btn-cap').addEventListener('click', (e) => {
   capIdx = (capIdx + 1) % CELL_CAPS.length;
   const nextCap = CELL_CAPS[capIdx];
-  e.currentTarget.textContent = formatCapLabel(nextCap);
+  const rec = catalog[activeIndex]?.record;
+  e.currentTarget.textContent = formatCapLabel(nextCap, rec);
+  if (nextCap === 0) {
+    // Reload exact archived evaluation trajectory
+    loadSpecimenAt(activeIndex, { startFromSeed: false });
+    return;
+  }
   if (flower) {
     flower.hypergraph.maxVertices = nextCap;
     lastTelemetryRev = '';
@@ -1858,6 +1945,7 @@ async function boot() {
   catalog = [];
 
   if (data) {
+    loadedArchiveBenchmark = data.benchmark || null;
     if (data.selectionConfig) {
       activeSelectionConfig = normalizeSelectionConfig(data.selectionConfig);
       const presetSel = document.getElementById('preset-select');
@@ -1882,9 +1970,11 @@ async function boot() {
           : Math.round((w.topology?.degree6Fraction || 0) * 100);
         const orgs = d.protoOrganCount ?? w.differentiation?.protoOrganCount ?? d.lobeCount ?? 0;
         const prof = w.criteriaProfile || w.role || 'worker';
+        const refVal = Number(w.referenceScore ?? w.score ?? 0).toFixed(2);
+        const locTag = w.localScore != null ? ` · loc=${Number(w.localScore).toFixed(2)}` : '';
         catalog.push({
           group: roundGroup,
-          optionLabel: `W${w.workerId} [F=${Number(w.score || 0).toFixed(2)}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
+          optionLabel: `W${w.workerId} [Ref=${refVal}${locTag}] ${prof} (${d.vertexCount || w.topology?.vertexCount || '?'}v · deg6=${deg6}% · ${orgs} org)`,
           title: `Round ${data.roundMeta.round} · Worker ${w.workerId} [${prof}] · Gen ${w.generation}`,
           subtitle: w.nicheLabel || `${prof} · ${w.contextTitle || ''}`,
           record: w,
@@ -1893,12 +1983,13 @@ async function boot() {
       });
     }
 
-    const champs = (data.diverseChampions || []).filter((c) => !seenIds.has(c.id));
+    const champs = (data.diverseChampions || []).filter((c) => c?.id && !seenIds.has(c.id));
     champs.forEach((c, i) => {
+      seenIds.add(c.id);
       const d = c.diagnostics || {};
       catalog.push({
         group: 'Evolved Champions',
-        optionLabel: `#${i + 1} [F=${c.score.toFixed(2)}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
+        optionLabel: `#${i + 1} [F=${Number(c.referenceScore ?? c.score ?? 0).toFixed(2)}] ${c.nicheLabel.split(' · ')[0]} (${d.vertexCount}v · H=${d.maxHop} · ${d.lobeCount} org)`,
         title: `Champion #${i + 1} · Gen ${c.generation} (${c.origin})`,
         subtitle: c.nicheLabel,
         record: c,
@@ -1906,13 +1997,13 @@ async function boot() {
       });
     });
 
-    const champIds = new Set(champs.map((c) => c.id));
     for (const e of (data.archiveElites || [])) {
-      if (champIds.has(e.id)) continue;
+      if (!e?.id || seenIds.has(e.id)) continue;
+      seenIds.add(e.id);
       const d = e.diagnostics || {};
       catalog.push({
         group: 'All MAP-Elites Niches',
-        optionLabel: `[F=${e.score.toFixed(2)}] ${e.nicheLabel} (H=${d.maxHop} · ${d.lobeCount} org)`,
+        optionLabel: `[F=${Number(e.referenceScore ?? e.score ?? 0).toFixed(2)}] ${e.nicheLabel} (H=${d.maxHop} · ${d.lobeCount} org)`,
         title: `Niche ${e.nicheKey} · Gen ${e.generation}`,
         subtitle: e.nicheLabel,
         record: e,
