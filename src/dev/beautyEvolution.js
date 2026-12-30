@@ -2273,6 +2273,7 @@ async function killAndReplaceActiveSpecimen() {
         body.sourceGeneration = picked.generation ?? 0;
         body.sourceGenotypeHex = picked.genotypeHex;
         body.sourceContext = picked.context || null;
+        body.sourceSelectionConfig = picked.selectionConfig || null;
         descLabel = `descendant of ★ ${picked.shortName || picked.id}`;
       } else {
         descLabel = 'descendant of surviving worker';

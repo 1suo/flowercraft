@@ -23,6 +23,8 @@ import { Genotype } from '../src/flower/genotype.js';
 import {
   buildCoEvolvingWorkerPortfolio,
   extractPhenotypeSignatureVector,
+  generateRandomExpressionProgram,
+  mutateExpressionProgram,
   signatureDistance,
   summarizeExpressionProgram,
 } from '../src/flower/selectionExpressions.js';
@@ -60,7 +62,7 @@ if (!isMainThread) {
   const cfg = workerData;
   const rng = new DeterministicRng(`round-worker:${cfg.round}:${cfg.workerId}:${cfg.seed}`);
   const deadlineMs = cfg.deadlineMs || 0;
-  const profileSummary = summarizeCriteriaTree(cfg.selectionConfig);
+  let profileSummary = summarizeCriteriaTree(cfg.selectionConfig);
 
   let best = null;
   let earlyRejectedCount = 0;
@@ -246,10 +248,59 @@ if (!isMainThread) {
   let lineageGen = startGen;
   let lineageEpoch = 0;
 
+  function buildReplacementSelectionConfig(cmd) {
+    const prevCfg = cfg.selectionConfig || buildPresetSelectionConfig('compositional-open-discovery');
+    const prevProg = prevCfg.expressionProgram || null;
+    const prevOnt = prevCfg.ontogeny ? { ...prevCfg.ontogeny } : {};
+    const prevEnv = prevProg?.structuralEnvelope ? { ...prevProg.structuralEnvelope } : null;
+    const prevStrategy = prevProg?.strategy && prevProg.strategy !== 'balanced-control'
+      ? prevProg.strategy
+      : 'random-ast';
+    const noveltyWeight = prevProg?.noveltyWeight ?? 0.06;
+    const diversityWeight = prevProg?.diversityWeight ?? 0.0;
+
+    let nextProg;
+    if (cmd.replacement === 'descendant' && cmd.sourceParent?.selectionConfig?.expressionProgram) {
+      nextProg = mutateExpressionProgram(
+        cmd.sourceParent.selectionConfig.expressionProgram,
+        rng.int(1, 0x7fffffff),
+        { strategy: 'mutated-parent', allowExtrinsic: true },
+      );
+      if (prevEnv && !nextProg.structuralEnvelope) {
+        nextProg.structuralEnvelope = prevEnv;
+      }
+    } else {
+      nextProg = generateRandomExpressionProgram(rng.int(1, 0x7fffffff), {
+        strategy: prevStrategy,
+        allowExtrinsic: true,
+        noveltyWeight,
+        diversityWeight,
+      });
+      if (prevEnv) {
+        nextProg.structuralEnvelope = prevEnv;
+      }
+    }
+
+    const nextCfg = buildPresetSelectionConfig('compositional-open-discovery');
+    nextCfg.ontogeny = {
+      ...nextCfg.ontogeny,
+      ...prevOnt,
+      maxVertices: cfg.maxVertices,
+      physicsStepsPerGrow: cfg.physicsSteps,
+    };
+    nextCfg.expressionProgram = nextProg;
+    nextCfg.id = nextProg.id || 'compositional-open-discovery';
+    nextCfg.label = `Compositional AST · ${nextProg.strategy || 'random-ast'}`;
+    return nextCfg;
+  }
+
   function executeKillAndReplace(cmd, workerGen) {
     localPool.length = 0;
     best = null;
     lineageEpoch++;
+    cfg.selectionConfig = buildReplacementSelectionConfig(cmd);
+    cfg.selectionStrategy = cfg.selectionConfig.expressionProgram?.strategy || 'random-ast';
+    profileSummary = summarizeCriteriaTree(cfg.selectionConfig);
     if (cmd.replacement === 'descendant' && cmd.sourceParent?.genotypeHex) {
       lineageGen = Math.max(0, Number(cmd.sourceParent.generation) || 0) + 1;
       const srcGeno = Genotype.fromHexString(cmd.sourceParent.genotypeHex);
@@ -262,14 +313,17 @@ if (!isMainThread) {
           ? Genotype.crossover(srcGeno, mateGeno, rng)
           : srcGeno;
         child = child.mutate({ stride: i % 2 === 0 ? 'explore' : 'refine', allowStructuralDrift: true, rng });
-        const ctx = (cfg.mutateChemistry && rng.chance(0.45))
+        const ctx = cfg.mutateChemistry
           ? mutateContextChemistry(srcCtx, rng.int(1, 0x7fffffff), 0.18)
           : srcCtx;
         registerResult(child, ctx, `killed->desc(${cmd.sourceParent.id || 'existing'})`, lineageGen);
         totalEvals++;
       }
       if (!best) {
-        registerResult(srcGeno, srcCtx, `killed->clone(${cmd.sourceParent.id || 'existing'})`, lineageGen);
+        const fallbackCtx = cfg.mutateChemistry
+          ? mutateContextChemistry(srcCtx, rng.int(1, 0x7fffffff), 0.12)
+          : srcCtx;
+        registerResult(srcGeno, fallbackCtx, `killed->clone(${cmd.sourceParent.id || 'existing'})`, lineageGen);
         totalEvals++;
       }
     } else {
@@ -805,6 +859,7 @@ if (!isMainThread) {
               generation: Number(cmd.sourceGeneration) || 0,
               genotypeHex: cmd.sourceGenotypeHex,
               context: cmd.sourceContext || null,
+              selectionConfig: cmd.sourceSelectionConfig || null,
             };
           } else {
             const surv = pickReplacementSurvivor(targetId, cmd.sourceWorkerId ?? null);
@@ -814,6 +869,7 @@ if (!isMainThread) {
                 generation: Number(surv.generation) || 0,
                 genotypeHex: surv.genotypeHex,
                 context: surv.context,
+                selectionConfig: surv.selectionConfig || null,
               };
             }
           }
