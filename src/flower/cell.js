@@ -985,29 +985,31 @@ export class Cell {
 
     // Rare concentrated bioluminescent bloom: requires genuinely high luminescence purity,
     // accumulated luminescent pigment mass, and live metabolic energy.
-    const lumPurity = clamp01((this._rawLum - 0.093) / 0.032);
+    const lumPurity = clamp01((this._rawLum - 0.091) / 0.032);
     const lumConc = 1 - Math.exp(-this._rawLumLoad * 6.0);
-    const rawGlow = clamp01((lumPurity * lumConc * clamp01(this.energy) - 0.04) / 0.45);
+    const rawGlow = clamp01((lumPurity * lumConc * clamp01(this.energy) - 0.035) / 0.42);
     out.glow = rawGlow * rawGlow * (3 - 2 * rawGlow);
 
-    // Surface roughness & reflectivity: lignified wood is matte; turgid cuticle & high-contrast mineral chemistry gleam.
+    // Surface roughness & reflectivity calibrated to real cell interquartile spreads:
+    // lignified woody tissue -> dead-matte bark (0.85..0.94), hydrated waxy/mineral tissue -> glossy cuticle (0.10..0.24).
     const lign = this.lignification;
-    const woodiness = clamp01((lign - 0.13) / 0.34);
-    const hydration = clamp01((turg - 0.35) / 0.45);
+    const woodiness = clamp01((lign - 0.14) / 0.14);
+    const hydration = clamp01((turg - 0.46) / 0.18);
     const surfPollen = surfaceCount > 0 ? this.surfacePollenAmount() : 0;
-    const cuticleWax = clamp01(hydration * (1 - woodiness * 0.75) + Math.min(0.30, surfPollen * 0.20));
-    out.roughness = clamp(0.66 + woodiness * 0.22 - cuticleWax * 0.40, 0.24, 0.88);
-    const mineralContrast = clamp01((this._rawSheen - 0.32) / 0.16);
-    out.reflectivity = clamp01(cuticleWax * 0.45 + mineralContrast * 0.55 * (1 - woodiness * 0.55));
+    const cuticleWax = clamp01(hydration * (1 - woodiness * 0.85) + Math.min(0.30, surfPollen * 0.25));
+    out.roughness = clamp(0.46 + woodiness * 0.48 - cuticleWax * 0.36, 0.10, 0.94);
+    const mineralContrast = clamp01((this._rawSheen - 0.28) / 0.08);
+    out.reflectivity = clamp01((cuticleWax * 0.52 + mineralContrast * 0.48) * (1 - woodiness * 0.72));
 
-    // Backlit subsurface translucency (SSS) + rare smooth gossamer transparency for ultra-thin low-density hydrated cells.
-    const optDensity = 1 - Math.exp(-this._rawAbsLoad * 1.25);
-    const thinness = clamp01((0.32 - this.structuralMass) / 0.22);
-    out.translucency = clamp01(thinness * (0.25 + 0.75 * hydration) * (1 - optDensity * 0.82) * (1 - woodiness * 0.85));
-    const gossamer = clamp01((0.122 - this.structuralMass) / 0.042)
-      * clamp01((0.105 - this._rawAbsLoad) / 0.055)
-      * clamp01((turg - 0.56) / 0.24);
-    out.opacity = 1 - gossamer * 0.46;
+    // Backlit subsurface translucency (SSS) + smooth gossamer transparency for thin, low-absorption hydrated tissue.
+    const optDensity = 1 - Math.exp(-this._rawAbsLoad * 1.35);
+    const thinness = clamp01((0.28 - this.structuralMass) / 0.16);
+    out.translucency = clamp01(thinness * (0.25 + 0.75 * hydration) * (1 - optDensity * 0.75) * (1 - woodiness * 0.82));
+    const gossamerRaw = clamp01((0.178 - this.structuralMass) / 0.072)
+      * clamp01((0.22 - this._rawAbsLoad) / 0.13)
+      * clamp01((turg - 0.48) / 0.16);
+    const gossamer = gossamerRaw > 0 ? Math.pow(gossamerRaw, 0.6) : 0;
+    out.opacity = clamp(1 - gossamer * 0.68, 0.32, 1.0);
 
     this._cachedAppearance = out;
     this._cachedVitality = optKey;

@@ -861,12 +861,12 @@ export class Flower {
         vCol[o] = r;
         vCol[o + 1] = g;
         vCol[o + 2] = b;
-        const gossamer = clamp01((1 - app.opacity) / 0.46);
+        const gossamer = clamp01((1 - app.opacity) / 0.68);
         vOpt[o4] = app.glow;
         vOpt[o4 + 1] = app.roughness;
         vOpt[o4 + 2] = gossamer > 0 ? 1 + gossamer : app.translucency;
         vOpt[o4 + 3] = app.reflectivity;
-        if (app.glow >= 0.35) {
+        if (app.glow >= 0.30) {
           bloomAnchors.push({ index: i, x, y, z, r, g, b, glow: app.glow });
         }
       } else {
@@ -976,12 +976,12 @@ export class Flower {
         colors[o] = r;
         colors[o + 1] = g;
         colors[o + 2] = b;
-        const gossamer = clamp01((1 - app.opacity) / 0.46);
+        const gossamer = clamp01((1 - app.opacity) / 0.68);
         optical[o4] = app.glow;
         optical[o4 + 1] = app.roughness;
         optical[o4 + 2] = gossamer > 0 ? 1 + gossamer : app.translucency;
         optical[o4 + 3] = app.reflectivity;
-        if (app.glow >= 0.35) {
+        if (app.glow >= 0.30) {
           bloomAnchors.push({ index: i, x, y, z, r, g, b, glow: app.glow });
         }
       } else {

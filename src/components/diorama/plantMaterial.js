@@ -128,7 +128,7 @@ export function createPlantMaterial({
         #include <color_fragment>
         float pOptScale = uOpticalScale;
         float pGlow = clamp(vCellOptical.x, 0.0, 1.0) * pOptScale;
-        float pRough = mix(0.56, clamp(vCellOptical.y, 0.22, 0.90), pOptScale);
+        float pRough = mix(0.56, clamp(vCellOptical.y, 0.10, 0.94), pOptScale);
         float pTrans = clamp(vCellOptical.z, 0.0, 1.0) * pOptScale;
         float pGossamer = clamp(vCellOptical.z - 1.0, 0.0, 1.0) * pOptScale;
         float pRefl = clamp(vCellOptical.w, 0.0, 1.0) * pOptScale;
@@ -141,12 +141,12 @@ export function createPlantMaterial({
         pFlatN = pFlatLen > 1e-6 ? (pFlatN / pFlatLen) : vec3(0.0, 1.0, 0.0);
         if (dot(pFlatN, pViewDir) < 0.0) pFlatN = -pFlatN;
         float pNdotV = clamp(dot(pFlatN, pViewDir), 0.0, 1.0);
-        float pFresnel = pow(1.0 - pNdotV, 4.0);
+        float pFresnel = pow(1.0 - pNdotV, 3.2);
 
-        // Smooth Fresnel-rimmed transparency strictly for rare ultra-thin gossamer cells.
-        // Normal cells remain 100% opaque (diffuseColor.a = 1.0) with zero stippling.
+        // Smooth Fresnel-rimmed transparency for thin, low-density hydrated cells.
+        // Dense/woody cells remain 100% opaque (diffuseColor.a = 1.0).
         if (pGossamer > 0.005) {
-          diffuseColor.a = clamp(1.0 - pGossamer * 0.46 * (1.0 - pFresnel * 0.78), 0.52, 1.0);
+          diffuseColor.a = clamp(1.0 - pGossamer * 0.68 * (1.0 - pFresnel * 0.65), 0.32, 1.0);
         }
         `,
       )
@@ -169,26 +169,32 @@ export function createPlantMaterial({
         `
         vec3 pSunDir = normalize(uSunDir);
 
-        // 1. Directional backlit subsurface translucency (SSS): only lights up thin petals when backlit.
+        // 1. Directional backlit subsurface translucency (SSS): thin petals glow warmly when backlit.
         if (pTrans > 0.005) {
-          float backLight = pow(clamp(dot(pViewDir, -pSunDir), 0.0, 1.0), 3.0);
-          float rimScatter = pFresnel * 0.16;
-          vec3 sssTint = diffuseColor.rgb * (vec3(0.32) + diffuseColor.rgb * 0.88);
-          outgoingLight += sssTint * uSunColor * pTrans * (0.34 * backLight + rimScatter);
+          float backLight = pow(clamp(dot(pViewDir, -pSunDir), 0.0, 1.0), 2.8);
+          float rimScatter = pFresnel * 0.22;
+          vec3 sssTint = diffuseColor.rgb * (vec3(0.35) + diffuseColor.rgb * 0.90);
+          outgoingLight += sssTint * uSunColor * pTrans * (0.42 * backLight + rimScatter);
         }
 
-        // 2. Restrained grazing Fresnel sky-reflection for glossy cuticle & gossamer rims (no front washout).
-        if (pRefl > 0.005) {
-          float gloss = clamp(1.0 - pRough, 0.0, 1.0);
-          vec3 sheenColor = mix(uSkyBounce, mix(vec3(1.0), diffuseColor.rgb * 1.15, 0.45), 0.40);
-          outgoingLight += sheenColor * pFresnel * pRefl * (0.20 * gloss + 0.18 * pGossamer);
+        // 2. Analytic sky-dome + sun specular reflection driven by per-cell gloss & reflectivity.
+        // Matte woody stems (high roughness) stay chalky/dry; hydrated glossy & mineral cells visibly gleam.
+        float gloss = clamp(1.0 - pRough, 0.0, 1.0);
+        float reflStrength = gloss * gloss * (0.25 + 0.75 * pRefl);
+        if (reflStrength > 0.01) {
+          vec3 reflDir = reflect(-pViewDir, pFlatN);
+          float skyGrad = smoothstep(-0.25, 0.65, reflDir.y);
+          vec3 envReflect = mix(uSkyBounce * 0.35, uSkyBounce * 1.18, skyGrad);
+          float sunRefl = pow(max(0.0, dot(reflDir, pSunDir)), mix(8.0, 64.0, gloss));
+          vec3 reflColor = envReflect * (0.14 + 0.52 * pFresnel) + uSunColor * sunRefl * (0.35 + 0.55 * gloss);
+          outgoingLight += reflColor * reflStrength * (0.58 + 0.32 * pGossamer);
         }
 
         // 3. Rare HDR bioluminescent emissive (clean luminous core under ACESFilmicToneMapping).
         if (pGlow > 0.001) {
           float pulse = 0.92 + 0.08 * sin(uPlantTime * 1.9 + dot(vPlantWorldPos, vec3(3.7, 5.1, 3.3)));
-          vec3 bioCol = mix(diffuseColor.rgb, vec3(1.0, 0.97, 0.90), 0.22 * pGlow);
-          outgoingLight += bioCol * (pGlow * pGlow * 0.72 + pGlow * 0.38) * uTodGlow * pulse;
+          vec3 bioCol = mix(diffuseColor.rgb, vec3(1.0, 0.97, 0.90), 0.24 * pGlow);
+          outgoingLight += bioCol * (pGlow * pGlow * 1.15 + pGlow * 0.65) * uTodGlow * pulse;
         }
         #include <opaque_fragment>
         `,
