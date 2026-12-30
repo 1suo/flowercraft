@@ -553,7 +553,7 @@ function syncSpecimen(now, dt = 0) {
     if (moved || !unfolded) easeFrames = 30;
     if (easeFrames > 0) {
       easeFrames--;
-      updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.03, lerp, displaySmoothing(dt, activeRate));
+      updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.0, lerp, displaySmoothing(dt, activeRate));
     }
     unfolded = lerp >= 1;
     updateStagePills();
@@ -618,7 +618,7 @@ function syncSpecimen(now, dt = 0) {
         time: studioPlantTime,
         timeOfDay: 'noon',
         isDark,
-        pointSize: 44.0,
+        pointSize: 18.0,
         attenuate: true,
       }),
     );
@@ -674,12 +674,12 @@ function syncSpecimen(now, dt = 0) {
   }
 
   if (colorMode === 0) {
-    syncBloomPointsGeometry(bloomPoints, buffers.bloomAnchors, 0.03);
+    syncBloomPointsGeometry(bloomPoints, buffers.bloomAnchors, 0.0);
   } else if (bloomPoints) {
     bloomPoints.visible = false;
   }
 
-  updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.03, lerp, displaySmoothing(dt, activeRate));
+  updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.0, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
   updateStagePills();
   refreshSidebarTelemetry();

@@ -932,7 +932,7 @@ function rebuildModularArchitecture() {
               time: seasonTime,
               timeOfDay: tod,
               isDark,
-              pointSize: 22.0,
+              pointSize: 12.0,
               attenuate: false,
             });
           } else {
@@ -2017,7 +2017,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       if (moved || !handle.unfolded) handle.easeFrames = 30;
       if (handle.easeFrames > 0) {
         handle.easeFrames--;
-        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
+        updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, 0.0, lerp, displaySmoothing(dt, activeRate));
       }
       handle.unfolded = lerp >= 1;
       continue;
@@ -2105,10 +2105,10 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       shadowPending = true;
     }
 
-    syncBloomPointsGeometry(handle.bloomPoints, buffers.bloomAnchors, 0.04);
+    syncBloomPointsGeometry(handle.bloomPoints, buffers.bloomAnchors, 0.0);
 
     // Draw through the per-vertex low-pass so divisions stay continuous.
-    updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
+    updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, 0.0, lerp, displaySmoothing(dt, activeRate));
     handle.easeFrames = 30;
     handle.stateKey = stateKey;
     handle.unfolded = lerp >= 1.0;
