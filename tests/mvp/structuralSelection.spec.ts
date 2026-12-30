@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { renderVisualAstComposerHtml } from '../../src/dev/astComposerUi.js';
+import { evalScalarOperator } from '../../src/flower/fieldOperators.js';
 import { measureShellOpenness, measureSurfaceSeparation } from '../../src/flower/observableFields.js';
 import {
-  buildCoEvolvingWorkerPortfolio, evaluateExpressionProgram, finalizeExpressionProgram, rescoreExpressionEvaluation,
+  buildCoEvolvingWorkerPortfolio,
+  calibrateProgramPreferencesOnProbes,
+  evaluateExpressionProgram,
+  finalizeExpressionProgram,
+  generateRandomExpressionProgram,
+  rescoreExpressionEvaluation,
 } from '../../src/flower/selectionExpressions.js';
 
 describe('Structural selection', () => {
@@ -56,5 +62,85 @@ describe('Structural selection', () => {
     expect(programs.slice(3, 10).every(p => p.organizationWeight === 0.8)).toBe(true);
     expect(programs.slice(8, 10).every(p => p.strategy === 'novelty-search')).toBe(true);
     expect(programs.slice(10).every(p => p.organizationWeight === 0)).toBe(true);
+  });
+
+  it('ignores 1-cell micro-pimples in persistence while counting multi-cell macro peaks', () => {
+    // 100-vertex path graph where minPeakSupport = max(4, round(100 * 0.012)) = 4
+    const V = 100;
+    const offsets = new Int32Array(V + 1);
+    const nbrs: number[] = [];
+    for (let i = 0; i < V; i++) {
+      offsets[i] = nbrs.length;
+      if (i > 0) nbrs.push(i - 1);
+      if (i + 1 < V) nbrs.push(i + 1);
+    }
+    offsets[V] = nbrs.length;
+
+    // 1-cell pimples every 6 vertices (each local spike dies at size 1 < 4)
+    const pimples = new Float32Array(V);
+    for (let i = 0; i < V; i++) pimples[i] = i % 6 === 2 ? 1.0 : 0.0;
+
+    // Two wide 12-cell macro mounds separated by a deep valley (each mound reaches size >= 10 before merging)
+    const macroLobes = new Float32Array(V);
+    for (let i = 10; i < 26; i++) macroLobes[i] = 1 - Math.abs(i - 18) / 10;
+    for (let i = 60; i < 76; i++) macroLobes[i] = 1 - Math.abs(i - 68) / 10;
+
+    const makeCtx = (f: Float32Array) => ({
+      V,
+      maxHop: 20,
+      denseOffsets: offsets,
+      denseNeighbors: Int32Array.from(nbrs),
+      fields: { h: f },
+      partitions: { branch: new Int32Array(V), band: new Int32Array(V), tissue: new Int32Array(V) },
+    });
+    const op = { kind: 'persistence', metric: 'prominent_peaks', expr: { op: 'field', name: 'h' } };
+    expect(evalScalarOperator(op, makeCtx(pimples)).value).toBe(0);
+    expect(evalScalarOperator(op, makeCtx(macroLobes)).value).toBeGreaterThan(0);
+  });
+
+  it('prefers conjunctive multi-clause satisfaction over single-clause violation and calibrates dead thresholds', () => {
+    const prog = finalizeExpressionProgram({
+      clauses: [
+        { id: 'c1', weight: 1, operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'a' } }, preference: { mode: 'identity01' } },
+        { id: 'c2', weight: 1, operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'b' } }, preference: { mode: 'identity01' } },
+        { id: 'c3', weight: 1, operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'c' } }, preference: { mode: 'identity01' } },
+      ],
+    });
+    const mkCtx = (a: number, b: number, c: number) => ({
+      V: 40,
+      maxHop: 10,
+      fields: {
+        a: new Float32Array(40).fill(a),
+        b: new Float32Array(40).fill(b),
+        c: new Float32Array(40).fill(c),
+      },
+      partitions: { branch: [], tissue: [] },
+    });
+    const balanced = evaluateExpressionProgram(prog, mkCtx(0.56, 0.56, 0.56)).objectiveScore;
+    const violated = evaluateExpressionProgram(prog, mkCtx(0.0, 0.82, 0.96)).objectiveScore;
+    expect(balanced).toBeGreaterThan(violated);
+
+    // Dead unreachable threshold on c2 gets calibrated into active gradient range on probes
+    const deadProg = finalizeExpressionProgram({
+      clauses: [
+        { id: 'c1', weight: 1, operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'a' } }, preference: { mode: 'maximize', floor: 0.1, ceiling: 0.8 } },
+        { id: 'c2', weight: 1, operator: { kind: 'reduce', stat: 'mean', per: 'global', expr: { op: 'field', name: 'b' } }, preference: { mode: 'maximize', floor: 5.0, ceiling: 9.0 } },
+      ],
+    });
+    const probes = [mkCtx(0.3, 0.04, 0), mkCtx(0.5, 0.08, 0), mkCtx(0.6, 0.12, 0), mkCtx(0.7, 0.18, 0)];
+    const calibrated = calibrateProgramPreferencesOnProbes(deadProg, probes);
+    const probeScores = probes.map(p => evaluateExpressionProgram(calibrated, p).clauseResults[1].score);
+    expect(Math.max(...probeScores)).toBeGreaterThan(0.3);
+    expect(Math.min(...probeScores)).toBeLessThan(0.8);
+
+    // Generated ASTs never request uniform/bimodal distributions on sparse mitoticReadiness
+    for (let s = 1; s <= 40; s++) {
+      const g = generateRandomExpressionProgram(s);
+      for (const cl of g.clauses) {
+        if (cl.operator.kind === 'distribution_match' && cl.operator.shape !== 'heavy_tail') {
+          expect(cl.operator.expr.name).not.toBe('mitoticReadiness');
+        }
+      }
+    }
   });
 });

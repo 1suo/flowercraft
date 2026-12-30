@@ -344,7 +344,7 @@ export function evaluateExpressionProgram(program, fieldCtx, {
 
     weightSum += weight;
     arithSum += weight * clauseScore;
-    logSum += weight * Math.log(Math.max(0.035, clauseScore));
+    logSum += weight * Math.log(Math.max(0.015, clauseScore));
 
     clauseResults.push({
       id: clause.id || `c${i + 1}`,
@@ -360,7 +360,10 @@ export function evaluateExpressionProgram(program, fieldCtx, {
   if (weightSum > 0) {
     const arith = arithSum / weightSum;
     const geom = Math.exp(logSum / weightSum);
-    objectiveScore = clamp01(0.76 * arith + 0.24 * geom);
+    // Conjunctive multi-trait blend: candidates must satisfy all clauses simultaneously
+    // rather than maxing two easy clauses while scoring 0 on their structural clause,
+    // while retaining smooth arithmetic gradient for early evolutionary climb.
+    objectiveScore = clamp01(0.42 * arith + 0.58 * geom);
   }
 
   const { shellOpenness, surfaceSeparation } = fieldCtx;
@@ -462,90 +465,277 @@ function generateRandomFieldExpr(rng, {
   return { op: 'gradient', expr: baseNode };
 }
 
+const SPARSE_FOCAL_FIELDS = Object.freeze([
+  'mitoticReadiness',
+  'luminescence',
+  'surfaceExport',
+  'novelChemLoad',
+  'neckPinch',
+]);
+
+const CONTINUOUS_MULTIMODAL_FIELDS = Object.freeze([
+  'epigenetic0',
+  'epigenetic1',
+  'epigenetic2',
+  'oklabL',
+  'oklabA',
+  'oklabB',
+  'oklabChroma',
+  'structuralMass',
+  'lignification',
+  'turgor',
+  'energy',
+  'geodesicHeight',
+  'distToTip',
+  'shellExpansion',
+  'valenceDefect',
+  'meanCurvature',
+  'normalUp',
+]);
+
+const MACRO_COORDINATE_FIELDS = Object.freeze([
+  'geodesicHeight',
+  'distToTip',
+  'branchOrder',
+  'normalUp',
+]);
+
 function generateRandomWhereSpec(rng, allowExtrinsic = true) {
   const pool = allowExtrinsic
     ? CONDITION_FIELDS
     : CONDITION_FIELDS.filter((f) => !OBSERVABLE_FIELD_SPECS[f]?.extrinsic);
   const fieldName = pick(rng, pool);
   const cmpRoll = rng();
+  // Keep regional masks statistically well-powered (35%–65% of vertices) so conditional
+  // correlations and reductions never collapse on tiny noisy <=Q20 slivers.
   if (cmpRoll < 0.44) {
     return {
       expr: { op: 'field', name: fieldName },
       cmp: 'gt_q',
-      q: randRange(rng, 0.55, 0.80),
+      q: randRange(rng, 0.45, 0.68),
     };
   }
   if (cmpRoll < 0.84) {
     return {
       expr: { op: 'field', name: fieldName },
       cmp: 'lt_q',
-      q: randRange(rng, 0.20, 0.45),
+      q: randRange(rng, 0.32, 0.55),
     };
   }
   return {
     expr: { op: 'field', name: fieldName },
     cmp: 'between_q',
-    qLow: 0.25,
-    qHigh: 0.75,
+    qLow: 0.22,
+    qHigh: 0.78,
   };
+}
+
+function estimateExprScaleBounds(expr) {
+  if (!expr || typeof expr !== 'object') return { signed: false, scale: 0.65 };
+  const op = expr.op;
+  if (op === 'gradient' || op === 'highpass' || op === 'bandpass' || op === 'temporal_delta') {
+    const inner = estimateExprScaleBounds(expr.expr || { op: 'field', name: expr.name });
+    return {
+      signed: op === 'highpass' || op === 'bandpass' || op === 'temporal_delta',
+      scale: Math.max(0.10, inner.scale * 0.34),
+    };
+  }
+  if (op === 'abs' || op === 'positive' || op === 'negative') {
+    const inner = estimateExprScaleBounds(expr.expr);
+    return { signed: false, scale: inner.scale };
+  }
+  if (op === 'diffuse' || op === 'anisotropy') {
+    if (op === 'anisotropy') return { signed: true, scale: 0.45 };
+    return estimateExprScaleBounds(expr.expr);
+  }
+  const name = expr.name || '';
+  if (name === 'ringCrowding' || name === 'branchOrder') return { signed: false, scale: 2.4 };
+  if (name === 'absValenceDefect' || name === 'absDihedralFold') return { signed: false, scale: 1.35 };
+  if (name === 'valenceDefect' || name === 'angleDefect' || name === 'meanCurvature' || name === 'shellExpansion') {
+    return { signed: true, scale: 1.15 };
+  }
+  if (name === 'oklabA' || name === 'oklabB') return { signed: true, scale: 0.22 };
+  if (name === 'oklabChroma') return { signed: false, scale: 0.26 };
+  if (['epigenetic0', 'epigenetic1', 'epigenetic2', 'polarPump', 'anisotropy', 'normalUp'].includes(name)) {
+    return { signed: true, scale: 0.72 };
+  }
+  if (SPARSE_FOCAL_FIELDS.includes(name)) return { signed: false, scale: 0.32 };
+  return { signed: false, scale: 0.72 };
 }
 
 function generatePreferenceForOperator(rng, operator) {
   const kind = operator.kind;
   if (kind === 'correlation') {
     const roll = rng();
-    if (roll < 0.52) {
-      return { mode: 'maximize', floor: randRange(rng, -0.05, 0.10), ceiling: randRange(rng, 0.45, 0.78) };
+    if (roll < 0.54) {
+      return { mode: 'maximize', floor: randRange(rng, 0.02, 0.14), ceiling: randRange(rng, 0.42, 0.72) };
     }
-    if (roll < 0.78) {
-      return { mode: 'minimize', floor: randRange(rng, -0.72, -0.40), ceiling: randRange(rng, -0.05, 0.12) };
+    if (roll < 0.80) {
+      // Achievable anti-correlation range (r ~ -0.50 .. -0.28 scores near 1.0)
+      return { mode: 'minimize', floor: randRange(rng, -0.52, -0.28), ceiling: randRange(rng, 0.02, 0.18) };
     }
     if (roll < 0.90) {
-      return { mode: 'avoid', low: -0.15, high: 0.15, margin: 0.12 };
+      return { mode: 'avoid', low: -0.14, high: 0.14, margin: 0.12 };
     }
-    return { mode: 'target', target: randRange(rng, 0.30, 0.65), sigma: randRange(rng, 0.14, 0.24) };
+    return { mode: 'target', target: randRange(rng, 0.28, 0.58), sigma: randRange(rng, 0.14, 0.22) };
   }
 
   if (kind === 'spectral' || kind === 'domains' || kind === 'persistence' || kind === 'distribution_match') {
     const roll = rng();
-    if (roll < 0.46) {
-      return { mode: 'maximize', floor: randRange(rng, 0.04, 0.16), ceiling: randRange(rng, 0.48, 0.82) };
+    if (roll < 0.48) {
+      return { mode: 'maximize', floor: randRange(rng, 0.06, 0.18), ceiling: randRange(rng, 0.48, 0.80) };
     }
-    if (roll < 0.78) {
-      return { mode: 'target', target: randRange(rng, 0.24, 0.68), sigma: randRange(rng, 0.12, 0.22) };
+    if (roll < 0.80) {
+      return { mode: 'target', target: randRange(rng, 0.26, 0.66), sigma: randRange(rng, 0.13, 0.22) };
     }
     return {
       mode: 'interval',
-      low: randRange(rng, 0.18, 0.36),
+      low: randRange(rng, 0.20, 0.36),
       high: randRange(rng, 0.52, 0.80),
       margin: 0.12,
     };
   }
 
-  // `reduce` operator: inspect stat and inner expression to pick well-scaled range
+  // `reduce` operator: scale thresholds to the physical domain of the inner expression
   const stat = operator.stat || 'mean';
+  const { signed, scale } = estimateExprScaleBounds(operator.expr);
+  const s = Math.max(0.08, scale);
+
   if (operator.per && operator.per !== 'global') {
+    const hi = Number((s * randRange(rng, 0.28, 0.65)).toFixed(2));
+    const lo = Number((s * 0.04).toFixed(2));
     return rng() < 0.62
-      ? { mode: 'maximize', floor: 0.02, ceiling: randRange(rng, 0.22, 0.52) }
-      : { mode: 'target', target: randRange(rng, 0.14, 0.38), sigma: 0.12 };
+      ? { mode: 'maximize', floor: lo, ceiling: Math.max(lo + 0.06, hi) }
+      : { mode: 'target', target: Number((s * randRange(rng, 0.18, 0.45)).toFixed(2)), sigma: Number(Math.max(0.06, s * 0.18).toFixed(2)) };
   }
   if (stat === 'skew') {
     return rng() < 0.5
       ? { mode: 'maximize', floor: 0.0, ceiling: randRange(rng, 0.8, 1.8) }
-      : { mode: 'target', target: randRange(rng, -0.6, 0.9), sigma: 0.45 };
+      : { mode: 'target', target: randRange(rng, -0.5, 0.8), sigma: 0.42 };
   }
-  if (stat === 'std' || stat === 'iqr') {
+  if (stat === 'std' || stat === 'iqr' || stat === 'abs_mean') {
     const roll = rng();
-    if (roll < 0.45) return { mode: 'maximize', floor: 0.02, ceiling: randRange(rng, 0.24, 0.58) };
-    if (roll < 0.75) return { mode: 'target', target: randRange(rng, 0.12, 0.42), sigma: 0.13 };
-    return { mode: 'minimize', floor: 0.03, ceiling: randRange(rng, 0.35, 0.68) };
+    const lo = Number((s * 0.05).toFixed(2));
+    const hi = Number(Math.max(lo + 0.06, s * randRange(rng, 0.32, 0.72)).toFixed(2));
+    if (roll < 0.46) return { mode: 'maximize', floor: lo, ceiling: hi };
+    if (roll < 0.76) {
+      return {
+        mode: 'target',
+        target: Number((s * randRange(rng, 0.18, 0.48)).toFixed(2)),
+        sigma: Number(Math.max(0.05, s * 0.18).toFixed(2)),
+      };
+    }
+    return { mode: 'minimize', floor: lo, ceiling: hi };
   }
 
   // `mean` / `top_decile`
   const roll = rng();
-  if (roll < 0.44) return { mode: 'maximize', floor: 0.03, ceiling: randRange(rng, 0.35, 0.78) };
-  if (roll < 0.76) return { mode: 'target', target: randRange(rng, 0.18, 0.65), sigma: randRange(rng, 0.12, 0.22) };
-  return { mode: 'interval', low: randRange(rng, 0.15, 0.32), high: randRange(rng, 0.48, 0.78), margin: 0.12 };
+  if (signed) {
+    if (roll < 0.42) {
+      return { mode: 'maximize', floor: Number((-0.1 * s).toFixed(2)), ceiling: Number((0.65 * s).toFixed(2)) };
+    }
+    return {
+      mode: 'target',
+      target: Number((randRange(rng, -0.35, 0.45) * s).toFixed(2)),
+      sigma: Number(Math.max(0.06, 0.25 * s).toFixed(2)),
+    };
+  }
+  const lo = Number((s * 0.06).toFixed(2));
+  const hi = Number(Math.max(lo + 0.08, s * randRange(rng, 0.48, 0.88)).toFixed(2));
+  if (roll < 0.44) return { mode: 'maximize', floor: lo, ceiling: hi };
+  if (roll < 0.76) {
+    return {
+      mode: 'target',
+      target: Number((s * randRange(rng, 0.26, 0.68)).toFixed(2)),
+      sigma: Number(Math.max(0.05, s * 0.20).toFixed(2)),
+    };
+  }
+  return {
+    mode: 'interval',
+    low: Number((s * randRange(rng, 0.18, 0.36)).toFixed(2)),
+    high: Number(Math.max(s * 0.45, s * randRange(rng, 0.54, 0.82)).toFixed(2)),
+    margin: Number(Math.max(0.05, s * 0.15).toFixed(2)),
+  };
+}
+
+/**
+ * Generates scale-matched, biologically interpretable cross-family trait couplings
+ * instead of uncoupled double-transformed noise (`r ~ 0`).
+ */
+function buildCoherentCorrelationOperator(rng, allowExtrinsic = true) {
+  const availFams = allowExtrinsic ? FIELD_FAMILIES : FIELD_FAMILIES.filter((f) => f !== 'extrinsic');
+  const modeRoll = rng();
+
+  // Mode 1 (38%): Macro Co-Localization — smooth(A, s) × smooth(B, s) at a shared spatial scale
+  if (modeRoll < 0.38) {
+    let famA = pick(rng, availFams);
+    let otherFams = availFams.filter((f) => f !== famA);
+    // Avoid trivial developmental-age vs intrinsic-height tautology
+    if (famA === 'developmental') otherFams = otherFams.filter((f) => f !== 'intrinsic' && f !== 'metabolic');
+    if (famA === 'intrinsic') otherFams = otherFams.filter((f) => f !== 'developmental');
+    const famB = pick(rng, otherFams);
+    const fA = pickFieldFromFamily(rng, famA, allowExtrinsic);
+    const fB = pickFieldFromFamily(rng, famB, allowExtrinsic);
+    const sharedScale = rng() < 0.55
+      ? { unit: 'hops', value: 2 + Math.floor(rng() * 3) }
+      : { unit: 'diameter', value: randRange(rng, 0.08, 0.18) };
+    const useSmooth = rng() < 0.72;
+    return {
+      kind: 'correlation',
+      exprA: useSmooth ? { op: 'diffuse', expr: { op: 'field', name: fA }, scale: sharedScale } : { op: 'field', name: fA },
+      exprB: useSmooth ? { op: 'diffuse', expr: { op: 'field', name: fB }, scale: sharedScale } : { op: 'field', name: fB },
+      ...(rng() < 0.22 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
+    };
+  }
+
+  // Mode 2 (24%): Boundary Alignment — grad(smooth(A, 2h)) × grad(smooth(B, 2h))
+  if (modeRoll < 0.62) {
+    const denseFams = availFams.filter((f) => f !== 'developmental');
+    const famA = pick(rng, denseFams);
+    const famB = pick(rng, denseFams.filter((f) => f !== famA));
+    const pickNonSparse = (fam) => {
+      const candidates = (FIELDS_BY_FAMILY[fam] || []).filter((n) => !SPARSE_FOCAL_FIELDS.includes(n));
+      return candidates.length ? pick(rng, candidates) : pickFieldFromFamily(rng, fam, allowExtrinsic);
+    };
+    const fA = pickNonSparse(famA);
+    const fB = pickNonSparse(famB);
+    const s2 = { unit: 'hops', value: 2 };
+    return {
+      kind: 'correlation',
+      exprA: { op: 'gradient', expr: { op: 'diffuse', expr: { op: 'field', name: fA }, scale: s2 } },
+      exprB: { op: 'gradient', expr: { op: 'diffuse', expr: { op: 'field', name: fB }, scale: s2 } },
+    };
+  }
+
+  // Mode 3 (22%): Regional Ornamentation — local roughness/texture × macro position
+  if (modeRoll < 0.84) {
+    const texFams = ['intrinsic', ...(allowExtrinsic ? ['extrinsic'] : []), 'material', 'optical'];
+    const famA = pick(rng, texFams);
+    const fA = pickFieldFromFamily(rng, famA, allowExtrinsic);
+    const coordPool = allowExtrinsic
+      ? MACRO_COORDINATE_FIELDS
+      : MACRO_COORDINATE_FIELDS.filter((n) => !OBSERVABLE_FIELD_SPECS[n]?.extrinsic);
+    const coordField = pick(rng, coordPool);
+    return {
+      kind: 'correlation',
+      exprA: {
+        op: 'abs',
+        expr: { op: 'highpass', expr: { op: 'field', name: fA }, scale: { unit: 'hops', value: 2 } },
+      },
+      exprB: { op: 'field', name: coordField },
+    };
+  }
+
+  // Mode 4 (16%): Developmental Remodeling Coupling — Δt(A) × macro geometry/position B
+  const dynField = pick(rng, DYNAMIC_TEMPORAL_FIELDS);
+  const dynFam = OBSERVABLE_FIELD_SPECS[dynField]?.family;
+  const partnerFams = availFams.filter((f) => f !== dynFam && f !== 'developmental');
+  const fB = pickFieldFromFamily(rng, pick(rng, partnerFams), allowExtrinsic);
+  return {
+    kind: 'correlation',
+    exprA: { op: 'temporal_delta', name: dynField },
+    exprB: { op: 'diffuse', expr: { op: 'field', name: fB }, scale: { unit: 'hops', value: 2 } },
+  };
 }
 
 export function generateRandomClause(rng, {
@@ -558,26 +748,10 @@ export function generateRandomClause(rng, {
   let operator;
 
   if (kind === 'correlation') {
-    const availFams = allowExtrinsic ? FIELD_FAMILIES : FIELD_FAMILIES.filter((f) => f !== 'extrinsic');
-    const famA = pick(rng, availFams);
-    const otherFams = availFams.filter((f) => f !== famA);
-    const famB = pick(rng, otherFams);
-    const alignGradients = rng() < 0.24;
-    let exprA = generateRandomFieldExpr(rng, { maxDepth: 1, family: famA, allowExtrinsic });
-    let exprB = generateRandomFieldExpr(rng, { maxDepth: 1, family: famB, allowExtrinsic });
-    if (alignGradients) {
-      exprA = { op: 'gradient', expr: { op: 'field', name: pickFieldFromFamily(rng, famA, allowExtrinsic) } };
-      exprB = { op: 'gradient', expr: { op: 'field', name: pickFieldFromFamily(rng, famB, allowExtrinsic) } };
-    }
-    operator = {
-      kind: 'correlation',
-      exprA,
-      exprB,
-      ...(rng() < 0.28 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
-    };
+    operator = buildCoherentCorrelationOperator(rng, allowExtrinsic);
   } else if (kind === 'reduce') {
     const useRegional = rng() < 0.46;
-    const expr = generateRandomFieldExpr(rng, { maxDepth: 2, allowExtrinsic });
+    const expr = generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic });
     if (useRegional) {
       operator = {
         kind: 'reduce',
@@ -596,7 +770,7 @@ export function generateRandomClause(rng, {
         stat: pick(rng, statPool),
         per: 'global',
         expr,
-        ...(rng() < 0.55 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
+        ...(rng() < 0.45 ? { where: generateRandomWhereSpec(rng, allowExtrinsic) } : {}),
       };
     }
   } else if (kind === 'spectral') {
@@ -622,10 +796,19 @@ export function generateRandomClause(rng, {
       expr: generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic }),
     };
   } else {
+    const shape = pick(rng, ['bimodal', 'heavy_tail', 'uniform']);
+    let fieldPool;
+    if (shape === 'heavy_tail') {
+      fieldPool = ['luminescence', 'oklabChroma', 'novelChemLoad', 'surfaceExport', ...(allowExtrinsic ? ['absDihedralFold'] : ['absValenceDefect'])];
+    } else {
+      fieldPool = allowExtrinsic
+        ? CONTINUOUS_MULTIMODAL_FIELDS
+        : CONTINUOUS_MULTIMODAL_FIELDS.filter((n) => !OBSERVABLE_FIELD_SPECS[n]?.extrinsic);
+    }
     operator = {
       kind: 'distribution_match',
-      shape: pick(rng, ['bimodal', 'heavy_tail', 'uniform']),
-      expr: generateRandomFieldExpr(rng, { maxDepth: 1, allowExtrinsic }),
+      shape,
+      expr: { op: 'field', name: pick(rng, fieldPool) },
     };
   }
 
@@ -760,18 +943,18 @@ function generateVariableSpatialRegimeClauses(rng, allowExtrinsic = true) {
       preference: { mode: 'maximize', floor: 0.35, ceiling: randRange(rng, 0.78, 0.95) },
     }];
   }
-  // Regime 6: Lush ruffled / chambered canopy with axial flare contrast across bands
+  // Regime 6: Multi-chamber axial flare-pinch-flare rhythm (Chebyshev band 2..4 of smoothed shellExpansion,
+  // avoiding single-explosion H=10 cabbage balls that scored 1.0 on raw band std)
   return [{
     id: 'c1',
     weight: randRange(rng, 0.95, 1.25),
     operator: {
-      kind: 'reduce',
-      stat: 'mean',
-      per: 'band',
-      groupAgg: 'std',
-      expr: { op: 'field', name: 'shellExpansion' },
+      kind: 'spectral',
+      mode: 'band_concentration',
+      targetBand: 2 + Math.floor(rng() * 3),
+      expr: { op: 'diffuse', expr: { op: 'field', name: 'shellExpansion' }, scale: { unit: 'hops', value: 2 } },
     },
-    preference: { mode: 'maximize', floor: 0.06, ceiling: randRange(rng, 0.42, 0.75) },
+    preference: { mode: 'maximize', floor: 0.12, ceiling: randRange(rng, 0.46, 0.72) },
   }];
 }
 
@@ -987,7 +1170,12 @@ export function cloneExpressionProgram(program) {
 
 function mutateFieldNamesInPlace(node, rng, allowExtrinsic = true) {
   if (!node || typeof node !== 'object') return;
-  if ((node.op === 'field' || node.op === 'temporal_delta') && OBSERVABLE_FIELD_SPECS[node.name]) {
+  if (node.op === 'temporal_delta' && OBSERVABLE_FIELD_SPECS[node.name]) {
+    if (rng() < 0.45) {
+      const others = DYNAMIC_TEMPORAL_FIELDS.filter((n) => n !== node.name);
+      if (others.length) node.name = pick(rng, others);
+    }
+  } else if (node.op === 'field' && OBSERVABLE_FIELD_SPECS[node.name]) {
     if (rng() < 0.45) {
       const curFam = OBSERVABLE_FIELD_SPECS[node.name].family;
       const keepFam = rng() < 0.55;
@@ -1176,6 +1364,81 @@ function vectorStd(arr) {
 }
 
 /**
+ * Empirically calibrates any dead (`maxScore < 0.08`) or trivially saturated
+ * (`minScore > 0.94` with near-zero spread) non-regime clauses against a panel of
+ * probe specimens so every composed clause exerts live, climbable selection pressure.
+ */
+export function calibrateProgramPreferencesOnProbes(program, probeFieldContexts = []) {
+  if (!program || !Array.isArray(program.clauses) || probeFieldContexts.length < 3) {
+    return program;
+  }
+  const next = cloneExpressionProgram(program);
+  let changed = false;
+
+  for (let i = 0; i < next.clauses.length; i++) {
+    const clause = next.clauses[i];
+    // Keep c1 spatial-regime structural thresholds (ringCrowding, valence roughness) anchored
+    // unless completely invalid/dead across the entire probe panel.
+    const rawVals = [];
+    const scores = [];
+    for (const ctx of probeFieldContexts) {
+      const res = evalScalarOperator(clause.operator, ctx);
+      if (res.valid && Number.isFinite(res.value)) {
+        rawVals.push(res.value);
+        scores.push(applyPreferenceResponse(res.value, clause.preference));
+      }
+    }
+    if (rawVals.length < 3) continue;
+
+    const minScore = Math.min(...scores);
+    const maxScore = Math.max(...scores);
+    const scoreSpread = vectorStd(scores);
+    const isDead = maxScore < 0.08;
+    const isSaturated = i > 0 && minScore > 0.94 && scoreSpread < 0.015;
+    if (!isDead && !isSaturated) continue;
+
+    if (i === 0 && !isDead) continue;
+
+    const sorted = [...rawVals].sort((a, b) => a - b);
+    const p20 = sorted[Math.floor((sorted.length - 1) * 0.20)];
+    const p50 = sorted[Math.floor((sorted.length - 1) * 0.50)];
+    const p80 = sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length - 1) * 0.80))];
+    const rawStd = Math.max(1e-3, vectorStd(rawVals));
+    const span = Math.max(rawStd * 1.6, p80 - p20, 0.04);
+    const mode = clause.preference?.mode || 'maximize';
+
+    if (mode === 'minimize') {
+      const floor = Number((p20 - span * 0.65).toFixed(3));
+      const ceiling = Number((p80 + span * 0.25).toFixed(3));
+      clause.preference = { mode: 'minimize', floor, ceiling: Math.max(floor + 0.02, ceiling) };
+    } else if (mode === 'target') {
+      const target = Number((p50 + span * 0.35).toFixed(3));
+      const sigma = Number(Math.max(0.03, span * 0.55).toFixed(3));
+      clause.preference = { mode: 'target', target, sigma };
+    } else if (mode === 'interval') {
+      const low = Number((p50 - span * 0.25).toFixed(3));
+      const high = Number((p80 + span * 0.45).toFixed(3));
+      const margin = Number(Math.max(0.03, span * 0.35).toFixed(3));
+      clause.preference = { mode: 'interval', low, high: Math.max(low + 0.02, high), margin };
+    } else if (mode === 'avoid') {
+      const low = Number((p50 - span * 0.30).toFixed(3));
+      const high = Number((p50 + span * 0.30).toFixed(3));
+      const margin = Number(Math.max(0.03, span * 0.35).toFixed(3));
+      clause.preference = { mode: 'avoid', low, high, margin };
+    } else {
+      // `maximize` (push ceiling past P80 so evolution actively climbs beyond baseline probes)
+      const floor = Number((p20 - span * 0.20).toFixed(3));
+      const ceiling = Number((p80 + span * 0.75).toFixed(3));
+      clause.preference = { mode: 'maximize', floor, ceiling: Math.max(floor + 0.02, ceiling) };
+    }
+    clause.formula = formatExpressionClause(clause);
+    changed = true;
+  }
+
+  return changed ? finalizeExpressionProgram(next) : program;
+}
+
+/**
  * Builds the 12-worker co-evolving selection portfolio (Section 6) and screens
  * candidate programs on a probe specimen panel so workers exert genuinely
  * distinct selection pressures (low pairwise Spearman rank correlation).
@@ -1278,6 +1541,9 @@ export function buildCoEvolvingWorkerPortfolio({
         });
       }
 
+      if (probeFieldContexts.length >= 4) {
+        candidate = calibrateProgramPreferencesOnProbes(candidate, probeFieldContexts);
+      }
       if (organizationWeights[w] != null) {
         candidate = finalizeExpressionProgram({ ...candidate, organizationWeight: organizationWeights[w] });
       }

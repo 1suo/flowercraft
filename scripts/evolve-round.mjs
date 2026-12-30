@@ -22,7 +22,9 @@ import { DeterministicRng } from '../src/flower/determinism.js';
 import { Genotype } from '../src/flower/genotype.js';
 import {
   buildCoEvolvingWorkerPortfolio,
+  calibrateProgramPreferencesOnProbes,
   extractPhenotypeSignatureVector,
+  finalizeExpressionProgram,
   generateRandomExpressionProgram,
   mutateExpressionProgram,
   signatureDistance,
@@ -249,10 +251,15 @@ if (!isMainThread) {
   let lineageEpoch = 0;
 
   function buildReplacementSelectionConfig(cmd) {
+    if (cmd.replacementSelectionConfig) {
+      return cmd.replacementSelectionConfig;
+    }
     const prevCfg = cfg.selectionConfig || buildPresetSelectionConfig('compositional-open-discovery');
     const prevProg = prevCfg.expressionProgram || null;
     const prevOnt = prevCfg.ontogeny ? { ...prevCfg.ontogeny } : {};
-    const prevEnv = prevProg?.structuralEnvelope ? { ...prevProg.structuralEnvelope } : null;
+    const orgWeight = (prevProg?.organizationWeight != null && prevProg.organizationWeight > 0)
+      ? prevProg.organizationWeight
+      : (cfg.slotOrganizationWeight ?? 0);
     const prevStrategy = prevProg?.strategy && prevProg.strategy !== 'balanced-control'
       ? prevProg.strategy
       : 'random-ast';
@@ -266,9 +273,6 @@ if (!isMainThread) {
         rng.int(1, 0x7fffffff),
         { strategy: 'mutated-parent', allowExtrinsic: true },
       );
-      if (prevEnv && !nextProg.structuralEnvelope) {
-        nextProg.structuralEnvelope = prevEnv;
-      }
     } else {
       nextProg = generateRandomExpressionProgram(rng.int(1, 0x7fffffff), {
         strategy: prevStrategy,
@@ -276,10 +280,8 @@ if (!isMainThread) {
         noveltyWeight,
         diversityWeight,
       });
-      if (prevEnv) {
-        nextProg.structuralEnvelope = prevEnv;
-      }
     }
+    nextProg = finalizeExpressionProgram({ ...nextProg, organizationWeight: orgWeight });
 
     const nextCfg = buildPresetSelectionConfig('compositional-open-discovery');
     nextCfg.ontogeny = {
@@ -680,6 +682,7 @@ if (!isMainThread) {
   let initialArchiveSignatures = selectedParents
     .map((p) => p.phenotypeSignature)
     .filter((sig) => Array.isArray(sig) && sig.length > 0);
+  let sharedProbeFieldContexts = [];
 
   if (randomizeCriteria && criteriaMode !== 'legacy') {
     // Build a fast diverse probe specimen panel using the exact same two-checkpoint
@@ -717,6 +720,7 @@ if (!isMainThread) {
       }
     }
 
+    sharedProbeFieldContexts = probeFieldContexts;
     initialArchiveSignatures = probeSignatures.slice(0, 32);
     const parentPrograms = selectedParents
       .map((p) => p.selectionConfig?.expressionProgram)
@@ -725,10 +729,12 @@ if (!isMainThread) {
     const mixed = criteriaMode === 'mixed';
     const controlCount = mixed ? Math.floor(workerSpecs.length / 4) : 0;
     const freeCount = mixed ? Math.floor(workerSpecs.length / 6) : 0;
+    const slotOrgWeights = mixed
+      ? workerSpecs.map((_, i) => (i < workerSpecs.length - freeCount ? organizationWeight : 0))
+      : [];
     const programs = buildCoEvolvingWorkerPortfolio({
       controlCount,
-      organizationWeights: mixed ? workerSpecs.map((_, i) =>
-        i < workerSpecs.length - freeCount ? organizationWeight : 0) : [],
+      organizationWeights: slotOrgWeights,
       workerCount: workerSpecs.length,
       seed,
       parentPrograms,
@@ -738,6 +744,7 @@ if (!isMainThread) {
     });
 
     for (let i = 0; i < workerSpecs.length; i++) {
+      workerSpecs[i].slotOrganizationWeight = slotOrgWeights[i] ?? 0;
       if (i < controlCount) {
         const control = buildPresetSelectionConfig('balanced-climax-masterpiece');
         control.ontogeny.maxVertices = maxVertices;
@@ -878,8 +885,49 @@ if (!isMainThread) {
             mateParent = { id: mateSurv.id, genotypeHex: mateSurv.genotypeHex };
           }
         }
+        // Build and probe-calibrate replacement selection AST on coordinator (preserving slot organizationWeight)
+        let replacementSelectionConfig = null;
+        const spec = workerSpecs.find((s) => s.workerId === targetId);
+        if (spec && criteriaMode !== 'legacy') {
+          const prevCfg = workerStates.get(targetId)?.best?.selectionConfig || spec.selectionConfig;
+          const prevProg = prevCfg?.expressionProgram || null;
+          const orgWeight = (prevProg?.organizationWeight != null && prevProg.organizationWeight > 0)
+            ? prevProg.organizationWeight
+            : (spec.slotOrganizationWeight ?? 0);
+          const prevStrategy = prevProg?.strategy && prevProg.strategy !== 'balanced-control'
+            ? prevProg.strategy
+            : 'random-ast';
+          const killSeed = (Date.now() ^ (targetId * 2654435761)) >>> 0;
+          let nextProg = (replacement === 'descendant' && sourceParent?.selectionConfig?.expressionProgram)
+            ? mutateExpressionProgram(sourceParent.selectionConfig.expressionProgram, killSeed, {
+              strategy: 'mutated-parent',
+              allowExtrinsic: true,
+            })
+            : generateRandomExpressionProgram(killSeed, {
+              strategy: prevStrategy,
+              allowExtrinsic: true,
+              noveltyWeight: prevProg?.noveltyWeight ?? 0.06,
+              diversityWeight: prevProg?.diversityWeight ?? 0.0,
+            });
+          if (sharedProbeFieldContexts.length >= 4) {
+            nextProg = calibrateProgramPreferencesOnProbes(nextProg, sharedProbeFieldContexts);
+          }
+          nextProg = finalizeExpressionProgram({ ...nextProg, organizationWeight: orgWeight });
+          const nextCfg = buildPresetSelectionConfig('compositional-open-discovery');
+          nextCfg.ontogeny = {
+            ...nextCfg.ontogeny,
+            ...(prevCfg?.ontogeny || {}),
+            maxVertices,
+            physicsStepsPerGrow: physicsSteps,
+          };
+          nextCfg.expressionProgram = nextProg;
+          nextCfg.id = nextProg.id || 'compositional-open-discovery';
+          nextCfg.label = `Compositional AST · ${nextProg.strategy || 'random-ast'}`;
+          replacementSelectionConfig = nextCfg;
+        }
+
         process.stderr.write(
-          `[evolve-round] CONTROL kill W${targetId} -> ${replacement}${sourceParent ? ` (${sourceParent.id})` : ''}\n`,
+          `[evolve-round] CONTROL kill W${targetId} -> ${replacement}${sourceParent ? ` (${sourceParent.id})` : ''}${replacementSelectionConfig ? ` [${summarizeCriteriaTree(replacementSelectionConfig)} orgW=${replacementSelectionConfig.expressionProgram?.organizationWeight}]` : ''}\n`,
         );
         try {
           w.postMessage({
@@ -888,6 +936,7 @@ if (!isMainThread) {
             replacement: sourceParent ? replacement : 'new',
             sourceParent,
             mateParent,
+            replacementSelectionConfig,
           });
         } catch {}
       }

@@ -446,8 +446,10 @@ export function computeSuperlevelPersistence(field, ctx) {
 
   const order = Array.from({ length: V }, (_, i) => i).sort((a, b) => field[b] - field[a]);
   const parent = new Int32Array(V).fill(-1);
+  const compSize = new Int32Array(V);
   const birth = new Float32Array(V);
   const active = new Uint8Array(V);
+  const minPeakSupport = Math.max(4, Math.min(28, Math.round(V * 0.012)));
   const bars = [];
 
   const find = (x) => {
@@ -467,6 +469,7 @@ export function computeSuperlevelPersistence(field, ctx) {
     const u = order[idx];
     const val = field[u];
     parent[u] = u;
+    compSize[u] = 1;
     birth[u] = val;
     active[u] = 1;
 
@@ -476,15 +479,19 @@ export function computeSuperlevelPersistence(field, ctx) {
       const ru = find(u);
       const rnb = find(nb);
       if (ru === rnb) continue;
-      // Elder rule: older (higher birth) component survives; younger dies at `val`
+      // Elder rule: older (higher birth) component survives; younger dies at `val`.
+      // Only record bars backed by at least `minPeakSupport` vertices so 1–3 cell surface
+      // pimples on compressed balls cannot impersonate macro topological organs/peaks.
       if (birth[ru] >= birth[rnb]) {
         const pers = (birth[rnb] - val) / span;
-        if (pers > 0.02) bars.push(pers);
+        if (pers > 0.02 && compSize[rnb] >= minPeakSupport) bars.push(pers);
         parent[rnb] = ru;
+        compSize[ru] += compSize[rnb];
       } else {
         const pers = (birth[ru] - val) / span;
-        if (pers > 0.02) bars.push(pers);
+        if (pers > 0.02 && compSize[ru] >= minPeakSupport) bars.push(pers);
         parent[ru] = rnb;
+        compSize[rnb] += compSize[ru];
       }
     }
   }
