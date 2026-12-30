@@ -2,6 +2,11 @@
 
 ** WAITING Interactive 12-core Round Breeding workflow (random explore -> human pick -> Kx4 child workers)
 *** Agent Notes
+    [2026-12-30] Rebalance large-canopy gravity vs tropism/wood support and add WebGPU outward turgor inflation (`physicsXPBD.js`, `idleWorker.js`)
+    Files changed: src/flower/physicsXPBD.js, src/flower/idleWorker.js, src/dev/beautyEvolution.js
+    Docs updated: src/flower/README.md (COMPONENT level), TODO.org
+    Notes: Bounded radial cantilever gravity (`r / (1 + 1.25 * r)`) and scaled baseline gravity by wood flex (`1 - 0.80 * wood`), softened height taper (`1 / (1 + 0.42 * y)`), clamped negative-tropism downward dive (`max(-0.06, 0.36 + 0.95 * trop)`), and added Jacobi outward triangle-normal hydrostatic turgor inflation inside `idleWorker.js` (`>= 512v` WebGPU solver) so large 3k–15k-vertex canopies remain buoyant and upright instead of flattening onto the floor while dehydrated wilting (`turgor = 0.2`) and all 20 `manifoldAndPhysics.spec.ts` assertions continue to pass.
+
     [2026-12-30] Tighten composed selection AST coherence: conjunctive multi-clause scoring, scale-matched 4-mode correlations, empirical probe preference calibration, minimum-support persistence peaks, and `organizationWeight` preservation on `☠ Kill`
     Files changed: src/flower/fieldOperators.js, src/flower/selectionExpressions.js, scripts/evolve-round.mjs, tests/mvp/structuralSelection.spec.ts
     Docs updated: src/flower/README.md, scripts/README.md, tests/mvp/README.md (COMPONENT level), TODO.org
