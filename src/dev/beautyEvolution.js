@@ -1166,11 +1166,11 @@ function loadSpecimenItem(item, { startFromSeed = false } = {}) {
     });
     if (evalParams.physicsStepsPerGrow <= 0) {
       evalFlw.physics = buildSettledExtrinsicPhysics(evalFlw, {
-        settleSteps: 18,
+        settleSteps: 48,
         maxCascadeDrop: 0.28,
       });
     } else {
-      evalFlw.physics.step(18);
+      evalFlw.physics.step(28);
     }
     flower = evalFlw;
     flower.lastGrowAt = 0;

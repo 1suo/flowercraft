@@ -1729,15 +1729,19 @@ export class PhysicsXPBD {
       const r = Math.sqrt(x * x + z * z);
 
       // Single continuous force law across all space: cell-local tropism & turgor
-      // versus uniform downward gravity (no reaction-wood override, no planter-rim weeping curve).
-      const flex = 1 - wood * 0.78;
-      const grav = 0.09 + 0.15 * (1 - turg) * flex + 0.10 * r * flex;
-      const head = 1 / (1 + Math.max(0, y) * 0.55);
-      const tropDrive = (0.36 + trop * 0.95) * lightDirectionY * (0.38 + 0.62 * turg) * Math.min(1.12, w) * head;
+      // versus bounded radial-cantilever gravity so turgid canopies stand upright
+      // instead of collapsing onto the floor at large radius, while dehydrated tissue sags.
+      const flex = 1 - wood * 0.80;
+      const rLoad = r / (1 + r * 1.25);
+      const grav = (0.084 + 0.15 * (1 - turg) + 0.065 * rLoad) * flex;
+      const head = 1 / (1 + Math.max(0, y) * 0.42);
+      const tropGain = Math.max(-0.06, 0.36 + trop * 0.95);
+      const tropDrive = tropGain * lightDirectionY * (0.38 + 0.62 * turg) * Math.min(1.12, w) * head;
 
       py[i] = y + forceScale * (tropDrive - grav);
       if (r > 1e-4) {
-        const lateral = (forceScale * (0.12 + Math.max(0, -trop) * 0.42) * flex / (1 + r * 1.15)) / r;
+        const negSplay = (Math.max(0, -trop) * 0.30) / (1 + r * 0.85);
+        const lateral = (forceScale * (0.12 + negSplay) * flex / (1 + r * 1.18)) / r;
         px[i] = x + x * lateral;
         pz[i] = z + z * lateral;
       }

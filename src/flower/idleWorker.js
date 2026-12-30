@@ -34,13 +34,16 @@ fn predict(@builtin(global_invocation_id) id:vec3u) {
   if(i>0u && w>0.){
     let f=(env.params.x/277.)*pace;
     let r=length(p.xz);
-    let flex=1.-wood*.78;
-    let grav=.09+.15*(1.-t.x)*flex+.10*r*flex;
-    let head=1./(1.+max(0.,p.y)*.55);
-    let tropDrive=(.36+t.y*.95)*env.params.w*(.38+.62*t.x)*min(1.12,w)*head;
+    let flex=1.-wood*.80;
+    let rLoad=r/(1.+r*1.25);
+    let grav=(.084+.15*(1.-t.x)+.065*rLoad)*flex;
+    let head=1./(1.+max(0.,p.y)*.42);
+    let tropGain=max(-.06,.36+t.y*.95);
+    let tropDrive=tropGain*env.params.w*(.38+.62*t.x)*min(1.12,w)*head;
     p.y+=f*(tropDrive-grav);
     if(r>.0001){
-      let lateral=(f*(.12+max(0.,-t.y)*.42)*flex/(1.+r*1.15))/r;
+      let negSplay=(max(0.,-t.y)*.30)/(1.+r*.85);
+      let lateral=(f*(.12+negSplay)*flex/(1.+r*1.18))/r;
       p.x+=p.x*lateral;
       p.z+=p.z*lateral;
     }
@@ -91,6 +94,9 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
   let triStart=u32(triHdr.x);
   let triEnd=u32(triHdr.y);
   let maxTriDisp=env.params.x*.12;
+  let turgGauge=max(0.,traits[i].prev.x-.16);
+  let turgNorm=(min(2.2,max(1.,env.extra.w))*1.45)/(3600.*5.1961524*env.params.x);
+  var infVec=vec3f(0.);
   for(var tk=triStart;tk<triEnd;tk+=2u){
     let d0=triData[tk];
     let d1=triData[tk+1u];
@@ -106,6 +112,10 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
       let n2=dot(N,N);
       if(n2>1e-18){
         let nLen=sqrt(n2);
+        if(turgGauge>0.){
+          let capLen=min(nLen,2.*env.params.x*env.params.x);
+          infVec+=(N/nLen)*(capLen*turgGauge*turgNorm);
+        }
         let invA2=1./restA2;
         let J=nLen*invA2;
         let cA=J-1.;
@@ -142,6 +152,9 @@ fn solve(@builtin(global_invocation_id) id:vec3u) {
       }
     }
   }
+  let infDisp=infVec*min(1.15,mass);
+  let infLen=length(infDisp);
+  if(infLen>maxTriDisp){correction+=infDisp*(maxTriDisp/infLen);}else{correction+=infDisp;}
   let cell=bin(x);
   let radius=env.params.x*1.32;
   for(var a=0;a<27;a++){
