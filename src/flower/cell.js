@@ -179,7 +179,20 @@ export class Cell {
     this._rawG = 0.52;
     this._rawB = 0.52;
     this._rawLum = 0;
-    this._appearanceObj = { r: 0.52, g: 0.52, b: 0.52, luminescence: 0 };
+    this._rawLumLoad = 0;
+    this._rawAbsLoad = 0;
+    this._rawSheen = 0.28;
+    this._appearanceObj = {
+      r: 0.52,
+      g: 0.52,
+      b: 0.52,
+      luminescence: 0,
+      glow: 0,
+      roughness: 0.58,
+      translucency: 0,
+      opacity: 1,
+      reflectivity: 0.12,
+    };
   }
 
   get surfacePool() {
@@ -900,12 +913,15 @@ export class Cell {
   }
 
   /**
-   * O(1) cached Beer-Lambert chromophore RGB + bioluminescence projection.
+   * O(1) cached Beer-Lambert chromophore RGB + bioluminescence + physical surface optics.
    */
   getAppearance() {
-    const vitalityKey = this.energy + this.turgor;
+    const turg = this.turgor;
+    const vitalityKey = this.energy + turg;
+    const surfaceCount = this._surfacePool ? this._surfacePool.size : 0;
+    const optKey = vitalityKey + this.structuralMass * 4.13 + surfaceCount * 0.17;
     if (this._cachedAppearance && this._cachedAppearanceRev === this._chemRevision) {
-      if (this._cachedVitality === vitalityKey) {
+      if (this._cachedVitality === optKey) {
         return this._cachedAppearance;
       }
     } else {
@@ -914,14 +930,23 @@ export class Cell {
       let bAcc = 0;
       let wAcc = 0;
       let lumAcc = 0;
+      let absAcc = 0;
+      let enSpreadAcc = 0;
+      let totAmt = 0;
 
       const amts = this._chemAmts;
       const refs = this._chemRefs;
       const n = this._chemCount;
       for (let i = 0; i < n; i++) {
+        const amt = amts[i];
+        if (amt <= 0) continue;
         const chemical = refs[i];
         const opt = chemical.optics;
-        const weight = amts[i] * opt.chromophore;
+        const rgb = opt.rgb;
+        absAcc += amt * (1 - (rgb[0] + rgb[1] + rgb[2]) / 3);
+        enSpreadAcc += amt * (chemical.binding ? chemical.binding[1] : 0.28);
+        totAmt += amt;
+        const weight = amt * opt.chromophore;
         if (weight <= 0) continue;
         rAcc += opt.negLogR * weight;
         gAcc += opt.negLogG * weight;
@@ -944,6 +969,9 @@ export class Cell {
         this._rawB = 0.52;
         this._rawLum = 0;
       }
+      this._rawLumLoad = lumAcc;
+      this._rawAbsLoad = absAcc;
+      this._rawSheen = totAmt > 1e-4 ? clamp01(enSpreadAcc / totAmt) : 0.28;
       this._cachedAppearanceRev = this._chemRevision;
     }
 
@@ -955,8 +983,32 @@ export class Cell {
     out.b = clamp01(this._rawB * vitalityShade);
     out.luminescence = this._rawLum;
 
+    // Rare concentrated bioluminescent bloom: requires high luminescence, pigment accumulation, and live energy.
+    const lumFlux = this._rawLum * (1 - Math.exp(-this._rawLumLoad * 12)) * clamp01(this.energy);
+    const rawGlow = clamp01((lumFlux - 0.052) / 0.085);
+    out.glow = rawGlow * rawGlow * (3 - 2 * rawGlow);
+
+    // Surface roughness & reflectivity: lignified wood is matte; turgid cuticle & high-contrast mineral chemistry gleam.
+    const lign = this.lignification;
+    const woodiness = clamp01((lign - 0.13) / 0.34);
+    const hydration = clamp01((turg - 0.35) / 0.45);
+    const surfPollen = surfaceCount > 0 ? this.surfacePollenAmount() : 0;
+    const cuticleWax = clamp01(hydration * (1 - woodiness * 0.75) + Math.min(0.35, surfPollen * 0.22));
+    out.roughness = clamp(0.68 + woodiness * 0.24 - cuticleWax * 0.46, 0.18, 0.92);
+    const mineralContrast = clamp01((this._rawSheen - 0.31) / 0.16);
+    out.reflectivity = clamp01(cuticleWax * 0.42 + mineralContrast * 0.58 * (1 - woodiness * 0.5));
+
+    // Backlit subsurface translucency (SSS) + rare gossamer transparency for ultra-thin low-density hydrated cells.
+    const optDensity = 1 - Math.exp(-this._rawAbsLoad * 1.15);
+    const thinness = clamp01((0.36 - this.structuralMass) / 0.26);
+    out.translucency = clamp01(thinness * (0.35 + 0.65 * hydration) * (1 - optDensity * 0.78) * (1 - woodiness * 0.8));
+    const gossamer = clamp01((0.155 - this.structuralMass) / 0.065)
+      * clamp01((0.145 - this._rawAbsLoad) / 0.085)
+      * clamp01((turg - 0.50) / 0.25);
+    out.opacity = 1 - gossamer * 0.56;
+
     this._cachedAppearance = out;
-    this._cachedVitality = vitalityKey;
+    this._cachedVitality = optKey;
     return out;
   }
 

@@ -47,6 +47,7 @@ import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { getBlockDef, MAX_ELEVATION } from '../../world/blocks.js';
 import { PLANT_WORLD_SCALE } from '../../world/environmentColliders.js';
+import { createPlantMaterial, createPlantBloomMaterial, syncBloomPointsGeometry } from './plantMaterial.js';
 
 import { createIdleCompute } from '../../flower/idleCompute.js';
 let computeOwner;
@@ -276,6 +277,8 @@ let worldGroup = null;
 let waterSystem = null;
 let skyAtmosphere = null;
 let surfaceMaterial = null;
+let sharedPlantMaterial = null;
+let sharedPlantBloomMaterial = null;
 let currentWaterfallCount = 0;
 let ambientHemi = null;
 let sunLight = null;
@@ -355,9 +358,13 @@ function disposeFlowerHandle(handle) {
   handle.mesh?.removeFromParent();
   handle.bloomPoints?.removeFromParent();
   handle.mesh?.geometry?.dispose();
-  handle.mesh?.material?.dispose();
+  if (handle.mesh?.material && handle.mesh.material !== sharedPlantMaterial) {
+    handle.mesh.material.dispose();
+  }
   handle.bloomPoints?.geometry?.dispose();
-  handle.bloomPoints?.material?.dispose();
+  if (handle.bloomPoints?.material && handle.bloomPoints.material !== sharedPlantBloomMaterial) {
+    handle.bloomPoints.material.dispose();
+  }
 }
 
 function disposeAllFlowerHandles() {
@@ -466,6 +473,8 @@ function applyTimeOfDayLighting() {
     rimLight.intensity = cfg.rimIntensity;
   }
   surfaceMaterial?.userData?.setTimeOfDay?.(tod, isDark);
+  sharedPlantMaterial?.userData?.setTimeOfDay?.(tod, isDark, cfg.sunPos);
+  sharedPlantBloomMaterial?.userData?.setTimeOfDay?.(tod, isDark);
   waterSystem?.setTimeOfDay?.(tod, isDark);
   skyAtmosphere?.setTimeOfDay?.(tod, isDark);
   shadowDirty = true;
@@ -908,15 +917,29 @@ function rebuildModularArchitecture() {
           flowerMeshByTile.set(tile.index, reused);
         } else {
           // Mount live equilibrium-settled 3D procedural hypergraph Flower!
+          if (!sharedPlantMaterial) {
+            sharedPlantMaterial = createPlantMaterial({
+              time: seasonTime,
+              timeOfDay: tod,
+              isDark,
+              sunPos: todLight.sunPos,
+            });
+          } else {
+            sharedPlantMaterial.userData.setTimeOfDay?.(tod, isDark, todLight.sunPos);
+          }
+          if (!sharedPlantBloomMaterial) {
+            sharedPlantBloomMaterial = createPlantBloomMaterial({
+              time: seasonTime,
+              timeOfDay: tod,
+              isDark,
+              pointSize: 22.0,
+              attenuate: false,
+            });
+          } else {
+            sharedPlantBloomMaterial.userData.setTimeOfDay?.(tod, isDark);
+          }
           const flwGeo = new THREE.BufferGeometry();
-          const flwMat = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            roughness: 0.58,
-            metalness: 0.04,
-            side: THREE.DoubleSide,
-            flatShading: true,
-          });
-          const flwMesh = new THREE.Mesh(flwGeo, flwMat);
+          const flwMesh = new THREE.Mesh(flwGeo, sharedPlantMaterial);
           flwMesh.position.y = topY + 0.06;
           flwMesh.scale.setScalar(plantScale);
           flwMesh.castShadow = true;
@@ -927,16 +950,11 @@ function rebuildModularArchitecture() {
           pickableMeshes.push(flwMesh);
 
           const bloomGeo = new THREE.BufferGeometry();
-          const bloomMat = new THREE.PointsMaterial({
-            size: 2,
-            sizeAttenuation: false,
-            vertexColors: true,
-            transparent: true,
-            opacity: 0.92,
-          });
-          const bloomPts = new THREE.Points(bloomGeo, bloomMat);
+          const bloomPts = new THREE.Points(bloomGeo, sharedPlantBloomMaterial);
           bloomPts.position.y = topY + 0.06;
           bloomPts.scale.setScalar(plantScale);
+          bloomPts.renderOrder = 3;
+          bloomPts.visible = false;
           tileGroup.add(bloomPts);
 
           flowerMeshByTile.set(tile.index, {
@@ -2008,34 +2026,43 @@ function syncFlowerGeometries(nowMs, dt = 0) {
     let geo = handle.mesh.geometry;
     const posAttr = geo.getAttribute('position');
     const colAttr = geo.getAttribute('color');
+    const optAttr = geo.getAttribute('cellOptical');
     const idxAttr = geo.getIndex();
     const vFloats = Math.max(12, slot.flower.hypergraph.vertexCount * 3);
+    const vOptFloats = Math.max(16, slot.flower.hypergraph.vertexCount * 4);
     const indexCount = slot.flower.hypergraph.faceCount * 3;
     const topologyRev = slot.flower.hypergraph.topologyRevision;
     const canReuse = Boolean(
-      posAttr && colAttr && idxAttr
+      posAttr && colAttr && optAttr && idxAttr
       && posAttr.array.length >= vFloats
+      && optAttr.array.length >= vOptFloats
       && idxAttr.array.length >= indexCount,
     );
     let targetPos = canReuse ? posAttr.array : null;
     let targetCol = canReuse ? colAttr.array : null;
+    let targetOpt = canReuse ? optAttr.array : null;
     let targetIdx = canReuse ? idxAttr.array : null;
     if (!canReuse) {
       let vCap = Math.max(192, posAttr ? posAttr.array.length : 192);
       while (vCap < vFloats) vCap *= 2;
+      let oCap = Math.max(256, optAttr ? optAttr.array.length : 256);
+      while (oCap < vOptFloats) oCap *= 2;
       let iCap = Math.max(384, idxAttr ? idxAttr.array.length : 384);
       while (iCap < indexCount) iCap *= 2;
       targetPos = new Float32Array(vCap);
       targetCol = new Float32Array(vCap);
+      targetOpt = new Float32Array(oCap);
       targetIdx = new Uint16Array(iCap);
     }
     const buffers = slot.flower.toIndexedRenderBuffers(lerp, {
       positions: targetPos,
       colors: targetCol,
+      optical: targetOpt,
       indices: targetIdx,
       skipPositions: true,
     });
     const activeVFloats = buffers.vertexCount * 3;
+    const activeOptFloats = buffers.vertexCount * 4;
     const activeIndices = buffers.indexCount;
     slot.flower.physics.displayProgress = growthEase(lerp);
     if (!canReuse) {
@@ -2043,9 +2070,11 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       const nextGeo = new THREE.BufferGeometry();
       const nextPosAttr = new THREE.BufferAttribute(targetPos, 3).setUsage(THREE.DynamicDrawUsage);
       const nextColAttr = new THREE.BufferAttribute(targetCol, 3).setUsage(THREE.DynamicDrawUsage);
+      const nextOptAttr = new THREE.BufferAttribute(targetOpt, 4).setUsage(THREE.DynamicDrawUsage);
       const nextIdxAttr = new THREE.BufferAttribute(targetIdx, 1).setUsage(THREE.DynamicDrawUsage);
       nextGeo.setAttribute('position', nextPosAttr);
       nextGeo.setAttribute('color', nextColAttr);
+      nextGeo.setAttribute('cellOptical', nextOptAttr);
       nextGeo.setIndex(nextIdxAttr);
       nextGeo.setDrawRange(0, activeIndices);
       handle.mesh.geometry = nextGeo;
@@ -2060,6 +2089,11 @@ function syncFlowerGeometries(nowMs, dt = 0) {
         colAttr.addUpdateRange(0, activeVFloats);
       }
       colAttr.needsUpdate = true;
+      if (activeOptFloats < optAttr.array.length && optAttr.clearUpdateRanges) {
+        optAttr.clearUpdateRanges();
+        optAttr.addUpdateRange(0, activeOptFloats);
+      }
+      optAttr.needsUpdate = true;
       if (handle.indexTopologyRev !== topologyRev) {
         if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
           idxAttr.clearUpdateRanges();
@@ -2071,36 +2105,7 @@ function syncFlowerGeometries(nowMs, dt = 0) {
       shadowPending = true;
     }
 
-    if (buffers.bloomAnchors.length > 0) {
-      const n = buffers.bloomAnchors.length;
-      const bGeo = handle.bloomPoints.geometry;
-      const bPosAttr = bGeo.getAttribute('position');
-      const bColAttr = bGeo.getAttribute('color');
-      const reuse = bPosAttr && bColAttr && bPosAttr.array.length === n * 3;
-      const bPos = reuse ? bPosAttr.array : new Float32Array(n * 3);
-      const bCol = reuse ? bColAttr.array : new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        const a = buffers.bloomAnchors[i];
-        bPos[i * 3] = a.x;
-        bPos[i * 3 + 1] = a.y + 0.04;
-        bPos[i * 3 + 2] = a.z;
-        bCol[i * 3] = Math.min(1, a.r * 1.25 + 0.15);
-        bCol[i * 3 + 1] = Math.min(1, a.g * 1.25 + 0.12);
-        bCol[i * 3 + 2] = Math.min(1, a.b * 1.25 + 0.15);
-      }
-      if (!reuse) {
-        bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
-        bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
-      } else {
-        bPosAttr.needsUpdate = true;
-        bColAttr.needsUpdate = true;
-      }
-      bGeo.computeBoundingSphere();
-      handle.bloomPoints.userData.indices = buffers.bloomAnchors.map(a => a.index);
-      handle.bloomPoints.visible = true;
-    } else {
-      handle.bloomPoints.visible = false;
-    }
+    syncBloomPointsGeometry(handle.bloomPoints, buffers.bloomAnchors, 0.04);
 
     // Draw through the per-vertex low-pass so divisions stay continuous.
     updateTissuePositions(slot.flower.physics, handle.mesh, handle.bloomPoints, .04, lerp, displaySmoothing(dt, activeRate));
@@ -2410,15 +2415,11 @@ async function captureLineagePortraitBlob(lineageRecord) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
+  geo.setAttribute('cellOptical', new THREE.BufferAttribute(buffers.optical, 4));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.55,
-    side: THREE.DoubleSide,
-    flatShading: true,
-  });
+  const mat = createPlantMaterial({ timeOfDay: 'noon', isDark: false, sunPos: [3, 6, 4] });
   const mesh = new THREE.Mesh(geo, mat);
   offScene.add(mesh);
 
@@ -2691,6 +2692,14 @@ onBeforeUnmount(() => {
   compute.dispose();
   if (controls) controls.dispose();
   disposeAllFlowerHandles();
+  if (sharedPlantMaterial) {
+    sharedPlantMaterial.dispose();
+    sharedPlantMaterial = null;
+  }
+  if (sharedPlantBloomMaterial) {
+    sharedPlantBloomMaterial.dispose();
+    sharedPlantBloomMaterial = null;
+  }
   if (beeMesh) {
     beeMesh.geometry.dispose();
     beeMesh.material.dispose();

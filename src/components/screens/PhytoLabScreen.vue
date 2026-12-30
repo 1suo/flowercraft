@@ -276,6 +276,7 @@ import { createIdleCompute } from '../../flower/idleCompute.js';
 import { BREED_CHEM_EXTRA_COST, BREED_COSTS, useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { displaySmoothing, growthEase, growthProgress, updateTissuePositions } from '../diorama/tissueMotion.js';
+import { createPlantMaterial, createPlantBloomMaterial, syncBloomPointsGeometry } from '../diorama/plantMaterial.js';
 import SpecimenMiniPreview from '../hud/SpecimenMiniPreview.vue';
 
 const compute = createIdleCompute();
@@ -426,6 +427,7 @@ let flowerMesh = null;
 let wire = null;
 let marker = null;
 let bloomPoints = null;
+const labPlantTime = { value: 0 };
 let lastSignature = '';
 let unfolded = true;
 let easeFrames = 0;
@@ -485,24 +487,31 @@ function syncStudioSpecimen(now, dt = 0) {
   const existingGeo = flowerMesh?.geometry;
   const existingPos = existingGeo?.getAttribute('position');
   const existingCol = existingGeo?.getAttribute('color');
+  const existingOpt = existingGeo?.getAttribute('cellOptical');
   const existingIdx = existingGeo?.getIndex();
   const vFloats = Math.max(12, flw.hypergraph.vertexCount * 3);
+  const vOptFloats = Math.max(16, flw.hypergraph.vertexCount * 4);
   const cornerCount = flw.hypergraph.faceCount * 3;
   const canReuse = Boolean(
-    existingPos && existingCol && existingIdx
+    existingPos && existingCol && existingOpt && existingIdx
     && existingPos.array.length >= vFloats
+    && existingOpt.array.length >= vOptFloats
     && existingIdx.array.length >= cornerCount,
   );
   let targetPos = canReuse ? existingPos.array : null;
   let targetCol = canReuse ? existingCol.array : null;
+  let targetOpt = canReuse ? existingOpt.array : null;
   let targetIdx = canReuse ? existingIdx.array : null;
   if (!canReuse) {
     let vCap = Math.max(192, existingPos ? existingPos.array.length : 192);
     while (vCap < vFloats) vCap *= 2;
+    let oCap = Math.max(256, existingOpt ? existingOpt.array.length : 256);
+    while (oCap < vOptFloats) oCap *= 2;
     let iCap = Math.max(384, existingIdx ? existingIdx.array.length : 384);
     while (iCap < cornerCount) iCap *= 2;
     targetPos = new Float32Array(vCap);
     targetCol = new Float32Array(vCap);
+    targetOpt = new Float32Array(oCap);
     targetIdx = new Uint16Array(iCap);
   } else if (cornerCount < targetIdx.length) {
     const prevDrawn = existingGeo.userData.lastIndexCount || 0;
@@ -511,24 +520,24 @@ function syncStudioSpecimen(now, dt = 0) {
   const buffers = flw.toIndexedRenderBuffers(lerp, {
     positions: targetPos,
     colors: targetCol,
+    optical: targetOpt,
     indices: targetIdx,
     skipPositions: true,
   });
   const activeVFloats = buffers.vertexCount * 3;
+  const activeOptFloats = buffers.vertexCount * 4;
   const activeIndices = buffers.indexCount;
   flw.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
     const geo = new THREE.BufferGeometry();
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.56,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
-      flatShading: true,
+    const isDark = uiStore.theme === 'dark';
+    const mat = createPlantMaterial({
+      time: labPlantTime,
+      timeOfDay: 'noon',
+      isDark,
+      sunPos: [3.5, 6, 4],
       polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
     });
     flowerMesh = new THREE.Mesh(geo, mat);
     flowerMesh.castShadow = true;
@@ -540,8 +549,15 @@ function syncStudioSpecimen(now, dt = 0) {
     marker.renderOrder = 2;
     bloomPoints = new THREE.Points(
       new THREE.BufferGeometry(),
-      new THREE.PointsMaterial({ size: 0.055, vertexColors: true, transparent: true, opacity: 0.9 }),
+      createPlantBloomMaterial({
+        time: labPlantTime,
+        timeOfDay: 'noon',
+        isDark,
+        pointSize: 42.0,
+        attenuate: true,
+      }),
     );
+    bloomPoints.renderOrder = 3;
     bloomPoints.visible = false;
     scene.add(flowerMesh, wire, marker, bloomPoints);
   }
@@ -552,6 +568,7 @@ function syncStudioSpecimen(now, dt = 0) {
     const nextGeo = new THREE.BufferGeometry();
     nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3).setUsage(THREE.DynamicDrawUsage));
     nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3).setUsage(THREE.DynamicDrawUsage));
+    nextGeo.setAttribute('cellOptical', new THREE.BufferAttribute(targetOpt, 4).setUsage(THREE.DynamicDrawUsage));
     nextGeo.setIndex(new THREE.BufferAttribute(targetIdx, 1).setUsage(THREE.DynamicDrawUsage));
     nextGeo.setDrawRange(0, activeIndices);
     nextGeo.userData.lastIndexCount = activeIndices;
@@ -564,12 +581,18 @@ function syncStudioSpecimen(now, dt = 0) {
     geo.setDrawRange(0, activeIndices);
     geo.userData.lastIndexCount = activeIndices;
     const colAttr = geo.getAttribute('color');
+    const optAttr = geo.getAttribute('cellOptical');
     const idxAttr = geo.getIndex();
     if (activeVFloats < colAttr.array.length && colAttr.clearUpdateRanges) {
       colAttr.clearUpdateRanges();
       colAttr.addUpdateRange(0, activeVFloats);
     }
     colAttr.needsUpdate = true;
+    if (activeOptFloats < optAttr.array.length && optAttr.clearUpdateRanges) {
+      optAttr.clearUpdateRanges();
+      optAttr.addUpdateRange(0, activeOptFloats);
+    }
+    optAttr.needsUpdate = true;
     if (geo.userData.topologySig !== topologySig) {
       if (activeIndices < idxAttr.array.length && idxAttr.clearUpdateRanges) {
         idxAttr.clearUpdateRanges();
@@ -580,36 +603,7 @@ function syncStudioSpecimen(now, dt = 0) {
     }
   }
 
-  const n = buffers.bloomAnchors.length;
-  if (n > 0) {
-    const pGeo = bloomPoints.geometry;
-    const bPosAttr = pGeo.getAttribute('position');
-    const bColAttr = pGeo.getAttribute('color');
-    const reuse = bPosAttr && bColAttr && bPosAttr.array.length === n * 3;
-    const pArr = reuse ? bPosAttr.array : new Float32Array(n * 3);
-    const cArr = reuse ? bColAttr.array : new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const a = buffers.bloomAnchors[i];
-      pArr[i * 3] = a.x;
-      pArr[i * 3 + 1] = a.y + 0.03;
-      pArr[i * 3 + 2] = a.z;
-      cArr[i * 3] = Math.min(1, a.r + 0.25);
-      cArr[i * 3 + 1] = Math.min(1, a.g + 0.22);
-      cArr[i * 3 + 2] = Math.min(1, a.b + 0.25);
-    }
-    if (!reuse) {
-      pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
-      pGeo.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
-    } else {
-      bPosAttr.needsUpdate = true;
-      bColAttr.needsUpdate = true;
-    }
-    pGeo.computeBoundingSphere();
-    bloomPoints.userData.indices = buffers.bloomAnchors.map((a) => a.index);
-    bloomPoints.visible = true;
-  } else {
-    bloomPoints.visible = false;
-  }
+  syncBloomPointsGeometry(bloomPoints, buffers.bloomAnchors, 0.03);
   updateTissuePositions(flw.physics, flowerMesh, bloomPoints, 0.03, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
 }
@@ -624,6 +618,9 @@ function updateStudioSize() {
 }
 
 watch(() => uiStore.theme, () => {
+  const isDark = uiStore.theme === 'dark';
+  flowerMesh?.material?.userData?.setTimeOfDay?.('noon', isDark, [3.5, 6, 4]);
+  bloomPoints?.material?.userData?.setTimeOfDay?.('noon', isDark);
   rebuildPedestalScene();
   lastSignature = '';
 });
@@ -695,6 +692,7 @@ onMounted(() => {
       elapsed = 0;
     }
     rafId = requestAnimationFrame(loop);
+    labPlantTime.value += dt;
     controls.update();
     syncStudioSpecimen(now, dt);
     if (wire && store.labFlowerRef) {

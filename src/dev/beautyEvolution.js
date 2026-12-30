@@ -6,6 +6,11 @@ import {
   growthProgress,
   updateTissuePositions,
 } from '../components/diorama/tissueMotion.js';
+import {
+  createPlantMaterial,
+  createPlantBloomMaterial,
+  syncBloomPointsGeometry,
+} from '../components/diorama/plantMaterial.js';
 import { buildFounderLineages, forageWildGenotype } from '../data/babylonSeeds.js';
 import { DeterministicRng } from '../flower/determinism.js';
 import {
@@ -153,6 +158,8 @@ let camera = null;
 let controls = null;
 let plinth = null;
 let flowerMesh = null;
+let bloomPoints = null;
+const studioPlantTime = { value: 0 };
 let wireMesh = null;
 let lastSignature = '';
 let unfolded = true;
@@ -546,7 +553,7 @@ function syncSpecimen(now, dt = 0) {
     if (moved || !unfolded) easeFrames = 30;
     if (easeFrames > 0) {
       easeFrames--;
-      updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
+      updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.03, lerp, displaySmoothing(dt, activeRate));
     }
     unfolded = lerp >= 1;
     updateStagePills();
@@ -559,40 +566,65 @@ function syncSpecimen(now, dt = 0) {
   const existingGeo = flowerMesh?.geometry;
   const existingPos = existingGeo?.getAttribute('position');
   const existingCol = existingGeo?.getAttribute('color');
+  const existingOpt = existingGeo?.getAttribute('cellOptical');
   const cornerCount = flower.hypergraph.faceCount * 3;
   const expectedLen = cornerCount * 3;
-  const canReuse = Boolean(existingPos && existingCol && existingPos.array.length >= expectedLen);
+  const expectedOptLen = cornerCount * 4;
+  const canReuse = Boolean(
+    existingPos && existingCol && existingOpt
+    && existingPos.array.length >= expectedLen
+    && existingOpt.array.length >= expectedOptLen,
+  );
 
   let targetPos = canReuse ? existingPos.array : null;
   let targetCol = canReuse ? existingCol.array : null;
+  let targetOpt = canReuse ? existingOpt.array : null;
   if (!canReuse) {
     let cap = Math.max(576, existingPos ? existingPos.array.length : 576);
     while (cap < expectedLen) cap *= 2;
+    let optCap = Math.max(768, existingOpt ? existingOpt.array.length : 768);
+    while (optCap < expectedOptLen) optCap *= 2;
     targetPos = new Float32Array(cap);
     targetCol = new Float32Array(cap);
+    targetOpt = new Float32Array(optCap);
   }
 
-  flower.toRenderBuffers(lerp, { positions: targetPos, colors: targetCol });
+  const buffers = flower.toRenderBuffers(lerp, {
+    positions: targetPos,
+    colors: targetCol,
+    optical: targetOpt,
+  });
   if (colorMode !== 0) writeDiagnosticColors(flower, targetCol);
   flower.physics.displayProgress = growthEase(lerp);
 
   if (!flowerMesh) {
     const geo = new THREE.BufferGeometry();
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.56,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
-      flatShading: true,
+    const mat = createPlantMaterial({
+      time: studioPlantTime,
+      timeOfDay: 'noon',
+      isDark,
+      sunPos: [3.5, 6, 4],
       polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
     });
     flowerMesh = new THREE.Mesh(geo, mat);
     flowerMesh.castShadow = true;
     flowerMesh.receiveShadow = true;
     flowerMesh.frustumCulled = false;
     scene.add(flowerMesh);
+
+    bloomPoints = new THREE.Points(
+      new THREE.BufferGeometry(),
+      createPlantBloomMaterial({
+        time: studioPlantTime,
+        timeOfDay: 'noon',
+        isDark,
+        pointSize: 44.0,
+        attenuate: true,
+      }),
+    );
+    bloomPoints.renderOrder = 3;
+    bloomPoints.visible = false;
+    scene.add(bloomPoints);
 
     wireMesh = new THREE.Mesh(
       geo,
@@ -608,12 +640,15 @@ function syncSpecimen(now, dt = 0) {
     scene.add(wireMesh);
   }
 
+  flowerMesh.material.userData.setOpticalEnabled?.(colorMode === 0);
+
   const geo = flowerMesh.geometry;
   const posAttr = geo.getAttribute('position');
   if (!canReuse) {
     const nextGeo = new THREE.BufferGeometry();
     nextGeo.setAttribute('position', new THREE.BufferAttribute(targetPos, 3));
     nextGeo.setAttribute('color', new THREE.BufferAttribute(targetCol, 3));
+    nextGeo.setAttribute('cellOptical', new THREE.BufferAttribute(targetOpt, 4));
     nextGeo.setDrawRange(0, cornerCount);
     nextGeo.computeBoundingSphere();
     flowerMesh.geometry = nextGeo;
@@ -622,17 +657,29 @@ function syncSpecimen(now, dt = 0) {
   } else {
     geo.setDrawRange(0, cornerCount);
     const colAttr = geo.getAttribute('color');
+    const optAttr = geo.getAttribute('cellOptical');
     if (expectedLen < posAttr.array.length && posAttr.clearUpdateRanges) {
       posAttr.clearUpdateRanges();
       posAttr.addUpdateRange(0, expectedLen);
       colAttr.clearUpdateRanges();
       colAttr.addUpdateRange(0, expectedLen);
     }
+    if (expectedOptLen < optAttr.array.length && optAttr.clearUpdateRanges) {
+      optAttr.clearUpdateRanges();
+      optAttr.addUpdateRange(0, expectedOptLen);
+    }
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
+    optAttr.needsUpdate = true;
   }
 
-  updateTissuePositions(flower.physics, flowerMesh, null, 0.03, lerp, displaySmoothing(dt, activeRate));
+  if (colorMode === 0) {
+    syncBloomPointsGeometry(bloomPoints, buffers.bloomAnchors, 0.03);
+  } else if (bloomPoints) {
+    bloomPoints.visible = false;
+  }
+
+  updateTissuePositions(flower.physics, flowerMesh, bloomPoints, 0.03, lerp, displaySmoothing(dt, activeRate));
   easeFrames = 30;
   updateStagePills();
   refreshSidebarTelemetry();
@@ -1269,6 +1316,7 @@ function mountThreeStage() {
       growAccum = 0;
     }
 
+    studioPlantTime.value += dt;
     controls.update();
     syncSpecimen(now, dt);
     renderer.render(scene, camera);
@@ -1348,6 +1396,8 @@ document.getElementById('btn-wire').addEventListener('click', (e) => {
 
 document.getElementById('btn-theme').addEventListener('click', (e) => {
   isDark = !isDark;
+  flowerMesh?.material?.userData?.setTimeOfDay?.('noon', isDark, [3.5, 6, 4]);
+  bloomPoints?.material?.userData?.setTimeOfDay?.('noon', isDark);
   document.body.classList.toggle('dark', isDark);
   e.currentTarget.textContent = isDark ? 'Light' : 'Dark';
   rebuildPedestal();

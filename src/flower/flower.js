@@ -57,6 +57,7 @@ export class Flower {
     this._stateMutationRev = 0;
     this._vPosScratch = new Float32Array(0);
     this._vColScratch = new Float32Array(0);
+    this._vOptScratch = new Float32Array(0);
     this._energySnap = new Float32Array(0);
     this._energyDelta = new Float32Array(0);
     this._usedStamp = new Uint32Array(0);
@@ -813,7 +814,11 @@ export class Flower {
     return summary;
   }
 
-  toRenderBuffers(lerp = 1.0, { positions: targetPos = null, colors: targetCol = null } = {}) {
+  toRenderBuffers(lerp = 1.0, {
+    positions: targetPos = null,
+    colors: targetCol = null,
+    optical: targetOpt = null,
+  } = {}) {
     // Linear blend, matching tissueMotion.growthEase (no per-step pulse).
     const t = clamp01(lerp);
     const invT = 1 - t;
@@ -827,9 +832,11 @@ export class Flower {
     if (this._vPosScratch.length < vCount * 3) {
       this._vPosScratch = new Float32Array(vCount * 3);
       this._vColScratch = new Float32Array(vCount * 3);
+      this._vOptScratch = new Float32Array(vCount * 4);
     }
     const vPos = this._vPosScratch;
     const vCol = this._vColScratch;
+    const vOpt = this._vOptScratch;
     const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
     const cellsByIdx = phys._cellsByIndex;
     const bloomAnchors = [];
@@ -840,6 +847,7 @@ export class Flower {
       const y = prevPy[i] * invT + py[i] * t;
       const z = prevPz[i] * invT + pz[i] * t;
       const o = i * 3;
+      const o4 = i * 4;
       vPos[o] = x;
       vPos[o + 1] = y;
       vPos[o + 2] = z;
@@ -847,48 +855,79 @@ export class Flower {
       if (cell) {
         const app = cell.getAppearance();
         const lift = 1 + app.luminescence * 0.35;
-        vCol[o] = Math.min(1, app.r * lift);
-        vCol[o + 1] = Math.min(1, app.g * lift);
-        vCol[o + 2] = Math.min(1, app.b * lift);
+        const r = Math.min(1, app.r * lift);
+        const g = Math.min(1, app.g * lift);
+        const b = Math.min(1, app.b * lift);
+        vCol[o] = r;
+        vCol[o + 1] = g;
+        vCol[o + 2] = b;
+        const gossamer = clamp01((1 - app.opacity) / 0.56);
+        vOpt[o4] = app.glow;
+        vOpt[o4 + 1] = app.roughness;
+        vOpt[o4 + 2] = gossamer > 0 ? 1 + gossamer : app.translucency;
+        vOpt[o4 + 3] = app.reflectivity;
+        if (app.glow >= 0.22) {
+          bloomAnchors.push({ index: i, x, y, z, r, g, b, glow: app.glow });
+        }
       } else {
         vCol[o] = 0.52;
         vCol[o + 1] = 0.52;
         vCol[o + 2] = 0.52;
+        vOpt[o4] = 0;
+        vOpt[o4 + 1] = 0.58;
+        vOpt[o4 + 2] = 0;
+        vOpt[o4 + 3] = 0.12;
       }
+    }
+
+    if (bloomAnchors.length > 48) {
+      bloomAnchors.sort((a, b) => b.glow - a.glow);
+      bloomAnchors.length = 48;
     }
 
     const fCount = phys.faceCount;
     const cornerCount = fCount * 3;
     const expectedLen = cornerCount * 3;
+    const expectedOptLen = cornerCount * 4;
     const positions = targetPos && targetPos.length >= expectedLen ? targetPos : new Float32Array(expectedLen);
     const colors = targetCol && targetCol.length >= expectedLen ? targetCol : new Float32Array(expectedLen);
+    const optical = targetOpt && targetOpt.length >= expectedOptLen ? targetOpt : new Float32Array(expectedOptLen);
 
     for (let k = 0; k < cornerCount; k++) {
-      const vBase = faceIndices[k] * 3;
+      const idx = faceIndices[k];
+      const vBase = idx * 3;
+      const vBase4 = idx * 4;
       const dst = k * 3;
+      const dst4 = k * 4;
       positions[dst] = vPos[vBase];
       positions[dst + 1] = vPos[vBase + 1];
       positions[dst + 2] = vPos[vBase + 2];
       colors[dst] = vCol[vBase];
       colors[dst + 1] = vCol[vBase + 1];
       colors[dst + 2] = vCol[vBase + 2];
+      optical[dst4] = vOpt[vBase4];
+      optical[dst4 + 1] = vOpt[vBase4 + 1];
+      optical[dst4 + 2] = vOpt[vBase4 + 2];
+      optical[dst4 + 3] = vOpt[vBase4 + 3];
     }
 
     return {
       faceCount: fCount,
       positions,
       colors,
+      optical,
       bloomAnchors,
     };
   }
 
   /**
-   * Writes indexed WebGL buffers (3*V vertex positions + 3*V vertex colors + 3*F Uint16 face indices)
+   * Writes indexed WebGL buffers (3*V vertex positions + 3*V vertex colors + 4*V optical state + 3*F Uint16 face indices)
    * directly into overallocated BufferAttribute backing arrays without 6x corner duplication.
    */
   toIndexedRenderBuffers(lerp = 1.0, {
     positions: targetPos = null,
     colors: targetCol = null,
+    optical: targetOpt = null,
     indices: targetIdx = null,
     skipPositions = false,
   } = {}) {
@@ -903,12 +942,14 @@ export class Flower {
     const vCount = phys.count;
     const fCount = phys.faceCount;
     const vFloats = vCount * 3;
+    const vOptFloats = vCount * 4;
     const indexCount = fCount * 3;
 
     const positions = skipPositions
       ? targetPos
       : (targetPos && targetPos.length >= vFloats ? targetPos : new Float32Array(vFloats));
     const colors = targetCol && targetCol.length >= vFloats ? targetCol : new Float32Array(vFloats);
+    const optical = targetOpt && targetOpt.length >= vOptFloats ? targetOpt : new Float32Array(vOptFloats);
     const { px, py, pz, prevPx, prevPy, prevPz, faceIndices } = phys;
     const cellsByIdx = phys._cellsByIndex;
     const bloomAnchors = [];
@@ -916,23 +957,47 @@ export class Flower {
     for (let i = 0; i < vCount; i++) {
       const cell = cellsByIdx[i] || this.cells.get(phys.indexToId[i]);
       const o = i * 3;
+      const o4 = i * 4;
+      const x = prevPx[i] * invT + px[i] * t;
+      const y = prevPy[i] * invT + py[i] * t;
+      const z = prevPz[i] * invT + pz[i] * t;
       if (!skipPositions) {
-        positions[o] = prevPx[i] * invT + px[i] * t;
-        positions[o + 1] = prevPy[i] * invT + py[i] * t;
-        positions[o + 2] = prevPz[i] * invT + pz[i] * t;
+        positions[o] = x;
+        positions[o + 1] = y;
+        positions[o + 2] = z;
       }
 
       if (cell) {
         const app = cell.getAppearance();
         const lift = 1 + app.luminescence * 0.35;
-        colors[o] = Math.min(1, app.r * lift);
-        colors[o + 1] = Math.min(1, app.g * lift);
-        colors[o + 2] = Math.min(1, app.b * lift);
+        const r = Math.min(1, app.r * lift);
+        const g = Math.min(1, app.g * lift);
+        const b = Math.min(1, app.b * lift);
+        colors[o] = r;
+        colors[o + 1] = g;
+        colors[o + 2] = b;
+        const gossamer = clamp01((1 - app.opacity) / 0.56);
+        optical[o4] = app.glow;
+        optical[o4 + 1] = app.roughness;
+        optical[o4 + 2] = gossamer > 0 ? 1 + gossamer : app.translucency;
+        optical[o4 + 3] = app.reflectivity;
+        if (app.glow >= 0.22) {
+          bloomAnchors.push({ index: i, x, y, z, r, g, b, glow: app.glow });
+        }
       } else {
         colors[o] = 0.52;
         colors[o + 1] = 0.52;
         colors[o + 2] = 0.52;
+        optical[o4] = 0;
+        optical[o4 + 1] = 0.58;
+        optical[o4 + 2] = 0;
+        optical[o4 + 3] = 0.12;
       }
+    }
+
+    if (bloomAnchors.length > 48) {
+      bloomAnchors.sort((a, b) => b.glow - a.glow);
+      bloomAnchors.length = 48;
     }
 
     let indices;
@@ -949,6 +1014,7 @@ export class Flower {
       indexCount,
       positions,
       colors,
+      optical,
       indices,
       bloomAnchors,
     };
